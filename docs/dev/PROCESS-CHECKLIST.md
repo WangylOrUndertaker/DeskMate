@@ -15,7 +15,7 @@
 | **4 开发** | 编码 + 单元自测 + 同步更新相关文档 | 代码；ARCHITECTURE.md（若涉及分层变动） | 无 |
 | **5 自测** | `selftest.ps1`：构建 + `--selftest` E1~E11 + 退出码断言 | selftest 日志（证据） | 无 |
 | **6 测试** | `e2e_test.py` 黑盒测试 | `e2e-report.json` | **沙箱外执行一次**（仅当有用例被沙箱拦截，🤖 标注） |
-| **7 提交** | 合并 main；更新 DELIVERY/TASKS；**关联文档同步**（`check-doc-sync.py`）；GitHub 同步 | DELIVERY.md 条目；TASKS 状态→已交付 | **执行一条同步命令**（GH_TOKEN 不在 AI 环境） |
+| **7 提交** | 合并 main；更新 DELIVERY/TASKS；**关联文档同步**；GitHub 同步。**提交门禁自动执行** check-deps + check-doc-sync，不通过则拒绝提交 | DELIVERY.md 条目；TASKS 状态→已交付 | **执行一条同步命令**（GH_TOKEN 不在 AI 环境） |
 
 **门禁**：任一阶段不通过，回到阶段 4 修复，不得跳过。
 
@@ -42,7 +42,7 @@
 | 2 评审 | DIRECTIVES.md 登记了吗？复杂任务有 Plan 吗？ | 补齐后再建分支 |
 | 4 开发 | 新增的层/接口写进 ARCHITECTURE.md 了吗？新增脚本写进 WORKFLOW.md 了吗？ | 补齐后再自测 |
 | 5 自测 | selftest 日志能证明 E1~E11 全 PASS 吗？新增断言写进 TESTING.md 了吗？**门禁文档（WORKFLOW/本清单）里的断言编号同步了吗？** | 补齐后再测试 |
-| 7 提交 | DELIVERY.md 有对应条目吗？TASKS 状态改了吗？README 当前状态更新了吗？**新增目录进 README 目录树了吗？`check-doc-sync.py` 通过了吗？** | 补齐后再同步 |
+| 7 提交 | DELIVERY.md 有对应条目吗？TASKS 状态改了吗？README 当前状态更新了吗？**新增目录进 README 目录树了吗？** | 补齐后再同步（提交门禁会自动拦截文档失同步） |
 
 ---
 
@@ -71,6 +71,6 @@
 2. 读 TASKS.md → 找状态为"排期"的最低优先级任务
 3. 若无排期任务 → 向用户询问下一个需求（**这是唯一主动找用户的时机**）
 4. 有任务 → 按第一章矩阵逐阶段推进，每阶段末对照第三章自检
-5. 阶段 7 完成前 → 执行 `python tools\dev\check-doc-sync.py`，确认关联文档全部同步
+5. 阶段 7 提交时 → 提交门禁自动校验关联文档；若被拒绝，按提示补齐后重新提交（不得 `--no-verify`）
 6. 阶段 7 完成后 → 更新 `docs/todo/待您处理.md`（有新增用户待办则加，已解决的删）
 7. 按"需求 / 交付结果 / 疑问"三段式汇报

@@ -31,6 +31,16 @@ def read(path):
         return f.read()
 
 
+def git_query(root, *args):
+    """执行 git 查询，返回 stdout（去除首尾空白）；命令失败时返回 None。"""
+    import subprocess
+    try:
+        r = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, encoding="utf-8")
+    except OSError:
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
 def fail(errors, msg):
     errors.append(msg)
     print(f"  ❌ {msg}")
@@ -171,6 +181,33 @@ def check_doc_map_links(root, errors):
                 print(f"  ✅ {label}")
 
 
+def check_hook_enabled(root, errors):
+    """[4] 提交门禁自身必须处于启用状态。
+
+    规则"写在文档里但不执行"是本项目出现过的真实问题（D-15）。
+    门禁脚本本身入库在 tools/dev/hooks/，但 git 只认 core.hooksPath 配置——
+    该配置不在版本库里，clone / 重装 / 手动改动后就会失效。这里主动校验，
+    selftest.ps1 发现未启用时会自动重新启用。
+    """
+    print("[4] 提交门禁启用状态（铁律 18）")
+    hook = os.path.join(root, "tools", "dev", "hooks", "pre-commit")
+    if not os.path.isfile(hook):
+        fail(errors, "tools/dev/hooks/pre-commit 不存在——提交门禁脚本丢失")
+        return
+    git_dir = git_query(root, "rev-parse", "--git-dir")
+    if git_dir is None:
+        print("  ⚠ 非 git 仓库，跳过门禁启用检查")
+        return
+    hooks_path = git_query(root, "config", "--get", "core.hooksPath")
+    if hooks_path is None:
+        hooks_path = ""
+    if hooks_path.replace("\\", "/").rstrip("/") != "tools/dev/hooks":
+        fail(errors, f"core.hooksPath = '{hooks_path or '(未设置)'}'，提交门禁未启用；"
+                     f"执行 git config core.hooksPath tools/dev/hooks 或运行 selftest.ps1 自动修复")
+    else:
+        print("  ✅ core.hooksPath = tools/dev/hooks")
+
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     root = os.path.normpath(root)
@@ -179,6 +216,7 @@ def main():
     check_assertion_numbers(root, errors)
     check_dir_tree(root, errors)
     check_doc_map_links(root, errors)
+    check_hook_enabled(root, errors)
     print()
     if errors:
         print(f"❌ 发现 {len(errors)} 处文档失同步：")

@@ -73,7 +73,7 @@ build-ninja\bin\SpiritPet.exe
 ├── integration/              集成层：飞书 / WorkBuddy / HTTP 等外部系统接入（建设中）
 ├── features/                 功能模块：pet（宠物本体）、workbuddy（任务联动）、todo（待办提醒）
 ├── ui/                       QML 视图与设计资产
-├── tools/dev/                开发脚本：构建、分支、同步、新建任务
+├── tools/dev/                开发脚本：构建、分支、同步、新建任务、规则校验、提交门禁（hooks/）
 ├── tools/test/               测试脚本：E2E 黑盒测试、模拟数据
 └── docs/
     ├── DIRECTIVES.md         指令台账
@@ -85,7 +85,7 @@ build-ninja\bin\SpiritPet.exe
 ## 参与开发
 
 无论是人还是 AI，开始前请按 [AI 工作指南](docs/dev/AI_WORK_GUIDE.md) 的"接手阅读顺序"读六份文档，再按 [研发流程](docs/dev/WORKFLOW.md) 的七阶段推进。
-项目有三条硬规矩：**交付前必须自验**（自动化，不留人工测试）、**需求只在任务表维护一次**、**任务完成必须同步到 GitHub**。
+项目有四条硬规矩：**交付前必须自验**（自动化，不留人工测试）、**需求只在任务表维护一次**、**任务完成必须同步到 GitHub**、**规则必须带执行点**（能自动检查的规则已做成提交门禁，提交时自动拦截违规，不靠记忆）。
 
 ---
 

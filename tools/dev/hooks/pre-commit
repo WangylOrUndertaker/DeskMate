@@ -1,0 +1,55 @@
+#!/bin/sh
+# 提交门禁（铁律 18）：每次 git commit 自动执行，不通过则拒绝提交。
+#
+# 这里只放"能自动判定"的规则——它们本来写在文档里靠记忆执行，现在改为物理门禁，
+# 任何 AI 或人都无法跳过（除非显式 --no-verify，而那是违反项目铁律 7 的行为）。
+#
+# 启用：git config core.hooksPath tools/dev/hooks   （selftest.ps1 每次自测会自动确保已启用）
+# 手动触发：python tools/dev/check-deps.py && python tools/dev/check-doc-sync.py
+#
+# 注意：本脚本只用 sh + python 标准库，不依赖 PowerShell，以便在任何 git 环境下运行。
+
+fail=0
+
+echo "── 提交门禁 ──────────────────────────────────"
+
+# [1] 分层依赖规则（ARCHITECTURE.md 单向依赖）
+if python tools/dev/check-deps.py >/tmp/spiritpet-gate-deps.log 2>&1; then
+    echo "  ✅ 分层依赖"
+else
+    echo "  ❌ 分层依赖违规："
+    sed 's/^/     /' /tmp/spiritpet-gate-deps.log
+    fail=1
+fi
+
+# [2] 关联文档同步（铁律 17）：断言编号 / 目录树 / 文档地图链接 / 门禁自身启用状态
+if python tools/dev/check-doc-sync.py >/tmp/spiritpet-gate-docs.log 2>&1; then
+    echo "  ✅ 关联文档同步"
+else
+    echo "  ❌ 关联文档失同步："
+    sed 's/^/     /' /tmp/spiritpet-gate-docs.log
+    fail=1
+fi
+
+# [3] 禁止入库文件（.gitignore 兜底：防止 token / 构建产物被 git add -f 强行加入）
+staged=$(git diff --cached --name-only)
+if [ -n "$staged" ]; then
+    bad=$(printf '%s\n' "$staged" | grep -Ei '(_token|secret|\.exe$|\.pdb$|\.ilk$|\.obj$|^build)' || true)
+    if [ -n "$bad" ]; then
+        echo "  ❌ 暂存区含禁止入库的文件："
+        printf '%s\n' "$bad" | sed 's/^/     /'
+        fail=1
+    else
+        echo "  ✅ 无禁止入库文件"
+    fi
+fi
+
+if [ "$fail" -ne 0 ]; then
+    echo ""
+    echo "提交被拒绝。修复以上问题后重新提交。"
+    echo "（不得使用 --no-verify 绕过——这是项目铁律 18 的物理门禁）"
+    exit 1
+fi
+
+echo "──────────────────────────────────────────────"
+exit 0

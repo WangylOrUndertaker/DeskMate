@@ -37,7 +37,13 @@ if ($failed) { throw "自测未通过" }
 
 # 关联文档同步（铁律 17）：断言编号 / 目录树 / 文档地图链接必须一致。
 # 放在 selftest 末尾而非单独命令，确保每次自测都顺带校验，不依赖记忆。
+# 同时确保提交门禁已启用（铁律 18）：core.hooksPath 不在版本库里，clone/重装后会丢失。
+$hooksPath = git config --get core.hooksPath
+if ($hooksPath -ne 'tools/dev/hooks') {
+    git config core.hooksPath tools/dev/hooks
+    Write-Host "已启用提交门禁：core.hooksPath = tools/dev/hooks" -ForegroundColor Yellow
+}
 python (Join-Path $PSScriptRoot 'check-doc-sync.py') $root
 if ($LASTEXITCODE -ne 0) { throw "关联文档失同步，见上方 check-doc-sync 输出" }
 
-Write-Host "✅ 自测通过：STEP1~5 + E1~E11 全 PASS，退出码 0，文档同步" -ForegroundColor Green
+Write-Host "✅ 自测通过：STEP1~5 + E1~E11 全 PASS，退出码 0，文档同步，提交门禁启用" -ForegroundColor Green
