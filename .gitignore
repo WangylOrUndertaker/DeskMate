@@ -37,6 +37,7 @@ Makefile
 *.log
 *.tmp
 nul
+e2e-report.json
 
 # 系统文件
 Thumbs.db

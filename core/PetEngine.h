@@ -2,6 +2,7 @@
 #define PETENGINE_H
 
 #include <QObject>
+#include <QJsonObject>
 #include <QWindow>
 
 #include "core/EmotionStateMachine.h"
@@ -80,6 +81,12 @@ public:
     // 必须在 QML 窗口销毁前调用，详见 main.cpp 中的析构顺序说明。
     void releaseTrayIcon();
 
+    // ---- E2E 测试支撑（经本地命令通道调用，见 SingleInstanceGuard 命令协议）----
+    // 返回运行状态 JSON：窗口几何/可见性/皮肤/尺寸/穿透/全屏隐藏/情绪/任务摘要/动画
+    QJsonObject statusJson() const;
+    // 在 GUI 线程内 grabWindow 并保存到 path；返回是否成功
+    bool snapshotTo(const QString &path);
+
 signals:
     void moodNamesChanged();
     void animationsChanged();
@@ -126,6 +133,8 @@ private:
 
     // 任务完成通知：记录上一个运行中的任务名用于检测"完成"时刻
     QString m_lastRunningTaskName;
+    // 最近一次全屏检测结果（供 statusJson 暴露给 E2E 测试）
+    bool m_lastFullscreenDetected = false;
 };
 
 } // namespace SpiritPet

@@ -14,9 +14,14 @@ SingleInstanceGuard::SingleInstanceGuard(QObject *parent)
             this, &SingleInstanceGuard::onNewConnection);
 }
 
-QString SingleInstanceGuard::serverName() const
+QString SingleInstanceGuard::serverNameStatic()
 {
     return QString::fromLatin1(kServerName);
+}
+
+QString SingleInstanceGuard::serverName() const
+{
+    return serverNameStatic();
 }
 
 bool SingleInstanceGuard::tryLock()
@@ -32,7 +37,7 @@ bool SingleInstanceGuard::tryLock()
     QLocalSocket socket;
     socket.connectToServer(serverName());
     if (socket.waitForConnected(500)) {
-        socket.write("activate");
+        socket.write("activate\n");
         socket.flush();
         socket.waitForBytesWritten(500);
     }
@@ -48,10 +53,15 @@ void SingleInstanceGuard::onNewConnection()
     // 连接后由事件循环读取内容；断开时自动销毁
     connect(client, &QLocalSocket::disconnected, client, &QLocalSocket::deleteLater);
 
-    // 当前协议仅“激活”一种消息：收到任何数据都视为激活请求
+    // 按行解析命令：每读到一行就转发给命令处理方；由处理方决定是否写回响应。
+    // 协议简单（测试工具用），不做分帧校验：一行 = 一条命令。
     connect(client, &QLocalSocket::readyRead, this, [this, client]() {
-        client->readAll();
-        emit activationRequested();
+        while (client->canReadLine()) {
+            const QByteArray line = client->readLine().trimmed();
+            if (line.isEmpty())
+                continue;
+            emit commandReceived(QString::fromUtf8(line), client);
+        }
     });
 }
 

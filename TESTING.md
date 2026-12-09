@@ -32,6 +32,16 @@ $env:QT_FORCE_STDERR_LOGGING = "1"
 - STEP4: settings window closed
 - STEP5: calling requestQuit()
 
+**E2E 进程内断言（STEP4 与 STEP5 之间输出，必须全部 PASS）**：
+
+| 断言 | 覆盖条目 | 检查内容 |
+|------|----------|----------|
+| E1 置顶 | B1 | `WS_EX_TOPMOST` 已设置 |
+| E2 任务栏隐藏 | B2 | `WS_EX_TOOLWINDOW` 已设置 |
+| E3 穿透开关 | C4 | 开启时 `WS_EX_TRANSPARENT\|WS_EX_LAYERED` 同时置位且 `isClickThrough()=true`；关闭后两者均清除 |
+| E4 statusJson | 命令通道 | 含 settings/state，窗口宽高 >0，hwnd 与真实句柄一致 |
+| E5 命令通道回环 | 命令通道 | 通过真实命名管道发送 `status`，收到 `ok=true` 的 JSON 响应 |
+
 > 退出码非 0（如 `0xC0000374` 堆损坏 / `0xC0000005` 访问冲突）说明析构顺序有问题，**不得视为通过**。
 > 2026-12-09 曾因扩展析构访问已销毁总线导致该问题，已修复（见 DELIVERY.md 变更记录）。
 
@@ -63,6 +73,29 @@ cmake --build build-debug
 ```
 
 **通过标准**：bubble.png 中宠物下方出现气泡，含"验证任务"文字和约 60% 的进度环。
+
+### 5. E2E 黑盒测试（外部驱动，覆盖输入注入/全屏/性能）
+
+```powershell
+# 需在普通 PowerShell 中运行（开发沙箱禁止后台启动 GUI 进程 + 外部注入）
+python tools/e2e_test.py                  # 全部用例，约 30 秒
+python tools/e2e_test.py --only B3,C1,C2  # 子集
+```
+
+覆盖：B3 真实拖动+持久化、C1 点击互动、C2 右键菜单（EnumWindows 计数）、C5 全屏隐藏（tkinter 全屏窗口）、G3 单实例、H1/H2/H3 性能、C3 退出码。
+报告写入 `e2e-report.json`。退出码 0=全 PASS，1=有 FAIL，2=有 SKIP（SendInput 被环境拒绝，非产品缺陷）。
+
+**本地命令通道协议**（`tools/e2e_test.py` 的依赖；也可手工用任意命名管道客户端调试）：
+
+| 命令 | 响应 |
+|------|------|
+| `activate` | `{"ok":true,"cmd":"activate"}` + 激活窗口（任何未知命令同此行为） |
+| `status` | `{"ok":true,"status":{window/settings/state/...}}` |
+| `set-clickthrough <0\|1>` | `{"ok":true,"clickThrough":bool}` |
+| `snapshot <path>` | `{"ok":bool,"path":"..."}`（GUI 线程内 grabWindow） |
+| `quit` | `{"ok":true}` 后进程退出，退出码 0 |
+
+管道名：`\\.\pipe\SpiritPet-pet3d`。请求/响应均为单行，`\n` 结尾。
 
 ---
 

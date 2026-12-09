@@ -53,7 +53,7 @@
 | 项 | 内容 |
 |----|------|
 | 原始指令 | ① 用户指令可能考虑不全面，执行任务时需要先做 plan，再独立评估 plan 的合理性，最后执行；② 执行的修改需要完整——例如"将 lingchong 改为仓库同名"，必须把所有涉及的地方全部修改好；③ 用户说的每句话都需要落地到文件中，形成后期指导；④ 交付前一定需要验证（此前已提过，不重复添加）；⑤ 用户目的是**开发和测试都脱离人工**——所有需要人工测试的场景都要考虑如何自动化测试。最终交付给用户体验，用户只负责体验、给建议，不负责测试 |
-| 落地 | ✅ 铁律 9/10/11 写入 AI_WORK_GUIDE.md（Plan 先行、改动完整、测试自动化；随 D-07 执行时补齐落地）；✅ 第②条触发全量改名 lingchong→Spirit-Pet（D-07 已完成）；✅ 第④条与铁律 1 重复，不新增条目，仅在此标注引用；✅ 第⑤条触发 E2E 自动化测试建设（D-08 待执行） |
+| 落地 | ✅ 铁律 9/10/11 写入 AI_WORK_GUIDE.md（Plan 先行、改动完整、测试自动化；随 D-07 执行时补齐落地）；✅ 第②条触发全量改名 lingchong→Spirit-Pet（D-07 已完成）；✅ 第④条与铁律 1 重复，不新增条目，仅在此标注引用；✅ 第⑤条触发 E2E 自动化测试建设（D-08 已落地，外部脚本待沙箱外执行） |
 | 影响 | **"人工确认"不再是可接受的交付状态**——一切验证必须自动化；用户角色从"测试员"变为"体验官" |
 | 关联 | AI_WORK_GUIDE.md 铁律 9~11、tools/e2e_test.py |
 
@@ -67,6 +67,21 @@
 | 落地 | ✅ 映射：`LingChong`→`SpiritPet`（命名空间）、`lingchong`→`SpiritPet`（exe/目标/应用名/日志）、`lingchong-pet3d`→`SpiritPet-pet3d`（管道）、`lingchong_snapshot`→`SpiritPet_snapshot`（数据库连接）、`LingChongSpiritPet`→`SpiritPet`（注册表）；✅ 35 个 C++ 文件 + CMakeLists + qmldir + 4 份文档，代码层残留 0；✅ `AutoStart` 新增遗留值数组、`removeLegacyValues()`、`isEnabledOrLegacy()`，启动时自动迁移；✅ Release/Debug 双配置 selftest/snapshot 均 exit=0 |
 | 附带发现 | 回归时发现**改名前即存在**的退出崩溃（Release `0xC0000374`、Debug `0xC0000005`）：QObject `deleteChildren` 按创建顺序销毁，CapabilityBus 先于 ExtensionManager 销毁，扩展析构中 `unregisterTaskSource` 访问悬空总线。用改名前代码（git HEAD）同配置对照实验确认为既有 bug。修复：新增 `IFeature::shutdown()` + `ExtensionManager::shutdownAll()`，由 `PetApplication::~PetApplication()` 在子对象销毁前调用；托盘图标在 `aboutToQuit` 时 `NIM_DELETE`。DELIVERY.md 已知限制 #1 关闭 |
 | 关联 | DELIVERY.md 变更记录、TESTING.md 2b 节、AI_WORK_GUIDE.md 铁律 10 |
+
+### D-08 测试全面自动化：E2E 黑盒驱动（2026-12-09 16:40，由 D-06⑤ 触发）
+
+| 项 | 内容 |
+|----|------|
+| 原始指令 | "我的目的是，开发，测试，都脱离人工，所有我需要人工测试的场景，你需要考虑如何自动化测试。最终交付是给我的，我只是负责体验，给建议，不负责给你测试" |
+| Plan | P1 把 SingleInstanceGuard 的"任何数据=激活"升级为行命令协议（超集兼容：activate/status/set-clickthrough/snapshot/quit），PetEngine 新增 statusJson()/snapshotTo()；P2 tools/e2e_test.py 纯 ctypes 黑盒驱动（SendInput 真实鼠标、EnumWindows 数菜单、tkinter 全屏窗口、GetProcessMemoryInfo 采性能、管道计时冷启动）；P3 进程内 E2E 断言 E1~E5 并入 `--selftest`；P4 DELIVERY 全部 ⚠️/⬜ 项改为自动化验证 |
+| 独立评估 | ① 沙箱可能拦截 SendInput——脚本对每条注入用例区分 PASS/FAIL/SKIP，SKIP 不算产品缺陷；② 全屏检测器 2s 轮询，用例需重试 ~6s；③ 测试顺序必须先拖动后穿透（穿透模式下鼠标事件不进窗口）；④ 管道协议必须保留 activate 行为，否则二次启动激活失效；⑤ 外部进程控制在沙箱内大概率被拦——需同时准备进程内断言路径作为替代验证 |
+| 落地 | ✅ 命令协议 + statusJson/snapshotTo 实现；✅ `--selftest` 新增 E1 置顶/E2 任务栏隐藏/E3 穿透双向/E4 statusJson 完整性/E5 管道回环，全部 PASS，Release/Debug 退出码 0；✅ `tools/e2e_test.py` 实现（B3/C1/C2/C5/G3/H1/H2/H3/C3）；⚠️ **脚本在开发沙箱内被安全策略拦截**（subprocess.Popen/Start-Process/Start-Job 均不可用，无法后台启动 GUI 进程），需用户在普通 PowerShell 执行一次 `python tools/e2e_test.py`。DELIVERY.md 中 B3/C1/C2/C5/H1~H3 标为 🤖"脚本就绪，待沙箱外执行"并写明原因（铁律 11 要求） |
+| 状态变化 | B1 置顶、B2 任务栏隐藏、C4 穿透：⚠️ 待人工 → ✅ 自动化通过；C3 退出：补 E2E 外部断言；B3/C1/C2/C5/H1~H3：⚠️/⬜ → 🤖 脚本就绪 |
+| 关联 | tools/e2e_test.py、SingleInstanceGuard.h 命令协议注释、TESTING.md 第 5 节、DELIVERY.md 二·五节 |
+
+### 待用户执行（一次性，约 30 秒）
+
+在普通 PowerShell 中：`cd F:\桌面宠物; python tools\e2e_test.py`。把生成的 `e2e-report.json` 交给任意 AI 即可将 🤖 项转为 ✅ 或定位 FAIL。
 
 ---
 

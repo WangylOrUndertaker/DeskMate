@@ -11,6 +11,9 @@
 #include "features/pet/PetModel.h"
 #include "features/pet/PetAnimationController.h"
 
+#include <QQuickWindow>
+#include <QImage>
+
 #include <windows.h>
 #include <shellapi.h>
 
@@ -260,6 +263,7 @@ void PetEngine::refreshTaskState()
 
 void PetEngine::onFullscreenChanged(bool fullscreen)
 {
+    m_lastFullscreenDetected = fullscreen;
     if (!m_window)
         return;
 
@@ -325,6 +329,80 @@ void PetEngine::releaseTrayIcon()
 PetEngine::~PetEngine()
 {
     releaseTrayIcon();
+}
+
+// ---- E2E 测试支撑 ----
+
+QJsonObject PetEngine::statusJson() const
+{
+    QJsonObject root;
+    root["app"] = QStringLiteral("SpiritPet");
+    root["version"] = QStringLiteral("0.2.0");
+
+    QJsonObject win;
+    if (m_window) {
+        const QRect g = m_window->geometry();
+        QJsonObject geo;
+        geo["x"] = g.x();
+        geo["y"] = g.y();
+        geo["width"] = g.width();
+        geo["height"] = g.height();
+        win["geometry"] = geo;
+        win["visible"] = m_window->isVisible();
+        // 原生句柄（十进制），供测试脚本用 Win32 API 断言窗口样式
+        win["hwnd"] = static_cast<qint64>(m_window->winId());
+        win["frameMargins"] = QJsonObject{
+            {"left", m_window->frameMargins().left()},
+            {"top", m_window->frameMargins().top()},
+        };
+    } else {
+        win["attached"] = false;
+    }
+    root["window"] = win;
+
+    QJsonObject st;
+    if (m_settings) {
+        st["skin"] = m_settings->skin();
+        st["petSize"] = m_settings->petSize();
+        st["autoStart"] = m_settings->autoStart();
+        st["hideOnFullscreen"] = m_settings->hideOnFullscreen();
+        st["taskNotification"] = m_settings->taskNotification();
+        st["companionBehavior"] = m_settings->companionBehavior();
+        st["onboardingDone"] = m_settings->onboardingDone();
+    }
+    if (m_model) {
+        st["modelSkin"] = m_model->skinId();
+        st["modelSize"] = m_model->sizeId();
+    }
+    root["settings"] = st;
+
+    QJsonObject state;
+    state["baseMood"] = baseMoodName();
+    state["overlayMood"] = overlayMoodName();
+    state["currentAnimation"] = currentAnimation();
+    state["overlayAnimation"] = overlayAnimation();
+    state["clickThrough"] = m_clickThrough;
+    state["hasRunningTasks"] = m_hasRunning;
+    state["hasErroredTasks"] = m_hasErrored;
+    state["runningCount"] = m_runningCount;
+    state["totalPercent"] = m_totalPercent;
+    state["topTaskName"] = m_topTaskName;
+    state["topTaskPercent"] = m_topTaskPercent;
+    root["state"] = state;
+
+    // 全屏检测器当前是否检测到前台全屏（由 FullscreenDetector 持有；引擎只记录最近一次信号值）
+    root["fullscreenDetected"] = m_lastFullscreenDetected;
+
+    return root;
+}
+
+bool PetEngine::snapshotTo(const QString &path)
+{
+    auto *quick = qobject_cast<QQuickWindow *>(m_window);
+    if (!quick || path.isEmpty())
+        return false;
+    const QImage img = quick->grabWindow();
+    return img.save(path);
 }
 
 void PetEngine::showSystemNotification(const QString &title, const QString &body)

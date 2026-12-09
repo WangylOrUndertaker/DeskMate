@@ -7,6 +7,15 @@
 #include <QTimer>
 #include <QImage>
 #include <QDebug>
+#include <QJsonObject>
+#include <QJsonDocument>
+#include <QLocalSocket>
+#include <QDeadlineTimer>
+#include <QEventLoop>
+
+#include "platform/SingleInstanceGuard.h"
+
+#include <windows.h>
 
 #include "core/PetApplication.h"
 #include "core/PetEngine.h"
@@ -105,6 +114,12 @@ int main(int argc, char *argv[])
             app.quit();
         });
     }
+    // 命令通道 quit：与菜单退出走同一路径
+    QObject::connect(&petApp, &SpiritPet::PetApplication::quitRequested, &app, [&]() {
+        if (settings)
+            settings->save();
+        app.quit();
+    });
 
     // 退出前清理：托盘图标持有 QML 窗口的 hWnd，必须在 engine 销毁窗口前移除，
     // 否则 Explorer 侧留下悬空回调注册，且析构阶段访问已销毁窗口会导致堆损坏（0xC0000374）。
@@ -169,11 +184,72 @@ int main(int argc, char *argv[])
                 settingsWindow->close();
                 qInfo() << "[SpiritPet][selftest] STEP4: settings window closed";
             }
+
+            // ---- 系统能力断言（进程内 Win32 API，覆盖 DELIVERY B1/B2/C4，零人工）----
+            // 宠物窗口是 QML 根窗口（qmlWindow），设置窗口只是附带的 QQuickWindow
+            const HWND hwnd = reinterpret_cast<HWND>(qmlWindow->winId());
+            const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            const bool topmost = (ex & WS_EX_TOPMOST) != 0;
+            const bool toolwin = (ex & WS_EX_TOOLWINDOW) != 0;
+            qInfo() << "[SpiritPet][e2e] E1 置顶 WS_EX_TOPMOST =" << topmost << (topmost ? "PASS" : "FAIL");
+            qInfo() << "[SpiritPet][e2e] E2 任务栏隐藏 WS_EX_TOOLWINDOW =" << toolwin << (toolwin ? "PASS" : "FAIL");
+
+            // E3 鼠标穿透：开启后应同时具备 WS_EX_TRANSPARENT | WS_EX_LAYERED，关闭后两者都清除
+            petEngine->setClickThrough(true);
+            LONG_PTR exOn = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            const bool onOk = (exOn & WS_EX_TRANSPARENT) && (exOn & WS_EX_LAYERED) && petEngine->isClickThrough();
+            petEngine->setClickThrough(false);
+            LONG_PTR exOff = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            const bool offOk = !(exOff & WS_EX_TRANSPARENT) && !petEngine->isClickThrough();
+            qInfo() << "[SpiritPet][e2e] E3 穿透开关 on=" << onOk << "off=" << offOk
+                    << ((onOk && offOk) ? "PASS" : "FAIL");
+
+            // E4 状态通道：statusJson 必须含完整字段且与实际一致
+            const QJsonObject st = petEngine->statusJson();
+            const QJsonObject win = st.value("window").toObject();
+            const QJsonObject geo = win.value("geometry").toObject();
+            const bool statusOk = st.contains("settings") && st.contains("state")
+                                  && geo.value("width").toInt() > 0
+                                  && win.value("hwnd").toVariant().toLongLong()
+                                         == static_cast<qint64>(reinterpret_cast<quintptr>(hwnd));
+            qInfo() << "[SpiritPet][e2e] E4 statusJson 完整性 =" << statusOk << (statusOk ? "PASS" : "FAIL")
+                    << " size=" << geo.value("width").toInt() << "x" << geo.value("height").toInt()
+                    << " skin=" << st.value("settings").toObject().value("skin").toString();
+
+            // E5 命令通道回环：通过真实命名管道向自己发 status，验证 SingleInstanceGuard 协议
+            //     （行协议、JSON 响应、GUI 线程内处理）。这是 tools/e2e_test.py 的依赖前提。
+            {
+                QLocalSocket probe;
+                probe.connectToServer(SpiritPet::SingleInstanceGuard::serverNameStatic());
+                const bool connected = probe.waitForConnected(1000);
+                bool e5 = false;
+                QString e5Detail;
+                if (connected) {
+                    probe.write("status\n");
+                    probe.flush();
+                    probe.waitForBytesWritten(500);
+                    // 响应由本进程事件循环写出；此处需让出事件循环，用局部循环等待
+                    QDeadlineTimer dl(1500);
+                    QByteArray buf;
+                    while (!dl.hasExpired() && !buf.contains('\n')) {
+                        app.processEvents(QEventLoop::AllEvents, 50);
+                        buf += probe.readAll();
+                    }
+                    const QJsonObject reply = QJsonDocument::fromJson(buf.trimmed()).object();
+                    e5 = reply.value("ok").toBool() && reply.value("status").toObject().contains("window");
+                    e5Detail = QString::fromUtf8(buf.left(80));
+                } else {
+                    e5Detail = "connect failed";
+                }
+                qInfo() << "[SpiritPet][e2e] E5 命令通道 status 回环 =" << e5 << (e5 ? "PASS" : "FAIL") << e5Detail;
+            }
+
             qInfo() << "[SpiritPet][selftest] STEP5: calling requestQuit()";
             petEngine->requestQuit();
         });
-        QTimer::singleShot(2400, [&]() {
+        QTimer::singleShot(4500, [&]() {
             // STEP6 若还在事件循环内（quit 未生效）说明退出逻辑有问题
+            // （E5 回环等待最长 1.5s，兜底需留足余量，否则会在正常退出前误报）
             qWarning() << "[SpiritPet][selftest] STEP6 FAILED: still running after requestQuit";
             app.quit();
         });

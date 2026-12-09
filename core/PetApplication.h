@@ -6,6 +6,8 @@
 
 #include "interfaces/IFeature.h"
 
+class QLocalSocket;
+
 namespace SpiritPet {
 
 class SettingsStore;
@@ -37,6 +39,15 @@ public:
     PetEngine *engine() const { return m_engine; }
     PetModel *model() const { return m_model; }
     SettingsStore *settings() const { return m_settings; }
+
+signals:
+    // 命令通道收到 quit：由 main.cpp 保存设置并结束事件循环
+    void quitRequested();
+
+public slots:
+    // 处理本地命令通道的一行命令；需要响应时向 client 写一行 JSON。
+    // 详见 SingleInstanceGuard 命令协议。
+    void handleCommand(const QString &line, QLocalSocket *client);
 
 private slots:
     void onActivationRequested();

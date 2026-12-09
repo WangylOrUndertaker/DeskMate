@@ -6,6 +6,10 @@
 #include "PetEngine.h"
 #include "platform/SingleInstanceGuard.h"
 
+#include <QLocalSocket>
+#include <QJsonDocument>
+#include <QJsonObject>
+
 #include "features/pet/PetModel.h"
 #include "features/workbuddy/WorkBuddyLinkExtension.h"
 
@@ -33,13 +37,15 @@ bool PetApplication::initialize()
     if (m_initialized)
         return true;
 
-    // 1. 单实例守护：已有实例运行时激活旧实例并退出
+    // 1. 单实例守护 + 本地命令通道：已有实例运行时激活旧实例并退出
     m_guard = new SingleInstanceGuard(this);
     if (!m_guard->tryLock()) {
         return false;
     }
     connect(m_guard, &SingleInstanceGuard::activationRequested,
             this, &PetApplication::onActivationRequested);
+    connect(m_guard, &SingleInstanceGuard::commandReceived,
+            this, &PetApplication::handleCommand);
 
     // 2. 配置存储
     m_settings = new SettingsStore(this);
@@ -84,6 +90,72 @@ void PetApplication::onActivationRequested()
 
     m_window->show();
     m_window->requestActivate();
+}
+
+// ---- 本地命令通道（E2E 测试支撑）----
+
+static void writeJsonReply(QLocalSocket *client, const QJsonObject &obj)
+{
+    if (!client)
+        return;
+    client->write(QJsonDocument(obj).toJson(QJsonDocument::Compact) + "\n");
+    client->flush();
+}
+
+void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
+{
+    const QString cmd = line.section(' ', 0, 0).trimmed().toLower();
+    const QString arg = line.section(' ', 1).trimmed();
+
+    if (cmd == QStringLiteral("status")) {
+        QJsonObject reply;
+        reply["ok"] = true;
+        reply["cmd"] = cmd;
+        if (m_engine)
+            reply["status"] = m_engine->statusJson();
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    if (cmd == QStringLiteral("set-clickthrough")) {
+        const bool on = (arg == QLatin1String("1") || arg.compare(QLatin1String("true"), Qt::CaseInsensitive) == 0);
+        if (m_engine)
+            m_engine->setClickThrough(on);
+        QJsonObject reply;
+        reply["ok"] = true;
+        reply["cmd"] = cmd;
+        reply["clickThrough"] = m_engine ? m_engine->isClickThrough() : false;
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    if (cmd == QStringLiteral("snapshot")) {
+        bool ok = false;
+        if (m_engine)
+            ok = m_engine->snapshotTo(arg);
+        QJsonObject reply;
+        reply["ok"] = ok;
+        reply["cmd"] = cmd;
+        reply["path"] = arg;
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    if (cmd == QStringLiteral("quit")) {
+        QJsonObject reply;
+        reply["ok"] = true;
+        reply["cmd"] = cmd;
+        writeJsonReply(client, reply);
+        emit quitRequested();
+        return;
+    }
+
+    // activate 及任何未知命令：保持旧行为——激活窗口
+    QJsonObject reply;
+    reply["ok"] = true;
+    reply["cmd"] = cmd.isEmpty() ? QStringLiteral("activate") : cmd;
+    writeJsonReply(client, reply);
+    onActivationRequested();
 }
 
 } // namespace SpiritPet
