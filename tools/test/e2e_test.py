@@ -20,6 +20,7 @@
     B1 置顶         B2 任务栏隐藏     B3 拖动+位置持久化   C1 点击互动
     C2 右键菜单     C4 鼠标穿透       C5 全屏自动隐藏      G3 单实例
     H1 内存         H2 CPU            H3 冷启动时间        C3 退出码
+    I4 凭据跨进程持久化（Python 写入 Credential Manager → 宠物进程读回）
 """
 import argparse
 import ctypes
@@ -33,6 +34,33 @@ import time
 from ctypes import wintypes
 
 PIPE_NAME = r"\\.\pipe\SpiritPet-pet3d"
+CRED_TYPE_GENERIC = 1
+CRED_PERSIST_LOCAL_MACHINE = 2
+
+
+class _CREDENTIALW(ctypes.Structure):
+    """wincred.h CREDENTIALW（仅填本测试用得到的字段，其余置零）"""
+    _fields_ = [
+        ("Flags", ctypes.c_ulong),
+        ("Type", ctypes.c_ulong),
+        ("TargetName", wintypes.LPWSTR),
+        ("Comment", wintypes.LPWSTR),
+        ("LastWritten", wintypes.FILETIME),
+        ("CredentialBlobSize", ctypes.c_ulong),
+        ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
+        ("Persist", ctypes.c_ulong),
+        ("AttributeCount", ctypes.c_ulong),
+        ("Attributes", ctypes.c_void_p),
+        ("TargetAlias", wintypes.LPWSTR),
+        ("UserName", wintypes.LPWSTR),
+    ]
+
+
+advapi32 = ctypes.windll.advapi32
+advapi32.CredWriteW.argtypes = [ctypes.POINTER(_CREDENTIALW), ctypes.c_ulong]
+advapi32.CredWriteW.restype = wintypes.BOOL
+advapi32.CredDeleteW.argtypes = [wintypes.LPCWSTR, ctypes.c_ulong, ctypes.c_ulong]
+advapi32.CredDeleteW.restype = wintypes.BOOL
 GWL_EXSTYLE = -20
 WS_EX_TOPMOST = 0x00000008
 WS_EX_TOOLWINDOW = 0x00000080
@@ -308,6 +336,37 @@ def main():
         proc.kill()
         return 1
     rep.add("H3", "冷启动时间", startup <= 3.0, f"{startup:.2f}s（标准 ≤3s）")
+
+    # ---- I4 凭据跨进程持久化（T-103）----
+    # 本脚本（进程 A）用 Credential Manager 写入；宠物进程（B）通过 cred-probe 读回。
+    # 证明凭据落在操作系统而非进程内存，且不以明文出现在任何文件中。
+    if want("I4"):
+        key = "e2e/cross-process"
+        secret = "e2e-token-" + str(int(time.time()))
+        target = "SpiritPet/" + key
+        blob = secret.encode("utf-8")
+        cred = _CREDENTIALW()
+        cred.Type = CRED_TYPE_GENERIC
+        cred.TargetName = target
+        cred.CredentialBlobSize = len(blob)
+        cred.CredentialBlob = ctypes.cast(ctypes.create_string_buffer(blob, len(blob)), ctypes.POINTER(ctypes.c_ubyte))
+        cred.Persist = CRED_PERSIST_LOCAL_MACHINE
+        cred.UserName = "e2e_test.py"
+        advapi32.CredDeleteW(target, CRED_TYPE_GENERIC, 0)  # 清掉上次残留
+        wrote = bool(advapi32.CredWriteW(ctypes.byref(cred), 0))
+        try:
+            r = ipc("cred-probe " + key)
+            ok = wrote and r.get("exists") is True and r.get("length") == len(secret)
+            detail = f"写入={wrote} 宠物读到存在={r.get('exists')} 长度={r.get('length')}/{len(secret)}"
+            rep.add("I4", "凭据跨进程持久化", ok, detail)
+            # 验收标准 3：凭据不出现在用户状态文件中
+            state_txt = ""
+            if os.path.exists(args.state):
+                with open(args.state, "r", encoding="utf-8", errors="ignore") as f:
+                    state_txt = f.read()
+            rep.add("I4", "凭据不落明文文件", secret not in state_txt, "state.json 不含 token 明文" if secret not in state_txt else "state.json 泄露 token")
+        finally:
+            advapi32.CredDeleteW(target, CRED_TYPE_GENERIC, 0)
 
     pid = proc.pid
     status = st["status"]

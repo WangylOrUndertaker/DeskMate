@@ -111,6 +111,7 @@
 | I3 | 示例连接器 | T-102 | MockConnector：connect → Connected，disconnect → Disconnected | `--selftest` E6：状态机往返断言 | ✅ 通过（E6） |
 | I4 | HTTP 客户端 | T-102 | HttpClient：QNetworkAccessManager 同步封装，超时返回 nullopt 并记录 lastError | 编译通过（运行时断言需本地 HTTP 服务，P1 补充） | ✅ 通过（编译 + 代码审查） |
 | I5 | 分层依赖规则 | T-004 | 六层单向依赖；内核/平台不依赖集成层与功能层 | `python tools/dev/check-deps.py` 退出码 0 | ✅ 通过 |
+| I6 | 凭据存储 | T-103 | WindowsCredentialStore：token 落操作系统凭据管理器（加密、随用户账户），不落明文文件 | `--selftest` E7：set/get/覆盖/remove 往返；E2E I4：Python 写入 → 宠物进程读回 + state.json 无 token | ✅ 通过（E7）；🤖 I4 脚本就绪 |
 
 ---
 
@@ -158,4 +159,5 @@ python tools\test\e2e_test.py --only B3,C1,C2   # 只跑输入注入类
 | 2026-12-09 | 全量改名 lingchong → SpiritPet | 命名空间、exe/目标名、applicationName、日志标签、IPC 管道名、数据库连接名、注册表值名、QML 模块名、全部文档；历史遗留注册表值自动迁移清理；`grep -ri lingchong` 代码层清零 |
 | 2026-12-09 | 修复退出崩溃（0xC0000374 / 0xC0000005） | 扩展析构访问已销毁总线；新增 `IFeature::shutdown()` 与 `ExtensionManager::shutdownAll()`，由 `PetApplication` 析构体在子对象销毁前调用；托盘图标在 `aboutToQuit` 时 `NIM_DELETE` |
 | 2026-12-09 | 测试自动化（D-08） | 本地命令通道（activate/status/set-clickthrough/snapshot/quit）；`--selftest` 新增 E1~E5 进程内断言；`tools/test/e2e_test.py` 黑盒脚本（B3/C1/C2/C5/G3/H1~H3）；B1/B2/C4 转为自动化通过 |
+| 2026-12-09 | 凭据存储（T-103） | `integration/WindowsCredentialStore`（Credential Manager，`CRED_PERSIST_LOCAL_MACHINE`）；内核经 `std::function` 注入凭据读取器（不依赖 integration/）；命令通道新增 `cred-probe`；`--selftest` E7 PASS；E2E 新增 I4 跨进程持久化用例 |
 | 2026-12-09 | 办公助手基座（D-09） | 文档体系重组（docs/dev + docs/test 二分，README 重写）；需求体系（ROADMAP/TASKS/需求池）；研发流程（WORKFLOW 七阶段 + 5 个开发脚本）；ARCHITECTURE.md 六层分层；`integration/` 集成层骨架（5 接口 + Scheduler/HttpClient/MockConnector）；`--selftest` 新增 E6 集成层断言 PASS |

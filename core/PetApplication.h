@@ -3,6 +3,8 @@
 
 #include <QObject>
 #include <QWindow>
+#include <functional>
+#include <optional>
 
 #include "interfaces/IFeature.h"
 
@@ -35,6 +37,11 @@ public:
     // QML 根窗口创建后调用：接入置顶/任务栏隐藏等系统能力
     void attachWindow(QWindow *window);
 
+    // 注入凭据读取器（组合根 main.cpp 调用）。内核只持有 std::function，
+    // 不 include integration/，遵守"内核不依赖集成层"规则（ARCHITECTURE R1）。
+    // 命令通道 `cred-probe <key>` 用它验证跨进程凭据持久化（E2E 用例 I4）。
+    void setCredentialProbe(std::function<std::optional<QString>(const QString &)> probe);
+
     QWindow *window() const { return m_window; }
     PetEngine *engine() const { return m_engine; }
     PetModel *model() const { return m_model; }
@@ -62,6 +69,7 @@ private:
     QWindow *m_window = nullptr;
     PetModel *m_model = nullptr;
     SingleInstanceGuard *m_guard = nullptr;
+    std::function<std::optional<QString>(const QString &)> m_credentialProbe;
 
     bool m_initialized = false;
 };
