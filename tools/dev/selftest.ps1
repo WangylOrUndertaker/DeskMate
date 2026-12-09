@@ -34,4 +34,10 @@ foreach ($e in 1..11) {
 if ($code -ne 0) { Write-Host "❌ 退出码非 0：$code" -ForegroundColor Red; $failed = $true }
 
 if ($failed) { throw "自测未通过" }
-Write-Host "✅ 自测通过：STEP1~5 + E1~E11 全 PASS，退出码 0" -ForegroundColor Green
+
+# 关联文档同步（铁律 17）：断言编号 / 目录树 / 文档地图链接必须一致。
+# 放在 selftest 末尾而非单独命令，确保每次自测都顺带校验，不依赖记忆。
+python (Join-Path $PSScriptRoot 'check-doc-sync.py') $root
+if ($LASTEXITCODE -ne 0) { throw "关联文档失同步，见上方 check-doc-sync 输出" }
+
+Write-Host "✅ 自测通过：STEP1~5 + E1~E11 全 PASS，退出码 0，文档同步" -ForegroundColor Green

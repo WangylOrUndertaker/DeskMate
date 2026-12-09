@@ -143,7 +143,7 @@ public:
 | 新的扩展点 | `interfaces/` 加纯虚接口 | `IPanelProvider` |
 | 新的视觉组件 | `ui/qml/` | `NotificationBubble.qml`、`ReminderBubble.qml` |
 | 需要定时能力的扩展 | 构造注入 `IScheduler*`；调度器实例由 `app/main.cpp` 创建并经 `PetApplication::setScheduler()` 注入 | `features/todo/TodoExtension` |
-| 开发脚本 | `tools/dev/` | `check-deps.py` |
+| 开发脚本 | `tools/dev/` | `check-deps.py`、`check-doc-sync.py` |
 | 测试脚本 | `tools/test/` | `e2e_test.py` |
 
 ---

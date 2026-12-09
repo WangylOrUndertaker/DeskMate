@@ -17,6 +17,7 @@
 | 5b | [PROCESS-CHECKLIST.md](PROCESS-CHECKLIST.md) | 责任矩阵与每阶段文档产出表——每阶段末对照自检 |
 | 6 | [DELIVERY.md](../test/DELIVERY.md) | 当前交付状态——哪些 ✅、哪些 🤖 待沙箱外执行 |
 | 7 | [TESTING.md](../test/TESTING.md) | 怎么验证（selftest 断言 / E2E 脚本 / 命令通道协议） |
+| 7b | [待您处理.md](../todo/待您处理.md) | 当前有哪些事必须用户出面（同步 GitHub / 沙箱外测试 / 拍板）——交付后要更新它 |
 | 8 | 本文余下部分 | 铁律、工作量标准、操作手册 |
 
 读完后应能回答：项目是什么、现在做到哪、下一步做什么、怎么验证、代码放哪一层、按什么流程交付。
@@ -41,6 +42,7 @@
 14. **流程文档自动产出，不等用户开口**。每个开发阶段必须同步产出对应文档（需求单、评审记录、架构变更、测试断言、交付条目），文档是流程的副产物而非用户的请求。用户"一般不看文档"不等于"不需要文档"——文档的受众是接手的 AI。每个阶段结束前对照 [PROCESS-CHECKLIST.md](PROCESS-CHECKLIST.md) 第三章自检，缺一不得进入下一阶段。
 15. **认领即告知，交付附验收**。AI 认领任何新任务（含缺陷）时，须先用一行告知用户：认领了哪个任务、标题、验收标准是什么——用户不应在事后才知道 AI 在做什么。交付汇报在"需求 / 交付结果 / 疑问"三段之外，**必须附"验收步骤"段**：用户按步骤操作即可亲眼确认结果（例如"拖动宠物，应紧跟鼠标"），不以自动化证据替代用户体验。
 16. **需要用户做的事，集中写在 `docs/todo/待您处理.md`**。凡是 AI 做不了、必须用户出面的事（同步 GitHub、沙箱外跑测试、提供凭证、拍板决策），一律登记到该文件，按"需要操作 / 需要拍板"分组，每项附一键可复制的命令或明确的决策问题，不写技术细节。汇报时只需告诉用户文件位置，不在对话里展开。用户处理完即删除对应条目；技术性待办仍只在 TASKS.md，不得混入该文件。
+17. **关联场景必须同步修改**。任何新增/删除/改名都不是孤立改动，必须同步所有"引用它"的地方。最小关联清单（按改动类型对照）：**新增目录** → README 目录树、本文第八章目录归属表、README 文档地图；**新增/修改 selftest 断言** → TESTING.md 断言表、WORKFLOW/PROCESS-CHECKLIST 门禁中的断言编号、README 当前状态、`selftest.ps1` 范围；**新增文档** → README 文档地图、PROCESS-CHECKLIST 第四章文档地图、本文阅读顺序（若需 AI 必读）；**新增脚本** → WORKFLOW 第四章脚本表；**新增命令通道协议** → TESTING.md 协议节、本文第 4 步自验表。提交前执行 `python tools/dev/check-doc-sync.py` 自动校验，不得以"我记得改过了"为准。
 
 ---
 
@@ -92,8 +94,8 @@ cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 | 改动类型 | 必须执行的验证 |
 |----------|----------------|
 | QML 视觉改动 | 删 qrc_qml.cpp → 构建 → `--snapshot` 截图 → 用图像工具核对 |
-| 交互/设置逻辑 | 构建 → `--selftest` → 核对 STEP1~5 日志 + **E1~E6 全 PASS + 退出码 0** |
-| 窗口样式/系统能力 | 在 `--selftest` 的 E1~E6 区新增进程内 Win32 断言（GetWindowLongPtrW 读自己的窗口样式） |
+| 交互/设置逻辑 | 构建 → `--selftest` → 核对 STEP1~5 日志 + **E1~E11 全 PASS + 退出码 0** |
+| 窗口样式/系统能力 | 在 `--selftest` 的 E 断言区新增进程内 Win32 断言（GetWindowLongPtrW 读自己的窗口样式） |
 | 任务数据链路 | `mock-progress` 写入 → `--snapshot` → 核对气泡 |
 | 开机自启/注册表 | 开启后用 PowerShell 查注册表实际值，再关闭验证删除 |
 | 输入注入/全屏/性能 | `tools/test/e2e_test.py`（需沙箱外普通 PowerShell 执行）→ 看 `e2e-report.json` |
@@ -101,9 +103,11 @@ cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 
 **自验的退出码红线**：`--selftest` 和 `--snapshot` 的进程退出码必须为 0。非 0 一律视为缺陷，用 docs/test/TESTING.md 2b 节的 cdb 方法定位后再交付。
 
-### 第 5 步：更新交付清单 + 提交
+### 第 5 步：更新交付清单 + 关联文档 + 提交
 
 - 更新 `docs/test/DELIVERY.md` 对应条目状态（✅ 通过 / 🤖 脚本就绪待沙箱外执行 / ❌ 未完成）和验证方法；更新 `TASKS.md` 任务状态为"已交付"
+- **关联文档同步**（铁律 17）：对照铁律 17 的最小关联清单逐项核对，然后执行 `python tools/dev/check-doc-sync.py` 自动校验
+- 有需要用户出面的事 → 登记到 `docs/todo/待您处理.md`（铁律 16）
 - 提交信息格式：`<类型>(T-###): <描述>`，类型用 feat/fix/docs/refactor/test/chore
 - 用 `tools/dev/github_sync.py` 同步到 GitHub（本机 git push 不可用，见"七"）
 - 推送前确认 `.gitignore` 生效（build 目录、exe、pdb 不得入库）

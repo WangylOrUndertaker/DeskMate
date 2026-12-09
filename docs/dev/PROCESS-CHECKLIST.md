@@ -13,9 +13,9 @@
 | **2 评审** | 独立评估完整性、风险、替代方案；非平凡任务写 Plan | 需求单"评审记录"节；复杂任务另出 `PLAN-D-xx.md`；DIRECTIVES.md 登记 | **拍板**（仅当有需要决策的分叉点，如定位、方案取舍） |
 | **3 分支** | 基于最新 main 创建 `feature/T-###-<slug>` | —（git 记录） | 无 |
 | **4 开发** | 编码 + 单元自测 + 同步更新相关文档 | 代码；ARCHITECTURE.md（若涉及分层变动） | 无 |
-| **5 自测** | `selftest.ps1`：构建 + `--selftest` E1~E6 + 退出码断言 | selftest 日志（证据） | 无 |
+| **5 自测** | `selftest.ps1`：构建 + `--selftest` E1~E11 + 退出码断言 | selftest 日志（证据） | 无 |
 | **6 测试** | `e2e_test.py` 黑盒测试 | `e2e-report.json` | **沙箱外执行一次**（仅当有用例被沙箱拦截，🤖 标注） |
-| **7 提交** | 合并 main；更新 DELIVERY/TASKS；GitHub 同步 | DELIVERY.md 条目；TASKS 状态→已交付 | **执行一条同步命令**（GH_TOKEN 不在 AI 环境） |
+| **7 提交** | 合并 main；更新 DELIVERY/TASKS；**关联文档同步**（`check-doc-sync.py`）；GitHub 同步 | DELIVERY.md 条目；TASKS 状态→已交付 | **执行一条同步命令**（GH_TOKEN 不在 AI 环境） |
 
 **门禁**：任一阶段不通过，回到阶段 4 修复，不得跳过。
 
@@ -41,8 +41,8 @@
 | 1 需求 | TASKS.md 有这条任务吗？需求单 8 字段齐吗？验收标准可自动化吗？ | 补齐后再进评审 |
 | 2 评审 | DIRECTIVES.md 登记了吗？复杂任务有 Plan 吗？ | 补齐后再建分支 |
 | 4 开发 | 新增的层/接口写进 ARCHITECTURE.md 了吗？新增脚本写进 WORKFLOW.md 了吗？ | 补齐后再自测 |
-| 5 自测 | selftest 日志能证明 E1~E6 全 PASS 吗？新增断言写进 TESTING.md 了吗？ | 补齐后再测试 |
-| 7 提交 | DELIVERY.md 有对应条目吗？TASKS 状态改了吗？README 当前状态更新了吗？ | 补齐后再同步 |
+| 5 自测 | selftest 日志能证明 E1~E11 全 PASS 吗？新增断言写进 TESTING.md 了吗？**门禁文档（WORKFLOW/本清单）里的断言编号同步了吗？** | 补齐后再测试 |
+| 7 提交 | DELIVERY.md 有对应条目吗？TASKS 状态改了吗？README 当前状态更新了吗？**新增目录进 README 目录树了吗？`check-doc-sync.py` 通过了吗？** | 补齐后再同步 |
 
 ---
 
@@ -60,6 +60,7 @@
 | `docs/dev/PROCESS-CHECKLIST.md` | AI（本文） | 每个阶段自检时 |
 | `docs/test/TESTING.md` | AI + 验证者 | 验证交付时 |
 | `docs/test/DELIVERY.md` | 用户 + AI | 查交付状态时 |
+| `docs/todo/待您处理.md` | **用户** | 收到交付汇报后，看有没有需要自己出面的事 |
 | `docs/DIRECTIVES.md` | AI | 理解"为什么是现在这样"时 |
 
 ---
@@ -70,4 +71,6 @@
 2. 读 TASKS.md → 找状态为"排期"的最低优先级任务
 3. 若无排期任务 → 向用户询问下一个需求（**这是唯一主动找用户的时机**）
 4. 有任务 → 按第一章矩阵逐阶段推进，每阶段末对照第三章自检
-5. 阶段 7 完成后 → 按"需求 / 交付结果 / 疑问"三段式汇报
+5. 阶段 7 完成前 → 执行 `python tools\dev\check-doc-sync.py`，确认关联文档全部同步
+6. 阶段 7 完成后 → 更新 `docs/todo/待您处理.md`（有新增用户待办则加，已解决的删）
+7. 按"需求 / 交付结果 / 疑问"三段式汇报
