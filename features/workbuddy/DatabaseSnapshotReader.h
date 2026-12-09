@@ -4,7 +4,7 @@
 #include <QObject>
 #include <QJsonArray>
 
-namespace LingChong {
+namespace SpiritPet {
 
 // 只读数据库快照读取器（测试指南“数据同步”C2；需求单 5.2 + 交接单关键经验）。
 //
@@ -42,6 +42,6 @@ private:
     QString m_dbPath;
 };
 
-} // namespace LingChong
+} // namespace SpiritPet
 
 #endif // DATABASESNAPSHOTREADER_H

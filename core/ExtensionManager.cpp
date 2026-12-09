@@ -2,13 +2,28 @@
 #include "CapabilityBus.h"
 #include "SettingsStore.h"
 
-namespace LingChong {
+namespace SpiritPet {
 
 ExtensionManager::ExtensionManager(CapabilityBus *bus, SettingsStore *settings, QObject *parent)
     : QObject(parent)
     , m_bus(bus)
     , m_settings(settings)
 {
+}
+
+ExtensionManager::~ExtensionManager()
+{
+    shutdownAll();
+}
+
+void ExtensionManager::shutdownAll()
+{
+    // 必须在 CapabilityBus 被销毁之前调用（见 PetApplication::~PetApplication）。
+    // 此处运行时 bus 与 settings 仍然有效，扩展可安全注销数据源。
+    for (auto &kv : m_extensions) {
+        if (kv.second && kv.second->feature)
+            kv.second->feature->shutdown();
+    }
 }
 
 void ExtensionManager::registerExtension(std::unique_ptr<IFeature> feature)
@@ -64,4 +79,4 @@ QList<FeatureManifest> ExtensionManager::extensions() const
     return result;
 }
 
-} // namespace LingChong
+} // namespace SpiritPet

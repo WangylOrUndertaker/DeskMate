@@ -4,7 +4,7 @@
 #include <QObject>
 #include <QTimer>
 
-namespace LingChong {
+namespace SpiritPet {
 
 // 基础层情绪（互斥，由任务/时间驱动；需求单 6.1）
 enum class BaseMood {
@@ -75,6 +75,6 @@ private:
     QTimer m_idleTimer;       // 困倦计时（30 分钟）
 };
 
-} // namespace LingChong
+} // namespace SpiritPet
 
 #endif // EMOTIONSTATEMACHINE_H

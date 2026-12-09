@@ -4,7 +4,7 @@
 #include <QObject>
 #include <QColor>
 
-namespace LingChong {
+namespace SpiritPet {
 
 // 宠物 3D 模型的 C++ 数据侧描述（features/pet 模块，需求单 4.1）。
 //
@@ -54,6 +54,6 @@ private:
     QColor m_scarfColor;
 };
 
-} // namespace LingChong
+} // namespace SpiritPet
 
 #endif // PETMODEL_H

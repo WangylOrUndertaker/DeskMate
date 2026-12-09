@@ -5,7 +5,7 @@
 #include <QJsonObject>
 #include <QPointF>
 
-namespace LingChong {
+namespace SpiritPet {
 
 // 设置存储：持久化到 ~/.workbuddy/pet3d-state.json（需求单 7.2）。
 // 持久化范围：位置、皮肤、设置项、引导完成标记、本地埋点。
@@ -80,6 +80,6 @@ private:
     bool m_loaded = false;
 };
 
-} // namespace LingChong
+} // namespace SpiritPet
 
 #endif // SETTINGSSTORE_H

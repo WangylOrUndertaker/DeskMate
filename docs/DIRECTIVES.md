@@ -48,6 +48,26 @@
 | 落地 | ✅ 需求单 → docs/REQUIREMENTS.md；✅ 目录重构为 app/core/platform/interfaces/features/ui/docs/tools 八层（删除弃用 PetWindow），回归验证通过（selftest 全过+snapshot 正常）；✅ 确立"任务完成必同步 GitHub"规则（见 AI_WORK_GUIDE.md 铁律 7）；✅ 本台账 + AI_WORK_GUIDE.md 阅读顺序章节 |
 | 关联 | AI_WORK_GUIDE.md、README.md |
 
+### D-06 工作方式升级：Plan 先行 + 改动完整性 + 测试自动化（2026-12-09 14:28）
+
+| 项 | 内容 |
+|----|------|
+| 原始指令 | ① 用户指令可能考虑不全面，执行任务时需要先做 plan，再独立评估 plan 的合理性，最后执行；② 执行的修改需要完整——例如"将 lingchong 改为仓库同名"，必须把所有涉及的地方全部修改好；③ 用户说的每句话都需要落地到文件中，形成后期指导；④ 交付前一定需要验证（此前已提过，不重复添加）；⑤ 用户目的是**开发和测试都脱离人工**——所有需要人工测试的场景都要考虑如何自动化测试。最终交付给用户体验，用户只负责体验、给建议，不负责测试 |
+| 落地 | ✅ 铁律 9/10/11 写入 AI_WORK_GUIDE.md（Plan 先行、改动完整、测试自动化；随 D-07 执行时补齐落地）；✅ 第②条触发全量改名 lingchong→Spirit-Pet（D-07 已完成）；✅ 第④条与铁律 1 重复，不新增条目，仅在此标注引用；✅ 第⑤条触发 E2E 自动化测试建设（D-08 待执行） |
+| 影响 | **"人工确认"不再是可接受的交付状态**——一切验证必须自动化；用户角色从"测试员"变为"体验官" |
+| 关联 | AI_WORK_GUIDE.md 铁律 9~11、tools/e2e_test.py |
+
+### D-07 全量改名：lingchong → Spirit-Pet（2026-12-09 15:10，由 D-06② 触发）
+
+| 项 | 内容 |
+|----|------|
+| 原始指令 | "执行的修改，需要完整，比如我现在让你将 lingchong 改为仓库同名，你需要将所有涉及的地方全部修改好" |
+| Plan | P1 盘点变体（命名空间 / exe 名 / 注册表值 / 管道名 / 日志标签 / QML 模块名）→ P2 定映射 → P3 批量替换 → P4 运行时语义点单独处理（注册表遗留值迁移）→ P5 不区分大小写 grep 清零 + 重建回归 |
+| 独立评估 | ① 完整性靠 `grep -ri` 清零验证而非肉眼；② 注册表值名变更涉及用户机器状态，需遗留值清理+迁移而非仅改名；③ 文档中"历史指令原文"不可改（本台账 D-06 引用）；④ 旧 build 目录含旧目标名产物，需整删重建；⑤ `.gitignore` 中 `qmldir` 规则误排除了源文件 `ui/qml/qmldir`，顺带修正 |
+| 落地 | ✅ 映射：`LingChong`→`SpiritPet`（命名空间）、`lingchong`→`SpiritPet`（exe/目标/应用名/日志）、`lingchong-pet3d`→`SpiritPet-pet3d`（管道）、`lingchong_snapshot`→`SpiritPet_snapshot`（数据库连接）、`LingChongSpiritPet`→`SpiritPet`（注册表）；✅ 35 个 C++ 文件 + CMakeLists + qmldir + 4 份文档，代码层残留 0；✅ `AutoStart` 新增遗留值数组、`removeLegacyValues()`、`isEnabledOrLegacy()`，启动时自动迁移；✅ Release/Debug 双配置 selftest/snapshot 均 exit=0 |
+| 附带发现 | 回归时发现**改名前即存在**的退出崩溃（Release `0xC0000374`、Debug `0xC0000005`）：QObject `deleteChildren` 按创建顺序销毁，CapabilityBus 先于 ExtensionManager 销毁，扩展析构中 `unregisterTaskSource` 访问悬空总线。用改名前代码（git HEAD）同配置对照实验确认为既有 bug。修复：新增 `IFeature::shutdown()` + `ExtensionManager::shutdownAll()`，由 `PetApplication::~PetApplication()` 在子对象销毁前调用；托盘图标在 `aboutToQuit` 时 `NIM_DELETE`。DELIVERY.md 已知限制 #1 关闭 |
+| 关联 | DELIVERY.md 变更记录、TESTING.md 2b 节、AI_WORK_GUIDE.md 铁律 10 |
+
 ---
 
 ## 指令模式总结（供 AI 理解用户偏好）
@@ -59,3 +79,6 @@
 3. **架构长期主义**：目录结构、扩展机制要为后期演化预留（D-01、D-05②）
 4. **AI 可接手**：所有决策和流程要落成文档，任何 AI 按文档即可继续（D-04⑤、D-05④）
 5. **仓库即交付**：GitHub 仓库是最终交付物，每次任务完成必须同步（D-05③）
+6. **Plan 先行**：任务先出计划、独立评估合理性、再执行；指令可能不全面，AI 要主动补全（D-06①）
+7. **改动完整**：一个改名/重构必须覆盖所有涉及面，不允许改一半（D-06②）
+8. **零人工测试**：用户只体验不给测试劳动，一切验证必须自动化（D-06⑤）

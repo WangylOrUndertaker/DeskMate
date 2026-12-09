@@ -7,7 +7,7 @@
 
 class QFileSystemWatcher;
 
-namespace LingChong {
+namespace SpiritPet {
 
 // 手动上报进度读取器（测试指南“数据同步”C1；需求单 5.1）。
 // 读取 ~/.workbuddy/desk-pet-progress.json，结构示例：
@@ -51,6 +51,6 @@ private:
     QJsonArray m_lastTasks;
 };
 
-} // namespace LingChong
+} // namespace SpiritPet
 
 #endif // PROGRESSFILEREADER_H

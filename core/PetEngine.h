@@ -6,7 +6,7 @@
 
 #include "core/EmotionStateMachine.h"
 
-namespace LingChong {
+namespace SpiritPet {
 
 class CapabilityBus;
 class ExtensionManager;
@@ -46,6 +46,7 @@ public:
                        ExtensionManager *extensions,
                        SettingsStore *settings,
                        QObject *parent = nullptr);
+    ~PetEngine() override;
 
     // 注入宠物模型（皮肤/尺寸设置的应用对象）
     void setModel(PetModel *model);
@@ -74,6 +75,10 @@ public:
     Q_INVOKABLE void setClickThrough(bool on);  // 勿扰/穿透模式
     Q_INVOKABLE void openSettings();            // 打开设置面板
     Q_INVOKABLE void requestQuit();             // 退出宠物
+
+    // 退出前清理（供 main.cpp 在 aboutToQuit 时调用）：移除托盘图标并释放资源。
+    // 必须在 QML 窗口销毁前调用，详见 main.cpp 中的析构顺序说明。
+    void releaseTrayIcon();
 
 signals:
     void moodNamesChanged();
@@ -105,6 +110,10 @@ private:
     SystemIntegrationWin *m_sys = nullptr;
     FullscreenDetector *m_fullscreen = nullptr;
 
+    // Win32 NOTIFYICONDATAW 的不透明存储（完整类型定义在 .cpp 中，避免 windows.h 污染头文件）
+    void *m_trayIconData = nullptr;
+    bool m_trayIconCreated = false;
+
     bool m_clickThrough = false;
     bool m_hasRunning = false;
     bool m_hasErrored = false;
@@ -117,11 +126,8 @@ private:
 
     // 任务完成通知：记录上一个运行中的任务名用于检测"完成"时刻
     QString m_lastRunningTaskName;
-    // Win32 NOTIFYICONDATAW 的不透明存储（完整类型定义在 .cpp 中，避免 windows.h 污染头文件）
-    void *m_trayIconData = nullptr;
-    bool m_trayIconCreated = false;
 };
 
-} // namespace LingChong
+} // namespace SpiritPet
 
 #endif // PETENGINE_H

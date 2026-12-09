@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(lingchong VERSION 0.2.0 LANGUAGES CXX)
+project(SpiritPet VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -63,18 +63,19 @@ set(PET_HEADERS
     features/workbuddy/IpcClient.h
 )
 
-add_executable(lingchong ${PET_SOURCES} ${PET_HEADERS})
+# 可执行文件名 = 仓库名 Spirit-Pet（去掉连字符，Windows exe 命名惯例）
+add_executable(SpiritPet ${PET_SOURCES} ${PET_HEADERS})
 
-target_link_libraries(lingchong PRIVATE
+target_link_libraries(SpiritPet PRIVATE
     Qt5::Core Qt5::Gui Qt5::Quick Qt5::QuickControls2 Qt5::Quick3D Qt5::Qml Qt5::Sql Qt5::Network
 )
 
 # Windows 系统库：Shell_NotifyIcon（系统通知）+ 注册表（开机自启）
 if(WIN32)
-    target_link_libraries(lingchong PRIVATE shell32 advapi32)
+    target_link_libraries(SpiritPet PRIVATE shell32 advapi32)
 endif()
 
-target_include_directories(lingchong PRIVATE
+target_include_directories(SpiritPet PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/core
     ${CMAKE_CURRENT_SOURCE_DIR}/platform
@@ -94,7 +95,7 @@ set(PET_QML
 )
 
 qt5_add_resources(PET_QRC_SOURCES "ui/qml/qml.qrc")
-target_sources(lingchong PRIVATE ${PET_QRC_SOURCES})
+target_sources(SpiritPet PRIVATE ${PET_QRC_SOURCES})
 
 # ============ 模拟进度工具 ============
 add_executable(mock-progress tools/mock-progress.cpp)
@@ -102,7 +103,7 @@ target_link_libraries(mock-progress PRIVATE Qt5::Core)
 
 # Windows 特有设置
 if(WIN32)
-    target_compile_definitions(lingchong PRIVATE
+    target_compile_definitions(SpiritPet PRIVATE
         WIN32_LEAN_AND_MEAN
         NOMINMAX
         _WIN32_WINNT=0x0A00
@@ -111,7 +112,7 @@ if(WIN32)
 endif()
 
 # 输出目录
-set_target_properties(lingchong PROPERTIES
+set_target_properties(SpiritPet PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
 set_target_properties(mock-progress PROPERTIES

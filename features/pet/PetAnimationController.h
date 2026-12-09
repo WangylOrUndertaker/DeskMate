@@ -6,7 +6,7 @@
 
 #include "core/EmotionStateMachine.h"
 
-namespace LingChong {
+namespace SpiritPet {
 
 // 动画名称（与 QML 侧动画状态一一对应；需求单 4.2 五动画）
 enum class PetAnimation {
@@ -54,6 +54,6 @@ private:
     QString m_overlayAnimation;    // 叠加层动画名（空串表示无叠加）
 };
 
-} // namespace LingChong
+} // namespace SpiritPet
 
 #endif // PETANIMATIONCONTROLLER_H

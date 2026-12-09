@@ -4,7 +4,7 @@
 #include <QObject>
 #include <QLocalServer>
 
-namespace LingChong {
+namespace SpiritPet {
 
 // 单实例守护（需求单 7.4：重复启动时激活已有实例，不产生第二个宠物）。
 // 原理：第一个实例以固定名字创建 QLocalServer；后续实例连接失败即视为已有实例。
@@ -31,6 +31,6 @@ private:
     QLocalServer m_server;
 };
 
-} // namespace LingChong
+} // namespace SpiritPet
 
 #endif // SINGLEINSTANCEGUARD_H

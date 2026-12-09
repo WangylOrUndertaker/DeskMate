@@ -18,8 +18,8 @@ int main(int argc, char *argv[])
     // 高 DPI 支持
     QGuiApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QGuiApplication app(argc, argv);
-    app.setApplicationName(QStringLiteral("lingchong"));
-    app.setOrganizationName(QStringLiteral("LingChong"));
+    app.setApplicationName(QStringLiteral("SpiritPet"));
+    app.setOrganizationName(QStringLiteral("SpiritPet"));
 
     // --snapshot <file>：自检模式，启动 1.5 秒后截图保存并退出（供开发期验证形象）
     // --selftest：交互自检模式，启动后依次自动触发"打开设置→改皮肤→改大小→关闭设置"
@@ -39,7 +39,7 @@ int main(int argc, char *argv[])
     format.setProfile(QSurfaceFormat::CoreProfile);
     QSurfaceFormat::setDefaultFormat(format);
 
-    LingChong::PetApplication petApp;
+    SpiritPet::PetApplication petApp;
     if (!petApp.initialize()) {
         return 0;    // 已有实例在运行：已通知旧实例激活，本实例静默退出
     }
@@ -48,9 +48,9 @@ int main(int argc, char *argv[])
 
     // 暴露 C++ 对象给 QML（QML 仅做视图层，业务逻辑全部在 C++）
     // PetApplication 负责所有对象的创建与连线，这里只做注入
-    LingChong::PetEngine *petEngine = petApp.engine();
-    LingChong::PetModel *petModel = petApp.model();
-    LingChong::SettingsStore *settings = petApp.settings();
+    SpiritPet::PetEngine *petEngine = petApp.engine();
+    SpiritPet::PetModel *petModel = petApp.model();
+    SpiritPet::SettingsStore *settings = petApp.settings();
     if (petEngine)
         engine.rootContext()->setContextProperty(QStringLiteral("petEngine"), petEngine);
     if (petModel)
@@ -60,7 +60,7 @@ int main(int argc, char *argv[])
 
     engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) {
-        qCritical() << "[LingChong] Main.qml load failed";
+        qCritical() << "[SpiritPet] Main.qml load failed";
         return -1;    // QML 加载失败
     }
 
@@ -76,17 +76,17 @@ int main(int argc, char *argv[])
         if (!settingsWindow) {
             QQmlComponent settingsComp(&engine, QUrl(QStringLiteral("qrc:/qml/SettingsPanel.qml")));
             if (settingsComp.isError()) {
-                qCritical() << "[LingChong] SettingsPanel load failed:" << settingsComp.errors();
+                qCritical() << "[SpiritPet] SettingsPanel load failed:" << settingsComp.errors();
                 return;
             }
             QObject *obj = settingsComp.create();
             if (!obj) {
-                qCritical() << "[LingChong] SettingsPanel create failed:" << settingsComp.errors();
+                qCritical() << "[SpiritPet] SettingsPanel create failed:" << settingsComp.errors();
                 return;
             }
             settingsWindow = qobject_cast<QQuickWindow *>(obj);
             if (!settingsWindow) {
-                qCritical() << "[LingChong] SettingsPanel root is not a window";
+                qCritical() << "[SpiritPet] SettingsPanel root is not a window";
                 delete obj;
                 return;
             }
@@ -97,14 +97,28 @@ int main(int argc, char *argv[])
         settingsWindow->requestActivate();
     };
     if (petEngine) {
-        QObject::connect(petEngine, &LingChong::PetEngine::openSettingsRequested, &app, showSettings);
+        QObject::connect(petEngine, &SpiritPet::PetEngine::openSettingsRequested, &app, showSettings);
         // 退出：保存设置后结束事件循环
-        QObject::connect(petEngine, &LingChong::PetEngine::quitRequested, &app, [&]() {
+        QObject::connect(petEngine, &SpiritPet::PetEngine::quitRequested, &app, [&]() {
             if (settings)
                 settings->save();
             app.quit();
         });
     }
+
+    // 退出前清理：托盘图标持有 QML 窗口的 hWnd，必须在 engine 销毁窗口前移除，
+    // 否则 Explorer 侧留下悬空回调注册，且析构阶段访问已销毁窗口会导致堆损坏（0xC0000374）。
+    // aboutToQuit 在事件循环结束、栈对象析构之前触发，是唯一安全的清理时机。
+    QObject::connect(&app, &QGuiApplication::aboutToQuit, &app, [petEngine, &settingsWindow]() {
+        if (petEngine)
+            petEngine->releaseTrayIcon();
+        // 设置窗口由 QQmlComponent::create() 创建（无 parent），必须在此显式销毁；
+        // 否则 engine 析构后再访问其 QML 对象树即为悬空访问。
+        if (settingsWindow) {
+            delete settingsWindow;
+            settingsWindow = nullptr;
+        }
+    });
 
     // ---- 自检模式 ----
     if (!snapshotPath.isEmpty()) {
@@ -112,12 +126,12 @@ int main(int argc, char *argv[])
             QQuickWindow *quickWindow = qobject_cast<QQuickWindow *>(qmlWindow);
             if (!quickWindow)
                 return;
-            qInfo() << "[LingChong][selftest] snapshot mode: grabbing window ->" << snapshotPath;
+            qInfo() << "[SpiritPet][selftest] snapshot mode: grabbing window ->" << snapshotPath;
             const QImage img = quickWindow->grabWindow();
             if (img.save(snapshotPath))
-                qInfo() << "[LingChong][selftest] snapshot saved";
+                qInfo() << "[SpiritPet][selftest] snapshot saved";
             else
-                qWarning() << "[LingChong][selftest] snapshot save FAILED";
+                qWarning() << "[SpiritPet][selftest] snapshot save FAILED";
             app.quit();
         });
     }
@@ -130,40 +144,46 @@ int main(int argc, char *argv[])
         //   4) 关闭设置面板
         //   5) 触发退出（验证 quitRequested -> app.quit）
         QTimer::singleShot(800, [&]() {
-            qInfo() << "[LingChong][selftest] STEP1: call petEngine->openSettings()";
+            qInfo() << "[SpiritPet][selftest] STEP1: call petEngine->openSettings()";
             petEngine->openSettings();
             if (settingsWindow) {
-                qInfo() << "[LingChong][selftest] STEP1 result: settings window created, visible =" << settingsWindow->isVisible();
+                qInfo() << "[SpiritPet][selftest] STEP1 result: settings window created, visible =" << settingsWindow->isVisible();
             } else {
-                qWarning() << "[LingChong][selftest] STEP1 FAILED: settings window NOT created";
+                qWarning() << "[SpiritPet][selftest] STEP1 FAILED: settings window NOT created";
             }
         });
         QTimer::singleShot(1200, [&]() {
-            qInfo() << "[LingChong][selftest] STEP2: setSkin(grayblue), current skin =" << settings->skin();
+            qInfo() << "[SpiritPet][selftest] STEP2: setSkin(grayblue), current skin =" << settings->skin();
             settings->setSkin(QStringLiteral("grayblue"));
-            qInfo() << "[LingChong][selftest] STEP2 result: skin =" << settings->skin()
+            qInfo() << "[SpiritPet][selftest] STEP2 result: skin =" << settings->skin()
                     << " model.skinId =" << petModel->skinId();
         });
         QTimer::singleShot(1600, [&]() {
-            qInfo() << "[LingChong][selftest] STEP3: setPetSize(large), current size =" << settings->petSize();
+            qInfo() << "[SpiritPet][selftest] STEP3: setPetSize(large), current size =" << settings->petSize();
             settings->setPetSize(QStringLiteral("large"));
-            qInfo() << "[LingChong][selftest] STEP3 result: size =" << settings->petSize()
+            qInfo() << "[SpiritPet][selftest] STEP3 result: size =" << settings->petSize()
                     << " model.sizeId =" << petModel->sizeId();
         });
         QTimer::singleShot(2000, [&]() {
             if (settingsWindow) {
                 settingsWindow->close();
-                qInfo() << "[LingChong][selftest] STEP4: settings window closed";
+                qInfo() << "[SpiritPet][selftest] STEP4: settings window closed";
             }
-            qInfo() << "[LingChong][selftest] STEP5: calling requestQuit()";
+            qInfo() << "[SpiritPet][selftest] STEP5: calling requestQuit()";
             petEngine->requestQuit();
         });
         QTimer::singleShot(2400, [&]() {
             // STEP6 若还在事件循环内（quit 未生效）说明退出逻辑有问题
-            qWarning() << "[LingChong][selftest] STEP6 FAILED: still running after requestQuit";
+            qWarning() << "[SpiritPet][selftest] STEP6 FAILED: still running after requestQuit";
             app.quit();
         });
     }
 
     return app.exec();
 }
+
+// 注：栈对象析构顺序为构造逆序——petApp 先于 engine 构造，故在 engine 之后析构。
+// 退出时 engine 先销毁 QML 窗口，petApp（及其 PetEngine）若在此后访问窗口句柄即为悬空访问。
+// 因此所有依赖窗口句柄的清理（托盘图标 NIM_DELETE）必须在 app.exec() 返回后、
+// main 返回前，由 PetEngine::releaseTrayIcon() 在 engine 仍存活时完成——
+// 该调用已通过 aboutToQuit 挂接（见上），保证 quit() 路径与自然退出路径一致。

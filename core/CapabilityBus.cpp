@@ -1,6 +1,6 @@
 #include "CapabilityBus.h"
 
-namespace LingChong {
+namespace SpiritPet {
 
 CapabilityBus::CapabilityBus(QObject *parent)
     : QObject(parent)
@@ -60,4 +60,4 @@ void CapabilityBus::emitTasksChanged()
     emit tasksChanged();
 }
 
-} // namespace LingChong
+} // namespace SpiritPet

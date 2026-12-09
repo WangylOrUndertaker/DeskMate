@@ -8,7 +8,7 @@
 #include <QSaveFile>
 #include <QDateTime>
 
-namespace LingChong {
+namespace SpiritPet {
 
 SettingsStore::SettingsStore(QObject *parent)
     : QObject(parent)
@@ -217,4 +217,4 @@ void SettingsStore::resetAll()
     touchAndSave();
 }
 
-} // namespace LingChong
+} // namespace SpiritPet

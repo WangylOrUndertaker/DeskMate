@@ -14,7 +14,7 @@
 #include <windows.h>
 #include <shellapi.h>
 
-namespace LingChong {
+namespace SpiritPet {
 
 // 大小档位循环顺序（需求单 9.2）
 static const char *kSizeCycle[] = { "small", "medium", "large" };
@@ -278,7 +278,14 @@ void PetEngine::applyAutoStart()
 {
     if (!m_settings)
         return;
+    // 过渡期迁移：历史版本（SpiritPetSpiritPet）注册过自启但设置文件里没有记录时，
+    // 视为用户已开启自启，同步到设置文件，避免改名后“开机自启莫名失效”
+    if (!m_settings->autoStart() && AutoStart::isEnabledOrLegacy()) {
+        m_settings->setAutoStart(true);
+        return;   // setAutoStart 会触发 settingsChanged -> 再次进入本函数写入新值名
+    }
     // 设置面板的开机自启开关 -> 注册表 HKCU\...\Run（无需管理员权限）
+    // setEnabled 内部会顺带删除历史遗留值名（幂等）
     AutoStart::setEnabled(m_settings->autoStart());
 }
 
@@ -301,6 +308,25 @@ void PetEngine::ensureTrayIcon()
     m_trayIconCreated = true;
 }
 
+void PetEngine::releaseTrayIcon()
+{
+    if (!m_trayIconCreated)
+        return;
+    // 必须在窗口销毁前移除托盘图标：Explorer 持有 hWnd 回调，窗口先销毁会留下悬空注册
+    auto *icon = static_cast<NOTIFYICONDATAW *>(m_trayIconData);
+    if (icon) {
+        Shell_NotifyIconW(NIM_DELETE, icon);
+        delete icon;
+        m_trayIconData = nullptr;
+    }
+    m_trayIconCreated = false;
+}
+
+PetEngine::~PetEngine()
+{
+    releaseTrayIcon();
+}
+
 void PetEngine::showSystemNotification(const QString &title, const QString &body)
 {
     ensureTrayIcon();
@@ -318,4 +344,4 @@ void PetEngine::showSystemNotification(const QString &title, const QString &body
     Shell_NotifyIconW(NIM_MODIFY, &notify);
 }
 
-} // namespace LingChong
+} // namespace SpiritPet

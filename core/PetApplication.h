@@ -6,7 +6,7 @@
 
 #include "interfaces/IFeature.h"
 
-namespace LingChong {
+namespace SpiritPet {
 
 class SettingsStore;
 class CapabilityBus;
@@ -55,6 +55,6 @@ private:
     bool m_initialized = false;
 };
 
-} // namespace LingChong
+} // namespace SpiritPet
 
 #endif // PETAPPLICATION_H

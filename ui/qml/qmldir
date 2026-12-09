@@ -1,0 +1,8 @@
+module SpiritPet
+Main 1.0 Main.qml
+PetView 1.0 PetView.qml
+ProgressBubble 1.0 ProgressBubble.qml
+PetMenu 1.0 PetMenu.qml
+SettingsPanel 1.0 SettingsPanel.qml
+OnboardingBubble 1.0 OnboardingBubble.qml
+ThemeTokens 1.0 ThemeTokens.qml

@@ -8,7 +8,7 @@
 #include <QDir>
 #include <QJsonObject>
 
-namespace LingChong {
+namespace SpiritPet {
 
 // 进度文件与数据库快照的标准路径（与 WorkBuddy 主程序约定的固定位置）
 static QString progressFilePath()
@@ -52,7 +52,16 @@ WorkBuddyLinkExtension::WorkBuddyLinkExtension(CapabilityBus *bus, QObject *pare
 
 WorkBuddyLinkExtension::~WorkBuddyLinkExtension()
 {
+    // shutdown() 已由 ExtensionManager 在 bus 销毁前调用；此处 m_bus 已为空，
+    // setEnabled(false) 仅做本地状态收尾，不会触碰任何内核对象。
     setEnabled(false);
+}
+
+void WorkBuddyLinkExtension::shutdown()
+{
+    setEnabled(false);
+    // 解除对内核对象的引用：此后本对象不再持有任何悬空指针
+    m_bus = nullptr;
 }
 
 FeatureManifest WorkBuddyLinkExtension::manifest() const
@@ -150,4 +159,4 @@ void WorkBuddyLinkExtension::publish()
         m_bus->emitTasksChanged();
 }
 
-} // namespace LingChong
+} // namespace SpiritPet

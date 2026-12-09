@@ -7,7 +7,7 @@
 #include "interfaces/IFeature.h"
 #include "interfaces/ITaskSource.h"
 
-namespace LingChong {
+namespace SpiritPet {
 
 class CapabilityBus;
 class ProgressFileReader;
@@ -34,6 +34,7 @@ public:
     void initialize() override;
     void setEnabled(bool enabled) override;
     bool isEnabled() const override { return m_enabled; }
+    void shutdown() override;
 
     // ---- ITaskSource ----
     QString sourceName() const override { return QStringLiteral("workbuddy"); }
@@ -58,6 +59,6 @@ private:
     bool m_initialized = false;
 };
 
-} // namespace LingChong
+} // namespace SpiritPet
 
 #endif // WORKBUDDYLINKEXTENSION_H

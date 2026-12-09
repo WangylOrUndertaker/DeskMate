@@ -12,39 +12,53 @@
 ```powershell
 # 前置：Qt 5.15.2 msvc2019_64、VS2019、Windows SDK 10.0.22621.0
 # 在 PowerShell 中设置 MSVC 环境（详见 README"构建"章节）
-cmake --build build-ninja --target lingchong
+cmake --build build-ninja --target SpiritPet
 ```
 
-**通过标准**：exit=0，生成 `build-ninja/bin/lingchong.exe`。
+**通过标准**：exit=0，生成 `build-ninja/bin/SpiritPet.exe`。
 
 ### 2. 交互自检（核心功能链路）
 
 ```powershell
 cd build-ninja\bin
 $env:QT_FORCE_STDERR_LOGGING = "1"
-.\lingchong.exe --selftest 2>&1 | Select-String "selftest"
+.\SpiritPet.exe --selftest 2>&1 | Select-String "selftest"
 ```
 
-**通过标准**：依次输出 STEP1~STEP5 且无 FAILED：
+**通过标准**：依次输出 STEP1~STEP5 且无 FAILED，**且进程退出码为 0**（`$LASTEXITCODE`）：
 - STEP1 result: settings window created, visible = true
 - STEP2 result: skin = "grayblue"  model.skinId = "grayblue"
 - STEP3 result: size = "large"  model.sizeId = "large"
 - STEP4: settings window closed
-- STEP5: calling requestQuit()（之后进程退出，exit=0）
+- STEP5: calling requestQuit()
+
+> 退出码非 0（如 `0xC0000374` 堆损坏 / `0xC0000005` 访问冲突）说明析构顺序有问题，**不得视为通过**。
+> 2026-12-09 曾因扩展析构访问已销毁总线导致该问题，已修复（见 DELIVERY.md 变更记录）。
+
+### 2b. 退出崩溃定位方法（仅在自检退出码非 0 时使用）
+
+```powershell
+# 用 Debug 构建复现（Debug CRT 会把堆损坏提前暴露为访问冲突，栈更接近根因）
+cmake -S . -B build-debug -G Ninja -DCMAKE_MAKE_PROGRAM="F:\Qt\Tools\Ninja\ninja.exe" -DCMAKE_PREFIX_PATH="F:\Qt\5.15.2\msvc2019_64" -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-debug
+& "D:\Windows Kits\10\Debuggers\x64\cdb.exe" -o -G -g -c "sxe av; g; .echo ===CRASH===; .ecxr; k 30; q" build-debug\bin\SpiritPet.exe --selftest
+```
+
+读取 `===CRASH===` 之后的调用栈：崩溃帧落在哪个类的析构函数中，即说明该对象在析构时访问了已销毁的依赖。
 
 ### 3. 形象快照
 
 ```powershell
-.\lingchong.exe --snapshot out.png
+.\SpiritPet.exe --snapshot out.png
 ```
 
-**通过标准**：生成 160×160 PNG，橘猫完整（耳/眼/鼻/胡须/围巾/尾巴），背景透明。
+**通过标准**：生成 160×160 PNG，橘猫完整（耳/眼/鼻/胡须/围巾/尾巴），背景透明，**退出码 0**。
 
 ### 4. 任务数据链路
 
 ```powershell
 .\tools\mock-progress.exe "验证任务" 60 running
-.\lingchong.exe --snapshot bubble.png
+.\SpiritPet.exe --snapshot bubble.png
 .\tools\mock-progress.exe --clear
 ```
 
@@ -70,7 +84,7 @@ $env:QT_FORCE_STDERR_LOGGING = "1"
 | 2 | 点击"切换大小" | 宠物在小/中/大间循环变化 |
 | 3 | 点击"勿扰模式" | 菜单项显示勾选；鼠标可穿过宠物点到桌面图标 |
 | 4 | 再次点击"勿扰模式" | 恢复正常，可再次拖动 |
-| 5 | 点击"退出灵宠" | 程序完全退出，任务管理器无 lingchong.exe |
+| 5 | 点击"退出灵宠" | 程序完全退出，任务管理器无 SpiritPet.exe |
 
 ### T3 点击互动（对应 C1）
 
@@ -89,7 +103,7 @@ $env:QT_FORCE_STDERR_LOGGING = "1"
 
 | 步骤 | 操作 | 预期 |
 |------|------|------|
-| 1 | 打开设置，勾选"开机自启" | 注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 出现 `LingChongSpiritPet` 值 |
+| 1 | 打开设置，勾选"开机自启" | 注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 出现 `SpiritPet` 值 |
 | 2 | 取消勾选 | 该注册表值被删除 |
 
 ### T6 任务完成通知（对应 F3/F4）

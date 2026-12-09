@@ -1,6 +1,7 @@
 # 构建目录
 build-ninja/
 build-vs/
+build-debug/
 build/
 *.build/
 
@@ -14,12 +15,12 @@ build/
 *.exp
 *.qrc.depends
 
-# Qt 生成文件
-qrc_*.cpp
-moc_*.cpp
-moc_*.h
-ui_*.h
-qmldir
+# Qt 生成文件（仅排除构建目录内的生成物；ui/qml/qmldir 是手工维护的源文件，必须入库）
+build*/**/qrc_*.cpp
+build*/**/moc_*.cpp
+build*/**/moc_*.h
+build*/**/ui_*.h
+build*/**/qmldir
 *.qm
 
 # IDE

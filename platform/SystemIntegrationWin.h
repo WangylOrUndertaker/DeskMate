@@ -5,7 +5,7 @@
 
 class QWindow;
 
-namespace LingChong {
+namespace SpiritPet {
 
 // Windows 平台集成（需求单 7.1/7.2/7.4：窗口置顶、点击穿透、任务栏隐藏）。
 // 平台相关代码集中在此文件，便于后续移植到其他平台时替换实现。
@@ -38,6 +38,6 @@ private:
     bool m_clickThrough = false;
 };
 
-} // namespace LingChong
+} // namespace SpiritPet
 
 #endif // SYSTEMINTEGRATIONWIN_H

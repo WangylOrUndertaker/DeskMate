@@ -5,12 +5,25 @@
 
 #include <windows.h>
 
-namespace LingChong {
+namespace SpiritPet {
 namespace AutoStart {
 
 static const wchar_t *kRunKeyPath =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-static const wchar_t *kValueName = L"LingChongSpiritPet";
+// 自启值名 = 仓库名（v0.2 起由 SpiritPetSpiritPet 改名为 SpiritPet）
+static const wchar_t *kValueName = L"SpiritPet";
+// 历史版本遗留值名：启动时主动清理，避免改名后旧值残留导致开机启动旧 exe
+static const wchar_t *kLegacyValueNames[] = {
+    L"SpiritPetSpiritPet",
+};
+
+static void removeLegacyValues(HKEY key)
+{
+    for (const wchar_t *legacy : kLegacyValueNames) {
+        // 值本就不存在时返回 ERROR_FILE_NOT_FOUND，属正常情况，忽略
+        RegDeleteValueW(key, legacy);
+    }
+}
 
 static QString currentExePath()
 {
@@ -38,6 +51,30 @@ bool isEnabled()
     return buffer[0] != L'\0';
 }
 
+bool isEnabledOrLegacy()
+{
+    // 过渡期兼容：若新值不存在而旧值存在，视为已启用（随后由 setEnabled 迁移到新值）
+    if (isEnabled())
+        return true;
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKeyPath, 0, KEY_READ, &key) != ERROR_SUCCESS)
+        return false;
+    bool found = false;
+    for (const wchar_t *legacy : kLegacyValueNames) {
+        wchar_t buffer[MAX_PATH] = {0};
+        DWORD size = sizeof(buffer);
+        DWORD type = 0;
+        if (RegQueryValueExW(key, legacy, nullptr, &type,
+                             reinterpret_cast<LPBYTE>(buffer), &size) == ERROR_SUCCESS
+            && type == REG_SZ && buffer[0] != L'\0') {
+            found = true;
+            break;
+        }
+    }
+    RegCloseKey(key);
+    return found;
+}
+
 bool setEnabled(bool enabled, const QString &exePath)
 {
     HKEY key = nullptr;
@@ -50,6 +87,9 @@ bool setEnabled(bool enabled, const QString &exePath)
         if (err != ERROR_SUCCESS)
             return false;
     }
+
+    // 无论开/关，先清理历史遗留值名（幂等，保证改名后不会残留双份自启项）
+    removeLegacyValues(key);
 
     bool success = false;
     if (enabled) {
@@ -72,4 +112,4 @@ bool setEnabled(bool enabled, const QString &exePath)
 }
 
 } // namespace AutoStart
-} // namespace LingChong
+} // namespace SpiritPet

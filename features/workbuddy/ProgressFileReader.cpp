@@ -7,7 +7,7 @@
 #include <QJsonObject>
 #include <QDebug>
 
-namespace LingChong {
+namespace SpiritPet {
 
 // 文件不存在时的轮询间隔（等待 WorkBuddy 主程序写入第一份数据）
 static constexpr int kPollIntervalMs = 2000;
@@ -92,4 +92,4 @@ bool ProgressFileReader::load()
     return true;
 }
 
-} // namespace LingChong
+} // namespace SpiritPet

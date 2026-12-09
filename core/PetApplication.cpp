@@ -9,7 +9,7 @@
 #include "features/pet/PetModel.h"
 #include "features/workbuddy/WorkBuddyLinkExtension.h"
 
-namespace LingChong {
+namespace SpiritPet {
 
 PetApplication::PetApplication(QObject *parent)
     : QObject(parent)
@@ -20,6 +20,12 @@ PetApplication::~PetApplication()
 {
     if (m_settings)
         m_settings->save();
+    // 关键顺序：QObject 子对象按创建顺序销毁（Qt deleteChildren 正序遍历），
+    // CapabilityBus 创建早于 ExtensionManager，因此会先被销毁；
+    // 而扩展析构时会向 bus 注销数据源——必须在 bus 仍存活时先行关闭扩展。
+    // 派生类析构体运行时所有子对象尚未销毁，是唯一安全的关闭时机。
+    if (m_extensions)
+        m_extensions->shutdownAll();
 }
 
 bool PetApplication::initialize()
@@ -80,4 +86,4 @@ void PetApplication::onActivationRequested()
     m_window->requestActivate();
 }
 
-} // namespace LingChong
+} // namespace SpiritPet

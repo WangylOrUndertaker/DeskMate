@@ -2,9 +2,10 @@
 
 #include <QLocalSocket>
 
-namespace LingChong {
+namespace SpiritPet {
 
-static constexpr const char *kServerName = "lingchong-pet3d";
+// 单实例管道名（与仓库名一致；改名后旧实例若仍在运行会使用旧管道名，视为不同实例）
+static constexpr const char *kServerName = "SpiritPet-pet3d";
 
 SingleInstanceGuard::SingleInstanceGuard(QObject *parent)
     : QObject(parent)
@@ -54,4 +55,4 @@ void SingleInstanceGuard::onNewConnection()
     });
 }
 
-} // namespace LingChong
+} // namespace SpiritPet

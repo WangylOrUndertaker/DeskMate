@@ -41,11 +41,11 @@ cmake -S . -B build-ninja -G Ninja `
 cmake --build build-ninja
 
 # 3. 部署 Qt 运行时
-F:\Qt\5.15.2\msvc2019_64\bin\windeployqt.exe build-ninja\bin\lingchong.exe `
+F:\Qt\5.15.2\msvc2019_64\bin\windeployqt.exe build-ninja\bin\SpiritPet.exe `
   --qmldir qml --no-translations
 
 # 4. 运行
-build-ninja\bin\lingchong.exe
+build-ninja\bin\SpiritPet.exe
 ```
 
 ### 构建（Visual Studio 2019）
@@ -57,7 +57,7 @@ cmake -S . -B build-vs -G "Visual Studio 16 2019" -A x64 `
   -DCMAKE_PREFIX_PATH="F:\Qt\5.15.2\msvc2019_64"
 ```
 
-打开 `build-vs\lingchong.sln`，F5 即可断点调试（业务逻辑全在 C++，可直接断点）。
+打开 `build-vs\SpiritPet.sln`，F5 即可断点调试（业务逻辑全在 C++，可直接断点）。
 
 ### 运行时依赖
 
@@ -69,10 +69,10 @@ cmake -S . -B build-vs -G "Visual Studio 16 2019" -A x64 `
 
 ```powershell
 # 交互自检：自动执行"打开设置→换肤→改大小→关闭设置→退出"并输出日志
-.\lingchong.exe --selftest
+.\SpiritPet.exe --selftest
 
 # 形象快照：启动 1.5 秒后截图保存并退出
-.\lingchong.exe --snapshot out.png
+.\SpiritPet.exe --snapshot out.png
 
 # 模拟 WorkBuddy 任务进度（供气泡联调）
 .\bin\tools\mock-progress.exe "任务名" 45 running   # 写入 45% 进行中任务
@@ -160,7 +160,7 @@ cmake -S . -B build-vs -G "Visual Studio 16 2019" -A x64 `
 | `%USERPROFILE%\.workbuddy\pet3d-state.json` | 设置持久化（皮肤/尺寸/位置/开关/引导标记） |
 | `%USERPROFILE%\.workbuddy\desk-pet-progress.json` | WorkBuddy 任务进度（由主程序或 mock 工具写入） |
 | `%USERPROFILE%\.workbuddy\pet-task-snapshot.db` | 任务数据库快照（兜底数据源，只读打开） |
-| `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\LingChongSpiritPet` | 开机自启注册表项 |
+| `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\SpiritPet` | 开机自启注册表项 |
 
 ## 已知限制
 

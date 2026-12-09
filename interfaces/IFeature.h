@@ -4,7 +4,7 @@
 #include <QString>
 #include <QObject>
 
-namespace LingChong {
+namespace SpiritPet {
 
 // 扩展清单：描述一个扩展的元信息（对应需求单 11.4 manifest）
 struct FeatureManifest {
@@ -31,8 +31,14 @@ public:
     // 扩展启用/禁用（禁用后应停止一切活动并释放资源）
     virtual void setEnabled(bool enabled) = 0;
     virtual bool isEnabled() const = 0;
+
+    // 扩展关闭：在内核对象（CapabilityBus 等）销毁之前调用，
+    // 扩展必须在此解除对内核对象的全部引用（置空指针、停止定时器、注销数据源）。
+    // 调用后扩展不得再访问任何内核对象——析构函数中也一样。
+    // 默认空实现：不依赖内核对象的扩展无需重写。
+    virtual void shutdown() {}
 };
 
-} // namespace LingChong
+} // namespace SpiritPet
 
 #endif // IFEATURE_H

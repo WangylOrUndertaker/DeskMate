@@ -5,7 +5,7 @@
 #include <windows.h>
 #include <windowsx.h>
 
-namespace LingChong {
+namespace SpiritPet {
 
 SystemIntegrationWin::SystemIntegrationWin(QObject *parent)
     : QObject(parent)
@@ -88,4 +88,4 @@ void SystemIntegrationWin::applyFlags()
     SetWindowLongPtr(hwnd, GWL_EXSTYLE, exStyle);
 }
 
-} // namespace LingChong
+} // namespace SpiritPet

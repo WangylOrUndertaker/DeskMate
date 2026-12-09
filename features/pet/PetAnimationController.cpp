@@ -1,6 +1,6 @@
 #include "PetAnimationController.h"
 
-namespace LingChong {
+namespace SpiritPet {
 
 PetAnimationController::PetAnimationController(EmotionStateMachine *machine, QObject *parent)
     : QObject(parent)
@@ -69,4 +69,4 @@ void PetAnimationController::applyOverlay(OverlayMood overlay)
     emit overlayAnimationChanged();
 }
 
-} // namespace LingChong
+} // namespace SpiritPet

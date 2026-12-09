@@ -30,6 +30,10 @@
 6. **保护用户数据**。数据库只读打开（URI 模式）；设置写入用 QSaveFile 原子写；注册表只写 HKCU。
 7. **任务完成必同步 GitHub**。每次任务收尾（含文档改动）必须推送到 `WangylOrUndertaker/Spirit-Pet`。本机 git 协议被网络策略阻断，使用 `tools/github_sync.py`（GitHub Git Data API）同步，见"七、GitHub 同步"。
 8. **指令必须登记**。用户每下达新指令，执行前先登记到 `docs/DIRECTIVES.md`，执行后更新落地状态。禁止口头接受指令不留痕。
+9. **Plan 先行，独立评估，再执行**。用户指令可能考虑不全面。任何非平凡任务（新功能/重构/改名/架构调整）必须：① 先写 Plan（步骤、影响面、验证方式）；② 以独立视角评估 Plan 的合理性（完整性、遗漏风险、副作用），把评估结论写进 DIRECTIVES.md 对应条目；③ 再执行。禁止拿到指令直接动手。
+10. **改动必须完整**。一个改名/重构必须覆盖所有涉及面：代码标识、配置、文档、用户机器上的持久化状态（注册表/配置文件）、历史遗留值。以"不区分大小写 grep 清零"作为完整性证据，不以肉眼检查为准。
+11. **测试自动化，零人工测试**。用户只负责体验和提建议，不承担测试劳动。所有验证场景必须想方设法自动化（自检模式、快照、E2E 脚本、Win32 API 断言）。"人工确认"不是可接受的交付状态——确实无法自动化的项必须在 DELIVERY.md 中明确标注原因与替代验证手段。
+12. **析构顺序即正确性**。QObject 子对象按**创建顺序**销毁（`deleteChildren` 正序遍历），不是逆序。任何持有其他子对象裸指针的对象，都必须在 `PetApplication::~PetApplication()`（派生类析构体，子对象尚未销毁时）显式解除引用。扩展必须实现 `IFeature::shutdown()`。验证标准：`--selftest` / `--snapshot` 退出码必须为 0，非 0 即为缺陷。
 
 ---
 
@@ -50,8 +54,8 @@
 $msvc = "D:\product\VC\Tools\MSVC\14.29.30133"; $sdk = "D:\Windows Kits\10"; $sdkVer = "10.0.22621.0"
 $env:INCLUDE = "$msvc\include;$sdk\Include\$sdkVer\ucrt;$sdk\Include\$sdkVer\um;$sdk\Include\$sdkVer\shared;$sdk\Include\$sdkVer\winrt"
 $env:LIB = "$msvc\lib\x64;$sdk\Lib\$sdkVer\ucrt\x64;$sdk\Lib\$sdkVer\um\x64"
-$env:Path = "$msvc\bin\Hostx64\x64;$env:Path"
-cmake --build "F:\桌面宠物\build-ninja" --target lingchong
+$env:Path = "$msvc\bin\Hostx64\x64;$sdk\bin\$sdkVer\x64;$env:Path"   # 必须含 rc.exe 目录，否则 CMake 配置阶段链接 manifest 失败
+cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 ```
 
 已知坑：
@@ -136,11 +140,12 @@ cmake --build "F:\桌面宠物\build-ninja" --target lingchong
 
 ### 接入新的任务数据源（新扩展）
 
-1. `features/<新模块名>/` 下新建，实现 `interfaces/IFeature.h`（manifest/initialize/setEnabled）
+1. `features/<新模块名>/` 下新建，实现 `interfaces/IFeature.h`（manifest/initialize/setEnabled/shutdown）
 2. 在 `setEnabled(true)` 时向 `CapabilityBus::registerTaskSource()` 注册 provider
-3. `core/PetApplication.cpp` 的 `setupExtensions()` 注册一行
-4. 内核和 QML 零改动——任务自动流经总线到气泡
-5. 自验：造该数据源的一条数据 → 确认气泡显示
+3. **必须实现 `shutdown()`**：在其中调用 `setEnabled(false)` 并把 `m_bus` 等内核指针置空。原因：CapabilityBus 比 ExtensionManager 先创建即先销毁，若不在 bus 销毁前解除引用，扩展析构时会访问悬空总线导致退出崩溃（铁律 12）
+4. `core/PetApplication.cpp` 的 `setupExtensions()` 注册一行
+5. 内核和 QML 零改动——任务自动流经总线到气泡
+6. 自验：造该数据源的一条数据 → 确认气泡显示；`--selftest` 退出码为 0
 
 ### 改形象/配色
 
@@ -148,6 +153,16 @@ cmake --build "F:\桌面宠物\build-ninja" --target lingchong
 2. 几何形状在 `ui/qml/PetView.qml`（注意：贴面部件 z 坐标要凸出主体球面，否则会被埋没）
 3. 光照在 `ui/qml/Main.qml` 的 `DirectionalLight`——**brightness 保持 0.9 单灯**，调高会过爆（橘变黄、灰变白）
 4. 自验：`--snapshot` 截图核对色值（主色误差 ±2 内）
+
+### 全量改名（标识符 / 产品名 / 可执行文件名）
+
+1. **先盘点变体**：`grep -ri -n <旧名> --include="*.h" --include="*.cpp" --include="*.qml" --include="*.txt" --include="*.md"`，按大小写/上下文分组（命名空间、exe、注册表值、管道名、日志标签、QML 模块名）
+2. **区分运行时语义点**（不能只做文本替换）：注册表值名→需遗留值迁移；IPC 管道名→改名期间新旧实例互不可见；配置文件路径→需迁移或保留
+3. **批量替换**代码与配置（`sed`），文档单独处理：**当前事实必改，历史指令原文不改**（`docs/DIRECTIVES.md` 中的引用是台账记录）
+4. **整删 build 目录重建**（目标名变了，旧产物会干扰）
+5. **清零验证**：不区分大小写 grep 代码层必须为 0；文档层只允许历史引用
+6. **回归**：Release + Debug 双配置 `--selftest` / `--snapshot`，退出码必须均为 0
+7. 更新 DELIVERY.md 变更记录 + DIRECTIVES.md 登记
 
 ---
 

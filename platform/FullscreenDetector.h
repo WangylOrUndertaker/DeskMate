@@ -4,7 +4,7 @@
 #include <QObject>
 #include <QTimer>
 
-namespace LingChong {
+namespace SpiritPet {
 
 // 全屏应用检测（需求单 7.2：检测到全屏应用时自动隐藏宠物，退出全屏后恢复）。
 // 通过轮询前台窗口尺寸是否覆盖整个屏幕来判断，不依赖任何外部库。
@@ -34,6 +34,6 @@ private:
     bool m_lastFullscreen = false;
 };
 
-} // namespace LingChong
+} // namespace SpiritPet
 
 #endif // FULLSCREENDETECTOR_H

@@ -3,7 +3,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
-namespace LingChong {
+namespace SpiritPet {
 
 // 重连间隔：主程序未启动时避免频繁尝试连接
 static constexpr int kReconnectMs = 3000;
@@ -75,4 +75,4 @@ void IpcClient::onReadyRead()
     emit tasksReceived(tasks);
 }
 
-} // namespace LingChong
+} // namespace SpiritPet

@@ -5,7 +5,7 @@
 
 #include <windows.h>
 
-namespace LingChong {
+namespace SpiritPet {
 
 FullscreenDetector::FullscreenDetector(QObject *parent)
     : QObject(parent)
@@ -82,4 +82,4 @@ bool FullscreenDetector::isForegroundFullscreen() const
     return coversScreen;
 }
 
-} // namespace LingChong
+} // namespace SpiritPet
