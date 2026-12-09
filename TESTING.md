@@ -121,8 +121,8 @@ $env:QT_FORCE_STDERR_LOGGING = "1"
 
 以下改动后必须重跑自动化测试 1~4：
 
-- 修改 `qml/` 下任何文件（注意：需先删除 `build-ninja/qrc_qml.cpp` 再构建）
-- 修改 `core/PetEngine.*`、`core/SettingsStore.*`、`main.cpp`
+- 修改 `ui/qml/` 下任何文件（注意：需先删除 `build-ninja/qrc_qml.cpp` 再构建）
+- 修改 `core/PetEngine.*`、`core/SettingsStore.*`、`app/main.cpp`
 - 修改 `features/workbuddy/` 下数据读取逻辑
 
 ---

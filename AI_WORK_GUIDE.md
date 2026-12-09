@@ -1,7 +1,22 @@
 # AI 协作工作指南（AI Work Guide）
 
 > 本文档供任何 AI 助手接手本项目时阅读。目标：**无需用户逐步指挥，AI 可按本标准独立执行开发任务**。
-> 配合 [DELIVERY.md](DELIVERY.md)（交付标准）与 [TESTING.md](TESTING.md)（测试方法）使用。
+> 配合 [DELIVERY.md](DELIVERY.md)（交付标准）、[TESTING.md](TESTING.md)（测试方法）、[docs/DIRECTIVES.md](docs/DIRECTIVES.md)（用户指令台账）使用。
+
+---
+
+## 〇、接手阅读顺序（必读，按此顺序）
+
+| 顺序 | 文件 | 读什么 |
+|------|------|--------|
+| 1 | [docs/DIRECTIVES.md](docs/DIRECTIVES.md) | 用户下过的全部指令和偏好——理解"为什么是现在这个样子" |
+| 2 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | 产品需求单（P0/P1/P2 范围、验收标准、性能红线） |
+| 3 | [DELIVERY.md](DELIVERY.md) | 当前交付状态——哪些 ✅、哪些 ⚠️ 待人工确认、哪些 ⬜ 未做 |
+| 4 | [TESTING.md](TESTING.md) | 怎么验证（自动化 4 项 + 人工 T1~T8） |
+| 5 | [README.md](README.md) | 架构与构建（目录分层、依赖关系、编译步骤） |
+| 6 | 本文余下部分 | 开发流程、工作量标准、操作手册 |
+
+读完后应能回答：项目是什么、现在做到哪、下一步做什么、怎么验证、代码放哪一层。
 
 ---
 
@@ -13,6 +28,8 @@
 4. **QML 零业务逻辑**。QML 只做布局和属性绑定；状态判断、数据转换、持久化全部在 C++。
 5. **不吞错误**。文件读写失败、解析失败要有日志或降级处理，不得静默失败。
 6. **保护用户数据**。数据库只读打开（URI 模式）；设置写入用 QSaveFile 原子写；注册表只写 HKCU。
+7. **任务完成必同步 GitHub**。每次任务收尾（含文档改动）必须推送到 `WangylOrUndertaker/Spirit-Pet`。本机 git 协议被网络策略阻断，使用 `tools/github_sync.py`（GitHub Git Data API）同步，见"七、GitHub 同步"。
+8. **指令必须登记**。用户每下达新指令，执行前先登记到 `docs/DIRECTIVES.md`，执行后更新落地状态。禁止口头接受指令不留痕。
 
 ---
 
@@ -106,7 +123,7 @@ cmake --build "F:\桌面宠物\build-ninja" --target lingchong
 
 ### 加一个新的右键菜单项
 
-1. `qml/PetMenu.qml` 加 `MenuItem`，`onTriggered` 调 `petEngine` 的方法
+1. `ui/qml/PetMenu.qml` 加 `MenuItem`，`onTriggered` 调 `petEngine` 的方法
 2. `core/PetEngine.h` 声明 `Q_INVOKABLE void xxx();`，`.cpp` 实现
 3. 涉及持久化的状态走 `SettingsStore`（加 Q_PROPERTY + Q_INVOKABLE setter）
 4. 自验：`--selftest` 加一步或人工确认 → 更新 DELIVERY.md
@@ -114,12 +131,12 @@ cmake --build "F:\桌面宠物\build-ninja" --target lingchong
 ### 加一种动画
 
 1. `features/pet/PetAnimationController.cpp` 在情绪→动画名映射中注册
-2. `qml/PetView.qml` 添加对应 `NumberAnimation`，绑定 `petEngine.currentAnimation`/`overlayAnimation`
+2. `ui/qml/PetView.qml` 添加对应 `NumberAnimation`，绑定 `petEngine.currentAnimation`/`overlayAnimation`
 3. 自验：临时把情绪切换间隔调小 → `--snapshot` 连拍核对
 
 ### 接入新的任务数据源（新扩展）
 
-1. `features/` 下新建模块，实现 `interfaces/IFeature.h`（manifest/initialize/setEnabled）
+1. `features/<新模块名>/` 下新建，实现 `interfaces/IFeature.h`（manifest/initialize/setEnabled）
 2. 在 `setEnabled(true)` 时向 `CapabilityBus::registerTaskSource()` 注册 provider
 3. `core/PetApplication.cpp` 的 `setupExtensions()` 注册一行
 4. 内核和 QML 零改动——任务自动流经总线到气泡
@@ -128,8 +145,8 @@ cmake --build "F:\桌面宠物\build-ninja" --target lingchong
 ### 改形象/配色
 
 1. 皮肤配色表在 `features/pet/PetModel.cpp` 的 `kSkins[]`
-2. 几何形状在 `qml/PetView.qml`（注意：贴面部件 z 坐标要凸出主体球面，否则会被埋没）
-3. 光照在 `qml/Main.qml` 的 `DirectionalLight`——**brightness 保持 0.9 单灯**，调高会过爆（橘变黄、灰变白）
+2. 几何形状在 `ui/qml/PetView.qml`（注意：贴面部件 z 坐标要凸出主体球面，否则会被埋没）
+3. 光照在 `ui/qml/Main.qml` 的 `DirectionalLight`——**brightness 保持 0.9 单灯**，调高会过爆（橘变黄、灰变白）
 4. 自验：`--snapshot` 截图核对色值（主色误差 ±2 内）
 
 ---
@@ -147,3 +164,39 @@ cmake --build "F:\桌面宠物\build-ninja" --target lingchong
 - ❌ "功能已完成"（没有验证证据）
 - ❌ "应该可以"（不确定就去做验证）
 - ❌ 只列改动不提验证结果
+
+---
+
+## 七、GitHub 同步（每次任务收尾必做）
+
+本机网络策略阻断 git 协议（github.com:443 不通），仅 `api.github.com` 经代理可达。因此**不走 git push，用 Git Data API 同步**：
+
+```bash
+# 在项目根目录执行（token 从环境变量读取，不写死在脚本里）
+GH_TOKEN="<你的token>" python tools/github_sync.py .
+```
+
+脚本做的事：收集工作区文件（遵守 .gitignore 排除规则）→ 为每个文件创建 blob → 创建 tree → 创建 commit（父提交为当前 main）→ 更新 main 引用。
+
+注意事项：
+- token 权限需要 `repo` scope；不要把 token 写进任何入库文件
+- 该脚本为全量同步（每次上传所有文件），项目变大后可改造为增量
+- 同步完成后用 API 核对文件数，或让用户在网页端确认
+
+## 八、目录分层与归属判断
+
+新增文件时按此判断放哪一层：
+
+| 目录 | 放什么 | 判断标准 |
+|------|--------|----------|
+| `app/` | 程序入口 | 只有 main.cpp。注入、信号响应、自检模式都在这，不放业务 |
+| `core/` | 内核 | 与具体平台/业务无关的生命周期逻辑。**不得** include platform/ 和 features/ |
+| `platform/` | 平台层 | Windows API 相关（置顶/穿透/注册表/全屏检测/单实例）。可被 core/ 调用，不得反向依赖 |
+| `interfaces/` | 契约 | 扩展与内核之间的纯虚接口。不依赖任何实现 |
+| `features/` | 扩展 | 一个子目录一个扩展。可依赖 core/interfaces/platform，内核不得反向依赖 |
+| `ui/qml/` | 视图 | QML 文件。只读 context property，不含逻辑 |
+| `ui/assets/` | 资产 | 设计令牌等 |
+| `tools/` | 工具 | mock 数据、同步脚本。不参与主程序编译 |
+| `docs/` | 文档 | 需求单/交付清单/测试建议/指令台账 |
+
+**扩展目录膨胀的处置**：当某个 `features/<模块>/` 超过约 10 个文件时，在其内部按"数据源/逻辑/模型"再分子目录，而不是把文件堆到 features/ 根下。

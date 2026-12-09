@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(lingchong VERSION 0.1.0 LANGUAGES CXX)
+project(lingchong VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,20 +11,29 @@ find_package(Qt5 5.15 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Quick3D 
 
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
-# ============ 主程序：灵宠 ============
+# ============ 源码布局（分层架构，详见 README）============
+#   app/         程序入口（main.cpp：依赖注入 + 信号响应 + 自检模式）
+#   core/        内核：生命周期/情绪/设置/总线/扩展管理（零业务依赖）
+#   platform/    平台层：Windows 系统集成（置顶/穿透/全屏检测/自启/单实例）
+#   interfaces/  扩展接口：IFeature / ITaskSource（扩展与内核的契约）
+#   features/    扩展：pet（本体）/ workbuddy（任务联动，可拆卸）
+#   ui/qml/      QML 视图层（仅布局与绑定，零业务逻辑）
+#   ui/assets/   UI 设计资产
+#   tools/       辅助工具（mock 数据、同步脚本）
+#   docs/        文档（需求单/交付清单/测试建议/AI 指南/指令台账）
+
 set(PET_SOURCES
-    main.cpp
+    app/main.cpp
     core/PetApplication.cpp
-    core/PetWindow.cpp
     core/PetEngine.cpp
     core/EmotionStateMachine.cpp
     core/SettingsStore.cpp
-    core/AutoStart.cpp
-    core/SingleInstanceGuard.cpp
-    core/SystemIntegrationWin.cpp
-    core/FullscreenDetector.cpp
     core/CapabilityBus.cpp
     core/ExtensionManager.cpp
+    platform/SystemIntegrationWin.cpp
+    platform/FullscreenDetector.cpp
+    platform/AutoStart.cpp
+    platform/SingleInstanceGuard.cpp
     features/pet/PetModel.cpp
     features/pet/PetAnimationController.cpp
     features/workbuddy/WorkBuddyLinkExtension.cpp
@@ -35,16 +44,15 @@ set(PET_SOURCES
 
 set(PET_HEADERS
     core/PetApplication.h
-    core/PetWindow.h
     core/PetEngine.h
     core/EmotionStateMachine.h
     core/SettingsStore.h
-    core/AutoStart.h
-    core/SingleInstanceGuard.h
-    core/SystemIntegrationWin.h
-    core/FullscreenDetector.h
     core/CapabilityBus.h
     core/ExtensionManager.h
+    platform/SystemIntegrationWin.h
+    platform/FullscreenDetector.h
+    platform/AutoStart.h
+    platform/SingleInstanceGuard.h
     interfaces/IFeature.h
     interfaces/ITaskSource.h
     features/pet/PetModel.h
@@ -69,22 +77,23 @@ endif()
 target_include_directories(lingchong PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/core
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform
     ${CMAKE_CURRENT_SOURCE_DIR}/interfaces
 )
 
 # QML 资源
 set(PET_QML
-    qml/Main.qml
-    qml/PetView.qml
-    qml/ProgressBubble.qml
-    qml/PetMenu.qml
-    qml/SettingsPanel.qml
-    qml/OnboardingBubble.qml
-    qml/ThemeTokens.qml
-    qml/qmldir
+    ui/qml/Main.qml
+    ui/qml/PetView.qml
+    ui/qml/ProgressBubble.qml
+    ui/qml/PetMenu.qml
+    ui/qml/SettingsPanel.qml
+    ui/qml/OnboardingBubble.qml
+    ui/qml/ThemeTokens.qml
+    ui/qml/qmldir
 )
 
-qt5_add_resources(PET_QRC_SOURCES "qml/qml.qrc")
+qt5_add_resources(PET_QRC_SOURCES "ui/qml/qml.qrc")
 target_sources(lingchong PRIVATE ${PET_QRC_SOURCES})
 
 # ============ 模拟进度工具 ============
@@ -110,4 +119,4 @@ set_target_properties(mock-progress PROPERTIES
 )
 
 # 复制 design-tokens.json 到运行目录
-file(COPY assets/design-tokens.json DESTINATION ${CMAKE_BINARY_DIR}/bin)
+file(COPY ui/assets/design-tokens.json DESTINATION ${CMAKE_BINARY_DIR}/bin)

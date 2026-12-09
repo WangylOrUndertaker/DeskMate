@@ -4,7 +4,7 @@
 #include "CapabilityBus.h"
 #include "ExtensionManager.h"
 #include "PetEngine.h"
-#include "SingleInstanceGuard.h"
+#include "platform/SingleInstanceGuard.h"
 
 #include "features/pet/PetModel.h"
 #include "features/workbuddy/WorkBuddyLinkExtension.h"

@@ -120,19 +120,38 @@ cmake -S . -B build-vs -G "Visual Studio 16 2019" -A x64 `
 ## 目录结构
 
 ```
-├── main.cpp                  # 入口：注入 context property、响应设置/退出信号、自检模式
-├── core/                     # 内核（见架构图）
-├── interfaces/               # IFeature.h / ITaskSource.h 扩展接口
-├── features/
-│   ├── pet/                  # 宠物模型与动画控制器
-│   └── workbuddy/            # WorkBuddy 任务联动扩展
-├── qml/                      # QML 视图（Main/PetView/气泡/菜单/设置/引导）
-├── tools/mock-progress.cpp   # 模拟任务进度工具
-├── assets/design-tokens.json # UI 设计令牌
-├── DELIVERY.md               # ★ 唯一交付清单（含交付标准）
-├── TESTING.md                # 测试建议（自动化+人工用例）
-└── AI_WORK_GUIDE.md          # AI 协作工作指南（工作量标准）
+├── app/main.cpp             # 入口：注入 context property、响应设置/退出信号、自检模式
+├── core/                    # 内核：生命周期/情绪/设置/总线/扩展管理（零业务依赖）
+│   ├── PetApplication       # 组合根
+│   ├── PetEngine            # 粘合层
+│   ├── EmotionStateMachine  # 双层情绪状态机
+│   ├── SettingsStore        # 设置持久化
+│   ├── CapabilityBus        # 能力总线
+│   └── ExtensionManager     # 扩展管理
+├── platform/                # 平台层：Windows 系统集成
+│   ├── SystemIntegrationWin # 置顶/穿透/任务栏隐藏
+│   ├── FullscreenDetector   # 全屏检测
+│   ├── AutoStart            # 开机自启（注册表）
+│   └── SingleInstanceGuard  # 单实例守护
+├── interfaces/              # 扩展契约：IFeature / ITaskSource
+├── features/                # 扩展层（一目录一扩展）
+│   ├── pet/                 # 宠物模型与动画控制器
+│   └── workbuddy/           # WorkBuddy 任务联动（可拆卸）
+├── ui/
+│   ├── qml/                 # QML 视图（仅布局与绑定，零业务逻辑）
+│   └── assets/              # 设计令牌等资产
+├── tools/
+│   ├── mock-progress.cpp    # 模拟任务进度
+│   └── github_sync.py       # Git Data API 同步工具（本机 git 协议被阻断）
+├── docs/
+│   ├── REQUIREMENTS.md      # 产品需求单（P0/P1/P2、验收标准）
+│   └── DIRECTIVES.md        # 用户指令台账（全部指令与落地记录）
+├── DELIVERY.md              # ★ 唯一交付清单（含交付标准）
+├── TESTING.md               # 测试建议（自动化+人工用例）
+└── AI_WORK_GUIDE.md         # AI 协作指南（阅读顺序/铁律/工作量标准）
 ```
+
+**分层依赖规则**：`app → core → platform`（单向）；`features` 可依赖 core/platform/interfaces；`core` 不得依赖 features/platform 之外任何层；`ui/qml` 只读 C++ 注入的 context property。
 
 ## 配置与数据文件
 

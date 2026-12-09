@@ -1,12 +1,12 @@
 #include "PetEngine.h"
 
-#include "AutoStart.h"
+#include "platform/AutoStart.h"
 #include "CapabilityBus.h"
 #include "ExtensionManager.h"
 #include "SettingsStore.h"
 #include "EmotionStateMachine.h"
-#include "SystemIntegrationWin.h"
-#include "FullscreenDetector.h"
+#include "platform/SystemIntegrationWin.h"
+#include "platform/FullscreenDetector.h"
 
 #include "features/pet/PetModel.h"
 #include "features/pet/PetAnimationController.h"
