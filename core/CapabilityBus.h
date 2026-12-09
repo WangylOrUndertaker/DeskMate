@@ -36,10 +36,21 @@ public:
     // 发送轻提示（走统一通知管线，尊重用户通知开关设置）
     void notify(const QString &extensionId, const QString &title, const QString &body);
 
+    // ---- reminders 扩展点 ----
+    // 发布一条"到点提醒"（由能力层扩展调用，如 features/todo）。
+    // 内核只负责转发信号，不感知提醒来源；表现层据此显示气泡。
+    void postReminder(const QString &id, const QString &title, const QString &body);
+
+    // 清除当前显示的提醒（提醒被确认或撤销时由扩展调用）
+    void clearReminder(const QString &id);
+
 signals:
     // 任务数据变化（扩展调用 emitTasksChanged 触发）
     void tasksChanged();
     void notificationPosted(const QString &extensionId, const QString &title, const QString &body);
+    // 到点提醒（表现层显示气泡）；reminderCleared 后表现层应收起气泡
+    void reminderPosted(const QString &id, const QString &title, const QString &body);
+    void reminderCleared(const QString &id);
 
 public slots:
     // 供扩展在其数据变化时调用

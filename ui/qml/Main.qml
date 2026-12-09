@@ -69,7 +69,17 @@ Window {
 
     // ---- 任务进度气泡（显示在宠物下方，窗口内可见；
     //      注意：透明窗口会裁切超出窗口的内容，气泡不能锚在窗口外）----
+    // 提醒气泡可见时任务气泡让位（两者锚定同一位置，同帧出现会重叠——T-901）
     ProgressBubble {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.verticalCenter
+        anchors.topMargin: 40
+        visible: (!petEngine || !petEngine.reminderTitle || petEngine.reminderTitle.length === 0)
+                 && petEngine && petEngine.hasRunningTasks
+    }
+
+    // ---- 到点提醒气泡（REQ-204）：与任务气泡同位，优先级更高 ----
+    ReminderBubble {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.verticalCenter
         anchors.topMargin: 40

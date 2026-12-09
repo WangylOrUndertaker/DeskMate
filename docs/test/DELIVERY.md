@@ -80,7 +80,7 @@
 |----|------|----------|----------|------|
 | F1 | 任务进度气泡 | 有任务时显示：任务名+详情+进度环 | `mock-progress.exe "任务" 45 running` | ✅ 通过（截图验证） |
 | F2 | 进度文件监听 | 文件变化 ≤2 秒更新 | 改文件后观察 | ✅ 通过 |
-| F3 | 任务完成通知 | 开启后任务完成弹系统通知 | 开启→跑任务→等完成 | ✅ 通过（实现，需人工确认弹窗） |
+| F3 | 任务完成通知 | 开启后任务完成弹系统通知 | 开启→跑任务→等完成；勿扰/关闭开关时经 `--selftest` E8 验证被抑制 | ✅ 通过（实现 + E8 抑制路径自动化） |
 | F4 | 任务完成庆祝 | 完成时触发 celebrate 动画 | 同上观察 | ✅ 通过（实现） |
 | F5 | 数据库快照兜底 | 无进度文件时读 SQLite 快照 | 代码审查 | ✅ 通过（代码实现） |
 | F6 | 扩展可拆卸 | 删除 workbuddy 模块后本体照常 | core/ 无 workbuddy include | ✅ 通过（架构保证） |
@@ -113,12 +113,13 @@
 | I5 | 分层依赖规则 | T-004 | 六层单向依赖；内核/平台不依赖集成层与功能层 | `python tools/dev/check-deps.py` 退出码 0 | ✅ 通过 |
 | I7 | 通知出口 | T-105 | `INotificationSink`（归 interfaces/）由 PetEngine 实现；统一抑制规则：勿扰或用户关闭开关 → 返回 false 不产生视觉/声音；任务完成通知改走此路径 | `--selftest` E8：放行/勿扰抑制/开关抑制三路径 | ✅ 通过（E8） |
 | I6 | 凭据存储 | T-103 | WindowsCredentialStore：token 落操作系统凭据管理器（加密、随用户账户），不落明文文件 | `--selftest` E7：set/get/覆盖/remove 往返；E2E I4：Python 写入 → 宠物进程读回 + state.json 无 token | ✅ 通过（E7）；🤖 I4 脚本就绪 |
+| I8 | 待办提醒 | T-204 | `features/todo/TodoExtension`（IFeature 扩展，构造注入 bus + IScheduler + INotificationSink）；到点气泡 + 系统通知（经统一抑制规则）；删除后不提醒；未到期项跨进程持久到 `~/.workbuddy/pet-todos.json` | `--selftest` E9：到点/删除静默/持久化三路径；E2E I5：跨进程添加 → 落盘 → 可查 → 删除生效 | ✅ 通过（E9）；🤖 I5 脚本就绪 |
 
 ---
 
 ## 二·五、🤖 标记说明：E2E 脚本就绪，待沙箱外执行
 
-`tools/test/e2e_test.py` 已实现（纯 Python 3 + ctypes，无需第三方库），覆盖 B3/C1/C2/C5/G3/H1/H2/H3。
+`tools/test/e2e_test.py` 已实现（纯 Python 3 + ctypes，无需第三方库），覆盖 B3/C1/C2/C5/G3/H1/H2/H3/I4/I5。
 **开发环境沙箱策略禁止"后台启动 GUI 进程 + 外部进程注入输入/通信"**（`subprocess.Popen`/`Start-Process`/`Start-Job` 均被拦截），
 因此这些用例无法在开发沙箱内执行，需在普通 PowerShell 中运行一次：
 
@@ -126,6 +127,7 @@
 cd F:\桌面宠物
 python tools\test\e2e_test.py            # 全部用例，约 30 秒；报告写入 e2e-report.json
 python tools\test\e2e_test.py --only B3,C1,C2   # 只跑输入注入类
+python tools\test\e2e_test.py --only I4,I5     # 只跑跨进程持久化类
 ```
 
 退出码：0=全部 PASS；1=有 FAIL（产品缺陷）；2=有 SKIP（SendInput 被拒，非产品缺陷）。
@@ -162,4 +164,5 @@ python tools\test\e2e_test.py --only B3,C1,C2   # 只跑输入注入类
 | 2026-12-09 | 测试自动化（D-08） | 本地命令通道（activate/status/set-clickthrough/snapshot/quit）；`--selftest` 新增 E1~E5 进程内断言；`tools/test/e2e_test.py` 黑盒脚本（B3/C1/C2/C5/G3/H1~H3）；B1/B2/C4 转为自动化通过 |
 | 2026-12-09 | 调度器/通知出口（T-104/T-105） | T-104 Scheduler 已在 D-09 阶段 5 实现并经 E6 验证，本轮补登状态；T-105 `INotificationSink` 迁至 interfaces/，PetEngine 实现，`notify()` 统一勿扰/开关抑制；`--selftest` E8 PASS |
 | 2026-12-09 | 凭据存储（T-103） | `integration/WindowsCredentialStore`（Credential Manager，`CRED_PERSIST_LOCAL_MACHINE`）；内核经 `std::function` 注入凭据读取器（不依赖 integration/）；命令通道新增 `cred-probe`；`--selftest` E7 PASS；E2E 新增 I4 跨进程持久化用例 |
+| 2026-12-09 | 待办提醒（T-204） | 新建 `features/todo/TodoExtension`（办公助手 M3 第一个能力模块，IFeature 注册即接入）；`CapabilityBus` 新增 reminders 扩展点（`postReminder/clearReminder`）；`PetEngine` 新增 `reminderTitle/Body` 属性与 `dismissReminder()`；调度器经组合根 `setScheduler()` 注入（R8）；命令通道新增 `todo-add/todo-list/todo-remove`；`ui/qml/ReminderBubble.qml`；`--selftest` 新增 E9 PASS；E2E 新增 I5 |
 | 2026-12-09 | 办公助手基座（D-09） | 文档体系重组（docs/dev + docs/test 二分，README 重写）；需求体系（ROADMAP/TASKS/需求池）；研发流程（WORKFLOW 七阶段 + 5 个开发脚本）；ARCHITECTURE.md 六层分层；`integration/` 集成层骨架（5 接口 + Scheduler/HttpClient/MockConnector）；`--selftest` 新增 E6 集成层断言 PASS |

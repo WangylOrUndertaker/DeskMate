@@ -128,7 +128,7 @@ public:
 | R5 | 一功能一目录：删除 `features/<name>/` 后编译仍通过（在 CMake 中移除该目录后） | 删除后构建 exit=0 |
 | R6 | QML 零业务逻辑（铁律 4） | 代码审查 |
 | R7 | 凭据不落明文：token 只经 `ICredentialStore` | `grep -r "token" features/ core/` 无硬编码；E7/I4 |
-| R8 | 内核需要集成层能力时，由组合根（`app/main.cpp`）以 `std::function` 注入，内核不 include `integration/` | `check-deps.py` 通过（T-103 的 cred-probe 即此模式） |
+| R8 | 内核需要集成层能力时，由组合根（`app/main.cpp`）以 `std::function` 或抽象指针注入，内核不 include `integration/` | `check-deps.py` 通过（T-103 的 cred-probe 用 std::function；T-204 的 `PetApplication::setScheduler(IScheduler*)` 用抽象指针） |
 
 ---
 
@@ -139,9 +139,10 @@ public:
 | 新的办公系统接入 | `integration/<system>/` | `integration/feishu/FeishuConnector.*` |
 | 新的用户可见功能 | `features/<name>/` | `features/todo/TodoExtension.*` |
 | 新的系统能力 | `platform/` | `platform/TrayIcon.*` |
-| 新的内核事件 | `core/CapabilityBus` 加信号 + `interfaces/` 加类型 | `notificationPosted` |
+| 新的内核事件 | `core/CapabilityBus` 加信号 + `interfaces/` 加类型 | `notificationPosted`、`reminderPosted`（T-204） |
 | 新的扩展点 | `interfaces/` 加纯虚接口 | `IPanelProvider` |
-| 新的视觉组件 | `ui/qml/` | `NotificationBubble.qml` |
+| 新的视觉组件 | `ui/qml/` | `NotificationBubble.qml`、`ReminderBubble.qml` |
+| 需要定时能力的扩展 | 构造注入 `IScheduler*`；调度器实例由 `app/main.cpp` 创建并经 `PetApplication::setScheduler()` 注入 | `features/todo/TodoExtension` |
 | 开发脚本 | `tools/dev/` | `check-deps.py` |
 | 测试脚本 | `tools/test/` | `e2e_test.py` |
 
@@ -153,10 +154,12 @@ public:
 PetApplication（组合根，派生类析构体）
  ├─ CapabilityBus        ← 先创建 → 先销毁（QObject deleteChildren 正序）
  ├─ ExtensionManager
- │    └─ WorkBuddyLinkExtension ──持有──> CapabilityBus*
+ │    ├─ WorkBuddyLinkExtension ──持有──> CapabilityBus*
+ │    └─ TodoExtension ──持有──> CapabilityBus* / IScheduler* / INotificationSink*
  └─ PetEngine
+（app/main.cpp 栈对象）Scheduler ← 先于 petApp 构造 → 晚于 petApp 析构，扩展 shutdown 后才销毁
 ```
 
-退出顺序：`~PetApplication()` → `ExtensionManager::shutdownAll()`（扩展解除对 bus 的引用）→ 子对象按创建顺序销毁（bus 先于扩展管理器）→ 扩展析构时已不持有任何内核指针，安全。
+退出顺序：`~PetApplication()` → `ExtensionManager::shutdownAll()`（扩展解除对 bus/scheduler/sink 的引用）→ 子对象按创建顺序销毁（bus 先于扩展管理器）→ 扩展析构时已不持有任何内核指针，安全。
 
-**因此**：任何新增的、持有内核对象指针的模块，**必须**实现 `IFeature::shutdown()` 并在其中置空指针。
+**因此**：任何新增的、持有内核对象指针的模块，**必须**实现 `IFeature::shutdown()` 并在其中置空指针。`TodoExtension::shutdown()` 即此契约的第二个实例。

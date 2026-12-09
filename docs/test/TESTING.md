@@ -43,6 +43,7 @@ $env:QT_FORCE_STDERR_LOGGING = "1"
 | E6 集成层骨架 | I1~I3 | Scheduler：50ms 延迟任务触发、取消的任务静默；MockConnector：connect/disconnect 状态往返 |
 | E8 通知出口 | I7 | 经 `INotificationSink*` 调用 notify：放行路径返回 true；勿扰（穿透）开启时返回 false 且抑制；用户关闭通知开关时返回 false 且抑制。验证后恢复原设置 |
 | E7 凭据存储 | I6 | WindowsCredentialStore：set→get 一致、覆盖写入生效、remove 后读回为空；沙箱拦截 CredWrite 时输出"被环境拦截"（不判失败，由 E2E I4 复核） |
+| E9 待办提醒 | I8 | 经真实命令管道 `todo-add` 300ms 到期 → `statusJson` 含 `reminder` 且通知未被抑制；`todo-add` 后立即 `todo-remove` → 600ms 内无提醒；`todo-list` 可查且持久化文件存在 |
 
 > 退出码非 0（如 `0xC0000374` 堆损坏 / `0xC0000005` 访问冲突）说明析构顺序有问题，**不得视为通过**。
 > 2026-12-09 曾因扩展析构访问已销毁总线导致该问题，已修复（见 [DELIVERY.md](DELIVERY.md) 变更记录）。
@@ -84,7 +85,7 @@ python tools/test/e2e_test.py                  # 全部用例，约 30 秒
 python tools/test/e2e_test.py --only B3,C1,C2  # 子集
 ```
 
-覆盖：B3 真实拖动+持久化、C1 点击互动、C2 右键菜单（EnumWindows 计数）、C5 全屏隐藏（tkinter 全屏窗口）、G3 单实例、H1/H2/H3 性能、C3 退出码、I4 凭据跨进程持久化。
+覆盖：B3 真实拖动+持久化、C1 点击互动、C2 右键菜单（EnumWindows 计数）、C5 全屏隐藏（tkinter 全屏窗口）、G3 单实例、H1/H2/H3 性能、C3 退出码、I4 凭据跨进程持久化、I5 待办跨进程持久化。
 报告写入 `e2e-report.json`。退出码 0=全 PASS，1=有 FAIL，2=有 SKIP（SendInput 被环境拒绝，非产品缺陷）。
 
 **本地命令通道协议**（`tools/test/e2e_test.py` 的依赖；也可手工用任意命名管道客户端调试）：
@@ -97,8 +98,13 @@ python tools/test/e2e_test.py --only B3,C1,C2  # 子集
 | `snapshot <path>` | `{"ok":bool,"path":"..."}`（GUI 线程内 grabWindow） |
 | `quit` | `{"ok":true}` 后进程退出，退出码 0 |
 | `cred-probe <key>` | `{"ok":true,"exists":bool,"length":int}`（只报存在性与长度，不回传 secret；未注入时 `probe:"unavailable"`） |
+| `todo-add <标题> \| <+ms 或 ISO时间>` | `{"ok":true,"id":"<n>"}`；失败时 `{"ok":false,"error":"..."}`。标题与时间用 ` \| ` 分隔；`+300` 表示 300ms 后，也可用 `2026-12-09T18:00:00` 绝对时间 |
+| `todo-list` | `{"ok":true,"todos":[{id,title,dueAt,reminded}]}` |
+| `todo-remove <id>` | `{"ok":true,"removed":bool}` |
 
 管道名：`\\.\pipe\SpiritPet-pet3d`。请求/响应均为单行，`\n` 结尾。
+
+> 命令中的 ` \| ` 在 Markdown 表格内为转义写法，实际发送时就是一个竖线 `|`。
 
 ---
 
@@ -149,6 +155,15 @@ python tools/test/e2e_test.py --only B3,C1,C2  # 子集
 | 1 | 设置中开启"任务完成系统通知" | 开关保持 |
 | 2 | `mock-progress.exe "通知测试" 50 running` | 气泡显示任务 |
 | 3 | `mock-progress.exe --clear`（模拟完成） | 2 秒内弹出系统通知"任务完成"，宠物播放 celebrate 动画 |
+
+### T6b 待办提醒（对应 I8，可用命令通道替代手工操作）
+
+| 步骤 | 操作 | 预期 |
+|------|------|------|
+| 1 | 向管道发送 `todo-add 喝水 \| 2026-12-09T18:00:00`（或 `+60000`） | 返回 `{"ok":true,"id":"1"}` |
+| 2 | 到点 | 宠物显示"待办提醒"气泡 + 系统通知；宠物做困惑表情 |
+| 3 | 点击气泡"知道了" | 气泡收起 |
+| 4 | 勿扰模式开启时重复步骤 1~2 | 气泡仍显示，但**不弹系统通知**（经 T-105 统一抑制规则） |
 
 ### T7 首启引导（对应 G4）
 

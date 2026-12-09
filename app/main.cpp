@@ -12,6 +12,7 @@
 #include <QLocalSocket>
 #include <QDeadlineTimer>
 #include <QEventLoop>
+#include <QFileInfo>
 
 #include "platform/SingleInstanceGuard.h"
 #include "integration/Scheduler.h"
@@ -24,6 +25,7 @@
 #include "core/PetEngine.h"
 #include "core/SettingsStore.h"
 #include "features/pet/PetModel.h"
+#include "features/todo/TodoExtension.h"
 
 int main(int argc, char *argv[])
 {
@@ -51,12 +53,21 @@ int main(int argc, char *argv[])
     format.setProfile(QSurfaceFormat::CoreProfile);
     QSurfaceFormat::setDefaultFormat(format);
 
+    // 组合根注入 ①：调度器实例由 app 层创建，内核与扩展只持有 IScheduler*（ARCHITECTURE R8）。
+    // 必须在 PetApplication::initialize() 之前存在——待办扩展（T-204）在注册时即取得该指针。
+    // 栈对象析构顺序为构造逆序：scheduler 先于 petApp 构造 → 晚于 petApp 析构，
+    // 保证扩展 shutdown() 解除引用后调度器才被销毁，不会留下悬挂定时器回调。
+    SpiritPet::Scheduler scheduler;
+
     SpiritPet::PetApplication petApp;
+    // 调度器必须在 initialize() 之前注入：setupExtensions() 在 initialize() 内部注册待办扩展，
+    // 届时扩展就要取得 IScheduler*（见 PetApplication::setupExtensions）
+    petApp.setScheduler(&scheduler);
     if (!petApp.initialize()) {
         return 0;    // 已有实例在运行：已通知旧实例激活，本实例静默退出
     }
 
-    // 组合根注入：凭据存储由 app 层创建并注入内核（内核只持 std::function，不依赖 integration/）。
+    // 组合根注入 ②：凭据存储由 app 层创建并注入内核（内核只持 std::function，不依赖 integration/）。
     // 该实例随 main 存活到退出，确保命令通道 cred-probe 在进程生命周期内可用。
     SpiritPet::WindowsCredentialStore credentialStore;
     petApp.setCredentialProbe([&credentialStore](const QString &key) { return credentialStore.get(key); });
@@ -339,12 +350,87 @@ int main(int argc, char *argv[])
                         << QString("(pass=%1 dnd=%2 off=%3)").arg(e8a).arg(e8b).arg(e8c);
             }
 
+            // E9 待办提醒（T-204 / REQ-204）：经真实命令管道驱动，验证"到点提醒"与"删除后不提醒"。
+            //     a) todo-add 300ms 到期 → 等待 ≤1.5s → statusJson 含 reminder，且通知未被抑制
+            //     b) todo-add 后立即 todo-remove → 等待 600ms → reminder 仍为空（未触发）
+            //     c) todo-list 可查、持久化文件存在
+            {
+                SpiritPet::TodoExtension *todo = petApp.todo();
+                if (!todo) {
+                    qWarning() << "[SpiritPet][e2e] E9 待办提醒 = FAIL (todo extension not registered)";
+                } else {
+                    auto sendCmd = [&](const QString &line) -> QJsonObject {
+                        QLocalSocket s;
+                        s.connectToServer(SpiritPet::SingleInstanceGuard::serverNameStatic());
+                        if (!s.waitForConnected(1000))
+                            return QJsonObject();
+                        s.write(line.toUtf8() + "\n");
+                        s.flush();
+                        s.waitForBytesWritten(500);
+                        QDeadlineTimer dl(1500);
+                        QByteArray buf;
+                        while (!dl.hasExpired() && !buf.contains('\n')) {
+                            app.processEvents(QEventLoop::AllEvents, 50);
+                            buf += s.readAll();
+                        }
+                        return QJsonDocument::fromJson(buf.trimmed()).object();
+                    };
+
+                    // 清场：避免上次运行残留影响断言
+                    const QJsonArray pre = todo->listJson();
+                    for (const QJsonValue &v : pre)
+                        todo->remove(v.toObject().value("id").toString());
+                    petEngine->dismissReminder();
+
+                    const bool savedNotify = settings->taskNotification();
+                    const bool savedClick = petEngine->isClickThrough();
+                    settings->setTaskNotification(true);
+                    if (petEngine->isClickThrough()) petEngine->setClickThrough(false);
+
+                    // a) 到点提醒
+                    const QJsonObject addReply = sendCmd(QStringLiteral("todo-add E9 到点探针 | +300"));
+                    const QString probeId = addReply.value("id").toString();
+                    QDeadlineTimer dlA(1800);
+                    while (!dlA.hasExpired() && petEngine->reminderTitle().isEmpty())
+                        app.processEvents(QEventLoop::AllEvents, 50);
+                    const bool e9a = addReply.value("ok").toBool() && !probeId.isEmpty()
+                                     && petEngine->reminderTitle() == QStringLiteral("待办提醒")
+                                     && petEngine->reminderBody() == QStringLiteral("E9 到点探针")
+                                     && !petEngine->lastNotificationSuppressed();
+                    todo->remove(probeId);
+                    petEngine->dismissReminder();
+
+                    // b) 删除后不提醒
+                    const QJsonObject rmAdd = sendCmd(QStringLiteral("todo-add E9 删除探针 | +250"));
+                    const QString rmId = rmAdd.value("id").toString();
+                    const QJsonObject rmReply = sendCmd(QStringLiteral("todo-remove ") + rmId);
+                    QDeadlineTimer dlB(700);
+                    while (!dlB.hasExpired())
+                        app.processEvents(QEventLoop::AllEvents, 50);
+                    const bool e9b = rmReply.value("removed").toBool() && petEngine->reminderTitle().isEmpty();
+
+                    // c) 可查 + 持久化
+                    const QJsonObject listReply = sendCmd(QStringLiteral("todo-list"));
+                    const QFileInfo storageInfo(SpiritPet::TodoExtension::storagePath());
+                    const bool e9c = listReply.value("ok").toBool() && listReply.contains("todos")
+                                     && storageInfo.exists();
+
+                    settings->setTaskNotification(savedNotify);
+                    petEngine->setClickThrough(savedClick);
+                    const bool e9 = e9a && e9b && e9c;
+                    qInfo() << "[SpiritPet][e2e] E9 待办提醒 到点/删除静默/持久化 =" << e9
+                            << (e9 ? "PASS" : "FAIL")
+                            << QString("(fired=%1 removedQuiet=%2 persisted=%3)").arg(e9a).arg(e9b).arg(e9c);
+                }
+            }
+
             qInfo() << "[SpiritPet][selftest] STEP5: calling requestQuit()";
             petEngine->requestQuit();
         });
-        QTimer::singleShot(5000, [&]() {
-            // STEP6 若还在事件循环内（quit 未生效）说明退出逻辑有问题
-            // （E5 回环等待最长 1.5s、E6 调度器等待最长 0.4s，兜底需留足余量，否则会在正常退出前误报）
+        QTimer::singleShot(8000, [&]() {
+            // STEP6 若还在事件循环内（quit 未生效）说明退出逻辑有问题。
+            // 各断言的最坏等待之和：E5 1.5s + E6 0.4s + E9 a 1.8s + E9 b 0.7s ≈ 4.4s，
+            // 加上管道连接与 E8 等，兜底必须留足余量，否则会在正常退出前误报。
             qWarning() << "[SpiritPet][selftest] STEP6 FAILED: still running after requestQuit";
             app.quit();
         });

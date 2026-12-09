@@ -21,6 +21,7 @@
     C2 右键菜单     C4 鼠标穿透       C5 全屏自动隐藏      G3 单实例
     H1 内存         H2 CPU            H3 冷启动时间        C3 退出码
     I4 凭据跨进程持久化（Python 写入 Credential Manager → 宠物进程读回）
+    I5 待办跨进程持久化（Python 经管道添加 → 文件落盘 + todo-list 可查 → 删除生效）
 """
 import argparse
 import ctypes
@@ -367,6 +368,32 @@ def main():
             rep.add("I4", "凭据不落明文文件", secret not in state_txt, "state.json 不含 token 明文" if secret not in state_txt else "state.json 泄露 token")
         finally:
             advapi32.CredDeleteW(target, CRED_TYPE_GENERIC, 0)
+
+    # ---- I5 待办跨进程持久化（T-204 / REQ-204 验收标准 3）----
+    # 本脚本（进程 A）经命令管道向宠物进程添加一条 1 小时后到期的待办；
+    # 验证：① 持久化文件落盘且含该条目；② todo-list 可查回；③ 清理后文件不再含该条目。
+    if want("I5"):
+        todo_file = os.path.join(os.path.expanduser("~"), ".workbuddy", "pet-todos.json")
+        title = "E2E 跨进程待办-" + str(int(time.time()))
+        r = ipc("todo-add " + title + " | +3600000")
+        tid = r.get("id", "")
+        listed = ipc("todo-list")
+        listed_titles = [t.get("title") for t in listed.get("todos", [])]
+        on_disk = False
+        if os.path.exists(todo_file):
+            with open(todo_file, "r", encoding="utf-8", errors="ignore") as f:
+                on_disk = title in f.read()
+        ok = bool(tid) and title in listed_titles and on_disk
+        detail = f"id={tid or '无'} 列表含={title in listed_titles} 文件含={on_disk}"
+        rep.add("I5", "待办跨进程持久化", ok, detail)
+        # 清理并验证删除生效
+        rm = ipc("todo-remove " + tid) if tid else {}
+        still_there = False
+        if os.path.exists(todo_file):
+            with open(todo_file, "r", encoding="utf-8", errors="ignore") as f:
+                still_there = title in f.read()
+        rep.add("I5", "待办删除后不再持久化", bool(rm.get("removed")) and not still_there,
+                f"removed={rm.get('removed')} 文件仍含={still_there}")
 
     pid = proc.pid
     status = st["status"]

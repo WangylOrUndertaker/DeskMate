@@ -43,9 +43,15 @@ PetEngine::PetEngine(CapabilityBus *bus,
             this, &PetEngine::animationsChanged);
 
     // 任务数据一律从总线获取（内核不感知具体扩展）
-    if (m_bus)
+    if (m_bus) {
         connect(m_bus, &CapabilityBus::tasksChanged,
                 this, &PetEngine::onBusTasksChanged);
+        // 到点提醒（REQ-204）：总线只转发信号，内核据此显示气泡
+        connect(m_bus, &CapabilityBus::reminderPosted,
+                this, &PetEngine::onReminderPosted);
+        connect(m_bus, &CapabilityBus::reminderCleared,
+                this, &PetEngine::onReminderCleared);
+    }
 
     // 设置变化 -> 应用到模型（皮肤/尺寸在设置面板改动后即时生效）
     if (m_settings) {
@@ -260,6 +266,32 @@ void PetEngine::refreshTaskState()
     emit taskStateChanged();
 }
 
+void PetEngine::onReminderPosted(const QString &id, const QString &title, const QString &body)
+{
+    m_reminderId = id;
+    m_reminderTitle = title;
+    m_reminderBody = body;
+    // 提醒出现时宠物做"困惑/注意"表情，引导用户视线（不属"打扰"，不受勿扰抑制）
+    if (m_state)
+        m_state->triggerConfused();
+    emit reminderChanged();
+}
+
+void PetEngine::onReminderCleared(const QString &id)
+{
+    if (!id.isEmpty() && id != m_reminderId)
+        return;
+    m_reminderId.clear();
+    m_reminderTitle.clear();
+    m_reminderBody.clear();
+    emit reminderChanged();
+}
+
+void PetEngine::dismissReminder()
+{
+    onReminderCleared(QString());
+}
+
 bool PetEngine::notify(const QString &title, const QString &body)
 {
     const bool suppressed = m_clickThrough
@@ -398,6 +430,9 @@ QJsonObject PetEngine::statusJson() const
     state["totalPercent"] = m_totalPercent;
     state["topTaskName"] = m_topTaskName;
     state["topTaskPercent"] = m_topTaskPercent;
+    // 到点提醒（REQ-204）：供 E9 断言与 E2E 读取
+    state["reminder"] = m_reminderTitle;
+    state["reminderBody"] = m_reminderBody;
     root["state"] = state;
 
     // 全屏检测器当前是否检测到前台全屏（由 FullscreenDetector 持有；引擎只记录最近一次信号值）

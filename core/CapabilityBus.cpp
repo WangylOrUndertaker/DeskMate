@@ -55,6 +55,16 @@ void CapabilityBus::notify(const QString &extensionId,
     emit notificationPosted(extensionId, title, body);
 }
 
+void CapabilityBus::postReminder(const QString &id, const QString &title, const QString &body)
+{
+    emit reminderPosted(id, title, body);
+}
+
+void CapabilityBus::clearReminder(const QString &id)
+{
+    emit reminderCleared(id);
+}
+
 void CapabilityBus::emitTasksChanged()
 {
     emit tasksChanged();

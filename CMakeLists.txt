@@ -45,6 +45,7 @@ set(PET_SOURCES
     features/workbuddy/ProgressFileReader.cpp
     features/workbuddy/DatabaseSnapshotReader.cpp
     features/workbuddy/IpcClient.cpp
+    features/todo/TodoExtension.cpp
 )
 
 set(PET_HEADERS
@@ -75,6 +76,7 @@ set(PET_HEADERS
     features/workbuddy/ProgressFileReader.h
     features/workbuddy/DatabaseSnapshotReader.h
     features/workbuddy/IpcClient.h
+    features/todo/TodoExtension.h
 )
 
 # 可执行文件名 = 仓库名 Spirit-Pet（去掉连字符，Windows exe 命名惯例）

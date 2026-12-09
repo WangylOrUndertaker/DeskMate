@@ -9,9 +9,12 @@
 #include <QLocalSocket>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonArray>
+#include <QDateTime>
 
 #include "features/pet/PetModel.h"
 #include "features/workbuddy/WorkBuddyLinkExtension.h"
+#include "features/todo/TodoExtension.h"
 
 namespace SpiritPet {
 
@@ -72,6 +75,20 @@ void PetApplication::setupExtensions()
     // WorkBuddy 联动只是众多扩展之一；删除本行，其余功能照常运行
     m_extensions->registerExtension(
         std::make_unique<WorkBuddyLinkExtension>(m_bus));
+
+    // 待办提醒（REQ-204）：构造注入 bus + 调度器 + 通知出口。
+    // 先以裸指针引用再移入 unique_ptr：扩展由 ExtensionManager 独占生命周期，
+    // 命令通道（todo-add/list/remove）经 m_todo 访问同一实例。
+    if (m_scheduler) {
+        auto todo = std::make_unique<TodoExtension>(m_bus, m_scheduler, m_engine);
+        m_todo = todo.get();
+        m_extensions->registerExtension(std::move(todo));
+    }
+}
+
+void PetApplication::setScheduler(IScheduler *scheduler)
+{
+    m_scheduler = scheduler;
 }
 
 void PetApplication::attachWindow(QWindow *window)
@@ -168,6 +185,56 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
             reply["exists"] = v.has_value();
             reply["length"] = v ? v->size() : 0;
         }
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    // ---- 待办提醒命令（REQ-204 / T-204）----
+    // todo-add <title> <+ms|ISO时间>：添加待办，返回 {ok, id}
+    // todo-list：返回 {ok, todos:[{id,title,dueAt,reminded}]}
+    // todo-remove <id>：删除待办，返回 {ok, removed}
+    if (cmd == QStringLiteral("todo-add")) {
+        // 参数格式：<标题> | <时间>，用 " | " 分隔以免标题含空格产生歧义
+        const int sep = arg.lastIndexOf(QStringLiteral("|"));
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (sep < 0 || !m_todo) {
+            reply["ok"] = false;
+            reply["error"] = m_todo ? QStringLiteral("格式：todo-add <标题> | <+ms 或 ISO时间>")
+                                    : QStringLiteral("待办扩展未启用");
+        } else {
+            const QString title = arg.left(sep).trimmed();
+            const QString when = arg.mid(sep + 1).trimmed();
+            QDateTime due;
+            if (when.startsWith(QLatin1String("+")))
+                due = QDateTime::currentDateTime().addMSecs(when.mid(1).toLongLong());
+            else
+                due = QDateTime::fromString(when, Qt::ISODate);
+            const QString id = m_todo->add(title, due);
+            reply["ok"] = !id.isEmpty();
+            if (id.isEmpty())
+                reply["error"] = QStringLiteral("时间无效或标题为空");
+            else
+                reply["id"] = id;
+        }
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    if (cmd == QStringLiteral("todo-list")) {
+        QJsonObject reply;
+        reply["ok"] = true;
+        reply["cmd"] = cmd;
+        reply["todos"] = m_todo ? m_todo->listJson() : QJsonArray();
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    if (cmd == QStringLiteral("todo-remove")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        reply["ok"] = true;
+        reply["removed"] = m_todo ? m_todo->remove(arg) : false;
         writeJsonReply(client, reply);
         return;
     }

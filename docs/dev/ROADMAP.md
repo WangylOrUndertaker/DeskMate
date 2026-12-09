@@ -52,6 +52,8 @@
 | REQ-001 | [办公助手定位与集成框架](requirements/REQ-001-office-assistant.md) | P0 | 已评审 |
 | REQ-002 | [研发流程与工具链](requirements/REQ-002-dev-workflow.md) | P0 | 已评审 |
 | REQ-003 | [飞书消息提醒](requirements/REQ-003-feishu-notify.md) | P1 | 提出 |
+| REQ-103 | [凭据存储](requirements/REQ-103-credential-store.md) | P1 | 已交付（T-103） |
+| REQ-204 | [待办提醒](requirements/REQ-204-todo-reminder.md) | P1 | 已交付（T-204） |
 ---
 
 ## 五、维护规则
