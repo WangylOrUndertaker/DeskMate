@@ -13,6 +13,7 @@
 
 #include <QQuickWindow>
 #include <QImage>
+#include <QCursor>
 
 #include <windows.h>
 #include <shellapi.h>
@@ -290,6 +291,46 @@ void PetEngine::onReminderCleared(const QString &id)
 void PetEngine::dismissReminder()
 {
     onReminderCleared(QString());
+}
+
+// ---- 拖拽（T-906）----
+// 用真实屏幕坐标：无论窗口当前在哪、上一帧是否追上，光标位移都是确定的，
+// 窗口位置 = 按下时窗口位置 + 光标总位移，严格跟手。
+
+static QPoint currentCursorPos(const std::function<QPoint()> &provider)
+{
+    return provider ? provider() : QCursor::pos();
+}
+
+void PetEngine::setCursorPositionProvider(std::function<QPoint()> provider)
+{
+    m_cursorProvider = std::move(provider);
+}
+
+void PetEngine::beginDrag()
+{
+    m_dragPressCursor = currentCursorPos(m_cursorProvider);
+    m_dragPressWindow = m_window ? m_window->position() : QPoint();
+    m_dragging = false;
+}
+
+void PetEngine::moveDrag()
+{
+    if (!m_window)
+        return;
+    const QPoint delta = currentCursorPos(m_cursorProvider) - m_dragPressCursor;
+    // 位移超过 4px 才视为拖拽（与单击互动区分）
+    if (!m_dragging && (qAbs(delta.x()) + qAbs(delta.y())) > 4)
+        m_dragging = true;
+    if (m_dragging)
+        m_window->setPosition(m_dragPressWindow + delta);
+}
+
+void PetEngine::endDrag()
+{
+    if (m_dragging && m_settings && m_window)
+        m_settings->setPetPosition(QPointF(m_window->position()));
+    m_dragging = false;
 }
 
 bool PetEngine::notify(const QString &title, const QString &body)

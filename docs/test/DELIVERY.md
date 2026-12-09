@@ -33,8 +33,9 @@
 |----|------|----------|----------|------|
 | A1 | 3D 橘猫形象 | 程序化几何构建：尖耳（粉内耳）、圆头、黑眼白高光、粉鼻头、6 根胡须、红围巾、蛋形身体、奶白肚皮、上翘尾巴，全部可见 | `SpiritPet.exe --snapshot out.png` 查看截图 | ✅ 通过 |
 | A2 | 颜色准确性 | 主色 #EF9648 还原为橘色，无过曝 | 截图比对色值（±2 内） | ✅ 通过 |
-| A3 | 整体尺寸 | 默认中档 160×160 px（原 240 的 2/3）；小/大 130/200 | 截图为 160×160 | ✅ 通过 |
-| A4 | 透明背景 | 宠物外区域可见桌面 | 启动观察 | ✅ 通过 |
+| A3 | 整体尺寸 | 默认中档宠物区 160×160 px（窗口 260×330 含气泡区）；小/大宠物区 130/200 | 截图宠物区为 160×160 | ✅ 通过（T-905 调整为宠物区+气泡区布局） |
+| A4 | 透明背景 | 宠物外区域可见桌面 | 启动观察；截图四角 alpha=0 | ✅ 通过 |
+| A5 | 气泡完整不被裁切 | 任务/提醒/引导三种气泡完整落在窗口内，文字不被边缘裁切 | TESTING 3b 三场景 `--snapshot` 核对 | ✅ 通过（T-905：窗口改为宠物区+气泡预留区布局） |
 
 ### B. 桌面驻留
 
@@ -42,7 +43,7 @@
 |----|------|----------|----------|------|
 | B1 | 桌面悬浮置顶 | 宠物位于其他窗口之上 | `--selftest` E1：进程内 Win32 断言 `WS_EX_TOPMOST` | ✅ 通过（E2E 自动化 E1） |
 | B2 | 任务栏隐藏 | 任务栏无灵宠图标 | `--selftest` E2：进程内 Win32 断言 `WS_EX_TOOLWINDOW` | ✅ 通过（E2E 自动化 E2） |
-| B3 | 可拖动 | 左键按住拖动窗口，松手后位置持久化 | `tools/test/e2e_test.py` B3：SendInput 真实拖动 → 管道 status 比对位置 → 读 state.json 比对 | 🤖 脚本就绪，待沙箱外执行（见下） |
+| B3 | 可拖动 | 左键按住拖动窗口，松手后位置持久化；**拖动全程窗口紧跟光标** | `tools/test/e2e_test.py` B3：SendInput 真实拖动 → 管道 status 比对位置 → 读 state.json 比对；`--selftest` E10：注入光标序列拖动，位移误差 ≤2px 且抗窗口漂移 | ✅ 通过（E10 自动化）；🤖 B3 真实 SendInput 脚本就绪 |
 | B4 | 位置记忆 | 位置存入 `~/.workbuddy/pet3d-state.json` | 拖动后查看 JSON（E2E B3 内含） | ✅ 通过（代码实现 + E2E B3 覆盖） |
 | B5 | 开机自启 | 开启后写 `HKCU\...\Run\SpiritPet`，关闭后移除；历史遗留值 `LingChongSpiritPet` 自动迁移/清理 | 开启后检查注册表 | ✅ 通过（双向验证 + 遗留值迁移逻辑） |
 
@@ -148,7 +149,7 @@ python tools\test\e2e_test.py --only I4,I5     # 只跑跨进程持久化类
 ## 三、已知限制
 
 1. ~~**`--snapshot` 模式退出时段错误**~~：**已修复**（2026-12-09）。根因为扩展析构时访问已销毁的 CapabilityBus（QObject 子对象按创建顺序销毁），修复方式为 `PetApplication` 析构体先行调用 `ExtensionManager::shutdownAll()`。现 Release/Debug 的 `--selftest` / `--snapshot` 退出码均为 0。
-2. **气泡位置重叠**：任务气泡与引导气泡锚定同一位置，逻辑互斥但视觉可能同帧出现。
+2. ~~**气泡位置重叠**~~：**已修复**（2026-12-09，T-905）。窗口改为"宠物区 + 气泡预留区"纵向布局，三种气泡互斥显示于独立气泡区，不再争抢同一锚点；同时解决了气泡被窗口边缘裁切的问题。
 3. **CMake QML 依赖跟踪失效**：改 QML 后需删除 `build-ninja/qrc_qml.cpp` 强制重新生成。
 4. **托盘图标为系统默认图标**：程序暂无 .ico 资源。
 5. **无安装包**：绿色目录，需 windeployqt 部署后运行。
@@ -165,4 +166,5 @@ python tools\test\e2e_test.py --only I4,I5     # 只跑跨进程持久化类
 | 2026-12-09 | 调度器/通知出口（T-104/T-105） | T-104 Scheduler 已在 D-09 阶段 5 实现并经 E6 验证，本轮补登状态；T-105 `INotificationSink` 迁至 interfaces/，PetEngine 实现，`notify()` 统一勿扰/开关抑制；`--selftest` E8 PASS |
 | 2026-12-09 | 凭据存储（T-103） | `integration/WindowsCredentialStore`（Credential Manager，`CRED_PERSIST_LOCAL_MACHINE`）；内核经 `std::function` 注入凭据读取器（不依赖 integration/）；命令通道新增 `cred-probe`；`--selftest` E7 PASS；E2E 新增 I4 跨进程持久化用例 |
 | 2026-12-09 | 待办提醒（T-204） | 新建 `features/todo/TodoExtension`（办公助手 M3 第一个能力模块，IFeature 注册即接入）；`CapabilityBus` 新增 reminders 扩展点（`postReminder/clearReminder`）；`PetEngine` 新增 `reminderTitle/Body` 属性与 `dismissReminder()`；调度器经组合根 `setScheduler()` 注入（R8）；命令通道新增 `todo-add/todo-list/todo-remove`；`ui/qml/ReminderBubble.qml`；`--selftest` 新增 E9 PASS；E2E 新增 I5 |
+| 2026-12-09 | UI 缺陷修复（T-905 / T-906，D-12） | **文字遮挡**：窗口由"正方形=宠物区"改为"宠物区 + 气泡预留区(170px)"纵向布局（宽 max(宠物,260)），三种气泡互斥显示于独立气泡区并限制最大宽度——任务/提醒气泡底边不再贴窗口边缘，引导气泡左右文字不再被切。**拖拽不跟手**：位移计算从 QML（`mouse.x/y` 窗口局部坐标，窗口一动参考系漂移，实测只能追上约 10%）移至 `PetEngine::beginDrag/moveDrag/endDrag`（C++ 屏幕坐标，与窗口位置解耦）；光标来源可注入供 selftest。`--selftest` 新增 E10（正向/反向/抗窗口漂移/持久化）PASS；顺带解决 T-901 气泡重叠 |
 | 2026-12-09 | 办公助手基座（D-09） | 文档体系重组（docs/dev + docs/test 二分，README 重写）；需求体系（ROADMAP/TASKS/需求池）；研发流程（WORKFLOW 七阶段 + 5 个开发脚本）；ARCHITECTURE.md 六层分层；`integration/` 集成层骨架（5 接口 + Scheduler/HttpClient/MockConnector）；`--selftest` 新增 E6 集成层断言 PASS |

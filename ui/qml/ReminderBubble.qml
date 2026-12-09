@@ -2,14 +2,14 @@ import QtQuick 2.15
 
 // 到点提醒气泡（REQ-204）。
 // 只读取 petEngine 的 reminderTitle / reminderBody 属性，点击"知道了"转发给 C++，无业务逻辑。
+// 尺寸由自身 implicitWidth/Height 决定，外部（Main.qml）用 width 约束最大宽度（T-905）。
 Item {
     id: reminderBubble
 
     // petEngine 来自 C++ context property（全局注入），此处不再声明
-    visible: petEngine && petEngine.reminderTitle.length > 0
-
-    width: contentRow.implicitWidth + 24
-    height: contentRow.implicitHeight + 16
+    implicitWidth: contentRow.implicitWidth + 24
+    implicitHeight: contentRow.implicitHeight + 16
+    height: implicitHeight
 
     Rectangle {
         anchors.fill: parent
@@ -49,6 +49,7 @@ Item {
                 font.pixelSize: 11
                 color: "#3B3F45"
                 elide: Text.ElideRight
+                width: Math.min(implicitWidth, 180)
             }
         }
 
