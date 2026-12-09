@@ -6,6 +6,7 @@
 #include <QWindow>
 
 #include "core/EmotionStateMachine.h"
+#include "interfaces/INotificationSink.h"
 
 namespace SpiritPet {
 
@@ -24,9 +25,12 @@ class FullscreenDetector;
 // 本类不包含任何 WorkBuddy 专用代码——任务数据一律经由 CapabilityBus 获取，
 // 保证“删除 WorkBuddy 扩展后本体照常运行”（测试指南 H2）。
 //
+// 同时实现 INotificationSink：托盘图标由本类持有，系统通知以它为载体，
+// 因此内核是通知出口的天然实现者（接口在 interfaces/，内核不依赖 integration/）。
+//
 // 设置面板相关：openSettings() 发出 openSettingsRequested 信号，
 // 由 main.cpp 创建/显示 SettingsPanel 窗口；设置值的读写全部经由 SettingsStore。
-class PetEngine : public QObject
+class PetEngine : public QObject, public INotificationSink
 {
     Q_OBJECT
     Q_PROPERTY(QString baseMoodName READ baseMoodName NOTIFY moodNamesChanged)
@@ -81,6 +85,14 @@ public:
     // 必须在 QML 窗口销毁前调用，详见 main.cpp 中的析构顺序说明。
     void releaseTrayIcon();
 
+    // ---- INotificationSink（T-105）----
+    // 发送系统通知。抑制规则（任一命中即返回 false 且不产生任何视觉/声音）：
+    //   ① 勿扰模式（鼠标穿透）开启；② 用户关闭"任务完成系统通知"开关。
+    // 能力层/集成层通过 INotificationSink* 调用，不依赖 PetEngine。
+    bool notify(const QString &title, const QString &body) override;
+    // 供 selftest 断言：最近一次 notify 是否被抑制
+    bool lastNotificationSuppressed() const { return m_lastNotificationSuppressed; }
+
     // ---- E2E 测试支撑（经本地命令通道调用，见 SingleInstanceGuard 命令协议）----
     // 返回运行状态 JSON：窗口几何/可见性/皮肤/尺寸/穿透/全屏隐藏/情绪/任务摘要/动画
     QJsonObject statusJson() const;
@@ -105,6 +117,8 @@ private:
     void applyAutoStart();                      // 把设置中的自启标记写入注册表
     void showSystemNotification(const QString &title, const QString &body);
     void ensureTrayIcon();                      // 创建托盘图标（通知载体）
+
+    bool m_lastNotificationSuppressed = false;
 
     CapabilityBus *m_bus = nullptr;
     ExtensionManager *m_extensions = nullptr;

@@ -312,6 +312,33 @@ int main(int argc, char *argv[])
                 }
             }
 
+            // E8 通知出口抑制规则（T-105）：经 INotificationSink* 接口调用，不依赖 PetEngine。
+            //     放行 / 勿扰抑制 / 用户开关抑制 三条路径；验证后恢复原设置。
+            {
+                SpiritPet::INotificationSink *sink = petEngine;   // 内核实现接口
+                const bool savedNotify = settings->taskNotification();
+                const bool savedClick = petEngine->isClickThrough();
+                bool e8a = false, e8b = false, e8c = false;
+
+                settings->setTaskNotification(true);
+                if (petEngine->isClickThrough()) petEngine->setClickThrough(false);
+                e8a = sink->notify(QStringLiteral("E8"), QStringLiteral("probe-pass")) && !petEngine->lastNotificationSuppressed();
+
+                petEngine->setClickThrough(true);
+                e8b = !sink->notify(QStringLiteral("E8"), QStringLiteral("probe-dnd")) && petEngine->lastNotificationSuppressed();
+
+                petEngine->setClickThrough(false);
+                settings->setTaskNotification(false);
+                e8c = !sink->notify(QStringLiteral("E8"), QStringLiteral("probe-off")) && petEngine->lastNotificationSuppressed();
+
+                settings->setTaskNotification(savedNotify);
+                petEngine->setClickThrough(savedClick);
+                const bool e8 = e8a && e8b && e8c;
+                qInfo() << "[SpiritPet][e2e] E8 通知出口 放行/勿扰抑制/开关抑制 =" << e8
+                        << (e8 ? "PASS" : "FAIL")
+                        << QString("(pass=%1 dnd=%2 off=%3)").arg(e8a).arg(e8b).arg(e8c);
+            }
+
             qInfo() << "[SpiritPet][selftest] STEP5: calling requestQuit()";
             petEngine->requestQuit();
         });

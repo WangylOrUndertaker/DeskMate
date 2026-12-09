@@ -24,11 +24,11 @@
 ├──────────────────────────────────────────────────────┤
 │  能力层 Features         features/<name>/             │  一功能一目录：workbuddy / feishu / todo …
 ├──────────────────────────────────────────────────────┤
-│  集成层 Integration      integration/                 │  IConnector / IHttpClient / ICredentialStore / IScheduler / INotificationSink
+│  集成层 Integration      integration/                 │  IConnector / IHttpClient / ICredentialStore / IScheduler
 ├──────────────────────────────────────────────────────┤
 │  内核 Core               core/                        │  生命周期、情绪、设置、事件总线、扩展管理
 ├──────────────────────────────────────────────────────┤
-│  契约 Interfaces         interfaces/                  │  纯虚接口：IFeature / ITaskSource
+│  契约 Interfaces         interfaces/                  │  纯虚接口：IFeature / ITaskSource / INotificationSink
 ├──────────────────────────────────────────────────────┤
 │  平台层 Platform         platform/                    │  Win32：置顶、穿透、自启、单实例、全屏检测
 └──────────────────────────────────────────────────────┘
@@ -50,7 +50,7 @@
 
 ## 三、集成层接口定义（阶段 5 实现骨架）
 
-全部为纯虚类，放在 `integration/`。能力层只依赖这些接口，不依赖任何具体外部系统。
+全部为纯虚类。**归属规则**：被内核实现的接口放 `interfaces/`（当前仅 INotificationSink，由 PetEngine 实现）；只被能力层/集成层实现的放 `integration/`。能力层只依赖接口，不依赖任何具体外部系统。
 
 ### 3.1 IConnector — 统一外部系统接入
 
