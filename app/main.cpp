@@ -424,6 +424,76 @@ int main(int argc, char *argv[])
                 }
             }
 
+            // E10 拖拽跟手（T-906）：验证 C++ 拖拽算法——窗口位移 == 光标位移，且与窗口当前位置无关。
+            //     旧版在 QML 用 mouse.x/y（窗口局部坐标）算 delta，窗口一动参考系就漂移，
+            //     实测窗口只能追上光标位移的约 10%（拖 120px 只走 12px）——即"不跟手"。
+            //     修复后位移在 PetEngine 用屏幕坐标计算。沙箱内 QCursor::setPos 行为不稳定，
+            //     故注入确定性的光标位置序列验证算法；E2E 脚本（沙箱外 SendInput）负责真实光标验证。
+            //
+            //     c 子断言是旧 bug 的"照妖镜"：每步 moveDrag 前故意把窗口放偏（模拟窗口滞后一帧），
+            //     修复版读屏幕坐标 → 不受影响；旧版读局部坐标 → 位移算错 → 此项 FAIL。
+            {
+                bool e10a = false, e10b = false, e10c = false;
+                QString e10Detail;
+                if (!qmlWindow) {
+                    e10Detail = QStringLiteral("window not ready");
+                } else {
+                    const QPoint start(qmlWindow->position());
+                    QPoint cursor;   // 注入的光标位置（由测试推进）
+
+                    petEngine->setCursorPositionProvider([&cursor]() { return cursor; });
+
+                    // 拖动一段：总位移 (totalX,totalY)，steps 步；perturb=true 时每步前把窗口放偏
+                    auto dragBy = [&](int totalX, int totalY, int steps, bool perturb) -> QPoint {
+                        cursor = QPoint(1000, 1000);
+                        petEngine->beginDrag();
+                        for (int i = 1; i <= steps; ++i) {
+                            cursor = QPoint(1000 + totalX * i / steps, 1000 + totalY * i / steps);
+                            if (perturb) {
+                                // 模拟窗口滞后：把窗口放到"还差 15px 没追上"的位置
+                                qmlWindow->setPosition(qmlWindow->position() - QPoint(15, 15));
+                            }
+                            petEngine->moveDrag();
+                            app.processEvents(QEventLoop::AllEvents, 10);
+                        }
+                        petEngine->endDrag();
+                        return qmlWindow->position();
+                    };
+
+                    // ① 向右下拖 (+120,+80)
+                    qmlWindow->setPosition(start);
+                    const QPoint after1 = dragBy(120, 80, 10, false);
+                    const int err1 = qMax(qAbs(after1.x() - start.x() - 120), qAbs(after1.y() - start.y() - 80));
+                    e10a = err1 <= 2;
+
+                    // ② 反向拖 (-70,-40)，验证无累积漂移
+                    const QPoint after2 = dragBy(-70, -40, 10, false);
+                    const int err2 = qMax(qAbs(after2.x() - after1.x() + 70), qAbs(after2.y() - after1.y() + 40));
+                    e10b = err2 <= 2;
+
+                    // ③ 每步窗口被放偏 15px（模拟滞后）：修复版仍应精确到位
+                    qmlWindow->setPosition(start);
+                    const QPoint after3 = dragBy(120, 80, 10, true);
+                    const int err3 = qMax(qAbs(after3.x() - start.x() - 120), qAbs(after3.y() - start.y() - 80));
+                    e10c = err3 <= 2;
+
+                    // ④ 位置已持久化（与 B3/B4 一致）
+                    const bool e10d = settings->hasPetPosition();
+
+                    e10Detail = QStringLiteral("start=(%1,%2) after1=(%3,%4) after2=(%5,%6) after3=(%7,%8) err=%9/%10/%11 persisted=%12")
+                                     .arg(start.x()).arg(start.y()).arg(after1.x()).arg(after1.y())
+                                     .arg(after2.x()).arg(after2.y()).arg(after3.x()).arg(after3.y())
+                                     .arg(err1).arg(err2).arg(err3).arg(e10d);
+                    // 恢复：清除注入、还原窗口位置
+                    petEngine->setCursorPositionProvider(nullptr);
+                    qmlWindow->setPosition(start);
+                    e10c = e10c && e10d;
+                }
+                const bool e10 = e10a && e10b && e10c;
+                qInfo() << "[SpiritPet][e2e] E10 拖拽跟手 正向/反向/抗窗口漂移+持久化 =" << e10
+                        << (e10 ? "PASS" : "FAIL") << e10Detail;
+            }
+
             qInfo() << "[SpiritPet][selftest] STEP5: calling requestQuit()";
             petEngine->requestQuit();
         });

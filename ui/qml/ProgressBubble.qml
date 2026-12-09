@@ -2,17 +2,16 @@ import QtQuick 2.15
 
 // 任务进度气泡（需求单 5.1/5.2）。
 // 只读取 petEngine 提供的任务属性，无业务逻辑。
+// 尺寸由自身 implicitWidth/Height 决定，外部（Main.qml）用 width 约束最大宽度（T-905）。
 Item {
     id: bubble
 
     // petEngine 来自 C++ context property（全局注入），此处不再声明
     // （声明同名 property var 会遮蔽 context property，导致永远拿到 null）
 
-    // 有任务在跑时显示
-    visible: petEngine && petEngine.hasRunningTasks
-
-    width: contentRow.implicitWidth + 24
-    height: contentRow.implicitHeight + 16
+    implicitWidth: contentRow.implicitWidth + 24
+    implicitHeight: contentRow.implicitHeight + 16
+    height: implicitHeight
 
     Rectangle {
         anchors.fill: parent
@@ -45,11 +44,15 @@ Item {
                 font.pixelSize: 12
                 color: "#3B3F45"
                 elide: Text.ElideRight
+                // 标题最长 160px，超出省略，保证进度环不被挤出气泡
+                width: Math.min(implicitWidth, 160)
             }
             Text {
                 text: petEngine ? (petEngine.topTaskDetail || "") : ""
                 font.pixelSize: 10
                 color: "#8A9199"
+                elide: Text.ElideRight
+                width: Math.min(implicitWidth, 160)
                 visible: text.length > 0
             }
         }

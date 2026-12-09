@@ -8,7 +8,7 @@ Item {
     id: onboarding
 
 
-    // 引导是否已完成的判断由外部（Main.qml）依据 petSettings.onboardingDone 控制
+    // 显隐由外部（Main.qml）依据 petSettings.onboardingDone 控制
     property int step: 0
 
     readonly property var steps: [
@@ -17,9 +17,11 @@ Item {
         { title: "随时打开设置", body: "右键点击我可以打开菜单，调整皮肤、尺寸和行为。" }
     ]
 
-    visible: true
-    width: content.implicitWidth + 32
-    height: content.implicitHeight + 28
+    // 尺寸由自身 implicitWidth/Height 决定，外部（Main.qml）用 width 约束最大宽度（T-905）。
+    // 正文固定 200px 换行，整体不会超过气泡区宽度。
+    implicitWidth: content.implicitWidth + 32
+    implicitHeight: content.implicitHeight + 28
+    height: implicitHeight
 
     Rectangle {
         anchors.fill: parent
@@ -43,7 +45,7 @@ Item {
             text: onboarding.steps[onboarding.step].body
             font.pixelSize: 12
             color: "#8A9199"
-            width: 220
+            width: 200
             wrapMode: Text.Wrap
         }
 

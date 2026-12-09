@@ -4,6 +4,8 @@
 #include <QObject>
 #include <QJsonObject>
 #include <QWindow>
+#include <QPoint>
+#include <functional>
 
 #include "core/EmotionStateMachine.h"
 #include "interfaces/INotificationSink.h"
@@ -87,6 +89,21 @@ public:
     Q_INVOKABLE void requestQuit();             // 退出宠物
     Q_INVOKABLE void dismissReminder();         // 收起当前提醒气泡（用户点击"知道了"）
 
+    // ---- 拖拽（T-906）----
+    // 位移计算在 C++ 用真实屏幕坐标，与窗口位置完全解耦。
+    // QML 只在鼠标按下/移动/松开时转发，不参与任何位移计算（铁律 4：QML 零业务逻辑）。
+    // 旧版在 QML 用 mouse.x/y（窗口局部坐标）算 delta，窗口一动参考系就漂移，
+    // 导致"拖拽不跟手"（实测窗口只能追上光标位移的约 10%）。
+    //
+    // 光标来源可注入：默认读 QCursor::pos()；selftest 可注入确定性的位置序列，
+    // 使算法可在沙箱内被验证（沙箱对 QCursor::setPos 的行为不稳定）。
+    Q_INVOKABLE void beginDrag();               // 鼠标按下：记录光标与窗口起点
+    Q_INVOKABLE void moveDrag();                // 鼠标移动：按屏幕坐标差移动窗口
+    Q_INVOKABLE void endDrag();                 // 鼠标松开：持久化位置
+    bool isDragging() const { return m_dragging; }
+    // 注入光标位置提供器（selftest 用；传空恢复默认 QCursor::pos）
+    void setCursorPositionProvider(std::function<QPoint()> provider);
+
     // 退出前清理（供 main.cpp 在 aboutToQuit 时调用）：移除托盘图标并释放资源。
     // 必须在 QML 窗口销毁前调用，详见 main.cpp 中的析构顺序说明。
     void releaseTrayIcon();
@@ -163,6 +180,12 @@ private:
     QString m_reminderId;
     QString m_reminderTitle;
     QString m_reminderBody;
+
+    // 拖拽状态（T-906）
+    bool m_dragging = false;
+    QPoint m_dragPressCursor;     // 按下时光标屏幕坐标
+    QPoint m_dragPressWindow;     // 按下时窗口屏幕坐标
+    std::function<QPoint()> m_cursorProvider;   // 为空时用 QCursor::pos()
 };
 
 } // namespace SpiritPet
