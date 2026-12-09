@@ -38,6 +38,7 @@ set(PET_SOURCES
     integration/Scheduler.cpp
     integration/HttpClient.cpp
     integration/MockConnector.cpp
+    integration/WindowsCredentialStore.cpp
     features/pet/PetModel.cpp
     features/pet/PetAnimationController.cpp
     features/workbuddy/WorkBuddyLinkExtension.cpp
@@ -67,6 +68,7 @@ set(PET_HEADERS
     integration/Scheduler.h
     integration/HttpClient.h
     integration/MockConnector.h
+    integration/WindowsCredentialStore.h
     features/pet/PetModel.h
     features/pet/PetAnimationController.h
     features/workbuddy/WorkBuddyLinkExtension.h

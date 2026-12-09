@@ -127,7 +127,8 @@ public:
 | R4 | shutdown 契约：持有跨对象引用的模块必须实现 `shutdown()`（铁律 12） | `--selftest` 退出码 0 |
 | R5 | 一功能一目录：删除 `features/<name>/` 后编译仍通过（在 CMake 中移除该目录后） | 删除后构建 exit=0 |
 | R6 | QML 零业务逻辑（铁律 4） | 代码审查 |
-| R7 | 凭据不落明文：token 只经 `ICredentialStore` | `grep -r "token" features/ core/` 无硬编码 |
+| R7 | 凭据不落明文：token 只经 `ICredentialStore` | `grep -r "token" features/ core/` 无硬编码；E7/I4 |
+| R8 | 内核需要集成层能力时，由组合根（`app/main.cpp`）以 `std::function` 注入，内核不 include `integration/` | `check-deps.py` 通过（T-103 的 cred-probe 即此模式） |
 
 ---
 

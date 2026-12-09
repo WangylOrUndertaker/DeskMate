@@ -102,6 +102,11 @@ static void writeJsonReply(QLocalSocket *client, const QJsonObject &obj)
     client->flush();
 }
 
+void PetApplication::setCredentialProbe(std::function<std::optional<QString>(const QString &)> probe)
+{
+    m_credentialProbe = std::move(probe);
+}
+
 void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
 {
     const QString cmd = line.section(' ', 0, 0).trimmed().toLower();
@@ -147,6 +152,23 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         reply["cmd"] = cmd;
         writeJsonReply(client, reply);
         emit quitRequested();
+        return;
+    }
+
+    // cred-probe <key>：读取由组合根注入的凭据读取器（不暴露 secret 本身，只报告存在性与长度）。
+    // 供 E2E 验证"进程 A 写入 → 进程 B（宠物）可读"的跨进程持久化。
+    if (cmd == QStringLiteral("cred-probe")) {
+        QJsonObject reply;
+        reply["ok"] = true;
+        reply["cmd"] = cmd;
+        if (!m_credentialProbe) {
+            reply["probe"] = QStringLiteral("unavailable");
+        } else {
+            const auto v = m_credentialProbe(arg);
+            reply["exists"] = v.has_value();
+            reply["length"] = v ? v->size() : 0;
+        }
+        writeJsonReply(client, reply);
         return;
     }
 

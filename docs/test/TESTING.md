@@ -41,6 +41,7 @@ $env:QT_FORCE_STDERR_LOGGING = "1"
 | E4 statusJson | 命令通道 | 含 settings/state，窗口宽高 >0，hwnd 与真实句柄一致 |
 | E5 命令通道回环 | 命令通道 | 通过真实命名管道发送 `status`，收到 `ok=true` 的 JSON 响应 |
 | E6 集成层骨架 | I1~I3 | Scheduler：50ms 延迟任务触发、取消的任务静默；MockConnector：connect/disconnect 状态往返 |
+| E7 凭据存储 | I6 | WindowsCredentialStore：set→get 一致、覆盖写入生效、remove 后读回为空；沙箱拦截 CredWrite 时输出"被环境拦截"（不判失败，由 E2E I4 复核） |
 
 > 退出码非 0（如 `0xC0000374` 堆损坏 / `0xC0000005` 访问冲突）说明析构顺序有问题，**不得视为通过**。
 > 2026-12-09 曾因扩展析构访问已销毁总线导致该问题，已修复（见 [DELIVERY.md](DELIVERY.md) 变更记录）。
@@ -82,7 +83,7 @@ python tools/test/e2e_test.py                  # 全部用例，约 30 秒
 python tools/test/e2e_test.py --only B3,C1,C2  # 子集
 ```
 
-覆盖：B3 真实拖动+持久化、C1 点击互动、C2 右键菜单（EnumWindows 计数）、C5 全屏隐藏（tkinter 全屏窗口）、G3 单实例、H1/H2/H3 性能、C3 退出码。
+覆盖：B3 真实拖动+持久化、C1 点击互动、C2 右键菜单（EnumWindows 计数）、C5 全屏隐藏（tkinter 全屏窗口）、G3 单实例、H1/H2/H3 性能、C3 退出码、I4 凭据跨进程持久化。
 报告写入 `e2e-report.json`。退出码 0=全 PASS，1=有 FAIL，2=有 SKIP（SendInput 被环境拒绝，非产品缺陷）。
 
 **本地命令通道协议**（`tools/test/e2e_test.py` 的依赖；也可手工用任意命名管道客户端调试）：
@@ -94,6 +95,7 @@ python tools/test/e2e_test.py --only B3,C1,C2  # 子集
 | `set-clickthrough <0\|1>` | `{"ok":true,"clickThrough":bool}` |
 | `snapshot <path>` | `{"ok":bool,"path":"..."}`（GUI 线程内 grabWindow） |
 | `quit` | `{"ok":true}` 后进程退出，退出码 0 |
+| `cred-probe <key>` | `{"ok":true,"exists":bool,"length":int}`（只报存在性与长度，不回传 secret；未注入时 `probe:"unavailable"`） |
 
 管道名：`\\.\pipe\SpiritPet-pet3d`。请求/响应均为单行，`\n` 结尾。
 

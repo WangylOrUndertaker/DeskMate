@@ -16,6 +16,7 @@
 #include "platform/SingleInstanceGuard.h"
 #include "integration/Scheduler.h"
 #include "integration/MockConnector.h"
+#include "integration/WindowsCredentialStore.h"
 
 #include <windows.h>
 
@@ -54,6 +55,11 @@ int main(int argc, char *argv[])
     if (!petApp.initialize()) {
         return 0;    // 已有实例在运行：已通知旧实例激活，本实例静默退出
     }
+
+    // 组合根注入：凭据存储由 app 层创建并注入内核（内核只持 std::function，不依赖 integration/）。
+    // 该实例随 main 存活到退出，确保命令通道 cred-probe 在进程生命周期内可用。
+    SpiritPet::WindowsCredentialStore credentialStore;
+    petApp.setCredentialProbe([&credentialStore](const QString &key) { return credentialStore.get(key); });
 
     QQmlApplicationEngine engine;
 
@@ -273,6 +279,37 @@ int main(int argc, char *argv[])
                 qInfo() << "[SpiritPet][e2e] E6 集成层 调度器触发/取消/连接器 =" << e6
                         << (e6 ? "PASS" : "FAIL")
                         << QString("(fired=%1 cancelledQuiet=%2 connectorCycle=%3)").arg(e6a).arg(e6b).arg(e6c);
+            }
+
+            // E7 凭据存储：Windows Credential Manager 往返（T-103）。
+            //     set→get 一致 / 覆盖写入生效 / remove 后读回为空。
+            //     若沙箱策略拦截 CredWrite，记录告警但不判失败（E2E 脚本在沙箱外复核）。
+            {
+                SpiritPet::WindowsCredentialStore &store = credentialStore;
+                const QString key = QStringLiteral("selftest/probe");
+                const QString v1 = QStringLiteral("token-alpha");
+                const QString v2 = QStringLiteral("token-beta");
+                bool e7a = false, e7b = false, e7c = false;
+                if (store.set(key, v1)) {
+                    const auto got1 = store.get(key);
+                    e7a = got1 && *got1 == v1;
+                    if (store.set(key, v2)) {
+                        const auto got2 = store.get(key);
+                        e7b = got2 && *got2 == v2;
+                    }
+                    const bool removed = store.remove(key);
+                    e7c = removed && !store.get(key).has_value();
+                }
+                const bool e7 = e7a && e7b && e7c;
+                if (e7) {
+                    qInfo() << "[SpiritPet][e2e] E7 凭据存储 set/get/覆盖/remove = true PASS";
+                } else if (store.lastError() == ERROR_ACCESS_DENIED) {
+                    qWarning() << "[SpiritPet][e2e] E7 凭据存储 被环境拦截 (ERROR_ACCESS_DENIED)，沙箱外由 e2e_test.py 复核";
+                } else {
+                    qWarning() << "[SpiritPet][e2e] E7 凭据存储 = FAIL"
+                               << QString("(roundtrip=%1 overwrite=%2 remove=%3 err=%4)")
+                                      .arg(e7a).arg(e7b).arg(e7c).arg(store.lastError());
+                }
             }
 
             qInfo() << "[SpiritPet][selftest] STEP5: calling requestQuit()";
