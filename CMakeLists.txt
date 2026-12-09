@@ -64,7 +64,7 @@ set(PET_HEADERS
     integration/IHttpClient.h
     integration/ICredentialStore.h
     integration/IScheduler.h
-    integration/INotificationSink.h
+    interfaces/INotificationSink.h
     integration/Scheduler.h
     integration/HttpClient.h
     integration/MockConnector.h

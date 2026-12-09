@@ -41,6 +41,7 @@ $env:QT_FORCE_STDERR_LOGGING = "1"
 | E4 statusJson | 命令通道 | 含 settings/state，窗口宽高 >0，hwnd 与真实句柄一致 |
 | E5 命令通道回环 | 命令通道 | 通过真实命名管道发送 `status`，收到 `ok=true` 的 JSON 响应 |
 | E6 集成层骨架 | I1~I3 | Scheduler：50ms 延迟任务触发、取消的任务静默；MockConnector：connect/disconnect 状态往返 |
+| E8 通知出口 | I7 | 经 `INotificationSink*` 调用 notify：放行路径返回 true；勿扰（穿透）开启时返回 false 且抑制；用户关闭通知开关时返回 false 且抑制。验证后恢复原设置 |
 | E7 凭据存储 | I6 | WindowsCredentialStore：set→get 一致、覆盖写入生效、remove 后读回为空；沙箱拦截 CredWrite 时输出"被环境拦截"（不判失败，由 E2E I4 复核） |
 
 > 退出码非 0（如 `0xC0000374` 堆损坏 / `0xC0000005` 访问冲突）说明析构顺序有问题，**不得视为通过**。

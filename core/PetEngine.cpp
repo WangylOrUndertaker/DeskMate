@@ -248,17 +248,27 @@ void PetEngine::refreshTaskState()
         m_state->onTasksChanged(hasRunning, hasErrored);
 
     // 任务完成检测：上一次有运行任务、这次没有了 -> 弹系统通知
-    if (m_settings && m_settings->taskNotification()
-        && !m_lastRunningTaskName.isEmpty() && !hasRunning) {
-        showSystemNotification(QStringLiteral("任务完成"),
-                               m_lastRunningTaskName + QStringLiteral(" 已完成"));
-        // 完成的瞬间触发庆祝动画叠加态
+    // 经 notify() 走统一抑制规则（勿扰 / 用户开关），任务完成不再自行判断开关
+    if (!m_lastRunningTaskName.isEmpty() && !hasRunning) {
+        notify(QStringLiteral("任务完成"), m_lastRunningTaskName + QStringLiteral(" 已完成"));
+        // 完成的瞬间触发庆祝动画叠加态（通知被抑制时动画仍播放——动画不属于"打扰"）
         if (m_state)
             m_state->triggerCelebrate();
     }
     m_lastRunningTaskName = hasRunning ? topName : QString();
 
     emit taskStateChanged();
+}
+
+bool PetEngine::notify(const QString &title, const QString &body)
+{
+    const bool suppressed = m_clickThrough
+        || (m_settings && !m_settings->taskNotification());
+    m_lastNotificationSuppressed = suppressed;
+    if (suppressed)
+        return false;
+    showSystemNotification(title, body);
+    return true;
 }
 
 void PetEngine::onFullscreenChanged(bool fullscreen)
