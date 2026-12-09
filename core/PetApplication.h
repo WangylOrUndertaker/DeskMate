@@ -18,6 +18,8 @@ class ExtensionManager;
 class PetEngine;
 class PetModel;
 class SingleInstanceGuard;
+class TodoExtension;
+class IScheduler;
 
 // 应用组合根（需求单 11 章架构）。
 //
@@ -42,10 +44,16 @@ public:
     // 命令通道 `cred-probe <key>` 用它验证跨进程凭据持久化（E2E 用例 I4）。
     void setCredentialProbe(std::function<std::optional<QString>(const QString &)> probe);
 
+    // 注入调度器（组合根 main.cpp 调用）。内核只持有抽象接口指针，
+    // 不 include integration/ 的实现，遵守"内核不依赖集成层"规则（ARCHITECTURE R8）。
+    // 待办提醒等需要定时能力的扩展经 PetApplication 取得同一实例。
+    void setScheduler(IScheduler *scheduler);
+
     QWindow *window() const { return m_window; }
     PetEngine *engine() const { return m_engine; }
     PetModel *model() const { return m_model; }
     SettingsStore *settings() const { return m_settings; }
+    TodoExtension *todo() const { return m_todo; }
 
 signals:
     // 命令通道收到 quit：由 main.cpp 保存设置并结束事件循环
@@ -69,6 +77,8 @@ private:
     QWindow *m_window = nullptr;
     PetModel *m_model = nullptr;
     SingleInstanceGuard *m_guard = nullptr;
+    IScheduler *m_scheduler = nullptr;
+    TodoExtension *m_todo = nullptr;
     std::function<std::optional<QString>(const QString &)> m_credentialProbe;
 
     bool m_initialized = false;

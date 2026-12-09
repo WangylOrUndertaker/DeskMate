@@ -1,0 +1,253 @@
+#include "TodoExtension.h"
+
+#include "core/CapabilityBus.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSaveFile>
+#include <QJsonDocument>
+#include <QUuid>
+
+namespace SpiritPet {
+
+TodoExtension::TodoExtension(CapabilityBus *bus,
+                             IScheduler *scheduler,
+                             INotificationSink *sink,
+                             QObject *parent)
+    : QObject(parent)
+    , m_bus(bus)
+    , m_scheduler(scheduler)
+    , m_sink(sink)
+{
+}
+
+TodoExtension::~TodoExtension()
+{
+    // shutdown() 已由 ExtensionManager 在内核对象销毁前调用；此处指针已为空，安全
+    setEnabled(false);
+}
+
+QString TodoExtension::storagePath()
+{
+    return QDir::homePath() + QStringLiteral("/.workbuddy/pet-todos.json");
+}
+
+FeatureManifest TodoExtension::manifest() const
+{
+    FeatureManifest m;
+    m.id = QStringLiteral("todo");
+    m.name = QStringLiteral("待办提醒");
+    m.version = QStringLiteral("0.1.0");
+    m.apiVersion = 1;
+    return m;
+}
+
+void TodoExtension::initialize()
+{
+    if (m_initialized)
+        return;
+    m_initialized = true;
+    load();
+}
+
+void TodoExtension::setEnabled(bool enabled)
+{
+    if (m_enabled == enabled)
+        return;
+    m_enabled = enabled;
+
+    if (enabled) {
+        initialize();
+        // 启动时立即补触发"已过期但未提醒"的待办（休眠/关机期间错过的提醒）
+        const QDateTime now = QDateTime::currentDateTime();
+        const QStringList overdue = [this]() {
+            QStringList ids;
+            for (auto it = m_todos.constBegin(); it != m_todos.constEnd(); ++it)
+                if (!it->reminded && it->dueAt <= QDateTime::currentDateTime())
+                    ids << it.key();
+            return ids;
+        }();
+        for (const QString &id : overdue)
+            onDue(id);
+        scheduleAll();
+    } else {
+        cancelAll();
+    }
+}
+
+void TodoExtension::shutdown()
+{
+    setEnabled(false);
+    // 解除对内核/集成层对象的引用：此后本对象不再持有任何悬空指针
+    m_bus = nullptr;
+    m_scheduler = nullptr;
+    m_sink = nullptr;
+}
+
+void TodoExtension::load()
+{
+    m_todos.clear();
+    m_nextId = 1;
+
+    QFile file(storagePath());
+    if (!file.open(QIODevice::ReadOnly))
+        return;   // 文件不存在：空列表，正常路径
+
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &err);
+    if (err.error != QJsonParseError::NoError || !doc.isArray()) {
+        qWarning("TodoExtension: 待办文件损坏，从空列表启动 (%s)", qPrintable(err.errorString()));
+        return;
+    }
+
+    for (const QJsonValue &v : doc.array()) {
+        const QJsonObject o = v.toObject();
+        Todo t;
+        t.id = o.value(QStringLiteral("id")).toString();
+        t.title = o.value(QStringLiteral("title")).toString();
+        t.dueAt = QDateTime::fromString(o.value(QStringLiteral("dueAt")).toString(), Qt::ISODate);
+        t.reminded = o.value(QStringLiteral("reminded")).toBool(false);
+        if (t.id.isEmpty() || !t.dueAt.isValid())
+            continue;
+        m_todos.insert(t.id, t);
+        // 保持 id 单调递增，避免复用已删除条目的 id
+        bool ok = false;
+        const int n = t.id.toInt(&ok);
+        if (ok && n >= m_nextId)
+            m_nextId = n + 1;
+    }
+}
+
+void TodoExtension::save()
+{
+    QJsonArray arr;
+    for (auto it = m_todos.constBegin(); it != m_todos.constEnd(); ++it) {
+        const Todo &t = it.value();
+        QJsonObject o;
+        o["id"] = t.id;
+        o["title"] = t.title;
+        o["dueAt"] = t.dueAt.toString(Qt::ISODate);
+        o["reminded"] = t.reminded;
+        arr.append(o);
+    }
+
+    QDir().mkpath(QFileInfo(storagePath()).absolutePath());
+    QSaveFile file(storagePath());
+    if (!file.open(QIODevice::WriteOnly)) {
+        qWarning("TodoExtension: 待办文件写入失败（磁盘/权限）");
+        return;
+    }
+    file.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
+    if (!file.commit())
+        qWarning("TodoExtension: 待办文件提交失败");
+}
+
+void TodoExtension::scheduleAll()
+{
+    if (!m_scheduler)
+        return;
+    cancelAll();
+
+    const QDateTime now = QDateTime::currentDateTime();
+    for (auto it = m_todos.begin(); it != m_todos.end(); ++it) {
+        Todo &t = it.value();
+        if (t.reminded)
+            continue;
+        // 按绝对到期时刻计算剩余毫秒：休眠唤醒后仍按真实时间触发
+        const qint64 ms = now.msecsTo(t.dueAt);
+        const int timerId = m_scheduler->scheduleDelay([this, id = it.key()]() { onDue(id); },
+                                                       static_cast<int>(qMax<qint64>(0, ms)));
+        m_timerIds.insert(it.key(), timerId);
+    }
+}
+
+void TodoExtension::cancelAll()
+{
+    if (!m_scheduler)
+        return;
+    for (const int timerId : m_timerIds)
+        m_scheduler->cancel(timerId);
+    m_timerIds.clear();
+}
+
+void TodoExtension::onDue(const QString &id)
+{
+    auto it = m_todos.find(id);
+    if (it == m_todos.end())
+        return;
+    if (it->reminded)
+        return;
+
+    it->reminded = true;
+    m_timerIds.remove(id);
+    save();
+
+    // 气泡 + 系统通知。通知经 INotificationSink 走统一抑制规则（勿扰/用户开关）
+    if (m_bus)
+        m_bus->postReminder(it->id, QStringLiteral("待办提醒"), it->title);
+    if (m_sink)
+        m_sink->notify(QStringLiteral("待办提醒"), it->title);
+}
+
+QString TodoExtension::add(const QString &title, const QDateTime &dueAt)
+{
+    if (!m_enabled || title.trimmed().isEmpty() || !dueAt.isValid())
+        return QString();
+
+    Todo t;
+    t.id = QString::number(m_nextId++);
+    t.title = title.trimmed();
+    t.dueAt = dueAt;
+    t.reminded = false;
+    m_todos.insert(t.id, t);
+    save();
+
+    // 已过期的时间直接视为立即到期
+    if (dueAt <= QDateTime::currentDateTime()) {
+        onDue(t.id);
+    } else if (m_scheduler) {
+        const qint64 ms = QDateTime::currentDateTime().msecsTo(dueAt);
+        const int timerId = m_scheduler->scheduleDelay([this, id = t.id]() { onDue(id); },
+                                                       static_cast<int>(qMax<qint64>(0, ms)));
+        m_timerIds.insert(t.id, timerId);
+    }
+    return t.id;
+}
+
+bool TodoExtension::remove(const QString &id)
+{
+    auto it = m_todos.find(id);
+    if (it == m_todos.end())
+        return false;
+    if (m_scheduler && m_timerIds.contains(id))
+        m_scheduler->cancel(m_timerIds.value(id));
+    m_timerIds.remove(id);
+    m_todos.erase(it);
+    save();
+    if (m_bus)
+        m_bus->clearReminder(id);
+    return true;
+}
+
+QJsonArray TodoExtension::listJson() const
+{
+    QJsonArray arr;
+    for (auto it = m_todos.constBegin(); it != m_todos.constEnd(); ++it) {
+        const Todo &t = it.value();
+        QJsonObject o;
+        o["id"] = t.id;
+        o["title"] = t.title;
+        o["dueAt"] = t.dueAt.toString(Qt::ISODate);
+        o["reminded"] = t.reminded;
+        arr.append(o);
+    }
+    return arr;
+}
+
+int TodoExtension::count() const
+{
+    return m_todos.size();
+}
+
+} // namespace SpiritPet

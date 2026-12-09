@@ -46,6 +46,9 @@ class PetEngine : public QObject, public INotificationSink
     Q_PROPERTY(int topTaskPercent READ topTaskPercent NOTIFY taskStateChanged)
     Q_PROPERTY(QString topTaskEta READ topTaskEta NOTIFY taskStateChanged)
     Q_PROPERTY(bool clickThrough READ isClickThrough NOTIFY clickThroughChanged)
+    // 到点提醒气泡（REQ-204）：非空时显示；提醒被清除后恢复为空
+    Q_PROPERTY(QString reminderTitle READ reminderTitle NOTIFY reminderChanged)
+    Q_PROPERTY(QString reminderBody READ reminderBody NOTIFY reminderChanged)
 public:
     explicit PetEngine(CapabilityBus *bus,
                        ExtensionManager *extensions,
@@ -73,6 +76,8 @@ public:
     int topTaskPercent() const { return m_topTaskPercent; }
     QString topTaskEta() const { return m_topTaskEta; }
     bool isClickThrough() const { return m_clickThrough; }
+    QString reminderTitle() const { return m_reminderTitle; }
+    QString reminderBody() const { return m_reminderBody; }
 
     // ---- QML 可调用方法 ----
     Q_INVOKABLE void simulateClickInteraction(); // 点击互动（QML 按下左键时转发）
@@ -80,6 +85,7 @@ public:
     Q_INVOKABLE void setClickThrough(bool on);  // 勿扰/穿透模式
     Q_INVOKABLE void openSettings();            // 打开设置面板
     Q_INVOKABLE void requestQuit();             // 退出宠物
+    Q_INVOKABLE void dismissReminder();         // 收起当前提醒气泡（用户点击"知道了"）
 
     // 退出前清理（供 main.cpp 在 aboutToQuit 时调用）：移除托盘图标并释放资源。
     // 必须在 QML 窗口销毁前调用，详见 main.cpp 中的析构顺序说明。
@@ -105,12 +111,15 @@ signals:
     void taskStateChanged();
     void clickThroughChanged();
     void notificationPosted(const QString &title, const QString &body);
+    void reminderChanged();
     void openSettingsRequested();
     void quitRequested();
 
 private slots:
     void onBusTasksChanged();
     void onFullscreenChanged(bool fullscreen);
+    void onReminderPosted(const QString &id, const QString &title, const QString &body);
+    void onReminderCleared(const QString &id);
 
 private:
     void refreshTaskState();
@@ -149,6 +158,11 @@ private:
     QString m_lastRunningTaskName;
     // 最近一次全屏检测结果（供 statusJson 暴露给 E2E 测试）
     bool m_lastFullscreenDetected = false;
+
+    // 到点提醒（REQ-204）：当前正在显示的提醒；空字符串表示无
+    QString m_reminderId;
+    QString m_reminderTitle;
+    QString m_reminderBody;
 };
 
 } // namespace SpiritPet
