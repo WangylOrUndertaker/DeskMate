@@ -101,6 +101,9 @@ public:
     Q_INVOKABLE void moveDrag();                // 鼠标移动：按屏幕坐标差移动窗口
     Q_INVOKABLE void endDrag();                 // 鼠标松开：持久化位置
     bool isDragging() const { return m_dragging; }
+    // 屏幕边界约束（T-907）：窗口左上角所在屏幕上至少保留这么多像素可见。
+    // public 是为了让 selftest E10 能用同一常量做断言。
+    static constexpr int kMinVisiblePx = 80;
     // 注入光标位置提供器（selftest 用；传空恢复默认 QCursor::pos）
     void setCursorPositionProvider(std::function<QPoint()> provider);
 
@@ -186,6 +189,11 @@ private:
     QPoint m_dragPressCursor;     // 按下时光标屏幕坐标
     QPoint m_dragPressWindow;     // 按下时窗口屏幕坐标
     std::function<QPoint()> m_cursorProvider;   // 为空时用 QCursor::pos()
+
+    // 屏幕边界约束（T-907）：保证窗口左上角所在屏幕上至少能看到 kMinVisiblePx 像素，
+    // 防止宠物被拖出屏幕 / 分辨率变化后保存在屏幕外而"消失"。
+    // 不要求完全在屏内——那会让多显示器边缘拖动卡住。
+    QPoint clampToScreen(const QPoint &pos) const;
 };
 
 } // namespace SpiritPet

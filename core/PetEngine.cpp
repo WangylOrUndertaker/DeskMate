@@ -14,6 +14,8 @@
 #include <QQuickWindow>
 #include <QImage>
 #include <QCursor>
+#include <QScreen>
+#include <QGuiApplication>
 
 #include <windows.h>
 #include <shellapi.h>
@@ -93,10 +95,12 @@ void PetEngine::attachWindow(QWindow *window)
     m_sys->setAlwaysOnTop(true);
     m_sys->hideFromTaskbar(true);
 
-    // 恢复上次位置（需求单 7.3）
+    // 恢复上次位置（需求单 7.3）。
+    // 必须经 clampToScreen：换显示器 / 改分辨率后，保存的位置可能在屏幕外，
+    // 不约束就会"程序在运行但看不到宠物"（T-907 实际发生）。
     if (m_settings && m_settings->hasPetPosition()) {
         const QPointF saved = m_settings->petPosition();
-        window->setPosition(static_cast<int>(saved.x()), static_cast<int>(saved.y()));
+        window->setPosition(clampToScreen(QPoint(static_cast<int>(saved.x()), static_cast<int>(saved.y()))));
     }
 
     // 全屏检测：按设置决定是否启用
@@ -307,6 +311,29 @@ void PetEngine::setCursorPositionProvider(std::function<QPoint()> provider)
     m_cursorProvider = std::move(provider);
 }
 
+QPoint PetEngine::clampToScreen(const QPoint &pos) const
+{
+    // 找到目标位置所在的屏幕；位置已在所有屏幕之外时，退回主屏
+    QScreen *screen = QGuiApplication::screenAt(pos);
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    if (!screen)
+        return pos;
+    const QRect avail = screen->availableGeometry();
+    int x = pos.x();
+    int y = pos.y();
+    // 左/上：不能让窗口左上角跑到屏幕外
+    x = qMax(x, avail.left());
+    y = qMax(y, avail.top());
+    // 右/下：至少保留 kMinVisiblePx 可见
+    x = qMin(x, avail.right() - kMinVisiblePx + 1);
+    y = qMin(y, avail.bottom() - kMinVisiblePx + 1);
+    // 屏幕本身比窗口还小的极端情况：保证不出现 min < max 导致反转
+    if (x < avail.left()) x = avail.left();
+    if (y < avail.top()) y = avail.top();
+    return QPoint(x, y);
+}
+
 void PetEngine::beginDrag()
 {
     m_dragPressCursor = currentCursorPos(m_cursorProvider);
@@ -323,7 +350,7 @@ void PetEngine::moveDrag()
     if (!m_dragging && (qAbs(delta.x()) + qAbs(delta.y())) > 4)
         m_dragging = true;
     if (m_dragging)
-        m_window->setPosition(m_dragPressWindow + delta);
+        m_window->setPosition(clampToScreen(m_dragPressWindow + delta));
 }
 
 void PetEngine::endDrag()

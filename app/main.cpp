@@ -16,6 +16,7 @@
 #include <QDir>
 #include <QMouseEvent>
 #include <QQuickItem>
+#include <QScreen>
 
 #include "platform/SingleInstanceGuard.h"
 #include "integration/Scheduler.h"
@@ -497,17 +498,29 @@ int main(int argc, char *argv[])
                     // ④ 位置已持久化（与 B3/B4 一致）
                     const bool e10d = settings->hasPetPosition();
 
-                    e10Detail = QStringLiteral("start=(%1,%2) after1=(%3,%4) after2=(%5,%6) after3=(%7,%8) err=%9/%10/%11 persisted=%12")
-                                     .arg(start.x()).arg(start.y()).arg(after1.x()).arg(after1.y())
-                                     .arg(after2.x()).arg(after2.y()).arg(after3.x()).arg(after3.y())
-                                     .arg(err1).arg(err2).arg(err3).arg(e10d);
+                    // ⑤ 拖出屏幕边界（T-907）：把光标拖到屏幕外很远的地方，窗口必须仍在屏幕内。
+                    //    这是"程序在运行但看不到宠物"的照妖镜——保存位置越界 / 分辨率变化都会触发。
+                    qmlWindow->setPosition(start);
+                    QScreen *primary = QGuiApplication::primaryScreen();
+                    const QRect avail = primary->availableGeometry();
+                    // 向右下拖出屏幕：目标 = 屏幕右下角再往外 3000px
+                    const QPoint farTarget(avail.right() + 3000, avail.bottom() + 3000);
+                    const QPoint after5 = dragBy(farTarget.x() - 1000, farTarget.y() - 1000, 5, false);
+                    const bool e10e = avail.contains(after5)
+                                      && after5.x() <= avail.right() - SpiritPet::PetEngine::kMinVisiblePx + 1
+                                      && after5.y() <= avail.bottom() - SpiritPet::PetEngine::kMinVisiblePx + 1;
+
+                    e10Detail = QStringLiteral("start=(%1,%2) after1=(%3,%4) after2=(%5,%6) after3=(%7,%8) err=%9/%10/%11 persisted=%12 clamp=(%13,%14)")
+                                    .arg(start.x()).arg(start.y()).arg(after1.x()).arg(after1.y())
+                                    .arg(after2.x()).arg(after2.y()).arg(after3.x()).arg(after3.y())
+                                    .arg(err1).arg(err2).arg(err3).arg(e10d).arg(after5.x()).arg(after5.y());
                     // 恢复：清除注入、还原窗口位置
                     petEngine->setCursorPositionProvider(nullptr);
                     qmlWindow->setPosition(start);
-                    e10c = e10c && e10d;
+                    e10c = e10c && e10d && e10e;
                 }
                 const bool e10 = e10a && e10b && e10c;
-                qInfo() << "[SpiritPet][e2e] E10 拖拽跟手 正向/反向/抗窗口漂移+持久化 =" << e10
+                qInfo() << "[SpiritPet][e2e] E10 拖拽跟手 正向/反向/抗窗口漂移+持久化+屏幕边界 =" << e10
                         << (e10 ? "PASS" : "FAIL") << e10Detail;
             }
 
