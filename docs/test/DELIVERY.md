@@ -61,11 +61,11 @@
 
 | ID | 功能 | 交付标准 | 验证方法 | 状态 |
 |----|------|----------|----------|------|
-| D1 | 打开设置 | 右键→"打开设置"弹出设置窗口 | 人工操作 | ✅ 通过（selftest STEP1） |
-| D2 | 换肤 | 3 种皮肤即时生效并持久化 | selftest STEP2 + 重启验证 | ✅ 通过 |
-| D3 | 切换大小 | 小/中/大即时生效并持久化 | selftest STEP3 + 重启验证 | ✅ 通过 |
-| D4 | 行为开关 | 四个开关（全屏隐藏/任务通知/陪伴行为/开机自启）均生效并持久化 | 逐个切换后查 JSON | ✅ 通过 |
-| D5 | 恢复默认 | 重置所有设置 | 点击后确认复原 | ✅ 通过（代码实现） |
+| D1 | 打开设置 | 右键→"打开设置"弹出设置窗口 | selftest STEP1（窗口创建+可见） | ✅ 通过 |
+| D2 | 换肤 | 3 种皮肤即时生效并持久化 | selftest E11②：合成点击色块 → settings/model/磁盘三处一致 | ✅ 通过 |
+| D3 | 切换大小 | 小/中/大即时生效并持久化 | selftest E11②：合成点击按钮 → settings/model/磁盘三处一致 | ✅ 通过 |
+| D4 | 行为开关 | 四个开关（全屏隐藏/任务通知/陪伴行为/开机自启）均生效并持久化 | selftest E11①：合成点击 3 个开关断言值翻转（自启项因涉及注册表迁移逻辑，由退出前还原块保证最终一致） | ✅ 通过 |
+| D5 | 恢复默认 | 重置所有设置 | selftest E11④：合成点击"恢复默认" → 皮肤/尺寸回默认、磁盘无残留 | ✅ 通过 |
 
 ### E. 情绪与动画
 
@@ -168,3 +168,4 @@ python tools\test\e2e_test.py --only I4,I5     # 只跑跨进程持久化类
 | 2026-12-09 | 待办提醒（T-204） | 新建 `features/todo/TodoExtension`（办公助手 M3 第一个能力模块，IFeature 注册即接入）；`CapabilityBus` 新增 reminders 扩展点（`postReminder/clearReminder`）；`PetEngine` 新增 `reminderTitle/Body` 属性与 `dismissReminder()`；调度器经组合根 `setScheduler()` 注入（R8）；命令通道新增 `todo-add/todo-list/todo-remove`；`ui/qml/ReminderBubble.qml`；`--selftest` 新增 E9 PASS；E2E 新增 I5 |
 | 2026-12-09 | UI 缺陷修复（T-905 / T-906，D-12） | **文字遮挡**：窗口由"正方形=宠物区"改为"宠物区 + 气泡预留区(170px)"纵向布局（宽 max(宠物,260)），三种气泡互斥显示于独立气泡区并限制最大宽度——任务/提醒气泡底边不再贴窗口边缘，引导气泡左右文字不再被切。**拖拽不跟手**：位移计算从 QML（`mouse.x/y` 窗口局部坐标，窗口一动参考系漂移，实测只能追上约 10%）移至 `PetEngine::beginDrag/moveDrag/endDrag`（C++ 屏幕坐标，与窗口位置解耦）；光标来源可注入供 selftest。`--selftest` 新增 E10（正向/反向/抗窗口漂移/持久化）PASS；顺带解决 T-901 气泡重叠 |
 | 2026-12-09 | 办公助手基座（D-09） | 文档体系重组（docs/dev + docs/test 二分，README 重写）；需求体系（ROADMAP/TASKS/需求池）；研发流程（WORKFLOW 七阶段 + 5 个开发脚本）；ARCHITECTURE.md 六层分层；`integration/` 集成层骨架（5 接口 + Scheduler/HttpClient/MockConnector）；`--selftest` 新增 E6 集成层断言 PASS |
+| 2026-12-09 | 设置面板自动化验证（T-302，D-13） | `SettingsPanel.qml` 全部控件补 `objectName`（皮肤色块内加"橘/灰/粉"文字标识）；`--selftest` 新增 **E11**（合成鼠标事件点击真实控件：开关翻转 / 皮肤尺寸 / 落盘 / 恢复默认），D1~D5 由"人工操作"全部转为自动化通过。**顺带修复两个潜伏缺陷**：① selftest 的 2000ms 回调按引用捕获 `if(selfTest)` 块局部变量（`statePath/stateBackup/autoStartBefore`），块退出后即悬空——退出阶段偶发 `0xC0000374`/`0xC0000005` 的真正根因，改为按值捕获；② selftest 会污染用户设置（改皮肤/尺寸、"恢复默认"清空 `onboardingDone`/`petPosition`），新增启动时备份 + 退出前还原（自启经 `setAutoStart` 恢复注册表，其余直接写回并 `load()`） |
