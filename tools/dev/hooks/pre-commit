@@ -31,6 +31,15 @@ else
     fail=1
 fi
 
+# [4] 用户可见 HTML 文档与数据源一致（D-16）：数据源变了但没重新生成则拒绝提交
+if python tools/dev/gen-html-docs.py --check >/tmp/spiritpet-gate-html.log 2>&1; then
+    echo "  ✅ HTML 文档最新"
+else
+    echo "  ❌ HTML 文档过期："
+    sed 's/^/     /' /tmp/spiritpet-gate-html.log
+    fail=1
+fi
+
 # [3] 禁止入库文件（.gitignore 兜底：防止 token / 构建产物被 git add -f 强行加入）
 staged=$(git diff --cached --name-only)
 if [ -n "$staged" ]; then

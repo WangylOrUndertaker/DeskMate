@@ -46,10 +46,14 @@ build-ninja\bin\SpiritPet.exe
 | 交付项 | 30 项自动化通过；9 项 E2E 脚本就绪待沙箱外执行 |
 | 已知缺陷 | 见 [交付清单](docs/test/DELIVERY.md) 第三、四章（3 项：QML 缓存 / 托盘图标 / 安装包） |
 
+> 想快速了解产品？打开 [功能介绍.html](功能介绍.html)（每个功能是什么、怎么用）和 [需求路线图.html](需求路线图.html)（接下来要做什么）——两份页面由项目数据源自动生成，始终与代码状态一致。
+
 ## 文档地图
 
 | 你想了解… | 看这里 |
 |---|---|
+| **每个功能是什么、怎么用**（人读） | [功能介绍.html](功能介绍.html) |
+| **接下来要做什么、哪些在等我拍板**（人读） | [需求路线图.html](需求路线图.html) |
 | **产品要做什么、优先级如何** | [路线图 ROADMAP](docs/dev/ROADMAP.md) · [任务表 TASKS](docs/dev/TASKS.md) |
 | **某条需求的具体定义与验收标准** | [需求池 docs/dev/requirements/](docs/dev/requirements/) |
 | **做完了没有、怎么证明** | [交付清单 DELIVERY](docs/test/DELIVERY.md) |
@@ -65,6 +69,8 @@ build-ninja\bin\SpiritPet.exe
 
 ```
 ├── README.md                 ← 本文件，唯一的人读入口
+├── 功能介绍.html              ← 每个功能是什么、怎么用（由 gen-html-docs.py 自动生成）
+├── 需求路线图.html            ← 接下来要做什么（由 gen-html-docs.py 自动生成）
 ├── CMakeLists.txt
 ├── app/                      程序入口
 ├── core/                     内核：生命周期、情绪、设置、事件总线

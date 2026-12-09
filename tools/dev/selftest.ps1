@@ -46,4 +46,9 @@ if ($hooksPath -ne 'tools/dev/hooks') {
 python (Join-Path $PSScriptRoot 'check-doc-sync.py') $root
 if ($LASTEXITCODE -ne 0) { throw "关联文档失同步，见上方 check-doc-sync 输出" }
 
-Write-Host "✅ 自测通过：STEP1~5 + E1~E11 全 PASS，退出码 0，文档同步，提交门禁启用" -ForegroundColor Green
+# 用户可见文档（D-16）：功能介绍.html / 需求路线图.html 由数据源生成，数据源变了就必须重新生成。
+# --check 只比对不写入，过期则报错并给出重新生成的命令。
+python (Join-Path $PSScriptRoot 'gen-html-docs.py') --check
+if ($LASTEXITCODE -ne 0) { throw "HTML 文档过期，执行：python tools/dev/gen-html-docs.py" }
+
+Write-Host "✅ 自测通过：STEP1~5 + E1~E11 全 PASS，退出码 0，文档同步，HTML 文档最新，提交门禁启用" -ForegroundColor Green

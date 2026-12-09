@@ -15,7 +15,7 @@
 | 4 开发 | AI | 代码 + 单元自测 + 文档更新 | 编译通过；`check-deps.py` 通过 |
 | 5 自测 | AI | `--selftest` 日志 | E1~E11 全 PASS；**退出码 0** |
 | 6 测试 | AI | `e2e_test.py` 报告 | 无 FAIL（SKIP 需说明原因） |
-| 7 提交 | AI | 合并到 main + GitHub 同步 + DELIVERY/TASKS 更新 + 关联文档同步 | 远端 commit 可查；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行 check-deps + check-doc-sync） |
+| 7 提交 | AI | 合并到 main + GitHub 同步 + DELIVERY/TASKS 更新 + 关联文档同步 | 远端 commit 可查；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行 check-deps + check-doc-sync + HTML 文档一致性） |
 
 **门禁规则**：任一阶段不通过，回到阶段 4 修复；不得跳过任何阶段。
 
@@ -100,7 +100,8 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `tools/dev/new-task.ps1` | 需求单 + TASKS 条目 + 分支 | `-Id <T-###> -Title <标题> [选项]` |
 | `tools/dev/check-deps.py` | 分层依赖规则检查 | `python tools\dev\check-deps.py` |
 | `tools/dev/check-doc-sync.py` | 关联文档同步检查（断言编号一致性 / 目录树完整性 / 文档地图链接有效性 / 提交门禁启用） | `python tools\dev\check-doc-sync.py` |
-| `tools/dev/hooks/pre-commit` | **提交门禁**（铁律 18）：每次 commit 自动跑 check-deps + check-doc-sync + 禁止入库文件检查，不通过则拒绝提交 | 自动执行；启用 `git config core.hooksPath tools/dev/hooks` |
+| `tools/dev/gen-html-docs.py` | 从 DELIVERY / TASKS / ROADMAP 生成根目录 `功能介绍.html` 与 `需求路线图.html`（D-16）；`--check` 只比对不写入 | `python tools\dev\gen-html-docs.py [--check]` |
+| `tools/dev/hooks/pre-commit` | **提交门禁**（铁律 18）：每次 commit 自动跑 check-deps + check-doc-sync + HTML 文档一致性 + 禁止入库文件检查，不通过则拒绝提交 | 自动执行；启用 `git config core.hooksPath tools/dev/hooks` |
 | `tools/dev/github_sync.py` | Git Data API 同步远端 | `GH_TOKEN=... python tools\dev\github_sync.py . -b main -m "..."` |
 | `tools/test/e2e_test.py` | E2E 黑盒测试 | `python tools\test\e2e_test.py` |
 
@@ -115,5 +116,5 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 - [ ] `--selftest` E1~E11 全 PASS，退出码 0
 - [ ] 涉及交互的改动：`e2e_test.py` 对应用例 PASS（或 🤖 脚本就绪 + 拦截原因）
 - [ ] TASKS.md 状态 → 已交付；DELIVERY.md 新增/更新条目
-- [ ] 关联文档已同步，提交门禁通过（pre-commit 自动执行 check-deps + check-doc-sync，铁律 17/18）
+- [ ] 关联文档已同步，提交门禁通过（pre-commit 自动执行 check-deps + check-doc-sync + HTML 文档一致性，铁律 17/18 + D-16）
 - [ ] GitHub 远端 commit 可查

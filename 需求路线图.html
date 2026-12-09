@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>灵宠 · 需求路线图</title>
+<style>
+:root{--bg:#faf8f5;--card:#fff;--ink:#2d3142;--sub:#6b7280;--line:#e8e3dc;--accent:#ef9648;--ok:#2f9e6a;--wait:#c47b1f;--plan:#6b7280}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);line-height:1.6}
+.wrap{max-width:960px;margin:0 auto;padding:48px 24px 80px}
+header{text-align:center;margin-bottom:40px}
+header .eyebrow{color:var(--accent);font-weight:600;letter-spacing:.2em;font-size:13px}
+header h1{font-size:36px;margin:8px 0 12px}
+header p{color:var(--sub);margin:0;font-size:16px}
+.meta{text-align:center;color:var(--sub);font-size:13px;margin-bottom:36px}
+h2{font-size:20px;margin:44px 0 6px;padding-left:12px;border-left:4px solid var(--accent)}
+h2 small{display:block;font-size:13px;color:var(--sub);font-weight:400;margin-top:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;margin-top:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.card .id{font-size:11px;color:var(--sub);font-family:ui-monospace,Consolas,monospace}
+.card .title{font-weight:600;font-size:15px;margin:2px 0 6px}
+.card .desc{font-size:13px;color:#4b5563}
+.card .how{font-size:12px;color:var(--accent);margin-top:8px}
+.card .how::before{content:"▸ "}
+.badge{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;margin-left:6px;vertical-align:middle;font-weight:500}
+.ok{background:#e6f6ee;color:var(--ok)}
+.wait{background:#fdf1de;color:var(--wait)}
+.plan{background:#f0f0f2;color:var(--plan)}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:14px}
+th,td{padding:10px 14px;text-align:left;border-bottom:1px solid var(--line)}
+th{background:#f5f1ec;font-weight:600;font-size:13px}
+tr:last-child td{border-bottom:none}
+.prio{font-family:ui-monospace,Consolas,monospace;font-weight:600}
+.bar{height:8px;background:#eee;border-radius:4px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--ok)}
+.note{font-size:13px;color:var(--sub);margin-top:36px;border-top:1px solid var(--line);padding-top:16px}
+a{color:var(--accent)}
+</style></head>
+<body><div class="wrap">
+<header><div class="eyebrow">SPIRIT PET</div><h1>接下来会做什么</h1>
+<p>按优先级排列的需求清单 —— 哪些马上做、哪些在等您拍板</p></header>
+<div class="meta">本页由任务表与路线图自动生成</div>
+
+<h2>进度<small>共 28 项任务，已交付 15 项</small></h2>
+<div class="bar"><i style="width:54%"></i></div>
+<div class="meta" style="text-align:left;margin-top:6px">54%</div>
+
+<h2>里程碑<small>产品要走过的几个阶段</small></h2>
+<table><tr><th style="width:26%">里程碑</th><th>目标</th><th>包含</th></tr><tr><td><b>M0 已交付</b><span class="badge ok">已交付</span><div class="how" style="margin-top:4px">4/4 项任务已交付</div></td><td>桌面宠物 P0 第一批</td><td>3D 宠物、情绪动画、任务联动、设置面板、勿扰模式（详见 交付清单）</td></tr><tr><td><b>M1 办公助手基座</b><span class="badge ok">已交付</span><div class="how" style="margin-top:4px">9/9 项任务已交付</div></td><td>架构可演进、流程可复用</td><td>文档体系、任务表、研发流程、脚本工具链、集成层骨架</td></tr><tr><td><b>M2 办公助手 v1</b><span class="badge plan">进行中 / 规划</span><div class="how" style="margin-top:4px">0/3 项任务已交付</div></td><td>连接第一个外部办公系统</td><td>飞书消息接入、统一通知出口、凭据存储</td></tr><tr><td><b>M3 办公助手 v2</b><span class="badge plan">进行中 / 规划</span><div class="how" style="margin-top:4px">1/2 项任务已交付</div></td><td>从&quot;提醒&quot;走向&quot;待办&quot;</td><td>待办提醒、调度系统、通知中心</td></tr><tr><td><b>M4 形态扩展</b><span class="badge plan">进行中 / 规划</span><div class="how" style="margin-top:4px">0/1 项任务已交付</div></td><td>表现形态可替换</td><td>宠物 / 面板双形态切换</td></tr></table>
+
+<h2 style="margin-top:44px">接下来要做什么<small>按优先级排序，数字越小越先做；P10~P99 为下一年度，P100+ 为远期愿景</small></h2>
+<h2><span class="prio">P1</span> 当前版本的增强<small>3 项</small></h2><div class="grid"><div class="card"><div class="id">T-201 · 功能 · 集成层</div><div class="title">飞书连接器<span class="badge plan">提出</span></div><div class="desc">连接/断开；status 可查</div><div class="how">前置：T-102, T-103</div></div><div class="card"><div class="id">T-202 · 功能 · 能力层</div><div class="title">飞书消息提醒扩展<span class="badge plan">提出</span></div><div class="desc">mock 消息注入后 5s 内气泡显示</div><div class="how">前置：T-201, T-105</div><div class="how">需要您提供飞书应用凭证</div></div><div class="card"><div class="id">T-203 · 功能 · 表现层</div><div class="title">点击气泡跳转飞书会话<span class="badge plan">提出</span></div><div class="desc">模拟点击后 URL 协议被调用</div><div class="how">前置：T-202</div></div></div><h2><span class="prio">P2</span> 可选，资源允许时做<small>4 项</small></h2><div class="grid"><div class="card"><div class="id">T-301 · 体验 · 表现层</div><div class="title">通知中心（历史消息列表）<span class="badge plan">提出</span></div><div class="desc">面板打开时列出最近 20 条</div><div class="how">前置：T-202</div></div><div class="card"><div class="id">T-303 · 体验 · 表现层</div><div class="title">宠物 / 面板双形态切换<span class="badge plan">提出</span></div><div class="desc">切换后状态保持</div><div class="how">前置：T-301</div></div><div class="card"><div class="id">T-902 · 缺陷 · 流程层</div><div class="title">CMake QML 依赖跟踪失效<span class="badge plan">提出</span></div><div class="desc">改 QML 后直接构建资源已更新</div><div class="how">前置：无</div></div><div class="card"><div class="id">T-903 · 缺陷 · 平台层</div><div class="title">托盘图标为系统默认图标<span class="badge plan">提出</span></div><div class="desc">托盘显示自定义图标</div><div class="how">前置：无</div></div></div><h2><span class="prio">P10</span> 下一年度规划<small>1 项</small></h2><div class="grid"><div class="card"><div class="id">T-904 · 缺陷 · 平台层</div><div class="title">无安装包<span class="badge plan">提出</span></div><div class="desc">生成便携版 zip</div><div class="how">前置：无</div></div></div><h2><span class="prio">P100</span> 远期愿景<small>2 项</small></h2><div class="grid"><div class="card"><div class="id">T-501 · 体验 · 表现层</div><div class="title">多宠物同屏<span class="badge plan">搁置</span></div><div class="desc">—</div><div class="how">前置：无</div></div><div class="card"><div class="id">T-502 · 体验 · 表现层</div><div class="title">皮肤商店 / 自定义模型<span class="badge plan">搁置</span></div><div class="desc">—</div><div class="how">前置：无</div></div></div><h2><span class="prio">P1000</span> 远期愿景<small>3 项</small></h2><div class="grid"><div class="card"><div class="id">T-503 · 功能 · 平台层</div><div class="title">macOS 支持<span class="badge plan">搁置</span></div><div class="desc">—</div><div class="how">前置：无</div></div><div class="card"><div class="id">T-504 · 功能 · 表现层</div><div class="title">语音交互<span class="badge plan">搁置</span></div><div class="desc">—</div><div class="how">前置：无</div></div><div class="card"><div class="id">T-505 · 功能 · 集成层</div><div class="title">第三方扩展商店<span class="badge plan">搁置</span></div><div class="desc">—</div><div class="how">前置：无</div></div></div>
+
+<div class="note">优先级规则：P0 = 当前版本必须完成；P1 = 当前版本的增强；P2 = 可选；P10+ = 下一年度。
+想知道现在能做什么，请打开 <a href="功能介绍.html">功能介绍</a>。</div>
+</div></body></html>

@@ -15,7 +15,7 @@
 | **4 开发** | 编码 + 单元自测 + 同步更新相关文档 | 代码；ARCHITECTURE.md（若涉及分层变动） | 无 |
 | **5 自测** | `selftest.ps1`：构建 + `--selftest` E1~E11 + 退出码断言 | selftest 日志（证据） | 无 |
 | **6 测试** | `e2e_test.py` 黑盒测试 | `e2e-report.json` | **沙箱外执行一次**（仅当有用例被沙箱拦截，🤖 标注） |
-| **7 提交** | 合并 main；更新 DELIVERY/TASKS；**关联文档同步**；GitHub 同步。**提交门禁自动执行** check-deps + check-doc-sync，不通过则拒绝提交 | DELIVERY.md 条目；TASKS 状态→已交付 | **执行一条同步命令**（GH_TOKEN 不在 AI 环境） |
+| **7 提交** | 合并 main；更新 DELIVERY/TASKS；**关联文档同步**；GitHub 同步。**提交门禁自动执行** check-deps + check-doc-sync + HTML 文档一致性，不通过则拒绝提交 | DELIVERY.md 条目；TASKS 状态→已交付 | **执行一条同步命令**（GH_TOKEN 不在 AI 环境） |
 
 **门禁**：任一阶段不通过，回到阶段 4 修复，不得跳过。
 

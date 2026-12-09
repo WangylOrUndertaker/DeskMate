@@ -62,6 +62,7 @@
 | 14 文档自动产出 / 17 关联改动同步 | `check-doc-sync.py` → 提交门禁 [2] | 自动 |
 | 16 用户待办集中 | — | 靠自觉（check-doc-sync 保证文件本身存在） |
 | 18 规则必须带执行点 | `check-doc-sync.py` [4] + selftest.ps1 自动启用 hooksPath | 自动 |
+| D-16 HTML 文档实时维护 | `gen-html-docs.py --check` → 提交门禁 [4] + selftest.ps1 | 自动 |
 
 ---
 
