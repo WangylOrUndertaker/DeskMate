@@ -1,0 +1,116 @@
+# 研发流程 WORKFLOW
+
+> 任何 AI 或新成员接手后，按本文档完成"需求 → 评审 → 分支 → 开发 → 自测 → 测试 → 提交合并"全流程。
+> 配套：[TASKS.md](TASKS.md)（任务从哪来）、[AI_WORK_GUIDE.md](AI_WORK_GUIDE.md)（编码规范与铁律）、[TESTING.md](../test/TESTING.md)（怎么验）。
+
+---
+
+## 一、七阶段流程
+
+| 阶段 | 负责人 | 产出 | 门禁（不通过则回到上一阶段） |
+|---|---|---|---|
+| 1 需求 | 用户提出，AI 整理 | `docs/dev/requirements/REQ-###-<slug>.md` + TASKS.md 条目（状态：提出） | 需求单 8 个字段齐全；**验收标准必须可自动化** |
+| 2 评审 | AI 独立评估 | 需求单"评审记录"节；复杂任务另写 `PLAN-D-xx.md` | 评估完整性、遗漏风险、副作用；结论登记 DIRECTIVES.md |
+| 3 分支 | AI | `feature/T-###-<slug>` 分支 | 基于最新 main；`tools/dev/branch.ps1 -Action New` |
+| 4 开发 | AI | 代码 + 单元自测 + 文档更新 | 编译通过；`check-deps.py` 通过 |
+| 5 自测 | AI | `--selftest` 日志 | E1~E6 全 PASS；**退出码 0** |
+| 6 测试 | AI | `e2e_test.py` 报告 | 无 FAIL（SKIP 需说明原因） |
+| 7 提交 | AI | 合并到 main + GitHub 同步 + DELIVERY/TASKS 更新 | 远端 commit 可查；TASKS 状态改为"已交付" |
+
+**门禁规则**：任一阶段不通过，回到阶段 4 修复；不得跳过任何阶段。
+
+### 责任矩阵（谁做什么，详见 [PROCESS-CHECKLIST.md](PROCESS-CHECKLIST.md)）
+
+| 阶段 | 需要用户出面？ | 说明 |
+|---|---|---|
+| 1 需求 | ✅ 提需求 | 一句话即可，AI 整理成需求单 |
+| 2 评审 | ⚠️ 仅当有决策分叉 | AI 给出选项，用户拍板 |
+| 3 分支 | ❌ | 全自动 |
+| 4 开发 | ❌ | 全自动，文档同步更新 |
+| 5 自测 | ❌ | 全自动 |
+| 6 测试 | ⚠️ 仅沙箱拦截时 | 用户在普通 PowerShell 跑一次 e2e |
+| 7 提交 | ✅ 推送 GitHub | token 在用户手里 |
+
+**文档是流程的副产物**：每个阶段必须产出对应文档（见 PROCESS-CHECKLIST 第三章），不依赖用户开口要求。
+
+---
+
+## 二、分支策略
+
+### 2.1 硬约束
+
+本机 `git push` 被网络策略阻断（github.com:443 不通），仅 `api.github.com` 可达。远端同步走 `tools/dev/github_sync.py`（Git Data API）。
+
+### 2.2 两档方案
+
+| 档位 | 方案 | 状态 |
+|---|---|---|
+| **立即可用** | 本地 git 分支完整可用：`feature/*` 开发、`git merge --no-ff` 合并、提交历史可追溯。远端仍只同步 main | ✅ 已落地 |
+| **已扩展** | `github_sync.py -b <branch>` 支持指定分支名，远端 feature 分支可见 | ✅ 本轮落地 |
+
+### 2.3 命名规范
+
+| 类型 | 分支名 | 提交信息 |
+|---|---|---|
+| 功能 | `feature/T-###-<slug>` | `feat(T-###): <描述>` |
+| 缺陷 | `fix/T-###-<slug>` | `fix(T-###): <描述>` |
+| 文档 | `docs/T-###-<slug>` | `docs(T-###): <描述>` |
+| 重构 | `refactor/T-###-<slug>` | `refactor(T-###): <描述>` |
+
+提交类型：feat / fix / docs / refactor / test / chore。
+
+### 2.4 操作示例
+
+```powershell
+# 新建任务（需求单 + TASKS 条目 + 分支，一步到位）
+.\tools\dev\new-task.ps1 -Id T-205 -Title "日历摘要" -Priority P1 -Type 功能 -Layer 能力
+
+# 开始开发：创建分支
+.\tools\dev\branch.ps1 -Action New -Id T-205 -Slug calendar-summary
+
+# 自测
+.\tools\dev\selftest.ps1
+
+# 合并回 main 并同步远端
+.\tools\dev\branch.ps1 -Action Merge -Id T-205 -Slug calendar-summary
+python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
+```
+
+---
+
+## 三、遗留项内部化
+
+用户指令 ⑤：遗留问题由 AI 内部处理。规则：
+
+1. 开发中发现的缺陷/待办，**不单独向用户汇报**，登记到 TASKS.md（类型=缺陷，状态=提出，来源写明发现场景）。
+2. 每轮开发开始前，AI 先扫 TASKS.md 中 P0~P2 的缺陷项：能修则顺手修，不能修则在当前需求单"风险"节说明。
+3. 用户只在 README"当前状态"看到汇总数字（如"已知缺陷 4 个"）。
+
+---
+
+## 四、脚本工具链
+
+全部脚本零第三方依赖（PowerShell + Python 标准库）。
+
+| 脚本 | 作用 | 用法 |
+|---|---|---|
+| `tools/dev/build.ps1` | 设置 MSVC 环境 + cmake 构建 | `.\tools\dev\build.ps1 [-Config Release\|Debug]` |
+| `tools/dev/selftest.ps1` | 构建 + 运行 `--selftest` + 断言 | `.\tools\dev\selftest.ps1` |
+| `tools/dev/branch.ps1` | 创建/合并分支 | `-Action New -Id <T-###> -Slug <slug>` / `-Action Merge -Id <T-###> -Slug <slug>` |
+| `tools/dev/new-task.ps1` | 需求单 + TASKS 条目 + 分支 | `-Id <T-###> -Title <标题> [选项]` |
+| `tools/dev/check-deps.py` | 分层依赖规则检查 | `python tools\dev\check-deps.py` |
+| `tools/dev/github_sync.py` | Git Data API 同步远端 | `GH_TOKEN=... python tools\dev\github_sync.py . -b main -m "..."` |
+| `tools/test/e2e_test.py` | E2E 黑盒测试 | `python tools\test\e2e_test.py` |
+
+---
+
+## 五、完成定义（DoD）
+
+一个任务"已交付"必须同时满足：
+
+- [ ] 编译通过（Release + Debug 双配置）
+- [ ] `check-deps.py` 退出码 0
+- [ ] `--selftest` E1~E6 全 PASS，退出码 0
+- [ ] 涉及交互的改动：`e2e_test.py` 对应用例 PASS（或 🤖 脚本就绪 + 拦截原因）
+- [ ] TASKS.md 状态 → 已交付；DELIVERY.md 新增/更新条目
+- [ ] GitHub 远端 commit 可查

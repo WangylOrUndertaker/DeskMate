@@ -8,10 +8,10 @@
 驱动方式：本地命名管道命令通道（SingleInstanceGuard 命令协议）+ Win32 API（ctypes）
 
 用法（在项目根目录）：
-    python tools/e2e_test.py                  # 全部用例
-    python tools/e2e_test.py --exe <path>     # 指定 exe
-    python tools/e2e_test.py --only drag,clickthrough,fullscreen
-    python tools/e2e_test.py --keep-running   # 测完不退出宠物（便于人工体验）
+    python tools/test/e2e_test.py                  # 全部用例
+    python tools/test/e2e_test.py --exe <path>     # 指定 exe
+    python tools/test/e2e_test.py --only drag,clickthrough,fullscreen
+    python tools/test/e2e_test.py --keep-running   # 测完不退出宠物（便于人工体验）
 
 退出码：0 = 全部 PASS；1 = 有 FAIL；2 = 有 SKIP（被环境拦截，非产品缺陷）。
        每条用例的结果与证据都打印到 stdout，并写入 e2e-report.json。

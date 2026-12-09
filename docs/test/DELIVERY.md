@@ -42,7 +42,7 @@
 |----|------|----------|----------|------|
 | B1 | 桌面悬浮置顶 | 宠物位于其他窗口之上 | `--selftest` E1：进程内 Win32 断言 `WS_EX_TOPMOST` | ✅ 通过（E2E 自动化 E1） |
 | B2 | 任务栏隐藏 | 任务栏无灵宠图标 | `--selftest` E2：进程内 Win32 断言 `WS_EX_TOOLWINDOW` | ✅ 通过（E2E 自动化 E2） |
-| B3 | 可拖动 | 左键按住拖动窗口，松手后位置持久化 | `tools/e2e_test.py` B3：SendInput 真实拖动 → 管道 status 比对位置 → 读 state.json 比对 | 🤖 脚本就绪，待沙箱外执行（见下） |
+| B3 | 可拖动 | 左键按住拖动窗口，松手后位置持久化 | `tools/test/e2e_test.py` B3：SendInput 真实拖动 → 管道 status 比对位置 → 读 state.json 比对 | 🤖 脚本就绪，待沙箱外执行（见下） |
 | B4 | 位置记忆 | 位置存入 `~/.workbuddy/pet3d-state.json` | 拖动后查看 JSON（E2E B3 内含） | ✅ 通过（代码实现 + E2E B3 覆盖） |
 | B5 | 开机自启 | 开启后写 `HKCU\...\Run\SpiritPet`，关闭后移除；历史遗留值 `LingChongSpiritPet` 自动迁移/清理 | 开启后检查注册表 | ✅ 通过（双向验证 + 遗留值迁移逻辑） |
 
@@ -50,11 +50,11 @@
 
 | ID | 功能 | 交付标准 | 验证方法 | 状态 |
 |----|------|----------|----------|------|
-| C1 | 点击互动 | 左键点击触发 Happy 叠加态动画 | `tools/e2e_test.py` C1：SendInput 点击 → 管道 status 断言 `overlayMood=happy` | 🤖 脚本就绪，待沙箱外执行 |
-| C2 | 右键菜单 | 弹出菜单：打开设置/切换大小/勿扰模式/退出灵宠 | `tools/e2e_test.py` C2：SendInput 右键 → EnumWindows 计数 `#32768` 弹出菜单 | 🤖 脚本就绪，待沙箱外执行 |
+| C1 | 点击互动 | 左键点击触发 Happy 叠加态动画 | `tools/test/e2e_test.py` C1：SendInput 点击 → 管道 status 断言 `overlayMood=happy` | 🤖 脚本就绪，待沙箱外执行 |
+| C2 | 右键菜单 | 弹出菜单：打开设置/切换大小/勿扰模式/退出灵宠 | `tools/test/e2e_test.py` C2：SendInput 右键 → EnumWindows 计数 `#32768` 弹出菜单 | 🤖 脚本就绪，待沙箱外执行 |
 | C3 | 退出灵宠 | 菜单点击后进程完全结束，退出码 0 | `--selftest` 退出码 = 0；E2E C3：管道 quit → 进程退出码 0 | ✅ 通过（Release/Debug 均 exit=0） |
 | C4 | 勿扰模式（鼠标穿透） | 开启后鼠标可穿过宠物 | `--selftest` E3：开/关双向断言 `WS_EX_TRANSPARENT\|WS_EX_LAYERED` | ✅ 通过（E2E 自动化 E3） |
-| C5 | 全屏自动隐藏 | 全屏应用时宠物隐藏，退出恢复 | `tools/e2e_test.py` C5：tkinter 全屏置顶窗口 → status 断言 `visible=false` → 关闭 → 断言恢复 | 🤖 脚本就绪，待沙箱外执行 |
+| C5 | 全屏自动隐藏 | 全屏应用时宠物隐藏，退出恢复 | `tools/test/e2e_test.py` C5：tkinter 全屏置顶窗口 → status 断言 `visible=false` → 关闭 → 断言恢复 | 🤖 脚本就绪，待沙箱外执行 |
 
 ### D. 设置面板
 
@@ -98,22 +98,32 @@
 
 | ID | 指标 | 交付标准 | 验证方法 | 状态 |
 |----|------|----------|----------|------|
-| H1 | 内存占用 | 空闲态 ≤ 300 MB | `tools/e2e_test.py` H1：GetProcessMemoryInfo 采样 5s | 🤖 脚本就绪，待沙箱外执行 |
-| H2 | CPU 占用 | 空闲态 ≤ 5% | `tools/e2e_test.py` H2：GetProcessTimes 差分 5s | 🤖 脚本就绪，待沙箱外执行 |
-| H3 | 启动时间 | 冷启动 ≤ 3 秒 | `tools/e2e_test.py` H3：进程创建 → 首个管道 status 响应 | 🤖 脚本就绪，待沙箱外执行 |
+| H1 | 内存占用 | 空闲态 ≤ 300 MB | `tools/test/e2e_test.py` H1：GetProcessMemoryInfo 采样 5s | 🤖 脚本就绪，待沙箱外执行 |
+| H2 | CPU 占用 | 空闲态 ≤ 5% | `tools/test/e2e_test.py` H2：GetProcessTimes 差分 5s | 🤖 脚本就绪，待沙箱外执行 |
+| H3 | 启动时间 | 冷启动 ≤ 3 秒 | `tools/test/e2e_test.py` H3：进程创建 → 首个管道 status 响应 | 🤖 脚本就绪，待沙箱外执行 |
+
+### I. 办公助手基座（集成层，D-09 / T-101~T-102）
+
+| ID | 功能 | 对应任务 | 交付标准 | 验证方法 | 状态 |
+|----|------|----------|----------|----------|------|
+| I1 | 集成层接口定义 | T-101 | `integration/` 下 IConnector / IHttpClient / ICredentialStore / IScheduler / INotificationSink 五个纯虚接口 | 头文件存在；`python tools/dev/check-deps.py` 退出码 0 | ✅ 通过 |
+| I2 | 调度器实现 | T-102 | Scheduler：延迟任务按时触发、取消后不触发 | `--selftest` E6：50ms 延迟任务触发 + 取消任务静默 | ✅ 通过（E6） |
+| I3 | 示例连接器 | T-102 | MockConnector：connect → Connected，disconnect → Disconnected | `--selftest` E6：状态机往返断言 | ✅ 通过（E6） |
+| I4 | HTTP 客户端 | T-102 | HttpClient：QNetworkAccessManager 同步封装，超时返回 nullopt 并记录 lastError | 编译通过（运行时断言需本地 HTTP 服务，P1 补充） | ✅ 通过（编译 + 代码审查） |
+| I5 | 分层依赖规则 | T-004 | 六层单向依赖；内核/平台不依赖集成层与功能层 | `python tools/dev/check-deps.py` 退出码 0 | ✅ 通过 |
 
 ---
 
 ## 二·五、🤖 标记说明：E2E 脚本就绪，待沙箱外执行
 
-`tools/e2e_test.py` 已实现（纯 Python 3 + ctypes，无需第三方库），覆盖 B3/C1/C2/C5/G3/H1/H2/H3。
+`tools/test/e2e_test.py` 已实现（纯 Python 3 + ctypes，无需第三方库），覆盖 B3/C1/C2/C5/G3/H1/H2/H3。
 **开发环境沙箱策略禁止"后台启动 GUI 进程 + 外部进程注入输入/通信"**（`subprocess.Popen`/`Start-Process`/`Start-Job` 均被拦截），
 因此这些用例无法在开发沙箱内执行，需在普通 PowerShell 中运行一次：
 
 ```powershell
 cd F:\桌面宠物
-python tools\e2e_test.py            # 全部用例，约 30 秒；报告写入 e2e-report.json
-python tools\e2e_test.py --only B3,C1,C2   # 只跑输入注入类
+python tools\test\e2e_test.py            # 全部用例，约 30 秒；报告写入 e2e-report.json
+python tools\test\e2e_test.py --only B3,C1,C2   # 只跑输入注入类
 ```
 
 退出码：0=全部 PASS；1=有 FAIL（产品缺陷）；2=有 SKIP（SendInput 被拒，非产品缺陷）。
@@ -147,4 +157,5 @@ python tools\e2e_test.py --only B3,C1,C2   # 只跑输入注入类
 |------|------|------|
 | 2026-12-09 | 全量改名 lingchong → SpiritPet | 命名空间、exe/目标名、applicationName、日志标签、IPC 管道名、数据库连接名、注册表值名、QML 模块名、全部文档；历史遗留注册表值自动迁移清理；`grep -ri lingchong` 代码层清零 |
 | 2026-12-09 | 修复退出崩溃（0xC0000374 / 0xC0000005） | 扩展析构访问已销毁总线；新增 `IFeature::shutdown()` 与 `ExtensionManager::shutdownAll()`，由 `PetApplication` 析构体在子对象销毁前调用；托盘图标在 `aboutToQuit` 时 `NIM_DELETE` |
-| 2026-12-09 | 测试自动化（D-08） | 本地命令通道（activate/status/set-clickthrough/snapshot/quit）；`--selftest` 新增 E1~E5 进程内断言；`tools/e2e_test.py` 黑盒脚本（B3/C1/C2/C5/G3/H1~H3）；B1/B2/C4 转为自动化通过 |
+| 2026-12-09 | 测试自动化（D-08） | 本地命令通道（activate/status/set-clickthrough/snapshot/quit）；`--selftest` 新增 E1~E5 进程内断言；`tools/test/e2e_test.py` 黑盒脚本（B3/C1/C2/C5/G3/H1~H3）；B1/B2/C4 转为自动化通过 |
+| 2026-12-09 | 办公助手基座（D-09） | 文档体系重组（docs/dev + docs/test 二分，README 重写）；需求体系（ROADMAP/TASKS/需求池）；研发流程（WORKFLOW 七阶段 + 5 个开发脚本）；ARCHITECTURE.md 六层分层；`integration/` 集成层骨架（5 接口 + Scheduler/HttpClient/MockConnector）；`--selftest` 新增 E6 集成层断言 PASS |

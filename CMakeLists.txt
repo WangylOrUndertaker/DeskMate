@@ -16,11 +16,12 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 #   core/        内核：生命周期/情绪/设置/总线/扩展管理（零业务依赖）
 #   platform/    平台层：Windows 系统集成（置顶/穿透/全屏检测/自启/单实例）
 #   interfaces/  扩展接口：IFeature / ITaskSource（扩展与内核的契约）
+#   integration/ 集成层：外部系统接入接口与实现（IConnector / IHttpClient / IScheduler …）
 #   features/    扩展：pet（本体）/ workbuddy（任务联动，可拆卸）
 #   ui/qml/      QML 视图层（仅布局与绑定，零业务逻辑）
 #   ui/assets/   UI 设计资产
-#   tools/       辅助工具（mock 数据、同步脚本）
-#   docs/        文档（需求单/交付清单/测试建议/AI 指南/指令台账）
+#   tools/       辅助工具（dev 开发脚本 / test 测试脚本）
+#   docs/        文档（dev 开发文档 / test 测试文档 / DIRECTIVES 指令台账）
 
 set(PET_SOURCES
     app/main.cpp
@@ -34,6 +35,9 @@ set(PET_SOURCES
     platform/FullscreenDetector.cpp
     platform/AutoStart.cpp
     platform/SingleInstanceGuard.cpp
+    integration/Scheduler.cpp
+    integration/HttpClient.cpp
+    integration/MockConnector.cpp
     features/pet/PetModel.cpp
     features/pet/PetAnimationController.cpp
     features/workbuddy/WorkBuddyLinkExtension.cpp
@@ -55,6 +59,14 @@ set(PET_HEADERS
     platform/SingleInstanceGuard.h
     interfaces/IFeature.h
     interfaces/ITaskSource.h
+    integration/IConnector.h
+    integration/IHttpClient.h
+    integration/ICredentialStore.h
+    integration/IScheduler.h
+    integration/INotificationSink.h
+    integration/Scheduler.h
+    integration/HttpClient.h
+    integration/MockConnector.h
     features/pet/PetModel.h
     features/pet/PetAnimationController.h
     features/workbuddy/WorkBuddyLinkExtension.h
@@ -80,6 +92,7 @@ target_include_directories(SpiritPet PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/core
     ${CMAKE_CURRENT_SOURCE_DIR}/platform
     ${CMAKE_CURRENT_SOURCE_DIR}/interfaces
+    ${CMAKE_CURRENT_SOURCE_DIR}/integration
 )
 
 # QML 资源
@@ -98,7 +111,7 @@ qt5_add_resources(PET_QRC_SOURCES "ui/qml/qml.qrc")
 target_sources(SpiritPet PRIVATE ${PET_QRC_SOURCES})
 
 # ============ 模拟进度工具 ============
-add_executable(mock-progress tools/mock-progress.cpp)
+add_executable(mock-progress tools/test/mock-progress.cpp)
 target_link_libraries(mock-progress PRIVATE Qt5::Core)
 
 # Windows 特有设置

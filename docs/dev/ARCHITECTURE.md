@@ -1,0 +1,161 @@
+# 架构设计 ARCHITECTURE
+
+> 回答"代码放哪一层、层与层怎么依赖、外部系统怎么接入"。
+> 本文是分层的**唯一事实源**；`tools/dev/check-deps.py` 按本文规则自动校验。
+
+---
+
+## 一、设计目标
+
+| 目标 | 对应用户指令 | 实现手段 |
+|---|---|---|
+| 功能可增删 | ④ 功能解耦 | 一功能一目录，实现 `IFeature` 接口，内核零业务依赖 |
+| 外部系统可替换 | ① 支持外部接口 | 集成层只暴露抽象接口，具体系统（飞书/WorkBuddy）是可替换实现 |
+| 表现形态可替换 | ① 定位可能变化 | 表现层只依赖内核公开接口，不反向注入 |
+| 缺陷可隔离 | ④ 后期大量缺陷修复 | 单向依赖 + 构造注入 + shutdown 契约，任一模块可独立替换 |
+
+---
+
+## 二、六层分层
+
+```
+┌──────────────────────────────────────────────────────┐
+│  表现层 Presentation    ui/qml、pet（宠物本体）        │  可替换：宠物 / 面板 / 其他形态
+├──────────────────────────────────────────────────────┤
+│  能力层 Features         features/<name>/             │  一功能一目录：workbuddy / feishu / todo …
+├──────────────────────────────────────────────────────┤
+│  集成层 Integration      integration/                 │  IConnector / IHttpClient / ICredentialStore / IScheduler / INotificationSink
+├──────────────────────────────────────────────────────┤
+│  内核 Core               core/                        │  生命周期、情绪、设置、事件总线、扩展管理
+├──────────────────────────────────────────────────────┤
+│  契约 Interfaces         interfaces/                  │  纯虚接口：IFeature / ITaskSource
+├──────────────────────────────────────────────────────┤
+│  平台层 Platform         platform/                    │  Win32：置顶、穿透、自启、单实例、全屏检测
+└──────────────────────────────────────────────────────┘
+```
+
+**依赖规则（只能向下，禁止反向）**：
+
+| 层 | 允许依赖 | 禁止依赖 |
+|---|---|---|
+| app | 全部 | — |
+| 表现层（features/pet、ui） | core / platform / interfaces / integration | 其他 features |
+| 能力层（features/*） | core / platform / interfaces / integration | 其他 features |
+| 集成层 | interfaces | core / platform / features / app |
+| 内核 | interfaces / platform | features / integration / app |
+| 契约 | 无 | 全部 |
+| 平台层 | interfaces | core / features / integration |
+
+---
+
+## 三、集成层接口定义（阶段 5 实现骨架）
+
+全部为纯虚类，放在 `integration/`。能力层只依赖这些接口，不依赖任何具体外部系统。
+
+### 3.1 IConnector — 统一外部系统接入
+
+```cpp
+class IConnector {
+public:
+    virtual ~IConnector() = default;
+    virtual QString id() const = 0;              // "feishu" / "workbuddy" / ...
+    virtual ConnectorState state() const = 0;    // Disconnected / Connecting / Connected / Error
+    virtual void connect() = 0;
+    virtual void disconnect() = 0;
+    virtual QStringList capabilities() const = 0; // 该连接器提供的能力，如 {"messages", "calendar"}
+};
+```
+
+### 3.2 IHttpClient — 联网基建
+
+```cpp
+class IHttpClient {
+public:
+    virtual ~IHttpClient() = default;
+    // 同步 GET/POST（在 worker 线程调用）；失败返回 nullopt 并记录 lastError
+    virtual std::optional<QByteArray> get(const QString &url, int timeoutMs = 10000) = 0;
+    virtual std::optional<QByteArray> post(const QString &url, const QByteArray &body,
+                                           const QMap<QString, QString> &headers = {}, int timeoutMs = 10000) = 0;
+    virtual QString lastError() const = 0;
+};
+```
+
+### 3.3 ICredentialStore — 凭据存取
+
+```cpp
+class ICredentialStore {
+public:
+    virtual ~ICredentialStore() = default;
+    virtual bool set(const QString &key, const QString &secret) = 0;   // Windows 凭据管理器
+    virtual std::optional<QString> get(const QString &key) const = 0;
+    virtual bool remove(const QString &key) = 0;
+};
+```
+
+### 3.4 IScheduler — 定时与延迟任务
+
+```cpp
+class IScheduler {
+public:
+    virtual ~IScheduler() = default;
+    virtual int scheduleDelay(std::function<void()> fn, int delayMs) = 0;   // 返回 taskId
+    virtual int scheduleInterval(std::function<void()> fn, int intervalMs) = 0;
+    virtual void cancel(int taskId) = 0;
+};
+```
+
+### 3.5 INotificationSink — 通知出口
+
+```cpp
+class INotificationSink {
+public:
+    virtual ~INotificationSink() = default;
+    // 返回 false 表示被勿扰模式抑制
+    virtual bool notify(const QString &title, const QString &body) = 0;
+};
+```
+
+---
+
+## 四、解耦规则（可验证）
+
+| # | 规则 | 验证方式 |
+|---|---|---|
+| R1 | 单向依赖（见第二章表） | `python tools/dev/check-deps.py` 退出码 0 |
+| R2 | 跨层调用只能通过 `interfaces/` 或 `integration/` 的抽象类 | 代码审查 |
+| R3 | 构造注入：对象通过构造函数获得依赖，不自行 new 外部对象 | 代码审查 |
+| R4 | shutdown 契约：持有跨对象引用的模块必须实现 `shutdown()`（铁律 12） | `--selftest` 退出码 0 |
+| R5 | 一功能一目录：删除 `features/<name>/` 后编译仍通过（在 CMake 中移除该目录后） | 删除后构建 exit=0 |
+| R6 | QML 零业务逻辑（铁律 4） | 代码审查 |
+| R7 | 凭据不落明文：token 只经 `ICredentialStore` | `grep -r "token" features/ core/` 无硬编码 |
+
+---
+
+## 五、目录归属速查
+
+| 要加的东西 | 放哪 | 举例 |
+|---|---|---|
+| 新的办公系统接入 | `integration/<system>/` | `integration/feishu/FeishuConnector.*` |
+| 新的用户可见功能 | `features/<name>/` | `features/todo/TodoExtension.*` |
+| 新的系统能力 | `platform/` | `platform/TrayIcon.*` |
+| 新的内核事件 | `core/CapabilityBus` 加信号 + `interfaces/` 加类型 | `notificationPosted` |
+| 新的扩展点 | `interfaces/` 加纯虚接口 | `IPanelProvider` |
+| 新的视觉组件 | `ui/qml/` | `NotificationBubble.qml` |
+| 开发脚本 | `tools/dev/` | `check-deps.py` |
+| 测试脚本 | `tools/test/` | `e2e_test.py` |
+
+---
+
+## 六、关键生命周期（铁律 12 的架构依据）
+
+```
+PetApplication（组合根，派生类析构体）
+ ├─ CapabilityBus        ← 先创建 → 先销毁（QObject deleteChildren 正序）
+ ├─ ExtensionManager
+ │    └─ WorkBuddyLinkExtension ──持有──> CapabilityBus*
+ └─ PetEngine
+```
+
+退出顺序：`~PetApplication()` → `ExtensionManager::shutdownAll()`（扩展解除对 bus 的引用）→ 子对象按创建顺序销毁（bus 先于扩展管理器）→ 扩展析构时已不持有任何内核指针，安全。
+
+**因此**：任何新增的、持有内核对象指针的模块，**必须**实现 `IFeature::shutdown()` 并在其中置空指针。

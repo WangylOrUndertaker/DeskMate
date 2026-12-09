@@ -1,6 +1,6 @@
 # 灵宠（Spirit Pet）测试建议
 
-> 配合《DELIVERY.md》使用：DELIVERY.md 定义"交付标准"，本文档定义"怎么测"。
+> 配合[DELIVERY.md](DELIVERY.md)使用：DELIVERY.md 定义"交付标准"，本文档定义"怎么测"。
 > 供人工验收或其他 AI 验证交付标准时使用。
 
 ---
@@ -33,7 +33,6 @@ $env:QT_FORCE_STDERR_LOGGING = "1"
 - STEP5: calling requestQuit()
 
 **E2E 进程内断言（STEP4 与 STEP5 之间输出，必须全部 PASS）**：
-
 | 断言 | 覆盖条目 | 检查内容 |
 |------|----------|----------|
 | E1 置顶 | B1 | `WS_EX_TOPMOST` 已设置 |
@@ -41,9 +40,10 @@ $env:QT_FORCE_STDERR_LOGGING = "1"
 | E3 穿透开关 | C4 | 开启时 `WS_EX_TRANSPARENT\|WS_EX_LAYERED` 同时置位且 `isClickThrough()=true`；关闭后两者均清除 |
 | E4 statusJson | 命令通道 | 含 settings/state，窗口宽高 >0，hwnd 与真实句柄一致 |
 | E5 命令通道回环 | 命令通道 | 通过真实命名管道发送 `status`，收到 `ok=true` 的 JSON 响应 |
+| E6 集成层骨架 | I1~I3 | Scheduler：50ms 延迟任务触发、取消的任务静默；MockConnector：connect/disconnect 状态往返 |
 
 > 退出码非 0（如 `0xC0000374` 堆损坏 / `0xC0000005` 访问冲突）说明析构顺序有问题，**不得视为通过**。
-> 2026-12-09 曾因扩展析构访问已销毁总线导致该问题，已修复（见 DELIVERY.md 变更记录）。
+> 2026-12-09 曾因扩展析构访问已销毁总线导致该问题，已修复（见 [DELIVERY.md](DELIVERY.md) 变更记录）。
 
 ### 2b. 退出崩溃定位方法（仅在自检退出码非 0 时使用）
 
@@ -67,9 +67,9 @@ cmake --build build-debug
 ### 4. 任务数据链路
 
 ```powershell
-.\tools\mock-progress.exe "验证任务" 60 running
+.\tools\test\mock-progress.exe "验证任务" 60 running
 .\SpiritPet.exe --snapshot bubble.png
-.\tools\mock-progress.exe --clear
+.\tools\test\mock-progress.exe --clear
 ```
 
 **通过标准**：bubble.png 中宠物下方出现气泡，含"验证任务"文字和约 60% 的进度环。
@@ -78,14 +78,14 @@ cmake --build build-debug
 
 ```powershell
 # 需在普通 PowerShell 中运行（开发沙箱禁止后台启动 GUI 进程 + 外部注入）
-python tools/e2e_test.py                  # 全部用例，约 30 秒
-python tools/e2e_test.py --only B3,C1,C2  # 子集
+python tools/test/e2e_test.py                  # 全部用例，约 30 秒
+python tools/test/e2e_test.py --only B3,C1,C2  # 子集
 ```
 
 覆盖：B3 真实拖动+持久化、C1 点击互动、C2 右键菜单（EnumWindows 计数）、C5 全屏隐藏（tkinter 全屏窗口）、G3 单实例、H1/H2/H3 性能、C3 退出码。
 报告写入 `e2e-report.json`。退出码 0=全 PASS，1=有 FAIL，2=有 SKIP（SendInput 被环境拒绝，非产品缺陷）。
 
-**本地命令通道协议**（`tools/e2e_test.py` 的依赖；也可手工用任意命名管道客户端调试）：
+**本地命令通道协议**（`tools/test/e2e_test.py` 的依赖；也可手工用任意命名管道客户端调试）：
 
 | 命令 | 响应 |
 |------|------|

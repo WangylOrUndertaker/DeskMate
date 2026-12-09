@@ -14,6 +14,8 @@
 #include <QEventLoop>
 
 #include "platform/SingleInstanceGuard.h"
+#include "integration/Scheduler.h"
+#include "integration/MockConnector.h"
 
 #include <windows.h>
 
@@ -217,7 +219,7 @@ int main(int argc, char *argv[])
                     << " skin=" << st.value("settings").toObject().value("skin").toString();
 
             // E5 命令通道回环：通过真实命名管道向自己发 status，验证 SingleInstanceGuard 协议
-            //     （行协议、JSON 响应、GUI 线程内处理）。这是 tools/e2e_test.py 的依赖前提。
+            //     （行协议、JSON 响应、GUI 线程内处理）。这是 tools/test/e2e_test.py 的依赖前提。
             {
                 QLocalSocket probe;
                 probe.connectToServer(SpiritPet::SingleInstanceGuard::serverNameStatic());
@@ -244,12 +246,41 @@ int main(int argc, char *argv[])
                 qInfo() << "[SpiritPet][e2e] E5 命令通道 status 回环 =" << e5 << (e5 ? "PASS" : "FAIL") << e5Detail;
             }
 
+            // E6 集成层骨架：IScheduler（延迟触发 / 取消）+ IConnector（状态机）。
+            //     验证 integration/ 的接口与默认实现可用，是 T-101/T-102 的运行时证据。
+            {
+                bool e6a = false, e6b = false, e6c = false;
+                {
+                    SpiritPet::Scheduler scheduler;
+                    bool fired = false, cancelledFired = false;
+                    scheduler.scheduleDelay([&]() { fired = true; }, 50);
+                    const int cancelId = scheduler.scheduleDelay([&]() { cancelledFired = true; }, 50);
+                    scheduler.cancel(cancelId);
+                    QDeadlineTimer dl(400);
+                    while (!dl.hasExpired() && !fired)
+                        app.processEvents(QEventLoop::AllEvents, 20);
+                    e6a = fired;
+                    e6b = !cancelledFired;
+                }
+                {
+                    SpiritPet::MockConnector connector;
+                    connector.connect();
+                    const bool connectedNow = connector.state() == SpiritPet::ConnectorState::Connected;
+                    connector.disconnect();
+                    e6c = connectedNow && connector.state() == SpiritPet::ConnectorState::Disconnected;
+                }
+                const bool e6 = e6a && e6b && e6c;
+                qInfo() << "[SpiritPet][e2e] E6 集成层 调度器触发/取消/连接器 =" << e6
+                        << (e6 ? "PASS" : "FAIL")
+                        << QString("(fired=%1 cancelledQuiet=%2 connectorCycle=%3)").arg(e6a).arg(e6b).arg(e6c);
+            }
+
             qInfo() << "[SpiritPet][selftest] STEP5: calling requestQuit()";
             petEngine->requestQuit();
         });
-        QTimer::singleShot(4500, [&]() {
+        QTimer::singleShot(5000, [&]() {
             // STEP6 若还在事件循环内（quit 未生效）说明退出逻辑有问题
-            // （E5 回环等待最长 1.5s，兜底需留足余量，否则会在正常退出前误报）
+            // （E5 回环等待最长 1.5s、E6 调度器等待最长 0.4s，兜底需留足余量，否则会在正常退出前误报）
             qWarning() << "[SpiritPet][selftest] STEP6 FAILED: still running after requestQuit";
             app.quit();
         });
