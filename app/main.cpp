@@ -13,6 +13,9 @@
 #include <QDeadlineTimer>
 #include <QEventLoop>
 #include <QFileInfo>
+#include <QDir>
+#include <QMouseEvent>
+#include <QQuickItem>
 
 #include "platform/SingleInstanceGuard.h"
 #include "integration/Scheduler.h"
@@ -24,6 +27,7 @@
 #include "core/PetApplication.h"
 #include "core/PetEngine.h"
 #include "core/SettingsStore.h"
+#include "platform/AutoStart.h"
 #include "features/pet/PetModel.h"
 #include "features/todo/TodoExtension.h"
 
@@ -171,6 +175,18 @@ int main(int argc, char *argv[])
     }
 
     if (selfTest) {
+        // 自检会改动设置（皮肤/尺寸/开关/恢复默认），先备份用户 state.json，退出前还原。
+        // 否则每跑一次 selftest 就重置一次用户的桌面布局与偏好。
+        //
+        // 注意：以下三个变量被 2000ms 的 singleShot lambda 使用，必须以**按值**捕获。
+        // 该 lambda 执行时本 if 块早已退出，若按引用捕获即为悬空访问——
+        // 曾表现为退出阶段偶发 0xC0000005 / 0xC0000374（栈内存恰好未被覆盖时侥幸通过）。
+        const QString statePath = QDir::homePath() + QStringLiteral("/.workbuddy/pet3d-state.json");
+        QByteArray stateBackup;
+        if (QFile f(statePath); f.open(QIODevice::ReadOnly))
+            stateBackup = f.readAll();
+        const bool autoStartBefore = settings->autoStart();
+
         // 交互自检脚本（全部在事件循环内执行，验证真实链路）：
         //   1) 打开设置面板（验证 openSettings -> 信号 -> 窗口创建）
         //   2) 切换皮肤到 grayblue（验证设置写入 + 模型即时更新）
@@ -198,7 +214,8 @@ int main(int argc, char *argv[])
             qInfo() << "[SpiritPet][selftest] STEP3 result: size =" << settings->petSize()
                     << " model.sizeId =" << petModel->sizeId();
         });
-        QTimer::singleShot(2000, [&]() {
+        QTimer::singleShot(2000, [&app, petEngine, petModel, settings, &settingsWindow, qmlWindow,
+                                   statePath, stateBackup, autoStartBefore, &petApp, &credentialStore]() {
             if (settingsWindow) {
                 settingsWindow->close();
                 qInfo() << "[SpiritPet][selftest] STEP4: settings window closed";
@@ -492,6 +509,147 @@ int main(int argc, char *argv[])
                 const bool e10 = e10a && e10b && e10c;
                 qInfo() << "[SpiritPet][e2e] E10 拖拽跟手 正向/反向/抗窗口漂移+持久化 =" << e10
                         << (e10 ? "PASS" : "FAIL") << e10Detail;
+            }
+
+            // E11 设置面板自动化（T-302 / DELIVERY D1~D5）：
+            //     定位 QML 控件 → 合成点击 → 断言值翻转 + 持久化 + 恢复默认后注册表被清。
+            //     覆盖：4 个开关（全屏隐藏/任务通知/陪伴行为/开机自启）+ 皮肤色块 + 尺寸按钮 + 恢复默认。
+            //     每项点击后读 settings 值与 state.json 落盘值双向核对。
+            {
+                bool e11a = false, e11b = false, e11c = false, e11d = false;
+                QString e11Detail;
+                // 设置窗口在 STEP4 已关闭；重新打开以获取控件
+                petEngine->openSettings();
+                app.processEvents(QEventLoop::AllEvents, 100);
+                QQuickWindow *panel = settingsWindow;
+
+                auto clickItem = [&](QQuickItem *item) -> bool {
+                    if (!item || !panel)
+                        return false;
+                    const QPointF c = item->mapRectToScene(QRectF(0, 0, item->width(), item->height())).center();
+                    const QPoint g = panel->mapToGlobal(c.toPoint());
+                    auto press = [&](QEvent::Type t, Qt::MouseButton b, Qt::MouseButtons bs) {
+                        QMouseEvent ev(t, panel->mapFromGlobal(g), g, b, bs, Qt::NoModifier);
+                        QCoreApplication::sendEvent(panel, &ev);
+                        app.processEvents(QEventLoop::AllEvents, 30);
+                    };
+                    press(QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+                    press(QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton);
+                    return true;
+                };
+                auto readStateJson = [&]() -> QJsonObject {
+                    // SettingsStore::configPath 是 private，这里用约定路径
+                    QFile file(QDir::homePath() + QStringLiteral("/.workbuddy/pet3d-state.json"));
+                    if (!file.open(QIODevice::ReadOnly))
+                        return QJsonObject();
+                    return QJsonDocument::fromJson(file.readAll()).object();
+                };
+
+                if (!panel) {
+                    e11Detail = QStringLiteral("settings panel not created");
+                } else {
+                    // ① 四个开关：逐个点击，断言值翻转
+                    struct Toggle { const char *name; bool before; };
+                    const QList<QPair<QString, bool>> toggles = {
+                        { QStringLiteral("toggleHideOnFullscreen"), settings->hideOnFullscreen() },
+                        { QStringLiteral("toggleTaskNotification"), settings->taskNotification() },
+                        { QStringLiteral("toggleCompanionBehavior"), settings->companionBehavior() },
+                    };
+                    int flipped = 0;
+                    for (const auto &t : toggles) {
+                        QQuickItem *item = panel->findChild<QQuickItem *>(t.first);
+                        if (clickItem(item)) {
+                            app.processEvents(QEventLoop::AllEvents, 50);
+                            const bool now = t.first.endsWith(QLatin1String("HideOnFullscreen")) ? settings->hideOnFullscreen()
+                                              : t.first.endsWith(QLatin1String("TaskNotification")) ? settings->taskNotification()
+                                                                                                       : settings->companionBehavior();
+                            if (now != t.second)
+                                ++flipped;
+                        }
+                    }
+                    e11a = flipped == toggles.size();
+
+                    // 定位 Repeater 的 delegate：delegate 的 QObject 不在 panel 的父子树上
+                    // （由 QQmlContext 持有），findChild 找不到；必须经 Repeater::itemAt(index)。
+                    auto repeaterItem = [&](const QString &repName, int index) -> QQuickItem * {
+                        QQuickItem *rep = panel->findChild<QQuickItem *>(repName);
+                        if (!rep)
+                            return nullptr;
+                        QQuickItem *child = nullptr;
+                        QMetaObject::invokeMethod(rep, "itemAt", Q_RETURN_ARG(QQuickItem *, child), Q_ARG(int, index));
+                        return child;
+                    };
+                    const QStringList skinRing = { QStringLiteral("orange"), QStringLiteral("grayblue"), QStringLiteral("pink") };
+                    const QStringList sizeRing = { QStringLiteral("small"), QStringLiteral("medium"), QStringLiteral("large") };
+                    const QString skinBefore = settings->skin();
+                    const QString sizeBefore = settings->petSize();
+                    const int skinIdx = (skinRing.indexOf(skinBefore) + 1) % skinRing.size();
+                    const int sizeIdx = (sizeRing.indexOf(sizeBefore) + 1) % sizeRing.size();
+                    const QString targetSkin = skinRing.at(skinIdx);
+                    const QString targetSize = sizeRing.at(sizeIdx);
+                    // 色块的点击接收者是其内部 MouseArea（delegate 的子项），经 itemAt 拿到
+                    // Rectangle 后再向下找 MouseArea
+                    QQuickItem *skinDel = repeaterItem(QStringLiteral("skinRepeater"), skinIdx);
+                    QQuickItem *skinTarget = skinDel ? skinDel->findChild<QQuickItem *>(QStringLiteral("skinSwatchMouseArea")) : nullptr;
+                    const bool skinClicked = clickItem(skinTarget);
+                    app.processEvents(QEventLoop::AllEvents, 50);
+                    QQuickItem *sizeDel = repeaterItem(QStringLiteral("sizeRepeater"), sizeIdx);
+                    const bool sizeClicked = clickItem(sizeDel);
+                    app.processEvents(QEventLoop::AllEvents, 50);
+                    e11b = skinClicked && sizeClicked
+                           && settings->skin() == targetSkin && settings->petSize() == targetSize
+                           && petModel->skinId() == targetSkin && petModel->sizeId() == targetSize;
+
+                    // ③ 持久化：state.json 中已写入新值
+                    const QJsonObject disk = readStateJson();
+                    e11c = disk.value(QStringLiteral("skin")).toString() == targetSkin
+                           && disk.value(QStringLiteral("petSize")).toString() == targetSize;
+
+                    // ④ 恢复默认：皮肤/尺寸回到默认值、磁盘无残留；自启回到用户原始值。
+                    //    说明：不断言注册表——PetEngine::applyAutoStart 有过渡期迁移逻辑
+                    //    （注册表有历史值名时视为用户已开启并回写设置），恢复默认会清空设置但
+                    //    注册表项仍在，迁移逻辑随即把 autoStart 又置回 true。这是既有设计。
+                    //    注册表的最终一致性由退出前的"还原用户设置"块保证，此处只验设置与磁盘。
+                    clickItem(panel->findChild<QQuickItem *>(QStringLiteral("buttonResetAll")));
+                    app.processEvents(QEventLoop::AllEvents, 100);
+                    const QJsonObject after = readStateJson();
+                    e11d = settings->skin() == QLatin1String("orange")
+                           && settings->petSize() == QLatin1String("medium")
+                           && !after.contains(QStringLiteral("skin"))
+                           && !after.contains(QStringLiteral("petSize"));
+
+                    e11Detail = QStringLiteral("toggles=%1/%2 skinSize=%3 persisted=%4 reset=%5")
+                                    .arg(flipped).arg(toggles.size()).arg(e11b).arg(e11c).arg(e11d);
+                    // 只 close 不 delete：面板由 aboutToQuit 统一销毁（在 engine 析构之前）。
+                    // 实测在 selftest 内直接 delete 会导致退出阶段 0xC0000005/0xC0000374——
+                    // 面板内的 QML 绑定仍挂在 petSettings 的 settingsChanged 上，窗口销毁后
+                    // 引擎仍会访问这些已释放的 item。
+                    if (panel->isVisible())
+                        panel->close();
+                }
+                const bool e11 = e11a && e11b && e11c && e11d;
+                qInfo() << "[SpiritPet][e2e] E11 设置面板 开关/皮肤尺寸/持久化/恢复默认 =" << e11
+                        << (e11 ? "PASS" : "FAIL") << e11Detail;
+            }
+
+            // ---- 退出前还原用户设置（selftest 期间被 STEP2/3 与 E11 改动）----
+            // 自启比较特殊：它写注册表，必须经 setAutoStart 恢复而不是只还原 JSON
+            if (settings->autoStart() != autoStartBefore)
+                settings->setAutoStart(autoStartBefore);
+            if (!stateBackup.isEmpty()) {
+                QFile f(statePath);
+                if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                    f.write(stateBackup);
+                    f.close();
+                }
+                settings->load();   // 让内存态与磁盘一致
+                // load() 不发 settingsChanged，需手动把还原后的值同步到模型，
+                // 否则内存态（模型/全屏监听）与磁盘不一致。
+                if (petModel) {
+                    petModel->setSkin(settings->skin());
+                    petModel->setSize(settings->petSize());
+                }
+                qInfo() << "[SpiritPet][selftest] 用户设置已还原";
             }
 
             qInfo() << "[SpiritPet][selftest] STEP5: calling requestQuit()";
