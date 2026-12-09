@@ -1,0 +1,25 @@
+{
+    "version": "1.0",
+    "colors": {
+        "brandOrange": "#E8833A",
+        "brandBlue": "#4A90D9",
+        "brandGreen": "#7BB661",
+        "success": "#7BB661",
+        "warning": "#E8B33A",
+        "error": "#D96C6C",
+        "textPrimary": "#3B3F45",
+        "textSecondary": "#8A9199",
+        "surface": "#FFFFFF",
+        "divider": "#E5E8EB"
+    },
+    "fonts": {
+        "caption": 11,
+        "body": 13,
+        "title": 15
+    },
+    "radius": {
+        "small": 6,
+        "medium": 10,
+        "large": 16
+    }
+}

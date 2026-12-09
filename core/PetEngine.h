@@ -1,0 +1,127 @@
+#ifndef PETENGINE_H
+#define PETENGINE_H
+
+#include <QObject>
+#include <QWindow>
+
+#include "core/EmotionStateMachine.h"
+
+namespace LingChong {
+
+class CapabilityBus;
+class ExtensionManager;
+class SettingsStore;
+class PetWindow;
+class PetModel;
+class PetAnimationController;
+class SystemIntegrationWin;
+class FullscreenDetector;
+
+// 宠物引擎（内核粘合层，需求单 11 章架构）。
+//
+// 职责：把状态机、动画控制器、能力总线、窗口行为粘合起来。
+// 本类不包含任何 WorkBuddy 专用代码——任务数据一律经由 CapabilityBus 获取，
+// 保证“删除 WorkBuddy 扩展后本体照常运行”（测试指南 H2）。
+//
+// 设置面板相关：openSettings() 发出 openSettingsRequested 信号，
+// 由 main.cpp 创建/显示 SettingsPanel 窗口；设置值的读写全部经由 SettingsStore。
+class PetEngine : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QString baseMoodName READ baseMoodName NOTIFY moodNamesChanged)
+    Q_PROPERTY(QString overlayMoodName READ overlayMoodName NOTIFY moodNamesChanged)
+    Q_PROPERTY(QString currentAnimation READ currentAnimation NOTIFY animationsChanged)
+    Q_PROPERTY(QString overlayAnimation READ overlayAnimation NOTIFY animationsChanged)
+    Q_PROPERTY(bool hasRunningTasks READ hasRunningTasks NOTIFY taskStateChanged)
+    Q_PROPERTY(bool hasErroredTasks READ hasErroredTasks NOTIFY taskStateChanged)
+    Q_PROPERTY(int runningCount READ runningCount NOTIFY taskStateChanged)
+    Q_PROPERTY(int totalPercent READ totalPercent NOTIFY taskStateChanged)
+    Q_PROPERTY(QString topTaskName READ topTaskName NOTIFY taskStateChanged)
+    Q_PROPERTY(QString topTaskDetail READ topTaskDetail NOTIFY taskStateChanged)
+    Q_PROPERTY(int topTaskPercent READ topTaskPercent NOTIFY taskStateChanged)
+    Q_PROPERTY(QString topTaskEta READ topTaskEta NOTIFY taskStateChanged)
+    Q_PROPERTY(bool clickThrough READ isClickThrough NOTIFY clickThroughChanged)
+public:
+    explicit PetEngine(CapabilityBus *bus,
+                       ExtensionManager *extensions,
+                       SettingsStore *settings,
+                       QObject *parent = nullptr);
+
+    // 注入宠物模型（皮肤/尺寸设置的应用对象）
+    void setModel(PetModel *model);
+
+    // QML 根窗口就绪后接入系统能力（置顶/任务栏隐藏/交互信号）
+    void attachWindow(QWindow *window);
+
+    // ---- QML 可读属性 ----
+    QString baseMoodName() const;
+    QString overlayMoodName() const;
+    QString currentAnimation() const;
+    QString overlayAnimation() const;
+    bool hasRunningTasks() const { return m_hasRunning; }
+    bool hasErroredTasks() const { return m_hasErrored; }
+    int runningCount() const { return m_runningCount; }
+    int totalPercent() const { return m_totalPercent; }
+    QString topTaskName() const { return m_topTaskName; }
+    QString topTaskDetail() const { return m_topTaskDetail; }
+    int topTaskPercent() const { return m_topTaskPercent; }
+    QString topTaskEta() const { return m_topTaskEta; }
+    bool isClickThrough() const { return m_clickThrough; }
+
+    // ---- QML 可调用方法 ----
+    Q_INVOKABLE void simulateClickInteraction(); // 点击互动（QML 按下左键时转发）
+    Q_INVOKABLE void cyclePetSize();            // 循环切换大小档位
+    Q_INVOKABLE void setClickThrough(bool on);  // 勿扰/穿透模式
+    Q_INVOKABLE void openSettings();            // 打开设置面板
+    Q_INVOKABLE void requestQuit();             // 退出宠物
+
+signals:
+    void moodNamesChanged();
+    void animationsChanged();
+    void taskStateChanged();
+    void clickThroughChanged();
+    void notificationPosted(const QString &title, const QString &body);
+    void openSettingsRequested();
+    void quitRequested();
+
+private slots:
+    void onBusTasksChanged();
+    void onFullscreenChanged(bool fullscreen);
+
+private:
+    void refreshTaskState();
+    void applyAutoStart();                      // 把设置中的自启标记写入注册表
+    void showSystemNotification(const QString &title, const QString &body);
+    void ensureTrayIcon();                      // 创建托盘图标（通知载体）
+
+    CapabilityBus *m_bus = nullptr;
+    ExtensionManager *m_extensions = nullptr;
+    SettingsStore *m_settings = nullptr;
+
+    EmotionStateMachine *m_state = nullptr;
+    PetAnimationController *m_anim = nullptr;
+    QWindow *m_window = nullptr;
+    PetModel *m_model = nullptr;
+    SystemIntegrationWin *m_sys = nullptr;
+    FullscreenDetector *m_fullscreen = nullptr;
+
+    bool m_clickThrough = false;
+    bool m_hasRunning = false;
+    bool m_hasErrored = false;
+    int m_runningCount = 0;
+    int m_totalPercent = 0;
+    QString m_topTaskName;
+    QString m_topTaskDetail;
+    int m_topTaskPercent = 0;
+    QString m_topTaskEta;
+
+    // 任务完成通知：记录上一个运行中的任务名用于检测"完成"时刻
+    QString m_lastRunningTaskName;
+    // Win32 NOTIFYICONDATAW 的不透明存储（完整类型定义在 .cpp 中，避免 windows.h 污染头文件）
+    void *m_trayIconData = nullptr;
+    bool m_trayIconCreated = false;
+};
+
+} // namespace LingChong
+
+#endif // PETENGINE_H

@@ -1,0 +1,321 @@
+#include "PetEngine.h"
+
+#include "AutoStart.h"
+#include "CapabilityBus.h"
+#include "ExtensionManager.h"
+#include "SettingsStore.h"
+#include "EmotionStateMachine.h"
+#include "SystemIntegrationWin.h"
+#include "FullscreenDetector.h"
+
+#include "features/pet/PetModel.h"
+#include "features/pet/PetAnimationController.h"
+
+#include <windows.h>
+#include <shellapi.h>
+
+namespace LingChong {
+
+// 大小档位循环顺序（需求单 9.2）
+static const char *kSizeCycle[] = { "small", "medium", "large" };
+
+PetEngine::PetEngine(CapabilityBus *bus,
+                     ExtensionManager *extensions,
+                     SettingsStore *settings,
+                     QObject *parent)
+    : QObject(parent)
+    , m_bus(bus)
+    , m_extensions(extensions)
+    , m_settings(settings)
+{
+    // 情绪状态机 + 动画翻译器
+    m_state = new EmotionStateMachine(this);
+    m_anim = new PetAnimationController(m_state, this);
+
+    connect(m_state, &EmotionStateMachine::moodChanged,
+            this, &PetEngine::moodNamesChanged);
+    connect(m_anim, &PetAnimationController::currentAnimationChanged,
+            this, &PetEngine::animationsChanged);
+    connect(m_anim, &PetAnimationController::overlayAnimationChanged,
+            this, &PetEngine::animationsChanged);
+
+    // 任务数据一律从总线获取（内核不感知具体扩展）
+    if (m_bus)
+        connect(m_bus, &CapabilityBus::tasksChanged,
+                this, &PetEngine::onBusTasksChanged);
+
+    // 设置变化 -> 应用到模型（皮肤/尺寸在设置面板改动后即时生效）
+    if (m_settings) {
+        connect(m_settings, &SettingsStore::settingsChanged, this, [this]() {
+            if (m_model) {
+                m_model->setSkin(m_settings->skin());
+                m_model->setSize(m_settings->petSize());
+            }
+            if (m_fullscreen)
+                m_fullscreen->setEnabled(m_settings->hideOnFullscreen());
+            applyAutoStart();
+        });
+        // 启动时同步一次自启注册表（首次运行/配置被手动改动后保持一致）
+        applyAutoStart();
+    }
+}
+
+void PetEngine::setModel(PetModel *model)
+{
+    m_model = model;
+    // 注入时立即应用当前设置
+    if (m_settings && m_model) {
+        m_model->setSkin(m_settings->skin());
+        m_model->setSize(m_settings->petSize());
+    }
+}
+
+void PetEngine::attachWindow(QWindow *window)
+{
+    if (!window)
+        return;
+
+    m_window = window;
+
+    // 系统集成：置顶 + 任务栏隐藏
+    m_sys = new SystemIntegrationWin(this);
+    m_sys->attach(window);
+    m_sys->setAlwaysOnTop(true);
+    m_sys->hideFromTaskbar(true);
+
+    // 恢复上次位置（需求单 7.3）
+    if (m_settings && m_settings->hasPetPosition()) {
+        const QPointF saved = m_settings->petPosition();
+        window->setPosition(static_cast<int>(saved.x()), static_cast<int>(saved.y()));
+    }
+
+    // 全屏检测：按设置决定是否启用
+    m_fullscreen = new FullscreenDetector(this);
+    connect(m_fullscreen, &FullscreenDetector::fullscreenChanged,
+            this, &PetEngine::onFullscreenChanged);
+    if (m_settings)
+        m_fullscreen->setEnabled(m_settings->hideOnFullscreen());
+
+    // 初始皮肤与尺寸由设置驱动
+    if (m_settings && m_model) {
+        m_model->setSkin(m_settings->skin());
+        m_model->setSize(m_settings->petSize());
+    }
+
+    // 交互信号：窗口激活时视为用户互动（重置困倦计时）
+    connect(window, &QWindow::activeChanged, this, [this]() {
+        if (m_state)
+            m_state->onUserInteraction();
+    });
+
+    window->show();
+}
+
+QString PetEngine::baseMoodName() const
+{
+    switch (m_state->baseMood()) {
+    case BaseMood::Idle:    return QStringLiteral("idle");
+    case BaseMood::Working: return QStringLiteral("working");
+    case BaseMood::Sleepy:  return QStringLiteral("sleepy");
+    case BaseMood::Sleep:   return QStringLiteral("sleep");
+    }
+    return QStringLiteral("idle");
+}
+
+QString PetEngine::overlayMoodName() const
+{
+    switch (m_state->overlayMood()) {
+    case OverlayMood::None:      return QString();
+    case OverlayMood::Dragged:   return QStringLiteral("dragged");
+    case OverlayMood::Confused:  return QStringLiteral("confused");
+    case OverlayMood::Celebrate: return QStringLiteral("celebrate");
+    case OverlayMood::Happy:     return QStringLiteral("happy");
+    }
+    return QString();
+}
+
+QString PetEngine::currentAnimation() const
+{
+    return m_anim ? m_anim->currentAnimation() : QString();
+}
+
+QString PetEngine::overlayAnimation() const
+{
+    return m_anim ? m_anim->overlayAnimation() : QString();
+}
+
+void PetEngine::simulateClickInteraction()
+{
+    if (m_state) {
+        m_state->onUserInteraction();
+        m_state->triggerHappy();
+    }
+    if (m_settings)
+        m_settings->incrementInteractionCount();
+}
+
+void PetEngine::cyclePetSize()
+{
+    if (!m_settings || !m_model)
+        return;
+
+    const QString current = m_settings->petSize();
+    int nextIndex = 1;   // 默认回到 medium
+    for (int i = 0; i < 3; ++i) {
+        if (current == QLatin1String(kSizeCycle[i])) {
+            nextIndex = (i + 1) % 3;
+            break;
+        }
+    }
+
+    const QString next = QString::fromLatin1(kSizeCycle[nextIndex]);
+    m_settings->setPetSize(next);   // settingsChanged 会同步到模型
+}
+
+void PetEngine::setClickThrough(bool on)
+{
+    if (m_clickThrough == on)
+        return;
+    m_clickThrough = on;
+    if (m_sys)
+        m_sys->setClickThrough(on);
+    emit clickThroughChanged();
+}
+
+void PetEngine::openSettings()
+{
+    // 具体窗口的创建/显示由 main.cpp 响应此信号完成
+    emit openSettingsRequested();
+}
+
+void PetEngine::requestQuit()
+{
+    if (m_settings)
+        m_settings->save();
+    emit quitRequested();
+}
+
+void PetEngine::onBusTasksChanged()
+{
+    refreshTaskState();
+}
+
+void PetEngine::refreshTaskState()
+{
+    QList<TaskInfo> tasks = m_bus ? m_bus->allTasks() : QList<TaskInfo>();
+
+    bool hasRunning = false;
+    bool hasErrored = false;
+    int runningCount = 0;
+    int percentSum = 0;
+    int percentCount = 0;
+    QString topName, topDetail, topEta;
+    int topPercent = 0;
+
+    for (const TaskInfo &t : tasks) {
+        if (t.status == TaskStatus::Running) {
+            hasRunning = true;
+            ++runningCount;
+            percentSum += t.percent;
+            ++percentCount;
+            if (topName.isEmpty()) {
+                topName = t.name;
+                topDetail = t.detail;
+                topEta = t.eta;
+                topPercent = t.percent;
+            }
+        } else if (t.status == TaskStatus::Error) {
+            hasErrored = true;
+        }
+    }
+
+    const int totalPercent = percentCount > 0 ? percentSum / percentCount : 0;
+
+    m_hasRunning = hasRunning;
+    m_hasErrored = hasErrored;
+    m_runningCount = runningCount;
+    m_totalPercent = totalPercent;
+    m_topTaskName = topName;
+    m_topTaskDetail = topDetail;
+    m_topTaskPercent = topPercent;
+    m_topTaskEta = topEta;
+
+    // 驱动情绪状态机
+    if (m_state)
+        m_state->onTasksChanged(hasRunning, hasErrored);
+
+    // 任务完成检测：上一次有运行任务、这次没有了 -> 弹系统通知
+    if (m_settings && m_settings->taskNotification()
+        && !m_lastRunningTaskName.isEmpty() && !hasRunning) {
+        showSystemNotification(QStringLiteral("任务完成"),
+                               m_lastRunningTaskName + QStringLiteral(" 已完成"));
+        // 完成的瞬间触发庆祝动画叠加态
+        if (m_state)
+            m_state->triggerCelebrate();
+    }
+    m_lastRunningTaskName = hasRunning ? topName : QString();
+
+    emit taskStateChanged();
+}
+
+void PetEngine::onFullscreenChanged(bool fullscreen)
+{
+    if (!m_window)
+        return;
+
+    // 全屏时隐藏，退出全屏恢复（需求单 7.2）
+    if (fullscreen) {
+        m_window->hide();
+    } else {
+        m_window->show();
+        // 恢复后重新应用置顶（部分全屏应用会改变 Z 序）
+        if (m_sys)
+            m_sys->setAlwaysOnTop(true);
+    }
+}
+
+void PetEngine::applyAutoStart()
+{
+    if (!m_settings)
+        return;
+    // 设置面板的开机自启开关 -> 注册表 HKCU\...\Run（无需管理员权限）
+    AutoStart::setEnabled(m_settings->autoStart());
+}
+
+void PetEngine::ensureTrayIcon()
+{
+    if (m_trayIconCreated || !m_window)
+        return;
+
+    auto *icon = new NOTIFYICONDATAW();
+    icon->cbSize = sizeof(NOTIFYICONDATAW);
+    icon->hWnd = reinterpret_cast<HWND>(m_window->winId());
+    icon->uID = 1;
+    icon->uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    // 使用系统通用应用图标（程序暂无 .ico 资源，避免加载失败）
+    icon->hIcon = LoadIcon(nullptr, IDI_APPLICATION);
+    icon->uCallbackMessage = WM_APP + 1;
+    wcscpy_s(icon->szTip, L"灵宠");
+    Shell_NotifyIconW(NIM_ADD, icon);
+    m_trayIconData = icon;
+    m_trayIconCreated = true;
+}
+
+void PetEngine::showSystemNotification(const QString &title, const QString &body)
+{
+    ensureTrayIcon();
+    if (!m_trayIconCreated)
+        return;
+
+    auto *icon = static_cast<NOTIFYICONDATAW *>(m_trayIconData);
+    NOTIFYICONDATAW notify = *icon;
+    notify.uFlags = NIF_INFO;
+    const std::wstring wTitle = title.toStdWString();
+    const std::wstring wBody = body.toStdWString();
+    wcsncpy_s(notify.szInfoTitle, wTitle.c_str(), _TRUNCATE);
+    wcsncpy_s(notify.szInfo, wBody.c_str(), _TRUNCATE);
+    notify.dwInfoFlags = NIIF_INFO;
+    Shell_NotifyIconW(NIM_MODIFY, &notify);
+}
+
+} // namespace LingChong

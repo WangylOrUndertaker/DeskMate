@@ -1,0 +1,60 @@
+#ifndef PETAPPLICATION_H
+#define PETAPPLICATION_H
+
+#include <QObject>
+#include <QWindow>
+
+#include "interfaces/IFeature.h"
+
+namespace LingChong {
+
+class SettingsStore;
+class CapabilityBus;
+class ExtensionManager;
+class PetEngine;
+class PetModel;
+class SingleInstanceGuard;
+
+// 应用组合根（需求单 11 章架构）。
+//
+// 职责：按依赖顺序创建各层对象并连线，是唯一知道“有哪些扩展”的地方。
+// 新增扩展：实现 IFeature 接口后，在 setupExtensions() 中注册一行即可，
+// 内核（PetEngine/窗口/QML）无需任何改动——即“注册即接入”。
+class PetApplication : public QObject
+{
+    Q_OBJECT
+public:
+    explicit PetApplication(QObject *parent = nullptr);
+    ~PetApplication() override;
+
+    // 初始化全部组件；返回 false 表示初始化失败（如已有实例在运行）
+    bool initialize();
+
+    // QML 根窗口创建后调用：接入置顶/任务栏隐藏等系统能力
+    void attachWindow(QWindow *window);
+
+    QWindow *window() const { return m_window; }
+    PetEngine *engine() const { return m_engine; }
+    PetModel *model() const { return m_model; }
+    SettingsStore *settings() const { return m_settings; }
+
+private slots:
+    void onActivationRequested();
+
+private:
+    void setupExtensions();
+
+    SettingsStore *m_settings = nullptr;
+    CapabilityBus *m_bus = nullptr;
+    ExtensionManager *m_extensions = nullptr;
+    PetEngine *m_engine = nullptr;
+    QWindow *m_window = nullptr;
+    PetModel *m_model = nullptr;
+    SingleInstanceGuard *m_guard = nullptr;
+
+    bool m_initialized = false;
+};
+
+} // namespace LingChong
+
+#endif // PETAPPLICATION_H
