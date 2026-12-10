@@ -14,6 +14,8 @@
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QDir>
+#include <QFile>
+#include <QStandardPaths>
 #include <QMouseEvent>
 #include <QQuickItem>
 #include <QScreen>
@@ -145,14 +147,26 @@ int main(int argc, char *argv[])
     if (conversation) {
         engine.rootContext()->setContextProperty(QStringLiteral("conversation"), conversation);
 
-        // 预置 AI 接口配置（用户 2026-12-10 提供）：仅在尚未配置时写入，之后可在设置面板随时更改。
-        // 密钥进 Windows 凭据管理器；地址/模型名随对话扩展的私有状态持久化。
-        const QString presetBaseUrl = QStringLiteral("https://ark.cn-beijing.volces.com/api/plan/v3");
-        const QString presetModel = QStringLiteral("glm-5.3-flash");
-        const QString presetKey = QStringLiteral("***REMOVED_API_KEY***");
-        if (conversation->apiBaseUrl().isEmpty() && conversation->apiModel().isEmpty()) {
-            conversation->saveApiConfig(presetBaseUrl, presetModel, presetKey);
-            qInfo() << "[SpiritPet] LLM 预置配置已写入（接口地址/模型/密钥）";
+        // 预置 AI 接口配置：仅当用户尚未配置时，从仓库外的引导文件读取并写入。
+        // 引导文件：%USERPROFILE%/.workbuddy/spiritpet-llm-bootstrap.json
+        //   格式 {"baseUrl": "...", "model": "...", "apiKey": "..."}
+        // 密钥绝不硬编码入库（GitHub 密钥扫描会拦截提交）；该文件不随仓库分发，
+        // 其他机器克隆后需在设置面板手工填写，或自行创建引导文件。
+        const QString bootstrapPath =
+            QDir(QStandardPaths::writableLocation(QStandardPaths::HomeLocation))
+                .filePath(QStringLiteral(".workbuddy/spiritpet-llm-bootstrap.json"));
+        QFile bootstrapFile(bootstrapPath);
+        if (conversation->apiBaseUrl().isEmpty() && conversation->apiModel().isEmpty()
+            && bootstrapFile.open(QIODevice::ReadOnly)) {
+            const QJsonObject bootstrap =
+                QJsonDocument::fromJson(bootstrapFile.readAll()).object();
+            const QString presetBaseUrl = bootstrap.value(QStringLiteral("baseUrl")).toString();
+            const QString presetModel = bootstrap.value(QStringLiteral("model")).toString();
+            const QString presetKey = bootstrap.value(QStringLiteral("apiKey")).toString();
+            if (!presetBaseUrl.isEmpty() && !presetModel.isEmpty() && !presetKey.isEmpty()) {
+                conversation->saveApiConfig(presetBaseUrl, presetModel, presetKey);
+                qInfo() << "[SpiritPet] LLM 预置配置已从引导文件写入（接口地址/模型/密钥）";
+            }
         }
     }
 
