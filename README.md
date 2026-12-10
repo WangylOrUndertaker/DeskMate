@@ -16,13 +16,24 @@
 
 ## 怎么运行
 
-### 方式一：直接运行已构建版本
+### 方式一：安装包（推荐）
+
+运行安装包 `dist\SpiritPet-Setup-<版本>.exe`，按向导安装即可。默认装到当前用户目录（不需要管理员权限），可勾选开机自启与桌面快捷方式；卸载时不会删除你的设置和待办数据。
+
+要生成安装包，在项目根目录执行（需要先装 [Inno Setup 6](https://jrsoftware.org/isinfo.php)，`winget install --id JRSoftware.InnoSetup --exact`）：
+
+```powershell
+.\tools\dev\build-installer.ps1          # 构建 + 部署 Qt 运行库 + 生成安装包
+.\tools\dev\build-installer.ps1 -SkipBuild   # 只改了安装脚本时，跳过编译直接重新打包
+```
+
+### 方式二：直接运行已构建版本
 
 ```powershell
 build-ninja\bin\SpiritPet.exe
 ```
 
-### 方式二：从源码构建
+### 方式三：从源码构建
 
 环境要求：Qt 5.15.2（msvc2019_64）、Visual Studio 2019、Windows SDK 10.0.22621.0、CMake ≥ 3.21。
 
@@ -40,10 +51,10 @@ build-ninja\bin\SpiritPet.exe
 
 | 维度 | 状态 |
 |---|---|
-| 版本 | v0.2.1（桌面宠物 P0 已交付；办公助手基座 M1 已完成；待办提醒 M3 已起步） |
-| 自动化验证 | `--selftest` 五步 + 进程内断言 E1~E12 全部通过，退出码 0 |
+| 版本 | v0.2.2（桌面宠物 P0 已交付；办公助手基座 M1 已完成；待办提醒 M3 已起步） |
+| 自动化验证 | `--selftest` 五步 + 进程内断言 E1~E12 全部通过，退出码 0（开发目录与安装目录均已验证） |
 | 交付项 | 31 项自动化通过；8 项 E2E 脚本就绪待沙箱外执行 |
-| 已知缺陷 | 见 [交付清单](docs/test/DELIVERY.md) 第三、四章（3 项：QML 缓存 / 托盘图标 / 安装包） |
+| 已知缺陷 | 见 [交付清单](docs/test/DELIVERY.md) 第三章（1 项：QML 缓存；另安装包未做代码签名） |
 
 > 想快速了解产品？打开 [功能介绍.html](功能介绍.html)（每个功能是什么、怎么用）和 [需求路线图.html](需求路线图.html)（接下来要做什么）——两份页面由项目数据源自动生成，始终与代码状态一致。
 
@@ -77,8 +88,10 @@ build-ninja\bin\SpiritPet.exe
 ├── interfaces/               扩展契约
 ├── integration/              集成层：飞书 / WorkBuddy / HTTP 等外部系统接入（建设中）
 ├── features/                 功能模块：pet（宠物本体）、workbuddy（任务联动）、todo（待办提醒）
-├── ui/                       QML 视图与设计资产
-├── tools/dev/                开发脚本：构建、分支、同步、新建任务、规则校验、提交门禁（hooks/）
+├── ui/                       QML 视图与设计资产（assets/ 含应用图标 spiritpet.ico 及其生成脚本产物）
+├── installer/                安装包定义：SpiritPet.iss（Inno Setup 脚本）+ 简体中文语言文件
+├── dist/                     安装包输出目录（由 build-installer.ps1 生成，不入库）
+├── tools/dev/                开发脚本：构建、打包、图标生成、分支、同步、新建任务、规则校验、提交门禁（hooks/）
 ├── tools/test/               测试脚本：E2E 黑盒测试、模拟数据
 └── docs/
     ├── DIRECTIVES.md         指令台账

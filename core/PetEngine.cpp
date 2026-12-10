@@ -352,16 +352,25 @@ void PetEngine::moveDrag()
         return;
     const QPoint delta = currentCursorPos(m_cursorProvider) - m_dragPressCursor;
     // 位移超过 4px 才视为拖拽（与单击互动区分）
-    if (!m_dragging && (qAbs(delta.x()) + qAbs(delta.y())) > 4)
+    if (!m_dragging && (qAbs(delta.x()) + qAbs(delta.y())) > 4) {
         m_dragging = true;
+        // 进入 Dragged 叠加态（最高优先级，持续到松手）——QML 据此播放"被拎起"动画。
+        // 旧版状态机槽 onDragStarted 无任何调用方，拖拽动画从未真正触发（T-904 自检时发现）
+        if (m_state)
+            m_state->onDragStarted();
+    }
     if (m_dragging)
         m_window->setPosition(clampToScreen(m_dragPressWindow + delta));
 }
 
 void PetEngine::endDrag()
 {
-    if (m_dragging && m_settings && m_window)
-        m_settings->setPetPosition(QPointF(m_window->position()));
+    if (m_dragging) {
+        if (m_settings && m_window)
+            m_settings->setPetPosition(QPointF(m_window->position()));
+        if (m_state)
+            m_state->onDragFinished();
+    }
     m_dragging = false;
 }
 
@@ -418,8 +427,11 @@ void PetEngine::ensureTrayIcon()
     icon->hWnd = reinterpret_cast<HWND>(m_window->winId());
     icon->uID = 1;
     icon->uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
-    // 使用系统通用应用图标（程序暂无 .ico 资源，避免加载失败）
-    icon->hIcon = LoadIcon(nullptr, IDI_APPLICATION);
+    // 托盘图标：加载 exe 内嵌的品牌图标（ui/assets/app.rc），失败则退回系统默认图标
+    HICON appIcon = static_cast<HICON>(
+        LoadImageW(GetModuleHandle(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0,
+                   LR_DEFAULTSIZE | LR_SHARED));
+    icon->hIcon = appIcon ? appIcon : LoadIcon(nullptr, IDI_APPLICATION);
     icon->uCallbackMessage = WM_APP + 1;
     wcscpy_s(icon->szTip, L"灵宠");
     Shell_NotifyIconW(NIM_ADD, icon);

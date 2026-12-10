@@ -1,0 +1,5 @@
+// 应用图标资源（Windows）：给 SpiritPet.exe 加文件图标，并提供 IDI_APPICON 供托盘使用。
+// 图标由 tools/dev/gen-icon.py 生成（品牌色矢量猫头），不要手工替换。
+#include <windows.h>
+
+IDI_APPICON ICON "spiritpet.ico"

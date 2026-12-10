@@ -243,16 +243,29 @@ int main(int argc, char *argv[])
 
             // E12 点击重触发（T-908）：Happy 持续期内（5s）再点一次，叠加态必须重播。
             //     旧版 setOverlay 对同一叠加态只刷新计时、不发信号 → "再点一次没反应"。
-            //     断言：第一次点击后 overlay=happy 且计数≥1；紧接着再点，计数必须 +1。
+            //     前置归零：先用一次微型拖拽把叠加态置为 Dragged 再松手清空（不依赖此前状态），
+            //     否则若 selftest 启动阶段窗口被真实鼠标点过，首次点击本身会被判为重触发。
             {
+                QPoint probe;   // 注入的光标位置（仅本块内有效）
+                petEngine->setCursorPositionProvider([&probe]() { return probe; });
+                probe = QPoint(1000, 1000);
+                petEngine->beginDrag();
+                probe = QPoint(1040, 1000);                    // 位移 > 4px，确认拖拽
+                petEngine->moveDrag();
+                const bool draggedState = petEngine->overlayMoodName() == QStringLiteral("dragged");
+                petEngine->endDrag();
+                const bool clearedState = petEngine->overlayMoodName().isEmpty();   // None → 空串
+                petEngine->setCursorPositionProvider(nullptr);  // 恢复默认
+
                 const int before = petEngine->overlayRetriggerCount();
                 petEngine->simulateClickInteraction();      // 第一次点击
                 const bool firstOk = petEngine->overlayMoodName() == QStringLiteral("happy")
                                      && petEngine->overlayAnimation() == QStringLiteral("happy");
                 petEngine->simulateClickInteraction();      // 5 秒内再点一次
                 const int after = petEngine->overlayRetriggerCount();
-                const bool e12 = firstOk && after == before + 1;
+                const bool e12 = draggedState && clearedState && firstOk && after == before + 1;
                 qInfo() << "[SpiritPet][e2e] E12 点击重触发 first=" << firstOk
+                        << " dragged=" << draggedState << " cleared=" << clearedState
                         << " retrigger" << before << "->" << after << (e12 ? "PASS" : "FAIL");
             }
 

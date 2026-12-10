@@ -49,3 +49,6 @@ Thumbs.db
 
 # Python 缓存
 __pycache__/
+
+# 安装包输出
+dist/

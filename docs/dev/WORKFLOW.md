@@ -90,11 +90,13 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 
 ## 四、脚本工具链
 
-全部脚本零第三方依赖（PowerShell + Python 标准库）。
+全部脚本零第三方依赖（PowerShell + Python 标准库）；唯 `build-installer.ps1` 需要本机装有 Inno Setup 6 与 Pillow（生成图标）。
 
 | 脚本 | 作用 | 用法 |
 |---|---|---|
 | `tools/dev/build.ps1` | 设置 MSVC 环境 + cmake 构建 | `.\tools\dev\build.ps1 [-Config Release\|Debug]` |
+| `tools/dev/build-installer.ps1` | 一键生成安装包：构建 Release → windeployqt 部署 → 裁剪无用组件 → Inno Setup 编译，产出 `dist\SpiritPet-Setup-<版本>.exe`（T-904） | `.\tools\dev\build-installer.ps1 [-SkipBuild]` |
+| `tools/dev/gen-icon.py` | 按品牌色矢量绘制猫头，生成 `ui/assets/spiritpet.ico`（7 尺寸）与 `spiritpet.png` | `python tools\dev\gen-icon.py` |
 | `tools/dev/selftest.ps1` | 构建 + 运行 `--selftest` + 断言 | `.\tools\dev\selftest.ps1` |
 | `tools/dev/branch.ps1` | 创建/合并分支 | `-Action New -Id <T-###> -Slug <slug>` / `-Action Merge -Id <T-###> -Slug <slug>` |
 | `tools/dev/new-task.ps1` | 需求单 + TASKS 条目 + 分支 | `-Id <T-###> -Title <标题> [选项]` |

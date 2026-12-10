@@ -13,8 +13,13 @@ $exe = if ($Config -eq 'Debug') { 'build-debug\bin\SpiritPet.exe' } else { 'buil
 if (-not (Test-Path $exe)) { throw "未找到可执行文件：$exe" }
 
 $env:QT_FORCE_STDERR_LOGGING = '1'
+# Qt 会往 stderr 写图形调试行（QSSG.trace_info 等），在 $ErrorActionPreference='Stop' 下
+# 会被当成终止性错误中断脚本。调用期间放宽为 Continue，退出码单独判断。
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
 $out = & $exe --selftest 2>&1
 $code = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
 $out | ForEach-Object { Write-Host $_ }
 
 # 断言：STEP1~5 全部出现，E1~E12 全部 PASS

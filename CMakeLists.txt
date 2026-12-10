@@ -86,9 +86,10 @@ target_link_libraries(SpiritPet PRIVATE
     Qt5::Core Qt5::Gui Qt5::Quick Qt5::QuickControls2 Qt5::Quick3D Qt5::Qml Qt5::Sql Qt5::Network
 )
 
-# Windows 系统库：Shell_NotifyIcon（系统通知）+ 注册表（开机自启）
+# Windows 特有设置：系统库 + exe 文件图标（ui/assets/app.rc，图标由 gen-icon.py 生成）
 if(WIN32)
     target_link_libraries(SpiritPet PRIVATE shell32 advapi32)
+    target_sources(SpiritPet PRIVATE ui/assets/app.rc)
 endif()
 
 target_include_directories(SpiritPet PRIVATE
