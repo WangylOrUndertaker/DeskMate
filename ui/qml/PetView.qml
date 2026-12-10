@@ -23,6 +23,14 @@ Node {
 
     readonly property string baseAnim: petEngine ? petEngine.currentAnimation : "breathing"
     readonly property string overlayAnim: petEngine ? petEngine.overlayAnimation : ""
+    // 同一叠加态再次触发的计数（T-908）：变化时重播叠加动画，否则"再点一次没反应"
+    readonly property int retrigger: petEngine ? petEngine.overlayRetriggerCount : 0
+
+    onRetriggerChanged: {
+        if (overlayAnim === "happy") happyAnim.restart()
+        else if (overlayAnim === "celebrate") celebrateAnim.restart()
+        else if (overlayAnim === "confused") confusedAnim.restart()
+    }
 
     // 毛色方案（由 C++ PetModel 提供）：
     //   bodyColor  = 主体毛色     bellyColor = 肚皮/口吻部浅色
@@ -35,81 +43,205 @@ Node {
     readonly property color accentColor: petModel ? petModel.accentColor : Qt.rgba(0.949, 0.475, 0.573, 1)
     readonly property color scarfColor: petModel ? petModel.scarfColor : Qt.rgba(0.902, 0.263, 0.251, 1)
 
-    // 身体总成：所有动画作用于此节点
+    // 身体总成：整机动画作用于此节点
     Node {
         id: rig
         scale: Qt.vector3d(root.sizeScale, root.sizeScale, root.sizeScale)
 
-        // ---- 呼吸（Idle）----
+        // ================= 基础层动画（持续，互斥由 baseAnim 决定）=================
+        // 注意：Node 的旋转必须用 eulerRotation（欧拉角 vector3d），不能用 rotation（四元数）。
+        // 旧版写的是 "NumberAnimation on rotation.x"——那是四元数的 x 分量，不是俯仰角，
+        // 所以敲键盘/打哈欠/歪头动画实际上从未正确播放过（T-909 根因之一）。
+
+        // ---- 呼吸（Idle）：胸腔缓慢起伏，幅度加大到 4% 让人一眼看出"活着" ----
         NumberAnimation on scale.y {
             running: root.baseAnim === "breathing" && root.overlayAnim === ""
             loops: Animation.Infinite
-            duration: 2400
-            from: root.sizeScale; to: root.sizeScale * 1.02
+            duration: 1800
+            from: root.sizeScale; to: root.sizeScale * 1.04
             easing.type: Easing.InOutQuad
         }
 
-        // ---- 敲键盘（Working）----
-        NumberAnimation on rotation.x {
+        // ---- 敲键盘（Working）：身体快速小幅前倾点动 ----
+        NumberAnimation on eulerRotation.x {
             running: root.baseAnim === "keyboard" && root.overlayAnim === ""
             loops: Animation.Infinite
-            duration: 300
-            from: -2; to: 2
+            duration: 260
+            from: 2; to: 9
             easing.type: Easing.InOutQuad
         }
 
-        // ---- 打哈欠（Sleepy）----
-        NumberAnimation on rotation.x {
+        // ---- 打哈欠（Sleepy）：头向后仰再缓缓回正，每 4 秒一次 ----
+        SequentialAnimation on eulerRotation.x {
             running: root.baseAnim === "yawn" && root.overlayAnim === ""
             loops: Animation.Infinite
-            duration: 2000
-            from: 0; to: -10
-            easing.type: Easing.InOutQuad
+            NumberAnimation { duration: 900; from: 0; to: -16; easing.type: Easing.OutQuad }
+            NumberAnimation { duration: 600; to: -16; easing.type: Easing.InOutQuad }
+            NumberAnimation { duration: 1200; to: 0; easing.type: Easing.InOutQuad }
+            PauseAnimation { duration: 1400 }
         }
 
-        // ---- 蜷缩入睡（Sleep）----
+        // ---- 蜷缩入睡（Sleep）：整体下沉 + 前倾，保持不动 ----
         NumberAnimation on position.y {
             running: root.baseAnim === "curlSleep" && root.overlayAnim === ""
             loops: 1
-            duration: 1500
-            to: -20
+            duration: 1200
+            to: -18
+            easing.type: Easing.InOutQuad
+        }
+        NumberAnimation on eulerRotation.x {
+            running: root.baseAnim === "curlSleep" && root.overlayAnim === ""
+            loops: 1
+            duration: 1200
+            to: 16
             easing.type: Easing.InOutQuad
         }
 
-        // ---- 拖拽惊恐（Dragged）----
-        NumberAnimation on rotation.z {
+        // ================= 叠加层动画（临时，用独立 Animation 对象以便 restart）=================
+        // 旧版用 "NumberAnimation on property" 行为：属性绑定无法 restart，同一叠加态
+        // 再次触发时 running 绑定不变化，动画不重播（T-908 根因之一）。
+
+        // ---- 开心弹跳（Happy）：跳 3 次，每次 30px ----
+        NumberAnimation {
+            id: happyAnim
+            target: rig; property: "position.y"
+            from: 0; to: 30
+            duration: 280
+            loops: 3
+            easing.type: Easing.OutQuad
+            running: root.overlayAnim === "happy"
+            onRunningChanged: if (!running && root.overlayAnim !== "happy") rig.position.y = 0
+        }
+
+        // ---- 欢呼庆祝（Celebrate）：大跳 4 次 + 左右摇摆 ----
+        NumberAnimation {
+            id: celebrateAnim
+            target: rig; property: "position.y"
+            from: 0; to: 45
+            duration: 350
+            loops: 4
+            easing.type: Easing.OutBack
+            running: root.overlayAnim === "celebrate"
+            onRunningChanged: if (!running && root.overlayAnim !== "celebrate") rig.position.y = 0
+        }
+        NumberAnimation on eulerRotation.z {
+            running: root.overlayAnim === "celebrate"
+            loops: Animation.Infinite
+            duration: 300
+            from: -10; to: 10
+            easing.type: Easing.InOutQuad
+        }
+
+        // ---- 困惑歪头（Confused）：左右大幅摆 4 次 ----
+        NumberAnimation {
+            id: confusedAnim
+            target: rig; property: "eulerRotation.z"
+            from: -14; to: 14
+            duration: 500
+            loops: 4
+            easing.type: Easing.InOutQuad
+            running: root.overlayAnim === "confused"
+            onRunningChanged: if (!running && root.overlayAnim !== "confused") rig.eulerRotation.z = 0
+        }
+
+        // ---- 拖拽惊恐（Dragged）：快速左右抖 ----
+        NumberAnimation on eulerRotation.z {
             running: root.overlayAnim === "drag"
             loops: Animation.Infinite
-            duration: 200
-            from: -8; to: 8
+            duration: 150
+            from: -12; to: 12
             easing.type: Easing.InOutQuad
         }
 
-        // ---- 欢呼庆祝（Celebrate）----
-        NumberAnimation on position.y {
-            running: root.overlayAnim === "celebrate"
-            loops: 3
-            duration: 400
-            from: 0; to: 25
-            easing.type: Easing.OutBack
+        // ================= 部件级动画（T-909：让"情绪"肉眼可见）=================
+
+        // ---- 眨眼：待机时每 3~5 秒眨一次，眼睛纵向压扁再弹回 ----
+        // 两个黑眼珠共用同一个计时器，保证同步
+        Timer {
+            id: blinkTimer
+            interval: 3200 + Math.random() * 1800
+            running: root.overlayAnim === "" && root.baseAnim !== "curlSleep"
+            repeat: true
+            onTriggered: {
+                blinkAnim.restart()
+                interval = 3200 + Math.random() * 1800
+            }
+        }
+        ParallelAnimation {
+            id: blinkAnim
+            SequentialAnimation {
+                NumberAnimation { target: eyeL; property: "scale.y"; to: 0.003; duration: 90; easing.type: Easing.InQuad }
+                NumberAnimation { target: eyeL; property: "scale.y"; to: 0.16; duration: 110; easing.type: Easing.OutQuad }
+            }
+            SequentialAnimation {
+                NumberAnimation { target: eyeR; property: "scale.y"; to: 0.003; duration: 90; easing.type: Easing.InQuad }
+                NumberAnimation { target: eyeR; property: "scale.y"; to: 0.16; duration: 110; easing.type: Easing.OutQuad }
+            }
         }
 
-        // ---- 开心弹跳（Happy）----
-        NumberAnimation on position.y {
-            running: root.overlayAnim === "happy"
-            loops: 2
+        // ---- 尾巴摇摆：持续小幅摆动（有生命感），工作时更快 ----
+        NumberAnimation on eulerRotation.z {
+            target: tail
+            running: true
+            loops: Animation.Infinite
+            duration: root.baseAnim === "keyboard" ? 500 : 1100
+            from: -37; to: -20
+            easing.type: Easing.InOutQuad
+        }
+
+        // ---- 耳朵抖动：Happy/Celebrate 时快速抖，平时每 6 秒偶发抖一下 ----
+        NumberAnimation on eulerRotation.z {
+            target: earL
+            from: 14; to: 26
+            duration: 120
+            loops: 6
+            running: root.overlayAnim === "happy" || root.overlayAnim === "celebrate"
+            onRunningChanged: if (!running) earL.eulerRotation.z = 14
+        }
+        NumberAnimation on eulerRotation.z {
+            target: earR
+            from: -14; to: -26
+            duration: 120
+            loops: 6
+            running: root.overlayAnim === "happy" || root.overlayAnim === "celebrate"
+            onRunningChanged: if (!running) earR.eulerRotation.z = -14
+        }
+        Timer {
+            id: earTimer
+            interval: 6000
+            running: root.overlayAnim === "" && root.baseAnim !== "curlSleep"
+            repeat: true
+            onTriggered: earIdleAnim.restart()
+        }
+        SequentialAnimation {
+            id: earIdleAnim
+            NumberAnimation { target: earL; property: "eulerRotation.z"; to: 20; duration: 100 }
+            NumberAnimation { target: earL; property: "eulerRotation.z"; to: 14; duration: 100 }
+            NumberAnimation { target: earL; property: "eulerRotation.z"; to: 20; duration: 100 }
+            NumberAnimation { target: earL; property: "eulerRotation.z"; to: 14; duration: 100 }
+        }
+
+        // ---- 睡眠：眼睛闭成一条线，保持到醒来 ----
+        NumberAnimation {
+            target: eyeL; property: "scale.y"; to: 0.003
+            duration: 800
+            running: root.baseAnim === "curlSleep"
+        }
+        NumberAnimation {
+            target: eyeR; property: "scale.y"; to: 0.003
+            duration: 800
+            running: root.baseAnim === "curlSleep"
+        }
+        // 醒来时眼睛睁开（否则闭眼状态会一直残留）
+        NumberAnimation {
+            target: eyeL; property: "scale.y"; to: 0.16
             duration: 300
-            from: 0; to: 12
-            easing.type: Easing.OutQuad
+            running: root.baseAnim !== "curlSleep" && eyeL.scale.y < 0.1
         }
-
-        // ---- 困惑歪头（Confused）----
-        NumberAnimation on rotation.z {
-            running: root.overlayAnim === "confused"
-            loops: 3
-            duration: 600
-            from: -6; to: 6
-            easing.type: Easing.InOutQuad
+        NumberAnimation {
+            target: eyeR; property: "scale.y"; to: 0.16
+            duration: 300
+            running: root.baseAnim !== "curlSleep" && eyeR.scale.y < 0.1
         }
 
         // ================= 部件 =================
@@ -146,6 +278,7 @@ Node {
 
         // ---- 尾巴（从身侧向右上翘起，奶白尾尖）----
         Model {
+            id: tail
             source: "#Cylinder"
             position: Qt.vector3d(55, -14, -8)
             eulerRotation: Qt.vector3d(0, 0, -37)
@@ -185,6 +318,7 @@ Node {
 
         // ---- 耳朵（尖耳 + 粉色内耳，内耳向前凸出）----
         Model {
+            id: earL
             source: "#Cone"
             position: Qt.vector3d(-42, 144, 0)
             eulerRotation: Qt.vector3d(-4, 0, 14)
@@ -199,6 +333,7 @@ Node {
             materials: DefaultMaterial { diffuseColor: root.accentColor }
         }
         Model {
+            id: earR
             source: "#Cone"
             position: Qt.vector3d(42, 144, 0)
             eulerRotation: Qt.vector3d(-4, 0, -14)
@@ -215,6 +350,7 @@ Node {
 
         // ---- 眼睛（大黑眼 + 白高光）----
         Model {
+            id: eyeL
             source: "#Sphere"
             position: Qt.vector3d(-20, 98, 42)
             scale: Qt.vector3d(0.13, 0.16, 0.07)
@@ -227,6 +363,7 @@ Node {
             materials: DefaultMaterial { diffuseColor: "#FFFFFF" }
         }
         Model {
+            id: eyeR
             source: "#Sphere"
             position: Qt.vector3d(20, 98, 42)
             scale: Qt.vector3d(0.13, 0.16, 0.07)

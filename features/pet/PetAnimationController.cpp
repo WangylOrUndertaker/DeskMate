@@ -9,10 +9,20 @@ PetAnimationController::PetAnimationController(EmotionStateMachine *machine, QOb
     if (m_machine) {
         connect(m_machine, &EmotionStateMachine::moodChanged,
                 this, &PetAnimationController::onMoodChanged);
+        // 同一叠加态再次触发（T-908）：计数 +1，QML 据此 restart 动画
+        connect(m_machine, &EmotionStateMachine::overlayRetriggered,
+                this, &PetAnimationController::onOverlayRetriggered);
 
         // 用当前状态初始化动画名
         onMoodChanged(m_machine->baseMood(), m_machine->overlayMood());
     }
+}
+
+void PetAnimationController::onOverlayRetriggered(OverlayMood overlay)
+{
+    Q_UNUSED(overlay)
+    ++m_overlayRetriggerCount;
+    emit overlayRetriggered();
 }
 
 QString PetAnimationController::animationName(PetAnimation anim)

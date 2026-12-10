@@ -15,11 +15,6 @@ Menu {
         text: "切换大小"
         onTriggered: if (petEngine) petEngine.cyclePetSize()
     }
-    MenuItem {
-        text: "勿扰模式（鼠标穿透）"
-        checkable: true
-        onTriggered: if (petEngine) petEngine.setClickThrough(checked)
-    }
     MenuSeparator {}
     MenuItem {
         text: "退出灵宠"

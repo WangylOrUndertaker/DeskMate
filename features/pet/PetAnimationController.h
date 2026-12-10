@@ -29,11 +29,16 @@ class PetAnimationController : public QObject
     Q_OBJECT
     Q_PROPERTY(QString currentAnimation READ currentAnimation NOTIFY currentAnimationChanged)
     Q_PROPERTY(QString overlayAnimation READ overlayAnimation NOTIFY overlayAnimationChanged)
+    // 叠加动画被再次触发计数（T-908）：QML 用 onChanged 重启动画。
+    // 同一叠加态在持续期内再次触发（如 Happy 5 秒内再点），动画名不变、
+    // 只靠 overlayAnimationChanged 无法让 QML 的 NumberAnimation 重播，需要这个计数器。
+    Q_PROPERTY(int overlayRetriggerCount READ overlayRetriggerCount NOTIFY overlayRetriggered)
 public:
     explicit PetAnimationController(EmotionStateMachine *machine, QObject *parent = nullptr);
 
     QString currentAnimation() const { return m_currentAnimation; }
     QString overlayAnimation() const { return m_overlayAnimation; }
+    int overlayRetriggerCount() const { return m_overlayRetriggerCount; }
 
     // 状态枚举 -> 动画名字符串（QML 侧按名字匹配动画）
     static QString animationName(PetAnimation anim);
@@ -41,9 +46,11 @@ public:
 signals:
     void currentAnimationChanged();
     void overlayAnimationChanged();
+    void overlayRetriggered();
 
 private slots:
     void onMoodChanged(BaseMood base, OverlayMood overlay);
+    void onOverlayRetriggered(SpiritPet::OverlayMood overlay);
 
 private:
     void applyBase(BaseMood base);
@@ -52,6 +59,7 @@ private:
     EmotionStateMachine *m_machine = nullptr;
     QString m_currentAnimation;    // 基础层动画名
     QString m_overlayAnimation;    // 叠加层动画名（空串表示无叠加）
+    int m_overlayRetriggerCount = 0;
 };
 
 } // namespace SpiritPet

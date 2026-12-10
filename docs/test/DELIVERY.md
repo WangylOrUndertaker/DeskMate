@@ -3,8 +3,8 @@
 > **本文件是唯一交付依据**。所有功能状态以此为准，任何开发/验收后必须同步更新本文件。
 > 验证方（人或 AI）应按"验证方法"列逐项复现，不得仅凭本清单的书面状态判定通过。
 
-- **版本**：P0（第一批）· v0.2.0
-- **最后更新**：2026-12-09
+- **版本**：P0（第一批）· v0.2.1
+- **最后更新**：2026-12-10
 - **代码仓库**：https://github.com/WangylOrUndertaker/Spirit-Pet
 - **构建产物**：`build-ninja/bin/SpiritPet.exe`（可执行文件名与仓库名一致）
 - **产品名**：灵宠（Spirit Pet）；代码标识统一为 `SpiritPet`（命名空间 / exe / 应用名 / 管道名 / 注册表值名）
@@ -51,10 +51,10 @@
 
 | ID | 功能 | 交付标准 | 验证方法 | 状态 |
 |----|------|----------|----------|------|
-| C1 | 点击互动 | 左键点击触发 Happy 叠加态动画 | `tools/test/e2e_test.py` C1：SendInput 点击 → 管道 status 断言 `overlayMood=happy` | 🤖 脚本就绪，待沙箱外执行 |
-| C2 | 右键菜单 | 弹出菜单：打开设置/切换大小/勿扰模式/退出灵宠 | `tools/test/e2e_test.py` C2：SendInput 右键 → EnumWindows 计数 `#32768` 弹出菜单 | 🤖 脚本就绪，待沙箱外执行 |
+| C1 | 点击互动 | 左键**每一次**点击都触发 Happy 叠加态动画（持续期内再点也重播） | `--selftest` E12：连续两次点击，第二次后 `overlayRetriggerCount` 必须 +1；`tools/test/e2e_test.py` C1：SendInput 点击 → 管道 status 断言 `overlayMood=happy` | ✅ 通过（E12）；🤖 C1 真实 SendInput 脚本就绪 |
+| C2 | 右键菜单 | 弹出菜单：打开设置/切换大小/退出灵宠 | `tools/test/e2e_test.py` C2：SendInput 右键 → EnumWindows 计数 `#32768` 弹出菜单 | 🤖 脚本就绪，待沙箱外执行 |
 | C3 | 退出灵宠 | 菜单点击后进程完全结束，退出码 0 | `--selftest` 退出码 = 0；E2E C3：管道 quit → 进程退出码 0 | ✅ 通过（Release/Debug 均 exit=0） |
-| C4 | 勿扰模式（鼠标穿透） | 开启后鼠标可穿过宠物 | `--selftest` E3：开/关双向断言 `WS_EX_TRANSPARENT\|WS_EX_LAYERED` | ✅ 通过（E2E 自动化 E3） |
+| ~~C4~~ | ~~勿扰模式（鼠标穿透）~~ | **已移除**（T-910，用户要求）：穿透后鼠标点不到宠物，没有任何解除入口，用户会"再也选不中宠物"。底层穿透能力保留给自动化测试（E3/E8/E2E C4 验证窗口样式与通知抑制），不再暴露到菜单 | `--selftest` E3：开/关双向断言 `WS_EX_TRANSPARENT\|WS_EX_LAYERED`（仅测试路径） | ✅ 已移除（菜单无此项） |
 | C5 | 全屏自动隐藏 | 全屏应用时宠物隐藏，退出恢复 | `tools/test/e2e_test.py` C5：tkinter 全屏置顶窗口 → status 断言 `visible=false` → 关闭 → 断言恢复 | 🤖 脚本就绪，待沙箱外执行 |
 
 ### D. 设置面板
@@ -64,7 +64,7 @@
 | D1 | 打开设置 | 右键→"打开设置"弹出设置窗口 | selftest STEP1（窗口创建+可见） | ✅ 通过 |
 | D2 | 换肤 | 3 种皮肤即时生效并持久化 | selftest E11②：合成点击色块 → settings/model/磁盘三处一致 | ✅ 通过 |
 | D3 | 切换大小 | 小/中/大即时生效并持久化 | selftest E11②：合成点击按钮 → settings/model/磁盘三处一致 | ✅ 通过 |
-| D4 | 行为开关 | 四个开关（全屏隐藏/任务通知/陪伴行为/开机自启）均生效并持久化 | selftest E11①：合成点击 3 个开关断言值翻转（自启项因涉及注册表迁移逻辑，由退出前还原块保证最终一致） | ✅ 通过 |
+| D4 | 行为开关 | 三个开关（全屏隐藏/任务通知/开机自启）均生效并持久化。"陪伴微行为"开关已移除（T-911）：它原本不控制任何行为，是死开关；微行为（眨眼/尾巴/耳朵）现在默认常开 | selftest E11①：合成点击 2 个开关断言值翻转（自启项因涉及注册表迁移逻辑，由退出前还原块保证最终一致） | ✅ 通过 |
 | D5 | 恢复默认 | 重置所有设置 | selftest E11④：合成点击"恢复默认" → 皮肤/尺寸回默认、磁盘无残留 | ✅ 通过 |
 
 ### E. 情绪与动画
@@ -72,8 +72,8 @@
 | ID | 功能 | 交付标准 | 验证方法 | 状态 |
 |----|------|----------|----------|------|
 | E1 | 基础情绪状态机 | Idle/Working/Sleepy/Sleep 四态自动切换 | 跑 mock 任务观察 Working | ✅ 通过（代码审查） |
-| E2 | 叠加情绪优先级 | Happy<Celebrate<Confused<Dragged，高优先级不被打断 | 代码审查 setOverlay | ✅ 通过（代码审查） |
-| E3 | 八种动画 | breathing/keyboard/yawn/curlSleep/drag/celebrate/happy/confused 均实现 | 代码审查 | ✅ 通过（代码审查） |
+| E2 | 叠加情绪优先级 | Happy<Celebrate<Confused<Dragged，高优先级不被打断；**同一叠加态再次触发必须重播**（T-908） | 代码审查 setOverlay；`--selftest` E12 | ✅ 通过（代码审查 + E12） |
+| E3 | 八种动画 + 部件级动画 | breathing/keyboard/yawn/curlSleep/drag/celebrate/happy/confused 均实现，且**用 `eulerRotation` 驱动**（旧版误用四元数 `rotation.x`，动画从未正确播放）；新增部件级动画（T-909）：待机眨眼（3~5 秒一次）、尾巴持续摇摆（工作时加速）、耳朵偶发抖动、睡眠闭眼低头、醒来睁眼 | 代码审查 + `--snapshot` 对比；用户验收：静置 10 秒内可见眨眼与尾巴摆动，点击后弹跳明显 | ✅ 通过（代码审查）；动画可感知性待用户确认 |
 
 ### F. 任务联动（WorkBuddy 扩展）
 
@@ -170,3 +170,4 @@ python tools\test\e2e_test.py --only I4,I5     # 只跑跨进程持久化类
 | 2026-12-09 | 办公助手基座（D-09） | 文档体系重组（docs/dev + docs/test 二分，README 重写）；需求体系（ROADMAP/TASKS/需求池）；研发流程（WORKFLOW 七阶段 + 5 个开发脚本）；ARCHITECTURE.md 六层分层；`integration/` 集成层骨架（5 接口 + Scheduler/HttpClient/MockConnector）；`--selftest` 新增 E6 集成层断言 PASS |
 | 2026-12-09 | 设置面板自动化验证（T-302，D-13） | `SettingsPanel.qml` 全部控件补 `objectName`（皮肤色块内加"橘/灰/粉"文字标识）；`--selftest` 新增 **E11**（合成鼠标事件点击真实控件：开关翻转 / 皮肤尺寸 / 落盘 / 恢复默认），D1~D5 由"人工操作"全部转为自动化通过。**顺带修复两个潜伏缺陷**：① selftest 的 2000ms 回调按引用捕获 `if(selfTest)` 块局部变量（`statePath/stateBackup/autoStartBefore`），块退出后即悬空——退出阶段偶发 `0xC0000374`/`0xC0000005` 的真正根因，改为按值捕获；② selftest 会污染用户设置（改皮肤/尺寸、"恢复默认"清空 `onboardingDone`/`petPosition`），新增启动时备份 + 退出前还原（自启经 `setAutoStart` 恢复注册表，其余直接写回并 `load()`） |
 | 2026-12-09 | 宠物消失修复（T-907，用户报告） | **现象**：双击 exe 只有控制台、看不到宠物。**根因**：保存的宠物位置 `(2139,1208)` 超出 1920×1080 屏幕，窗口被放到屏幕外——而 selftest 的拖拽测试会把窗口拖到边缘并把越界位置持久化，层层累积。**修复**：新增 `PetEngine::clampToScreen()`，启动恢复位置与拖拽过程都约束到 `availableGeometry` 内（至少 80px 可见，不要求完全在屏内以免多显示器边缘拖动卡住）。`--selftest` E10 新增子断言 ⑤（向屏外拖 3000px 后窗口仍在屏内），负向验证：禁用 clamp 后窗口跑到 `(5419,3731)`、断言 FAIL |
+| 2026-12-10 | 交互四项修复（T-908~T-911，用户报告） | **T-908 再点没反应**：`EmotionStateMachine::setOverlay` 对同一叠加态只刷新计时、不发信号，Happy 5 秒内再点动画不重播。修复：新增 `overlayRetriggered` 信号 → `PetAnimationController::overlayRetriggerCount` 计数 → QML `onRetriggerChanged` 调 `restart()`；`--selftest` 新增 **E12**（连续两次点击计数必须 +1）。**T-909 看不出情绪/动画**：根因有两个——① 敲键盘/打哈欠/歪头/拖拽动画写的是 `NumberAnimation on rotation.x`，而 Node 的 `rotation` 是**四元数**，`rotation.x` 不是俯仰角，这些动画从未正确播放；改为 `eulerRotation`。② 所有动画只是整机微动（呼吸 ±2%、跳 12px），部件（眼睛/耳朵/尾巴）零动画。修复：呼吸幅度加大到 4%、Happy 跳 30px×3、Celebrate 跳 45px×4、Confused 摆 ±14°；新增部件级动画——待机眨眼（3~5 秒随机）、尾巴持续摇摆（工作时加速）、耳朵偶发抖动、睡眠闭眼低头、醒来睁眼。**T-910 勿扰模式死锁**：`WS_EX_TRANSPARENT` 让鼠标穿过整个窗口，右键菜单再也点不开，没有任何解除入口。按用户要求移除菜单项；底层穿透能力保留给自动化测试（E3/E8/E2E C4）。**T-911 陪伴微行为开关**：`companionBehavior` 没有任何代码读取，是死开关；按用户要求移除（SettingsStore 属性/setter、设置面板开关、statusJson 字段、E11 断言同步），微行为改为默认常开 |

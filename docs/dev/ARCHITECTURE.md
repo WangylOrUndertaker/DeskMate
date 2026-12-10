@@ -110,7 +110,7 @@ public:
 class INotificationSink {
 public:
     virtual ~INotificationSink() = default;
-    // 返回 false 表示被勿扰模式抑制
+    // 返回 false 表示被抑制（通知开关关闭，或测试专用的穿透模式）
     virtual bool notify(const QString &title, const QString &body) = 0;
 };
 ```

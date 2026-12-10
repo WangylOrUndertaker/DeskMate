@@ -241,6 +241,21 @@ int main(int argc, char *argv[])
             qInfo() << "[SpiritPet][e2e] E3 穿透开关 on=" << onOk << "off=" << offOk
                     << ((onOk && offOk) ? "PASS" : "FAIL");
 
+            // E12 点击重触发（T-908）：Happy 持续期内（5s）再点一次，叠加态必须重播。
+            //     旧版 setOverlay 对同一叠加态只刷新计时、不发信号 → "再点一次没反应"。
+            //     断言：第一次点击后 overlay=happy 且计数≥1；紧接着再点，计数必须 +1。
+            {
+                const int before = petEngine->overlayRetriggerCount();
+                petEngine->simulateClickInteraction();      // 第一次点击
+                const bool firstOk = petEngine->overlayMoodName() == QStringLiteral("happy")
+                                     && petEngine->overlayAnimation() == QStringLiteral("happy");
+                petEngine->simulateClickInteraction();      // 5 秒内再点一次
+                const int after = petEngine->overlayRetriggerCount();
+                const bool e12 = firstOk && after == before + 1;
+                qInfo() << "[SpiritPet][e2e] E12 点击重触发 first=" << firstOk
+                        << " retrigger" << before << "->" << after << (e12 ? "PASS" : "FAIL");
+            }
+
             // E4 状态通道：statusJson 必须含完整字段且与实际一致
             const QJsonObject st = petEngine->statusJson();
             const QJsonObject win = st.value("window").toObject();
@@ -561,12 +576,10 @@ int main(int argc, char *argv[])
                 if (!panel) {
                     e11Detail = QStringLiteral("settings panel not created");
                 } else {
-                    // ① 四个开关：逐个点击，断言值翻转
-                    struct Toggle { const char *name; bool before; };
+                    // ① 行为开关：逐个点击，断言值翻转（陪伴微行为开关已按用户要求移除，T-911）
                     const QList<QPair<QString, bool>> toggles = {
                         { QStringLiteral("toggleHideOnFullscreen"), settings->hideOnFullscreen() },
                         { QStringLiteral("toggleTaskNotification"), settings->taskNotification() },
-                        { QStringLiteral("toggleCompanionBehavior"), settings->companionBehavior() },
                     };
                     int flipped = 0;
                     for (const auto &t : toggles) {
@@ -574,8 +587,7 @@ int main(int argc, char *argv[])
                         if (clickItem(item)) {
                             app.processEvents(QEventLoop::AllEvents, 50);
                             const bool now = t.first.endsWith(QLatin1String("HideOnFullscreen")) ? settings->hideOnFullscreen()
-                                              : t.first.endsWith(QLatin1String("TaskNotification")) ? settings->taskNotification()
-                                                                                                       : settings->companionBehavior();
+                                                                                               : settings->taskNotification();
                             if (now != t.second)
                                 ++flipped;
                         }

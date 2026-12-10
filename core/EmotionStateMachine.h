@@ -57,6 +57,8 @@ signals:
     void moodChanged(BaseMood base, OverlayMood overlay);
     // 叠加态结束信号（带结束的叠加态类型，便于 UI 收尾如气泡收起）
     void overlayFinished(OverlayMood overlay);
+    // 同一叠加态被再次触发（如 Happy 5 秒内再点一次）：动画必须重播，否则"再点没反应"（T-908）
+    void overlayRetriggered(OverlayMood overlay);
 
 private slots:
     void onIdleTimeout();                    // 困倦计时到期

@@ -467,7 +467,7 @@ def main():
         send_mouse(0x0004)  # 左键抬起，关闭菜单（若打开）
         user32.keybd_event(0x1B, 0, 0, 0); user32.keybd_event(0x1B, 0, 2, 0)  # ESC
 
-    # ---- C4 鼠标穿透 ----
+    # ---- C4 鼠标穿透样式（勿扰模式已从 UI 移除，T-910；本用例验证底层窗口样式切换仍可用）----
     if want("C4"):
         r = ipc("set-clickthrough 1")
         time.sleep(0.3)
@@ -477,7 +477,7 @@ def main():
         time.sleep(0.3)
         ex0 = window_exstyle(hwnd) if hwnd else 0
         off_ok = (not r0.get("clickThrough")) and not (ex0 & WS_EX_TRANSPARENT)
-        rep.add("C4", "勿扰模式（鼠标穿透）", on_ok and off_ok,
+        rep.add("C4", "鼠标穿透样式切换（仅测试通道）", on_ok and off_ok,
                 f"开: clickThrough={r.get('clickThrough')} WS_EX_TRANSPARENT={bool(ex & WS_EX_TRANSPARENT)}；关: WS_EX_TRANSPARENT={bool(ex0 & WS_EX_TRANSPARENT)}")
 
     # ---- C5 全屏自动隐藏 ----

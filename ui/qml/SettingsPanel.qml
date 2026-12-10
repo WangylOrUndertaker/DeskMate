@@ -124,13 +124,6 @@ ApplicationWindow {
                 onToggled: petSettings.setTaskNotification(checked)
             }
             CheckBox {
-                objectName: "toggleCompanionBehavior"
-                Layout.fillWidth: true
-                text: "陪伴微行为"
-                checked: petSettings ? petSettings.companionBehavior : true
-                onToggled: petSettings.setCompanionBehavior(checked)
-            }
-            CheckBox {
                 objectName: "toggleAutoStart"
                 Layout.fillWidth: true
                 text: "开机自启"

@@ -158,6 +158,11 @@ QString PetEngine::overlayAnimation() const
     return m_anim ? m_anim->overlayAnimation() : QString();
 }
 
+int PetEngine::overlayRetriggerCount() const
+{
+    return m_anim ? m_anim->overlayRetriggerCount() : 0;
+}
+
 void PetEngine::simulateClickInteraction()
 {
     if (m_state) {
@@ -477,7 +482,6 @@ QJsonObject PetEngine::statusJson() const
         st["autoStart"] = m_settings->autoStart();
         st["hideOnFullscreen"] = m_settings->hideOnFullscreen();
         st["taskNotification"] = m_settings->taskNotification();
-        st["companionBehavior"] = m_settings->companionBehavior();
         st["onboardingDone"] = m_settings->onboardingDone();
     }
     if (m_model) {
@@ -489,9 +493,10 @@ QJsonObject PetEngine::statusJson() const
     QJsonObject state;
     state["baseMood"] = baseMoodName();
     state["overlayMood"] = overlayMoodName();
-    state["currentAnimation"] = currentAnimation();
-    state["overlayAnimation"] = overlayAnimation();
-    state["clickThrough"] = m_clickThrough;
+        state["currentAnimation"] = currentAnimation();
+        state["overlayAnimation"] = overlayAnimation();
+        state["overlayRetriggerCount"] = overlayRetriggerCount();
+        state["clickThrough"] = m_clickThrough;
     state["hasRunningTasks"] = m_hasRunning;
     state["hasErroredTasks"] = m_hasErrored;
     state["runningCount"] = m_runningCount;

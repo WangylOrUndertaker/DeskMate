@@ -131,19 +131,6 @@ void SettingsStore::setTaskNotification(bool on)
     touchAndSave();
 }
 
-bool SettingsStore::companionBehavior() const
-{
-    return m_root.value("companionBehavior").toBool(true);
-}
-
-void SettingsStore::setCompanionBehavior(bool on)
-{
-    if (m_root.value("companionBehavior").toBool(true) == on)
-        return;
-    m_root["companionBehavior"] = on;
-    touchAndSave();
-}
-
 // ---- 状态项 ----
 
 QPointF SettingsStore::petPosition() const

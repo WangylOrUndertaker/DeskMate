@@ -39,6 +39,8 @@ class PetEngine : public QObject, public INotificationSink
     Q_PROPERTY(QString overlayMoodName READ overlayMoodName NOTIFY moodNamesChanged)
     Q_PROPERTY(QString currentAnimation READ currentAnimation NOTIFY animationsChanged)
     Q_PROPERTY(QString overlayAnimation READ overlayAnimation NOTIFY animationsChanged)
+    // 叠加动画重触发计数（T-908）：同一叠加态持续期内再次触发时 +1，QML 据此重播动画
+    Q_PROPERTY(int overlayRetriggerCount READ overlayRetriggerCount NOTIFY animationsChanged)
     Q_PROPERTY(bool hasRunningTasks READ hasRunningTasks NOTIFY taskStateChanged)
     Q_PROPERTY(bool hasErroredTasks READ hasErroredTasks NOTIFY taskStateChanged)
     Q_PROPERTY(int runningCount READ runningCount NOTIFY taskStateChanged)
@@ -69,6 +71,7 @@ public:
     QString overlayMoodName() const;
     QString currentAnimation() const;
     QString overlayAnimation() const;
+    int overlayRetriggerCount() const;
     bool hasRunningTasks() const { return m_hasRunning; }
     bool hasErroredTasks() const { return m_hasErrored; }
     int runningCount() const { return m_runningCount; }
@@ -84,7 +87,9 @@ public:
     // ---- QML 可调用方法 ----
     Q_INVOKABLE void simulateClickInteraction(); // 点击互动（QML 按下左键时转发）
     Q_INVOKABLE void cyclePetSize();            // 循环切换大小档位
-    Q_INVOKABLE void setClickThrough(bool on);  // 勿扰/穿透模式
+    // 鼠标穿透（仅供 selftest/E2E 验证窗口样式与通知抑制路径，不再暴露给右键菜单——T-910：
+    // 穿透后鼠标点不到宠物，没有任何解除入口，用户会"再也选不中宠物"）
+    Q_INVOKABLE void setClickThrough(bool on);
     Q_INVOKABLE void openSettings();            // 打开设置面板
     Q_INVOKABLE void requestQuit();             // 退出宠物
     Q_INVOKABLE void dismissReminder();         // 收起当前提醒气泡（用户点击"知道了"）
@@ -113,7 +118,7 @@ public:
 
     // ---- INotificationSink（T-105）----
     // 发送系统通知。抑制规则（任一命中即返回 false 且不产生任何视觉/声音）：
-    //   ① 勿扰模式（鼠标穿透）开启；② 用户关闭"任务完成系统通知"开关。
+    //   ① 穿透模式开启（仅供自动化测试，UI 已无入口，T-910）；② 用户关闭"任务完成系统通知"开关。
     // 能力层/集成层通过 INotificationSink* 调用，不依赖 PetEngine。
     bool notify(const QString &title, const QString &body) override;
     // 供 selftest 断言：最近一次 notify 是否被抑制

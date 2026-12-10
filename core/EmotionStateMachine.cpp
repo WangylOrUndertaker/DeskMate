@@ -136,9 +136,11 @@ void EmotionStateMachine::setOverlay(OverlayMood next, int durationMs)
         return;
 
     if (m_overlay == next) {
-        // 同一叠加态重复触发：仅刷新计时
+        // 同一叠加态重复触发：刷新计时，并通知 UI 重播动画。
+        // 旧版只刷新计时不发任何信号 → Happy 5 秒内再点一次完全没反应（T-908 用户报告）
         if (durationMs > 0)
             m_overlayTimer.start(durationMs);
+        emit overlayRetriggered(next);
         return;
     }
 

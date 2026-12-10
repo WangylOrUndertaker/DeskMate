@@ -22,7 +22,6 @@ class SettingsStore : public QObject
     Q_PROPERTY(bool autoStart READ autoStart NOTIFY settingsChanged)
     Q_PROPERTY(bool hideOnFullscreen READ hideOnFullscreen NOTIFY settingsChanged)
     Q_PROPERTY(bool taskNotification READ taskNotification NOTIFY settingsChanged)
-    Q_PROPERTY(bool companionBehavior READ companionBehavior NOTIFY settingsChanged)
     Q_PROPERTY(bool onboardingDone READ onboardingDone NOTIFY settingsChanged)
 public:
     explicit SettingsStore(QObject *parent = nullptr);
@@ -46,9 +45,6 @@ public:
 
     bool taskNotification() const;      // 任务完成系统通知
     Q_INVOKABLE void setTaskNotification(bool on);
-
-    bool companionBehavior() const;     // 陪伴微行为
-    Q_INVOKABLE void setCompanionBehavior(bool on);
 
     // ---- 状态项 ----
     QPointF petPosition() const;        // 宠物窗口位置
