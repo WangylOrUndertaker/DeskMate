@@ -117,7 +117,7 @@ cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 | 改动类型 | 必须执行的验证 |
 |----------|----------------|
 | QML 视觉改动 | 删 qrc_qml.cpp → 构建 → `--snapshot` 截图 → 用图像工具核对。**动画改动还要核对属性用对没有**：Node 的旋转必须用 `eulerRotation`（欧拉角），`rotation` 是四元数——写 `NumberAnimation on rotation.x` 不会报错但动画不正确（T-909 教训：四个动画从项目开始就没正确播放过，"代码审查通过"是假的）。**逐帧动画（T-215 后的方案）另有三条**：① Qt 5.15 的 `Image` **没有 `sourceRect`**（Qt6 才有），切帧只能「clip 视口 + 整张 sheet 平移」；② 素材尺寸必须等于「帧数 × 单帧宽」，帧数/帧时长要与 `PetView.qml` 的 `stateDefs` 和 `generate_pet_assets.py` 的 `STATES` 三处对齐，改一处就要同步另两处；③ 静态截图证明不了动画在动，必须**连拍多帧比对像素差异** |
-| 交互/设置逻辑 | 构建 → `--selftest` → 核对 STEP1~5 日志 + **E1~E17 全 PASS + 退出码 0**。**新增/删除设置项时必须 grep 确认有读取方**：只有 setter 没有 getter 调用的开关是死开关（T-911 教训） |
+| 交互/设置逻辑 | 构建 → `--selftest` → 核对 STEP1~5 日志 + **E1~E18 全 PASS + 退出码 0**。**新增/删除设置项时必须 grep 确认有读取方**：只有 setter 没有 getter 调用的开关是死开关（T-911 教训） |
 | 用户可感知的行为（动画/反馈/交互） | 自动化只能证明"状态变了"，证明不了"用户看得见"。交付汇报的验收步骤里必须写明"用户应在几秒内看到什么"，并把该项如实标为待用户确认 |
 | 窗口样式/系统能力 | 在 `--selftest` 的 E 断言区新增进程内 Win32 断言（GetWindowLongPtrW 读自己的窗口样式） |
 | 任务数据链路 | `mock-progress` 写入 → `--snapshot` → 核对气泡 |

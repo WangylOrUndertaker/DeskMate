@@ -67,7 +67,20 @@ $trim = @(
     'imageformats\qwebp.dll',
     'imageformats\qtga.dll',
     'sqldrivers\qsqlodbc.dll',
-    'sqldrivers\qsqlpsql.dll'
+    'sqldrivers\qsqlpsql.dll',
+    # 3D 相关（T-215 起宠物已改为逐帧 sprite sheet 图片，Main.qml 不再 import QtQuick3D，
+    # PetView.qml 根节点也已从 Node 改为 Item）。windeployqt 仍会按"库存在"部署这些，
+    # 实测打包进去 20+MB 无用内容——这正是"不需要的东西清理干净"要处理的部分。
+    'QtQuick3D*',
+    'Qt5Quick3D*.dll',
+    'Qt5Quick3DRuntimeRender*.dll',
+    'Qt5Quick3DUtils*.dll',
+    'Qt5Quick3DAssetImport*.dll',
+    'Qt5Quick3DParticle*.dll',
+    'scenegraph\qsgd3d12backend.dll',
+    'scenegraph\qsgsoftwarebackend.dll',
+    'd3dcompiler_*.dll',
+    'assimp*.dll'
 )
 $removed = 0
 foreach ($t in $trim) {

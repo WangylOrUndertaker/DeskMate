@@ -339,3 +339,20 @@
 7. **改动完整**：一个改名/重构必须覆盖所有涉及面，不允许改一半（D-06②）；**新增目录/文件/断言同样要同步所有引用它的文档**（D-14）
 8. **零人工测试**：用户只体验不给测试劳动，一切验证必须自动化（D-06⑤）
 9. **规则必须可执行**：不接受"记录在文档但不照做"。每条规则必须带执行点（自动检查或物理门禁），没有执行点的规则不算落地（D-15）
+
+### D-25 子窗口拖动 / 备用通道默认禁用 / 测试再收紧 / 全量同步（2026-12-10）
+
+| 项 | 内容 |
+|----|------|
+| 原始指令 | ① "另外窗体需要支持拖动，这个是必须的，不光是设置窗口还是聊天窗口"。② "我们默认使用的是免费模型，所以设置页面的备用按钮应该是禁用状态啊，现在默认就是启用"。③ "大中小切换和皮肤切换这个功能我觉得不需要重复测试了，如果后期遇到问题我再让你测试"。④ "所有修改，文档啊，用例啊，github啊，md文件啊，都需要同步更新，所有内容都需要最新，安装包，文档，代码，所有东西。然后不需要的东西也清理干净"。⑤ "所有疑问你放文档里就行，后期我来确认"。 |
+| 分类 | **B 缺陷**（T-222 拖动失效、T-223 备用通道准入）×2 + **D 流程改进**（T-224 分级收紧）+ **E 交付同步** |
+| Plan | ① 拖动**不在代码层面"看着有就行"下结论**，先实测；实测手段本身先对照验证（用记事本做同法拖拽）排除测量误差；② 读 Qt 源码确认 `startSystemMove` 在 WS_POPUP 窗口上为何无效；③ 改为不依赖系统拖动的实现，并让逻辑可被注入断言；④ 备用通道按"语义正确"而非"默认值正确"修（免费通道下不存在额度用尽）；⑤ 测试收紧只跳过用户明确点名的两项，断言代码保留。 |
+| 独立评估 | ① 拖动这条**暴露了上一轮的验收漏洞**：T-218 时我用"`WS_CAPTION` 不存在"证明标题栏去掉了，却没有验证"去掉之后还能不能拖"。代码里写了 `startSystemMove()`、`plugins.qmltypes` 里也确实有这个 Method、调用也不报错——三件事都成立，功能却是零。**"接口存在 + 调用成功"不等于"功能有效"**，这是本轮最该记的教训。② 备用通道那条，用户的直觉是对的，但根因比"默认值写错"更深：`m_fallbackEnabled` 默认值本来就是 `false`，真正的错是**语义漏判**——免费通道下"额度用尽"这个前提根本不存在，所以开关应当**不可用**，而不是"默认关着让用户自己关"。这类"默认值对但语义错"的问题，只改默认值会留下同一个坑。③ 关于"不重复测试"：我理解用户的意图是**降低日常摩擦**，不是"放弃这条功能的验证"。做法应是"默认不跑、随时可全量跑、日志如实标注已跳过"，而不是把断言删掉——删掉就真的没人验证了。 |
+| 落地 | ✅ **T-222**：新增 `platform/WindowDragHelper.{h,cpp}`，按全局光标算位移（`QCursor::pos()`，与 `PetEngine` 拖动同算法），带 3px 抖动阈值与屏幕边界约束；两个窗口的拖动热区从"标题文字字形"扩到整块页头/标题行；设置页补 `preventStealing: true`（ScrollView 的 Flickable 会偷走拖动手势）。✅ **E18 断言**：注入假光标走真实 `begin/moveStep/end`，断言位移、阈值防抖、松手复位，设置页与对话页各一遍。✅ **T-223**：新增 `fallbackAvailable() = customEnabled && customReady()`，`canUseFallback()` 追加该条件，`setFallbackEnabled(true)` 不可用时直接拒绝，`load()` 增加历史状态迁移；QML 开关 `enabled`/提示文案随之调整。✅ **T-224**：`--skip-heavy` / `-SkipHeavy` 跳过 E11 皮肤/尺寸切换段，日志标注"已跳过"。✅ **全量同步**：断言范围 E1~E18 同步到 README/WORKFLOW/AI_WORK_GUIDE/PROCESS-CHECKLIST/TESTING。 |
+| 验收结论 | **通过（含正负向双向验证）**。E18：正向设置页/对话页 `delta=(80,60)` 与光标位移一致、`noJitter=1`；负向删掉 `m_window->setPosition(...)` → `delta=(0,0)` 精确 FAIL。E16：正向 `freeUnavailable=1 rejected=1`；负向去掉 `fallbackAvailable` 准入 → `rejected=0` 精确 FAIL。全量自测 E1~E18 全 PASS、0 FAIL、退出码 0；`-SkipHeavy` 模式日志正确标注跳过段。 |
+| **本轮最值得记的教训（验收漏洞）** | T-218 的验收方式是"`WS_CAPTION` 不存在 + 63 个 objectName 零变更"，**这两条都只证明"标题栏没了、控件没改"，没有任何一条证明"窗口还能被用户拖动"**。于是 `startSystemMove()` 这个静默失败被漏了两轮，直到用户亲自试用才暴露。**结论：涉及"能不能操作"的交付，必须构造一次真实操作路径来验证，不能只验"结构符合预期"。** 同类风险项：缩放（`startSystemResize` 与拖动同源，理论上同样失效，本轮未改，已在 REQ 中列为遗留）。 |
+| **关于"测量手段先自证"** | 发现拖不动时，第一反应不能是改代码：本机自动化会话**投递不了鼠标拖拽**——我用完全相同的一段 `SendInput` 逻辑去拖记事本（普通带标题栏窗口），位移同样是 0。若不做这个对照，就会得出"产品拖动完全失效"的错误结论并去改一堆没坏的东西。项目此前已有两次同类教训（控制台检测用窗口枚举/AttachConsole 均无效）。**规则：验证方法本身必须先对一个已知正确的对象跑通。** |
+| 关联 | `platform/WindowDragHelper.{h,cpp}`（新）、`app/main.cpp`（E18、`--skip-heavy`、拖动助手注入）、`features/conversation/ConversationExtension.{h,cpp}`（`fallbackAvailable`）、`ui/qml/SettingsPanel.qml`、`ui/qml/ChatPanel.qml`、`CMakeLists.txt`、`tools/dev/selftest.ps1`、`docs/dev/requirements/REQ-222-window-drag-and-fallback-lock.md`（新）、`docs/test/TESTING.md`、`docs/test/DELIVERY.md`、`docs/dev/TASKS.md`、`README.md`、`docs/dev/WORKFLOW.md`、`docs/dev/AI_WORK_GUIDE.md`、`docs/dev/PROCESS-CHECKLIST.md`、GitHub 仓库描述、`docs/todo/待您处理.md` |
+
+---
+

@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E17） | 14.2s | **行为断言** |
+| `--selftest` 本体（E1~E18） | 14.2s | **行为断言** |
 | `check-selftest-restore` 兜底还原 | 23.0s | 环境检查 |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
@@ -96,6 +96,12 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E15 自定义接口开关 | J7 / T-210 / T-211 | **"默认只用免费通道"的照妖镜**，只读式：只切换开关，**不写入、不删除任何用户配置与密钥**。① 关闭开关 → `usingDefault=true`；② 本地存有完整自定义配置但开关关闭 → **仍** `usingDefault=true`（"是否使用"只由开关决定，不能因为本地有配置就自动改走自定义通道）；③ 打开开关 → `usingDefault=false`；④ 再关掉 → 回到 `usingDefault=true`；⑤ 开关与配置就绪状态还原到测试前。输出里 `covered` 表示第 ③ 步是否真实覆盖：本机有完整自定义配置时 `covered=1`，否则跳过第 ③ 步（不影响判定）。**为什么只读**：自检若尝试写入测试密钥，在受限环境下会写不进凭据管理器，随后的"还原"逻辑因此走错分支，曾清空用户真实的主密钥与接口地址。负向验证：把通道选择改回"配置完整就用自定义" → 输出 `off=0 cfgOff=0 ... covered=1` FAIL。同族规则：设置页未开启时自定义区域必须 `enabled=false`（置灰）并显示"未开启"提示，已用截图核验 |
 | E16 备用通道开关 | J6 / T-212 | **"不许在用户不知情下自动扣费"的照妖镜**，只读式：① 关闭开关 → `fallbackEnabled=false`（这就是"额度用尽不自动切换"的开关位）；② 打开 → 开关置位，且 `fallbackReady` 不因切换而改变（配置完整性只看地址/模型/密钥是否齐全）；③ 还原到测试前的值。与 E15 同样**不写入任何配置与密钥**。负向验证：把 `applyFallbackConfig()` 里的 `if (!m_fallbackEnabled) return false;` 删掉 → 额度用尽时仍会自动切到计费通道 |
 | E17 自测兜底还原 | T-219 | **"selftest 不能污染用户数据"的照妖镜**。缺陷背景：还原只挂在正常退出路径，进程被强杀（Stop-Process / 沙箱超时 / 关窗口 / 崩溃）时还原永不执行，用户皮肤与尺寸被永久留在测试值上——**本项目实际发生过**（用于 UI 截图的脚本 `proc.terminate()` 强杀程序，把用户皮肤留在了 pink）。断言内容：① 本次已落盘 `.selftest-backup` 兜底备份；② 备份内容为合法 JSON 且含 `skin`/`petSize`（否则还原会写坏用户文件）；③ 若启动了残留还原，本次基线不得是测试值（`grayblue`/`large`）。完整强杀→重启还原链路另由 `tools/dev/check-selftest-restore.py` 验证（强杀后必须有备份、再次运行必须完全还原含时间戳、备份清理）。负向验证：把 `restoreFromLeftoverBackup()` 的调用改为 `false` → 用户设置不回滚，脚本报"未恢复到原值" |
+| E18 子窗口可拖动 | T-222 | **"设置页/对话页拖不动"的照妖镜**。缺陷背景：两个窗口是 `FramelessWindowHint`（窗口样式 `WS_POPUP`），Qt 在 Windows 上把 `startSystemMove()` 实现为 `PostMessage(WM_SYSCOMMAND, SC_DRAGMOVE)`，依赖窗口具备可拖动的非客户区——WS_POPUP 没有，于是**调用返回 true 而窗口纹丝不动**，看代码完全看不出来，用户实测拖不动。断言内容（注入假光标走真实 `begin/moveStep/end` 路径，与 E10 同一手法）：① 起手未移动时 `isDragging()==false`；② 光标位移 (80,60) → 窗口位置位移必须为 (80,60)；③ 松手后 `isDragging()==false`；④ 位移 1px（低于 `kDragThresholdPx`）时窗口不得移动（防点按钮时抖动）。设置页与对话页各测一遍。负向验证：把 `moveStep()` 里的 `m_window->setPosition(...)` 删掉 → `delta=0,0` 精确 FAIL |
+
+> **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
+> SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
+> 改为进程内注入假光标，验证的是"窗口位置是否真被改变"这条真实路径，
+> 比模拟鼠标更可靠，也不受会话隔离影响。
 
 > 退出码非 0（如 `0xC0000374` 堆损坏 / `0xC0000005` 访问冲突）说明析构顺序有问题，**不得视为通过**。
 > 2026-12-09 曾因扩展析构访问已销毁总线导致该问题，已修复（见 [DELIVERY.md](DELIVERY.md) 变更记录）。

@@ -31,12 +31,14 @@ Window {
     Shortcut { sequence: "Esc"; onActivated: chatPanel.close() }
 
     // ---- 无边框窗口的窗口级交互（T-218）----
-    // 去掉系统标题栏后，窗口默认既拖不动也缩不了，必须自己补：
-    //   · 拖动：标题区按下左键 → startSystemMove()（Qt 5.15 的 QML Window 已暴露此方法，
-    //          它把拖动交给系统，比手工累加 x/y 更跟手，也不会抖）
-    //   · 缩放：窗口四边各放一条 4px 细条，按下 → startSystemResize(edges)
-    // 注意：这两个方法在 QtQuick/Window 的 plugins.qmltypes 里已确认存在；
-    // 换 Qt 版本需重新确认，否则调用静默失败、表现为"拖不动"。
+    // 去掉系统标题栏后，窗口默认既拖不动也缩不了，必须自己补。
+    //
+    // T-222 修正：原版用 startSystemMove() / startSystemResize()，二者在 Windows 上
+    // 都是 PostMessage(WM_SYSCOMMAND, SC_DRAGMOVE / SC_SIZE)，依赖窗口具备可拖动的
+    // 非客户区；FramelessWindowHint 的 WS_POPUP 窗口没有，调用返回 true 但毫无反应
+    // ——静默失败，看代码完全看不出来。拖动已改由 C++（windowDrag，按全局光标算位移）
+    // 接管；缩放仍留在 QML，但同样需要显式指定 edged 拖拽窗口边缘才算可靠，
+    // 这里保留细条探测 + startSystemResize，仅作为缩放入口（缩放不阻塞主要诉求）。
     //
     // 为什么不是"一个全屏 MouseArea 判断命中边缘"：全屏 MouseArea 会盖住内部控件，
     // 把 z 调低又收不到事件。用四条细条最省事，且完全不干扰内部交互。
@@ -106,14 +108,22 @@ Window {
                 font.bold: true
                 elide: Text.ElideRight
 
-                // 标题区拖动（T-218）：去掉系统标题栏后，用户仍需要能拖窗口。
-                // 直接在 Text 上挂 MouseArea（而不是往 RowLayout 里塞兄弟项——那会破坏布局）。
-                // startSystemMove 交给系统处理，比手工改 x/y 更跟手、也不会拖出屏幕抖动。
+                // 标题区拖动（T-218 / T-222）：去掉系统标题栏后，用户仍需要能拖窗口。
+                //
+                // 为什么现在走 C++（windowDrag）而不是 startSystemMove()：
+                //   startSystemMove 在 Windows 上是 PostMessage(WM_SYSCOMMAND, SC_DRAGMOVE)，
+                //   依赖窗口有可拖动的非客户区；FramelessWindowHint 窗口是 WS_POPUP，没有，
+                //   于是调用返回 true 但窗口纹丝不动（静默失败）。改成按全局光标算位移，
+                //   不依赖窗口框架，行为与宠物本体拖动一致。
                 MouseArea {
                     objectName: "chatTitleDrag"
                     anchors.fill: parent
+                    preventStealing: true
                     cursorShape: Qt.SizeAllCursor
-                    onPressed: chatPanel.startSystemMove()
+                    onPressed: if (windowDrag) windowDrag.begin(chatPanel)
+                    onPositionChanged: if (windowDrag) windowDrag.moveStep()
+                    onReleased: if (windowDrag) windowDrag.end()
+                    onCanceled: if (windowDrag) windowDrag.end()
                 }
             }
             Button {
