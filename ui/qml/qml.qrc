@@ -10,5 +10,35 @@
         <file>OnboardingBubble.qml</file>
         <file>ThemeTokens.qml</file>
         <file>ChatPanel.qml</file>
+        <!-- T-216 设置页设计系统控件 -->
+        <file>PetSwitch.qml</file>
+        <file>PetField.qml</file>
+        <file>PetPrimaryButton.qml</file>
+        <file>PetSecondaryButton.qml</file>
+        <!-- T-215 桌面宠物逐帧素材（横向 sprite sheet，512x512/帧） -->
+        <file alias="pet/orange/breathing.png">../assets/pet/orange/breathing.png</file>
+        <file alias="pet/orange/keyboard.png">../assets/pet/orange/keyboard.png</file>
+        <file alias="pet/orange/yawn.png">../assets/pet/orange/yawn.png</file>
+        <file alias="pet/orange/curlSleep.png">../assets/pet/orange/curlSleep.png</file>
+        <file alias="pet/orange/drag.png">../assets/pet/orange/drag.png</file>
+        <file alias="pet/orange/confused.png">../assets/pet/orange/confused.png</file>
+        <file alias="pet/orange/celebrate.png">../assets/pet/orange/celebrate.png</file>
+        <file alias="pet/orange/happy.png">../assets/pet/orange/happy.png</file>
+        <file alias="pet/grayblue/breathing.png">../assets/pet/grayblue/breathing.png</file>
+        <file alias="pet/grayblue/keyboard.png">../assets/pet/grayblue/keyboard.png</file>
+        <file alias="pet/grayblue/yawn.png">../assets/pet/grayblue/yawn.png</file>
+        <file alias="pet/grayblue/curlSleep.png">../assets/pet/grayblue/curlSleep.png</file>
+        <file alias="pet/grayblue/drag.png">../assets/pet/grayblue/drag.png</file>
+        <file alias="pet/grayblue/confused.png">../assets/pet/grayblue/confused.png</file>
+        <file alias="pet/grayblue/celebrate.png">../assets/pet/grayblue/celebrate.png</file>
+        <file alias="pet/grayblue/happy.png">../assets/pet/grayblue/happy.png</file>
+        <file alias="pet/pink/breathing.png">../assets/pet/pink/breathing.png</file>
+        <file alias="pet/pink/keyboard.png">../assets/pet/pink/keyboard.png</file>
+        <file alias="pet/pink/yawn.png">../assets/pet/pink/yawn.png</file>
+        <file alias="pet/pink/curlSleep.png">../assets/pet/pink/curlSleep.png</file>
+        <file alias="pet/pink/drag.png">../assets/pet/pink/drag.png</file>
+        <file alias="pet/pink/confused.png">../assets/pet/pink/confused.png</file>
+        <file alias="pet/pink/celebrate.png">../assets/pet/pink/celebrate.png</file>
+        <file alias="pet/pink/happy.png">../assets/pet/pink/happy.png</file>
     </qresource>
 </RCC>
