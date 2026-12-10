@@ -50,6 +50,20 @@ if (-not $SkipGate) {
         Write-Host "  ✅ HTML 文档最新"
     }
 
+    # [5] 不弹控制台（T-217）：CMakeLists 的 WIN32_EXECUTABLE 若被误删，
+    # exe 会退回 CONSOLE 子系统，用户双击就见到黑窗。
+    if (Test-Path "build-ninja\bin\SpiritPet.exe") {
+        python tools/dev/check-no-console.py 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "  ❌ 控制台窗口检测失败（python tools/dev/check-no-console.py 查看详情）"
+            $gateFailed += "无控制台"
+        } else {
+            Write-Host "  ✅ 无控制台窗口（GUI 子系统）"
+        }
+    } else {
+        Write-Host "  ⏭  跳过控制台检查（exe 未构建）"
+    }
+
     if ($gateFailed.Count -gt 0) {
         Write-Host ""
         Write-Host "同步被拒绝：$($gateFailed -join '、') 未通过。"

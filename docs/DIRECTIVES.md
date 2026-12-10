@@ -297,6 +297,21 @@
 
 ---
 
+### D-23 消除启动控制台窗口 + 设置页/对话页 UI 二轮重做（2026-12-10）
+
+| 项 | 内容 |
+|----|------|
+| 原始指令 | ① "为什么每次打开程序的时候，会弹出一个控制台，这个是不需要的"（T-217）。② "设置页面和聊天页面感觉还是很奇怪，比如又标题栏，按钮很丑，你需要有设计感一点嘛"（T-218）。③ "你把UI的调整输出一个文档，我让其他ai做。逻辑的你可以自己做"——明确划分：**视觉设计外发，窗口机制/逻辑由本项目自做**。 |
+| 分类 | **B 缺陷**（T-217 控制台窗口：每个用户每次启动都会遇到的显性缺陷）+ **C 体验**（T-218 UI 二轮）。约束仍是**功能零变更**。 |
+| Plan | ① 先定位控制台根因（读 PE 头确认 `Subsystem` 字段），不做猜测式改动；② 修 CMake `WIN32_EXECUTABLE`，**同时评估连带风险**：GUI 子系统会丢掉 stdout，而自测断言全靠 stdout → 必须同步补日志落盘通道与测试脚本改造，否则修好控制台会打挂全部断言；③ 视觉部分按用户要求外发，但**窗口机制（去标题栏、拖动、缩放）由本项目实现**，因为它是"逻辑"不是"设计"；④ 视觉精修产出**自包含交接书**（延续 T-215/T-216 的协作方式）。 |
+| 独立评估 | 用户把"逻辑我做、UI 外发"这条边界划得很清楚，而且划得对：**去标题栏看起来是视觉问题，实质是窗口行为**——去掉 `Qt.WindowTitleHint` 后窗口立刻拖不动也缩不了，必须补 `startSystemMove`/`startSystemResize`，否则是为了好看牺牲可用性。这类"看起来像 UI、实际是交互契约"的改动不应外发。同时，T-217 的连带风险容易被低估：**控制台没了 = stdout 没了 = E1~E16 全部拿不到日志**，如果只改 CMake 一行就宣称修好，自测会静默失效（脚本仍会"通过"，因为断言取不到行时会报错——但若误判为环境问题就会放过）。因此必须把日志通道当作本次改造的一部分。 |
+| 落地 | ✅ **T-217**：`CMakeLists.txt` 设 `WIN32_EXECUTABLE TRUE`（PE `Subsystem` 3→2）；新增 `--log <file>` 日志落盘（`qInstallMessageHandler` + `QMutex` 保护）；`selftest.ps1` 改为读日志文件断言；新增 `tools/dev/check-no-console.py` 做双判据验证。✅ **T-218**：`SettingsPanel.qml` / `ChatPanel.qml` 改 `Qt.FramelessWindowHint`，自绘页头 + 四条 4px 缩放条 + 标题区 `startSystemMove()`；产出 `docs/handoff/T-218/交接书-设置页对话页UI精修.md`。 |
+| 验收结论 | **通过**。控制台：静态 `Subsystem=2(WINDOWS_GUI)` + 运行时无 `conhost.exe` 子进程，两条独立判据均成立；负向验证拿 `cmd.exe`（`Subsystem=3`）确认判据有效。自测在 GUI 子系统下 E1~E16 全 PASS、退出码 0。去标题栏：两窗口 `WS_CAPTION` 均为 False，63 个 `objectName` 与代码逐项一致，E11/E14 仍 PASS。 |
+| **过程中纠正的两个错误判断** | ① 最初用「枚举窗口找 `ConsoleWindowClass` 并按 PID 匹配」判定控制台，负向验证（拿 `cmd.exe` 试）时检出 **0 个**控制台窗口——因为控制台窗口属于 `conhost.exe` 而不属于被测进程，**按 PID 永远找不到**。若不做负向验证，会把"检出 0 个"误当作"确实没有控制台"，得到假阳性 PASS。② 改用 `AttachConsole(pid)` 判据，在受限环境返回 `ERROR_ACCESS_DENIED(5)`，同样不可用。最终采用「PE 头静态 + conhost 子进程」双判据。**这条再次印证：新断言必做负向验证，否则 PASS 无意义**。 |
+| 关联 | `CMakeLists.txt`、`app/main.cpp`、`tools/dev/selftest.ps1`、`tools/dev/check-no-console.py`、`ui/qml/SettingsPanel.qml`、`ui/qml/ChatPanel.qml`、`docs/handoff/T-218/`、`docs/dev/requirements/REQ-217-no-console-and-ui-round2.md`、`TASKS.md` T-217/T-218、`README.md` 文档地图 |
+
+---
+
 从以上指令可以提取用户的工作偏好：
 
 1. **证据先行**：不接受"应该可以"，要求交付前自验、留证据（D-03）

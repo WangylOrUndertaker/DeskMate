@@ -97,10 +97,11 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `tools/dev/build.ps1` | 设置 MSVC 环境 + cmake 构建 | `.\tools\dev\build.ps1 [-Config Release\|Debug]` |
 | `tools/dev/build-installer.ps1` | 一键生成安装包：构建 Release → windeployqt 部署 → 裁剪无用组件 → Inno Setup 编译，产出 `dist\SpiritPet-Setup-<版本>.exe`（T-904） | `.\tools\dev\build-installer.ps1 [-SkipBuild]` |
 | `tools/dev/gen-icon.py` | 按品牌色矢量绘制猫头，生成 `ui/assets/spiritpet.ico`（7 尺寸）与 `spiritpet.png` | `python tools\dev\gen-icon.py` |
-| `tools/dev/selftest.ps1` | 构建 + 运行 `--selftest` + 断言 | `.\tools\dev\selftest.ps1` |
+| `tools/dev/selftest.ps1` | 构建 + 运行 `--selftest` + 断言。**日志经 `--log <file>` 落盘读取**（T-217：exe 是 GUI 子系统，stdout 无控制台承载） | `.\tools\dev\selftest.ps1` |
 | `tools/dev/branch.ps1` | 创建/合并分支 | `-Action New -Id <T-###> -Slug <slug>` / `-Action Merge -Id <T-###> -Slug <slug>` |
 | `tools/dev/new-task.ps1` | 需求单 + TASKS 条目 + 分支 | `-Id <T-###> -Title <标题> [选项]` |
 | `tools/dev/check-deps.py` | 分层依赖规则检查 | `python tools\dev\check-deps.py` |
+| `tools/dev/check-no-console.py` | **验证不弹控制台**（T-217）：PE 头 `Subsystem` 静态判据 + 运行时 `conhost.exe` 子进程判据，并对 `cmd.exe` 做负向验证确认判据有效 | `python tools\dev\check-no-console.py` |
 | `tools/dev/check-doc-sync.py` | 关联文档同步检查（断言编号一致性 / 目录树完整性 / 文档地图链接有效性 / 提交门禁启用） | `python tools\dev\check-doc-sync.py` |
 | `tools/dev/gen-html-docs.py` | 从 DELIVERY / TASKS / ROADMAP 生成根目录 `功能介绍.html` 与 `需求路线图.html`（D-16）；`--check` 只比对不写入 | `python tools\dev\gen-html-docs.py [--check]` |
 | `tools/dev/hooks/pre-commit` | **提交门禁**（铁律 18）：每次 commit 自动跑 check-deps + check-doc-sync + HTML 文档一致性 + 禁止入库文件检查，不通过则拒绝提交 | 自动执行；启用 `git config core.hooksPath tools/dev/hooks` |

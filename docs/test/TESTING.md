@@ -19,10 +19,21 @@ cmake --build build-ninja --target SpiritPet
 
 ### 2. 交互自检（核心功能链路）
 
+> **T-217 起 exe 是 GUI 子系统（不再弹控制台），因此没有 stdout**。日志必须经 `--log <file>` 落盘读取。
+> 推荐直接用一键脚本（它已内置日志文件读写与断言）：
+
+```powershell
+cd F:\桌面宠物
+powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
+```
+
+手动跑单个自测时：
+
 ```powershell
 cd build-ninja\bin
-$env:QT_FORCE_STDERR_LOGGING = "1"
-.\SpiritPet.exe --selftest 2>&1 | Select-String "selftest"
+$log = "$env:TEMP\sp.log"
+.\SpiritPet.exe --selftest --log $log
+Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 
 **通过标准**：依次输出 STEP1~STEP5 且无 FAILED，**且进程退出码为 0**（`$LASTEXITCODE`）：
