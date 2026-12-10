@@ -52,7 +52,7 @@ build-ninja\bin\SpiritPet.exe
 | 维度 | 状态 |
 |---|---|
 | 版本 | v0.3.0（桌面宠物 P0 已交付；办公助手基座 M1 已完成；待办提醒 M3 已起步；**AI 对话已上线**） |
-| 自动化验证 | `--selftest` 五步 + 进程内断言 E1~E13 全部通过，退出码 0 |
+| 自动化验证 | `--selftest` 五步 + 进程内断言 E1~E16 全部通过，退出码 0 |
 | 交付项 | 31 项自动化通过；8 项 E2E 脚本就绪待沙箱外执行 |
 | 已知缺陷 | 见 [交付清单](docs/test/DELIVERY.md) 第三章（1 项：QML 缓存；另安装包未做代码签名） |
 
@@ -72,6 +72,7 @@ build-ninja\bin\SpiritPet.exe
 | **研发流程（需求→评审→开发→测试→提交）** | [研发流程 WORKFLOW](docs/dev/WORKFLOW.md) |
 | **每个阶段谁做什么、什么时候需要我出面** | [流程检查清单 PROCESS-CHECKLIST](docs/dev/PROCESS-CHECKLIST.md) |
 | **有没有需要我处理的事** | [待您处理](docs/todo/待您处理.md)（只有您能做的事：同步 GitHub、沙箱外测试、需要拍板的决策） |
+| **要交给外部 AI 做视觉改造** | [视觉改造交接书](docs/handoff/T-215-T-216-视觉改造交接书.md)（T-215 图片素材化 + T-216 设置页 UI，功能不变） |
 | **AI 接手项目要读什么、遵守什么** | [AI 工作指南](docs/dev/AI_WORK_GUIDE.md) |
 | **用户下达过哪些指令、为什么是现在这样** | [指令台账 DIRECTIVES](docs/DIRECTIVES.md) |
 
@@ -96,6 +97,7 @@ build-ninja\bin\SpiritPet.exe
 └── docs/
     ├── DIRECTIVES.md         指令台账
     ├── dev/                  开发文档（路线图 / 任务表 / 需求池 / 架构 / 流程 / AI 指南）
+    ├── handoff/              对外交接书（交给外部 AI / 外包的任务书，自包含）
     ├── test/                 测试文档（交付清单 / 测试指南）
     └── todo/                 待您处理（只有用户能做的事：同步 GitHub / 沙箱外测试 / 拍板）
 ```

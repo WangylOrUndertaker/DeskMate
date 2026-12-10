@@ -13,8 +13,11 @@ struct LlmConfig {
     QString baseUrl;   // 接口基础地址，如 https://ark.cn-beijing.volces.com/api/plan/v3
     QString apiKey;    // 密钥（只存凭据管理器，不落明文）
     QString model;     // 模型名，如 glm-5.3-flash
+    bool authOptional = false;   // true = 免密钥端点（内置默认通道），isComplete() 不要求 apiKey
 
-    bool isComplete() const { return !baseUrl.isEmpty() && !apiKey.isEmpty() && !model.isEmpty(); }
+    bool isComplete() const {
+        return !baseUrl.isEmpty() && !model.isEmpty() && (authOptional || !apiKey.isEmpty());
+    }
 };
 
 // 一条对话消息（与 OpenAI 的 role 约定一致：system / user / assistant）

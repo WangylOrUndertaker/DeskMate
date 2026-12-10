@@ -1,14 +1,65 @@
-# 一键同步代码到 GitHub（铁律 4 的执行点）
-# 用法：.\tools\dev\sync-github.ps1 -Message "feat: xxx"
+# 一键同步代码到 GitHub（铁律 7 的执行点）
+# 用法：.\tools\dev\sync-github.ps1 -Message "feat(T-210): xxx"
 #       .\tools\dev\sync-github.ps1                      # 使用默认提交信息
+#       .\tools\dev\sync-github.ps1 -SkipGate             # 仅限"门禁本身刚被修好"等自举场景
 # 令牌从 %USERPROFILE%\.workbuddy\spiritpet-gh-token 读取（仓库之外，不会入库）。
 # 本机 git push 被网络策略阻断，只能走 GitHub Git Data API（github_sync.py）。
+#
+# ── 为什么同步前必须跑门禁（D-20 教训）──
+# 本项目日常不走 `git commit`，而是用 Git Data API 直传远端。而 pre-commit 钩子只在
+# `git commit` 时触发——于是 commit 门禁（分层依赖 / 关联文档同步 / HTML 一致性 /
+# 铁律 18 自身）对**真实提交路径从未生效过**。D-20 那轮就是这样把一堆未同步的文档
+# 直接推上去的。所以这里在同步前强制跑同一套检查，不通过则拒绝上传。
 param(
-    [string]$Message = "chore: 同步工作区最新状态"
+    [string]$Message = "chore: 同步工作区最新状态",
+    [switch]$SkipGate
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
+
+# ── 同步前门禁（与 tools/dev/hooks/pre-commit 保持同一套检查）──
+if (-not $SkipGate) {
+    Write-Host "── 同步前门禁 ──────────────────────────────────"
+    $gateFailed = @()
+
+    # [1] 分层依赖规则（ARCHITECTURE.md 单向依赖）
+    python tools/dev/check-deps.py 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  ❌ 分层依赖违规（python tools/dev/check-deps.py 查看详情）"
+        $gateFailed += "分层依赖"
+    } else {
+        Write-Host "  ✅ 分层依赖"
+    }
+
+    # [2] 关联文档同步（铁律 17）+ [5] 任务可追溯性（铁律 8）
+    python tools/dev/check-doc-sync.py 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  ❌ 关联文档失同步 / 任务不可追溯（python tools/dev/check-doc-sync.py 查看详情）"
+        $gateFailed += "文档同步"
+    } else {
+        Write-Host "  ✅ 关联文档同步 + 任务可追溯"
+    }
+
+    # [4] 用户可见 HTML 文档与数据源一致（D-16）
+    python tools/dev/gen-html-docs.py --check 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  ❌ HTML 文档过期（python tools/dev/gen-html-docs.py 重新生成）"
+        $gateFailed += "HTML 文档"
+    } else {
+        Write-Host "  ✅ HTML 文档最新"
+    }
+
+    if ($gateFailed.Count -gt 0) {
+        Write-Host ""
+        Write-Host "同步被拒绝：$($gateFailed -join '、') 未通过。"
+        Write-Host "修复后重试。确属自举场景（如门禁脚本本身刚修好）才可用 -SkipGate。"
+        exit 1
+    }
+    Write-Host "──────────────────────────────────────────────"
+} else {
+    Write-Warning "已跳过同步前门禁（-SkipGate）。仅限自举场景使用，不得用于常规交付。"
+}
 
 $tokenFile = Join-Path $env:USERPROFILE '.workbuddy\spiritpet-gh-token'
 if (-not (Test-Path $tokenFile)) {
