@@ -52,7 +52,7 @@
 | ID | 功能 | 交付标准 | 验证方法 | 状态 |
 |----|------|----------|----------|------|
 | C1 | 点击互动 | 左键**每一次**点击都触发 Happy 叠加态动画（持续期内再点也重播） | `--selftest` E12：连续两次点击，第二次后 `overlayRetriggerCount` 必须 +1；`tools/test/e2e_test.py` C1：SendInput 点击 → 管道 status 断言 `overlayMood=happy` | ✅ 通过（E12）；🤖 C1 真实 SendInput 脚本就绪 |
-| C2 | 右键菜单 | 弹出菜单：打开设置/切换大小/退出灵宠 | `tools/test/e2e_test.py` C2：SendInput 右键 → EnumWindows 计数 `#32768` 弹出菜单 | 🤖 脚本就绪，待沙箱外执行 |
+| C2 | 右键菜单 | 弹出菜单：**打开对话 / 打开设置 / 退出灵宠**（T-213 去掉"切换大小"，设置页已有） | `tools/test/e2e_test.py` C2：SendInput 右键 → EnumWindows 计数 `#32768` 弹出菜单 | 🤖 脚本就绪，待沙箱外执行（沙箱拦截 SendInput / 进程注入，见下文"五、E2E 执行说明"） |
 | C3 | 退出灵宠 | 菜单点击后进程完全结束，退出码 0 | `--selftest` 退出码 = 0；E2E C3：管道 quit → 进程退出码 0 | ✅ 通过（Release/Debug 均 exit=0） |
 | ~~C4~~ | ~~勿扰模式（鼠标穿透）~~ | **已移除**（T-910，用户要求）：穿透后鼠标点不到宠物，没有任何解除入口，用户会"再也选不中宠物"。底层穿透能力保留给自动化测试（E3/E8/E2E C4 验证窗口样式与通知抑制），不再暴露到菜单 | `--selftest` E3：开/关双向断言 `WS_EX_TRANSPARENT\|WS_EX_LAYERED`（仅测试路径） | ✅ 已移除（菜单无此项） |
 | C5 | 全屏自动隐藏 | 全屏应用时宠物隐藏，退出恢复 | `tools/test/e2e_test.py` C5：tkinter 全屏置顶窗口 → status 断言 `visible=false` → 关闭 → 断言恢复 | 🤖 脚本就绪，待沙箱外执行 |
@@ -116,15 +116,19 @@
 | I6 | 凭据存储 | T-103 | WindowsCredentialStore：token 落操作系统凭据管理器（加密、随用户账户），不落明文文件 | `--selftest` E7：set/get/覆盖/remove 往返；E2E I4：Python 写入 → 宠物进程读回 + state.json 无 token | ✅ 通过（E7）；🤖 I4 脚本就绪 |
 | I8 | 待办提醒 | T-204 | `features/todo/TodoExtension`（IFeature 扩展，构造注入 bus + IScheduler + INotificationSink）；到点气泡 + 系统通知（经统一抑制规则）；删除后不提醒；未到期项跨进程持久到 `~/.workbuddy/pet-todos.json` | `--selftest` E9：到点/删除静默/持久化三路径；E2E I5：跨进程添加 → 落盘 → 可查 → 删除生效 | ✅ 通过（E9）；🤖 I5 脚本就绪 |
 
-### J. AI 对话（D-19 / T-205 + T-206）
+### J. AI 对话（D-19 / T-205 + T-206 + T-209 + T-210 + T-211）
 
 | ID | 功能 | 对应任务 | 交付标准 | 验证方法 | 状态 |
 |----|------|----------|----------|----------|------|
 | J1 | 大模型接入（OpenAI 兼容流式） | T-205 | `integration/OpenAiLlmClient`：`POST {baseUrl}/chat/completions`（`stream:true`），SSE 增量经 `deltaReceived` 逐段报出、结束发 `finished`；可取消；错误转用户可读中文（401 密钥无效 / 429 额度用尽 / 404 地址错误 / 超时 / 5xx） | `--selftest` E13：本地 QTcpServer 模拟 SSE 流（a 正常拼接 / b 401 错误 / c 无 [DONE] 断流 / d 取消） | ✅ 通过（E13，含负向验证） |
-| J2 | 接口配置可随时更改 | T-205 | 设置面板"AI 对话接口"区：接口地址 / 模型名称 / API Key；保存后立即对下一次请求生效。地址与模型随对话扩展私有状态持久化；密钥只存 Windows 凭据管理器（`SpiritPet/llm.apiKey`），不落明文。首次启动预置用户提供的配置 | 设置面板修改 → 重启后仍生效；`cred-probe llm.apiKey` 可查密钥长度 | ✅ 通过（代码 + E7 凭据路径） |
-| J3 | 对话卡片 | T-206 | `ui/qml/ChatPanel.qml`：点击宠物弹出侧边窗口（340×440），消息流 + 输入框；回复逐字出现（流式期间显示 ▍光标）；`Esc` 关闭；发送中可"停止" | 点击宠物 → 卡片出现 → 发送消息 → 回复逐字出现 | ✅ 通过（真实点击验证：`panelRequestCount` 0→1，窗口枚举可见"和灵宠聊聊"） |
+| J2 | 接口配置可随时更改 | T-205 / T-210 / T-211 | 自定义接口**不从安装包、也不从代码预置**，只由用户在设置页导入配置文件获得：设置面板"AI 对话接口"区提供虚线拖放框（把 `灵宠-自定义AI接口配置.json` 拖进去）与路径粘贴两种导入方式；导入后先显示地址 / 模型供核对，点"保存"才落盘并对下一次请求生效。密钥只存 Windows 凭据管理器（`SpiritPet/llm.apiKey`），不落明文。导入失败有中文原因（文件打不开 / 不是 JSON / 三项不全） | 设置页导入桌面配置文件 → 点"保存" → `cred-probe llm.apiKey` 可查密钥长度 → 重启后 `customReady=true` | ✅ 通过（`conv-import` 实测 `ok=true`） |
+| J2a | 自定义接口需手动开启（默认免费） | T-210 | 默认始终使用内置免费通道。设置页有"使用自定义接口"开关，**默认关闭**；未开启时下方自定义区域整体置灰、不可操作，并明确提示"未开启：自定义接口当前不可用，只能使用内置免费通道"。**"是否使用自定义接口"只由这个开关决定**：即使本地已存有完整自定义配置，只要开关没打开就仍走免费通道 | `--selftest` E15：关 → 免费；有配置但未开 → 仍免费；开 → 自定义；再关 → 回到免费；全程不写入用户配置与密钥。负向验证：通道选择改为"配置完整就用自定义" → `off=0 cfgOff=0` FAIL。截图核验置灰与"未开启"提示 | ✅ 通过（E15，含负向验证） |
+| J3 | 对话卡片（微信式交互） | T-206 / T-912 / T-913 | `ui/qml/ChatPanel.qml`：点击宠物弹出侧边窗口（340×440），消息流 + 输入框；回复逐字出现（流式期间显示 ▍光标）；`Esc` 关闭；发送中可"停止"。发送状态显式可见：思考中显示"⏳ 已发送，灵宠正在思考…"，失败显示"⚠ 错误原因"且**不清空输入框**（可修改后重发）。**微信式消息交互（T-913）**：消息不满一屏时贴底显示；超过一屏自动跟随到最新一条；向上滚动查看历史时不被新回复拽回底部；此时出现"↓ 回到最新消息"按钮，点一下回到最新；输入框支持多行（Enter 发送，Shift+Enter / Ctrl+Enter 换行） | `--selftest` E14：合成点击宠物 → `panelRequestCount` +1 → 注入两条测试消息 → 断言气泡实际渲染**且不层叠**（每个 delegate 行高必须容纳内部气泡、相邻行不重叠）。负向验证：① 移除 `import QtQuick.Window` → `after=before` FAIL；② 行高改回 `bubble.implicitHeight + 8` → `h=8, bubble=33`、`noOverlap=0` FAIL。交互逐项截图核验（少消息贴底 / 多消息停最新 / 上翻 + 回到最新按钮） | ✅ 通过（E14，含负向验证） |
 | J4 | 情绪联动 | T-206 | 回复完成后按内容极性触发宠物动画：含正向词（好的/完成/恭喜…）→ Happy；含负向词（抱歉/无法/失败…）或请求出错 → Confused | 回复"好的，没问题" → 宠物做 Happy 动画；回复含"抱歉" → Confused | ✅ 通过（代码 + 运行验证） |
 | J5 | 对话历史持久化 | T-206 | 最近 50 条消息存 `~/.workbuddy/pet-conversation.json`（QSaveFile 原子写）；重启后卡片恢复历史；"清空"按钮可清除 | 发送消息 → 查看文件 → 重启 → 历史仍在 | ✅ 通过（代码 + 运行验证） |
+| J6 | 备用通道（需手动开启；额度用尽自动切换） | T-206 / T-212 | 备用通道**默认关闭**：未开启时主通道额度用尽**不会**自动切换到计费接口，而是给出明确中文提示（"额度已用尽，可在设置里开启备用通道"），避免在用户不知情下产生扣费。开启后（设置页"启用备用通道"开关 + 地址/模型/密钥齐全）才在额度用尽时自动切到备用通道重发本轮对话，成功后下轮自动切回主通道。密钥存凭据管理器 `SpiritPet/llm.apiKey.backup`。未开启时备用区整体置灰并提示"未开启…" | `--selftest` E16：关→`canUseFallback()` 必须为 false；开→开关置位；还原。负向验证：删掉 `canUseFallback()` 里的开关判断 → `offDisables=0` FAIL。`conv-status` 的 `fallbackActive`/`fallbackEnabled`/`fallbackReady` | ✅ 通过（E16，含负向验证） |
+| J8 | 右键菜单与对话窗口控件（T-213 / T-214） | T-213 / T-214 | **右键菜单**：打开对话 / 打开设置 / 退出灵宠（去掉"切换大小"，设置页已有）。**单击宠物不再弹对话卡片**（避免误触），改为右键菜单打开。**对话窗口**提供三个常驻按钮：清空（两段式确认，4 秒内再点生效）、最小化、关闭 | `--selftest` E14：① 合成点击宠物 → `panelRequestCount` 不变（点击不弹）；② 走菜单等价入口 → 面板打开且气泡渲染不层叠。负向验证：恢复点击即弹 → `clickIgnored=0` FAIL | ✅ 通过（E14，含负向验证） |
+| J7 | 内置免费通道（开箱即用） | T-209 / T-210 / T-211 | **安装包与代码只自带内置免费通道**（Pollinations，无需密钥），装好即可直接聊天，这也是默认通道。想用自己的接口：在设置页打开"使用自定义接口"开关 → 把配置文件拖进虚线框 → 点"保存"。设置面板如实告知当前通道，并可一键"恢复内置免费通道"。**权衡（已在界面与设置页告知用户）**：内置通道是第三方公共服务，对话内容会发送到外部服务器，且不保证稳定性和速度 | 零配置启动 → `conv-status` 返回 `usingDefault=true`、`configured=true` → `conv-send` → 收到回复；开关关闭时即使有自定义配置也 `usingDefault=true`（E15） | ✅ 通过（零配置真实对话验证 + E15） |
 
 ---
 
@@ -143,6 +147,21 @@ python tools\test\e2e_test.py --only I4,I5     # 只跑跨进程持久化类
 
 退出码：0=全部 PASS；1=有 FAIL（产品缺陷）；2=有 SKIP（SendInput 被拒，非产品缺陷）。
 已在沙箱内完成的替代验证：B1/B2/C4/C3/G3 的进程内断言（`--selftest` E1~E5）。
+
+### 2026-12-10（T-213/T-214 之后）的执行结论
+
+**本轮 e2e 未能在开发沙箱内执行**——按铁律 11 如实登记，不记为"已通过"：
+
+| 项 | 内容 |
+|---|---|
+| 尝试命令 | `python tools\test\e2e_test.py` |
+| 结果 | **被沙箱安全策略拦截**（提示"命令被安全策略拦截"），零用例执行、零报告产出 |
+| 拦截原因 | 沙箱禁止 `subprocess.Popen` / `Start-Process` / `Start-Job` 等后台启动 GUI 进程的方式；e2e 脚本需要自己拉起并驱动宠物进程 |
+| 本轮受影响用例 | **C2（右键菜单）** ——菜单项已从「打开设置/切换大小/退出」改为「打开对话/打开设置/退出」，需靠 C2 验证弹出菜单存在；**C1（点击互动）** ——单击不再弹对话面板，需确认点击仍触发 Happy 叠加态 |
+| 沙箱内替代覆盖 | C2 的菜单项改动无进程内断言可替代（QML 右键菜单不经过 C++ 命令通道）；**C1 有替代**：`--selftest` E12 断言连续点击触发 `overlayRetriggerCount` +1，E14 断言单击不弹面板且情绪叠加态仍生效 |
+| 用户一键命令 | `cd F:\桌面宠物; python tools\test\e2e_test.py --only C1,C2`（约 15 秒，报告写入 `e2e-report.json`） |
+
+> 说明：本项已在 `docs/todo/待您处理.md` 登记，属"必须用户出面"的第 3 类情形（沙箱外跑测试）。按铁律 11，不得因为"跑不了"就把它当作可接受的交付状态，也不得回退为"待人工确认"。
 
 ---
 
@@ -184,3 +203,5 @@ python tools\test\e2e_test.py --only I4,I5     # 只跑跨进程持久化类
 | 2026-12-10 | 安装包 + 应用图标（T-904 / T-903，用户要求） | **安装包**：新增 `installer/SpiritPet.iss`（Inno Setup 6）与一键脚本 `tools/dev/build-installer.ps1`（解析版本号 → 构建 Release → windeployqt 部署 → 裁掉 251 项用不到的组件 → ISCC 编译），产出 `dist\SpiritPet-Setup-<版本>.exe`（约 16 MB）。设计：用户级安装到 `{localappdata}\Programs\SpiritPet`（无需管理员）；中文+英文双语；开机自启/桌面图标为可选任务且默认不勾选；卸载保留 `~/.workbuddy/` 用户数据。**自启项保护**：自启不写入 `[Registry]`（Inno 会把它记入卸载日志、卸载时无条件删除），改由 `[Code]` 写入——安装时不覆盖已指向别处的自启项，卸载时只删"仍指向本安装目录"的值。**图标**：`tools/dev/gen-icon.py` 按品牌色矢量绘制猫头 → `spiritpet.ico`（16~256 共 7 尺寸）+ `spiritpet.png`，经 `app.rc` 内嵌；托盘改用 `LoadImageW` 加载内嵌图标（失败回退系统图标）。**顺带修复**：`EmotionStateMachine::onDragStarted` 此前无任何调用方，拖拽叠加态从未进入——现在 `moveDrag` 确认拖拽后进入 Dragged、`endDrag` 清除。E12 断言相应增加 `dragged/cleared` 两个子断言，并用一次微型拖拽做前置归零，使其不依赖启动阶段是否被真实鼠标点过。**验证**：静默安装后从安装目录运行 `--selftest` E1~E12 全 PASS；三种自启场景（不勾选+已有他指向 / 卸载保留他指向 / 勾选后写入并在卸载时清除）均通过；E12 负向验证（撤掉重触发信号 → `0->0` FAIL；撤掉拖拽态进入 → `dragged=false` FAIL） |
 | 2026-12-10 | 交互四项修复（T-908~T-911，用户报告） | **T-908 再点没反应**：`EmotionStateMachine::setOverlay` 对同一叠加态只刷新计时、不发信号，Happy 5 秒内再点动画不重播。修复：新增 `overlayRetriggered` 信号 → `PetAnimationController::overlayRetriggerCount` 计数 → QML `onRetriggerChanged` 调 `restart()`；`--selftest` 新增 **E12**（连续两次点击计数必须 +1）。**T-909 看不出情绪/动画**：根因有两个——① 敲键盘/打哈欠/歪头/拖拽动画写的是 `NumberAnimation on rotation.x`，而 Node 的 `rotation` 是**四元数**，`rotation.x` 不是俯仰角，这些动画从未正确播放；改为 `eulerRotation`。② 所有动画只是整机微动（呼吸 ±2%、跳 12px），部件（眼睛/耳朵/尾巴）零动画。修复：呼吸幅度加大到 4%、Happy 跳 30px×3、Celebrate 跳 45px×4、Confused 摆 ±14°；新增部件级动画——待机眨眼（3~5 秒随机）、尾巴持续摇摆（工作时加速）、耳朵偶发抖动、睡眠闭眼低头、醒来睁眼。**T-910 勿扰模式死锁**：`WS_EX_TRANSPARENT` 让鼠标穿过整个窗口，右键菜单再也点不开，没有任何解除入口。按用户要求移除菜单项；底层穿透能力保留给自动化测试（E3/E8/E2E C4）。**T-911 陪伴微行为开关**：`companionBehavior` 没有任何代码读取，是死开关；按用户要求移除（SettingsStore 属性/setter、设置面板开关、statusJson 字段、E11 断言同步），微行为改为默认常开 |
 | 2026-12-10 | AI 对话（T-205 / T-206，D-19） | **大模型接入**：新增 `integration/ILlmClient.h`（接口）+ `OpenAiLlmClient.h/.cpp`（OpenAI 兼容 SSE 流式实现：baseUrl 自动补 `/chat/completions`、可取消、连接/首包分段超时、错误转中文、401 时拒绝认证挑战避免请求挂起）。**对话扩展**：新建 `features/conversation/ConversationExtension`（IFeature注册即接入，构造注入 `ILlmClient*` + `ICredentialStore*`，实现 `shutdown()`）；历史持久化到 `~/.workbuddy/pet-conversation.json`（最近 50 条）；配置保存后立即生效，密钥只进凭据管理器。**对话卡片**：`ui/qml/ChatPanel.qml`（消息流 + 输入框 + 流式光标 + Esc 关闭）；点击宠物（未拖拽）打开。**情绪联动**：新增 `PetEngine::triggerConfusedOverlay()`，扩展经 `std::function` 回调触发 Happy/Confused，不直接依赖内核。**设置面板**：新增"AI 对话接口"三个输入框。**预置配置**：从仓库外引导文件读取（密钥不入库）。**自检**：`--selftest` 新增 **E13**（本地 QTcpServer 非阻塞 mock：正常拼接 / 401 错误 / 无 [DONE] 断流 / 取消四路径），负向验证（撤掉增量累加 → `joined=0` FAIL）；兜底定时器 8s → 14s。**顺带修复**：E10 起点改为屏幕内安全位置（宠物停在屏幕下方时下拉被 clamp 截断曾误报 FAIL）。**交付后修复（用户报告"点击宠物无法打开对话框"）**：两个根因——① `ChatPanel.qml` 缺 `import QtQuick.Window`（根节点 `Window` 无法解析，组件创建失败）；② `conversation` context property 注入晚于 `engine.load()`（QML 加载时标识符不可见）。两处修复后真实点击验证通过；新增 `conv-status` / `conv-send` 命令通道用于自动化验证对话链路 |
+| 2026-12-10 | 对话交互修复 + 备用通道（T-206 后续，用户报告"内容无法发送"） | **对话卡片四处缺陷**（用户视角"编辑了内容但无法发送，不知道有没有发出去"）：① 历史以 `QJsonArray` 暴露给 QML，Qt 5.15 把它当作单个对象，ListView 恒为空——改为 `QVariantList`；② 输入框只有 `objectName` 没有 `id`，发送按钮的启用绑定与点击处理里 `chatInput` 未定义、静默失败——补上 `id: chatInput`；③ delegate 里 `ListView.view.width` 初始化时可能为 null——改为显式 `id: chatList`；④ **气泡 Rectangle 的宽高写成了自引用 `implicitWidth/Height`**（无内容时恒为 0）——数据里有消息但界面完全空白，改为由内部 `Text` 的尺寸决定。**交互改进**：新增状态行（思考中"⏳ 已发送，灵宠正在思考…" / 失败"⚠ 具体原因"），发送失败**不清空输入框**，思考中仍可继续输入。**备用通道**：主通道额度用尽时自动切备用计费通道重发，下轮自动切回；设置面板新增"备用通道"区；密钥存 `SpiritPet/llm.apiKey.backup`。排查中发现并修复 `QLatin1String("额度")` 与中文字符串永不相等的问题（改 `QStringLiteral`）。**自检**：`--selftest` 新增 **E14**（合成点击宠物 → 面板请求计数 +1 → 注入测试消息 → 断言气泡真实渲染），负向验证通过；全部断言范围文档 E13→E14 同步 |
+| 2026-12-10 | 消息层叠修复 + 微信式交互 + 内置免费通道（T-912 / T-913 / T-209，用户报告与要求） | **T-912 消息层叠覆盖（用户附截图报告）**：根因是 delegate 行高写成 `bubble.implicitHeight + 8`，而 `Rectangle` 的 implicitHeight 无内容时恒为 0——每行只有 8px，33px 的气泡全部溢出行外叠在一起。修复为行高取 `bubble.height`（由内部 `Text` 的 `paintedHeight` 决定）。**T-913 微信式消息交互（用户要求）**：消息区由 ListView 改为 `Flickable + Column + Repeater`——消息不满一屏时贴底显示（`topMargin` 方案；`contentY` 不能为负，负值贴底会被边界夹回导致消息区全白）；超过一屏自动跟随到最新；向上翻看历史时不被新回复拽回底部，此时显示"↓ 回到最新消息"按钮；输入框支持多行（Enter 发送 / Shift+Enter 换行）。排查中发现并修复 `saveApiConfig` 只写文件不同步内存缓存的回归（表现为"文件正确但界面误显示走内置通道"）。**T-209 内置免费通道（用户要求"提供默认的 AI 入口，免费，用户有需要再自己配"）**：未配置自己的接口时自动走内置通道（Pollinations OpenAI 兼容端点，无需密钥），装好即可聊天；`LlmConfig` 新增 `authOptional`，客户端仅在 apiKey 非空时发送 Authorization 头；设置面板新增"当前通道"如实提示与"恢复内置免费通道"按钮；用户配置（地址 + 模型 + 密钥）优先于内置通道。**自检**：E14 新增几何子断言（每个 delegate 行高必须容纳内部气泡、相邻行不重叠）；负向验证第一轮暴露了断言自身缺陷（只比较行间不重叠时，8px 行 + 10px 间距仍"不重叠"而误判通过），补充"气泡高度 ≤ 行高"后 `h=8, bubble=33 → noOverlap=0 FAIL`。命令通道新增 `conv-inject` / `conv-truncate`（测试专用）与 `conv-status.usingDefault` 字段 |

@@ -20,6 +20,7 @@
 #include <QQuickItem>
 #include <QScreen>
 #include <QTcpServer>
+#include <algorithm>
 
 #include "platform/SingleInstanceGuard.h"
 #include "integration/Scheduler.h"
@@ -148,28 +149,14 @@ int main(int argc, char *argv[])
         settingsWindow->raise();
         settingsWindow->requestActivate();
     };
-    // 预置 AI 接口配置：仅当用户尚未配置时，从仓库外的引导文件读取并写入。
-    // 引导文件：%USERPROFILE%/.workbuddy/spiritpet-llm-bootstrap.json
-    //   格式 {"baseUrl": "...", "model": "...", "apiKey": "..."}
-    // 密钥绝不硬编码入库（GitHub 密钥扫描会拦截提交）；该文件不随仓库分发，
-    // 其他机器克隆后需在设置面板手工填写，或自行创建引导文件。
-    if (conversation
-        && conversation->apiBaseUrl().isEmpty() && conversation->apiModel().isEmpty()) {
-        const QString bootstrapPath =
-            QDir(QStandardPaths::writableLocation(QStandardPaths::HomeLocation))
-                .filePath(QStringLiteral(".workbuddy/spiritpet-llm-bootstrap.json"));
-        QFile bootstrapFile(bootstrapPath);
-        if (bootstrapFile.open(QIODevice::ReadOnly)) {
-            const QJsonObject bootstrap =
-                QJsonDocument::fromJson(bootstrapFile.readAll()).object();
-            const QString presetBaseUrl = bootstrap.value(QStringLiteral("baseUrl")).toString();
-            const QString presetModel = bootstrap.value(QStringLiteral("model")).toString();
-            const QString presetKey = bootstrap.value(QStringLiteral("apiKey")).toString();
-            if (!presetBaseUrl.isEmpty() && !presetModel.isEmpty() && !presetKey.isEmpty()) {
-                conversation->saveApiConfig(presetBaseUrl, presetModel, presetKey);
-                qInfo() << "[SpiritPet] LLM 预置配置已从引导文件写入（接口地址/模型/密钥）";
-            }
-        }
+    // AI 接口不再有任何自动预置（T-211）：程序与安装包只带内置免费通道；
+    // 自定义接口必须由用户在设置里主动开启，配置通过"导入配置文件"读入。
+    if (conversation) {
+        const bool customOn = conversation->customEnabled();
+        const bool customOk = conversation->customReady();
+        qInfo() << "[SpiritPet] AI 通道："
+                << (customOn && customOk ? "自定义接口" : "内置免费通道")
+                << (customOn && !customOk ? "（自定义配置不完整，已回落到内置免费通道）" : "");
     }
 
     // ---- AI 对话卡片（T-206）：与设置面板同模式，单例窗口 ----
@@ -881,6 +868,201 @@ int main(int argc, char *argv[])
                             << (e13 ? "PASS" : "FAIL")
                             << QString("(joined=%1 err=%2 interrupted=%3 cancel=%4)").arg(e13a).arg(e13b).arg(e13c).arg(e13d);
                 }
+            }
+
+            // E14 对话卡片（T-206 + T-213 用户要求）：分两段验证。
+            //   a 负向：合成鼠标点击宠物 → **不得**弹对话卡片（用户反馈"点击很容易误触"，T-213 已改为右键菜单打开）；
+            //   b 正向：走与右键菜单"打开对话"等价的路径（openPanel，经命令通道 open-chat 同样的入口）
+            //     → 面板必须真的打开，且对话窗口里渲染出消息气泡、互不层叠。
+            //     后一段覆盖的是"QML 组件能否加载 + context property 注入是否及时"整条链路
+            //     （曾因 ChatPanel 缺 import QtQuick.Window、conversation 注入晚于 engine.load 而失效，
+            //      但 E13 只测 C++ 层 mock 流式，完全没覆盖到——本断言即为补上这个缺口）。
+            {
+                SpiritPet::ConversationExtension *conv = petApp.conversation();
+                const int before = conv ? conv->panelRequestCount() : -1;
+                // 找宠物区（Main.qml 里 objectName 为 petArea 的 Item）
+                QQuickItem *petArea = nullptr;
+                if (qmlWindow) {
+                    QObject *root = qmlWindow;
+                    petArea = root->findChild<QQuickItem *>(QStringLiteral("petArea"));
+                }
+                bool sent = false;
+                if (petArea) {
+                    const QPointF center = petArea->mapToScene(QPointF(petArea->width() / 2, petArea->height() / 2));
+                    QMouseEvent press(QEvent::MouseButtonPress, center, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+                    QMouseEvent release(QEvent::MouseButtonRelease, center, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+                    sent = QGuiApplication::sendEvent(qmlWindow, &press) && QGuiApplication::sendEvent(qmlWindow, &release);
+                }
+                QDeadlineTimer dl(1500);
+                while (!conv || conv->panelRequestCount() == before) {
+                    if (dl.hasExpired())
+                        break;
+                    app.processEvents(QEventLoop::AllEvents, 50);
+                }
+                const int after = conv ? conv->panelRequestCount() : -1;
+                // 子断言 1a（T-213 负向）：单击宠物不得打开对话卡片——用户明确要求"点击很容易误触"，
+                // 打开对话改为右键菜单。这里点击后计数必须保持原样。
+                const bool clickIgnored = (after == before);
+                // 子断言 1b（正向）：走与右键菜单"打开对话"等价的入口，面板必须真的打开。
+                if (conv) {
+                    conv->openPanel();
+                    QDeadlineTimer dlOpen(1500);
+                    while (conv->panelRequestCount() == before) {
+                        if (dlOpen.hasExpired())
+                            break;
+                        app.processEvents(QEventLoop::AllEvents, 50);
+                    }
+                }
+                const int opened = conv ? conv->panelRequestCount() : -1;
+                const bool panelOpened = (opened == before + 1);
+                // 子断言 2：对话窗口里必须真的渲染出消息气泡，且气泡互不重叠。
+                // 曾因气泡 Rectangle 的 width/height 自引用 implicitWidth/Height（恒为 0），
+                // 消息在数据里存在但界面完全空白（"没发送成功"）；后来又因行高引用了
+                // 恒为 0 的 implicitHeight，导致每行只有 8px、气泡全部层叠——数据对 ≠ 渲染对。
+                // 本断言注入两条消息后逐个检查 delegate 的几何：每个气泡高度 > 0，
+                // 且相邻气泡纵向不重叠（上一个的底边 ≤ 下一个的顶边）。
+                bool bubbles = false;
+                bool noOverlap = false;
+                int historyBefore = -1;
+                if (conv) {
+                    // 注入两条用户消息（不经网络、不消耗额度），断言气泡真的渲染出来且不层叠；
+                    // 记录注入前长度，断言结束后恢复——selftest 不得破坏用户真实对话记录。
+                    historyBefore = conv->injectMessageForTest(QStringLiteral("user"), QStringLiteral("e14-probe-1"));
+                    conv->injectMessageForTest(QStringLiteral("assistant"), QStringLiteral("e14-probe-2"));
+                    QDeadlineTimer dl2(1500);
+                    QObject *listObj = nullptr;
+                    while (!bubbles && !dl2.hasExpired()) {
+                        app.processEvents(QEventLoop::AllEvents, 50);
+                        if (!listObj) {
+                            // ChatPanel 是独立顶层窗口（不在主窗口对象树里），遍历所有窗口找 chatList
+                            for (QWindow *w : QGuiApplication::allWindows()) {
+                                listObj = w->findChild<QObject *>(QStringLiteral("chatList"));
+                                if (listObj)
+                                    break;
+                            }
+                        }
+                        if (listObj) {
+                            // 对话列表是 Flickable + Column + Repeater：Column 的子项即每条消息的 delegate
+                            // （另含 1 个流式气泡占位，不可见时高度为 0）
+                            QQuickItem *column = listObj->findChild<QQuickItem *>(QStringLiteral("messageColumn"));
+                            if (column)
+                                bubbles = column->childItems().size() > historyBefore;
+                        }
+                    }
+                    // 几何检查：每个 delegate 的行高必须容纳其内部气泡（bubble.height ≤ 行高），
+                    // 且相邻行不重叠。只比较行高不够——行高被压成 8px 时行与行之间仍"不重叠"，
+                    // 但 33px 高的气泡会溢出行外、视觉上全部层叠（这正是用户报告的缺陷）。
+                    if (listObj) {
+                        QQuickItem *column = listObj->findChild<QQuickItem *>(QStringLiteral("messageColumn"));
+                        if (column) {
+                            QList<QQuickItem *> rows;
+                            for (QQuickItem *it : column->childItems()) {
+                                if (it->height() > 0.5)
+                                    rows.append(it);
+                            }
+                            std::sort(rows.begin(), rows.end(), [](QQuickItem *a, QQuickItem *b) {
+                                return a->y() < b->y();
+                            });
+                            noOverlap = rows.size() >= 2;
+                            QString geom;
+                            for (int i = 0; i < rows.size(); ++i) {
+                                QQuickItem *row = rows[i];
+                                // 找行内气泡（Rectangle 子项），其高度必须被行高完整容纳
+                                qreal bubbleH = 0;
+                                for (QQuickItem *c : row->childItems())
+                                    bubbleH = qMax(bubbleH, c->height());
+                                if (row->height() <= 0)
+                                    noOverlap = false;
+                                // 行高不足以容纳气泡 → 气泡溢出 → 层叠
+                                if (bubbleH > row->height() + 0.5)
+                                    noOverlap = false;
+                                // 相邻行纵向不得重叠
+                                if (i > 0 && rows[i - 1]->y() + rows[i - 1]->height() > row->y() + 0.5)
+                                    noOverlap = false;
+                                geom += QString("(y=%1,h=%2,bubble=%3) ").arg(row->y()).arg(row->height()).arg(bubbleH);
+                            }
+                            qInfo() << "[SpiritPet][e2e] E14 row geometry:" << geom << "rows=" << rows.size();
+                        }
+                    }
+                }
+                const bool e14 = clickIgnored && panelOpened && sent && conv && bubbles && noOverlap;
+                qInfo() << "[SpiritPet][e2e] E14 对话卡片 点击不弹+菜单路径打开+气泡不层叠 =" << e14 << (e14 ? "PASS" : "FAIL")
+                        << QString("(clickIgnored=%1 opened=%2 sent=%3 bubbles=%4 noOverlap=%5)")
+                               .arg(clickIgnored).arg(panelOpened).arg(sent).arg(bubbles).arg(noOverlap);
+                // 恢复用户对话历史（撤掉 e14-probe 这条测试消息）
+                if (conv && historyBefore >= 0)
+                    conv->truncateHistoryForTest(historyBefore);
+            }
+
+            // E15 自定义接口开关（T-210 / T-211）：开关不打开，自定义接口就必须不可用。
+            // 这是"默认只用免费通道"的照妖镜——曾出现"本地存有配置就自动改走自定义通道"的问题。
+            //
+            // 设计约束：本断言不写入、不清除用户的任何配置与密钥（只读取、只切换开关）。
+            // 原因：开发沙箱会拦截凭据写入，一旦在断言里改写密钥，还原阶段就无法可信地
+            // 恢复原值——2026-12-10 曾因此清空过用户真实的接口地址与主密钥。
+            if (petApp.conversation()) {
+                SpiritPet::ConversationExtension *conversation = petApp.conversation();   // lambda 未默认捕获，需就地获取
+                const bool switchBefore = conversation->customEnabled();     // 唯一会被改动的状态，测完还原
+                const bool readyBefore = conversation->customReady();
+
+                bool e15a = false, e15b = false, e15d = false, restored = false;
+                // ① 开关关闭 -> 必须走免费通道
+                conversation->setCustomEnabled(false);
+                e15a = conversation->usingDefault();
+                // ② 用户即使已经导入过完整配置，只要开关关着 -> 仍然走免费通道
+                e15b = !readyBefore || conversation->usingDefault();
+                // ③ 打开开关 -> 配置完整时改走自定义通道。
+                //    仅当用户本来就有一份完整配置时才能验证；否则属于环境未覆盖，不判失败也不算通过。
+                bool e15c = false, e15cCovered = false;
+                if (readyBefore) {
+                    conversation->setCustomEnabled(true);
+                    e15c = !conversation->usingDefault();
+                    e15cCovered = true;
+                }
+                // ④ 关回去 -> 回到免费通道
+                conversation->setCustomEnabled(false);
+                e15d = conversation->usingDefault();
+
+                // 还原开关（不动任何配置内容）
+                conversation->setCustomEnabled(switchBefore);
+                restored = conversation->customEnabled() == switchBefore
+                           && conversation->customReady() == readyBefore;
+
+                const bool e15 = e15a && e15b && e15d && restored && (!e15cCovered || e15c);
+                qInfo() << "[SpiritPet][e2e] E15 自定义接口开关 关=免费/有配置未开=免费/再关=免费 ="
+                        << e15 << (e15 ? "PASS" : "FAIL")
+                        << QString("(off=%1 cfgOff=%2 onCustom=%3 covered=%4 offAgain=%5 restored=%6)")
+                               .arg(e15a).arg(e15b).arg(e15c).arg(e15cCovered).arg(e15d).arg(restored);
+            }
+
+            // E16 备用通道开关（T-212）：备用通道是计费接口，默认必须关闭。
+            // 这是"额度用尽时不许在用户不知情下自动扣费"的照妖镜。
+            //
+            // 注意：这里验证的是 canUseFallback()（applyFallbackConfig 的唯一准入条件），
+            // 不是裸读 m_fallbackEnabled 字段——只读字段的断言在"把开关判断从切换逻辑里删掉"时
+            // 依然会通过（曾实测：负向注入后 E16 仍 PASS = 断言无效）。必须走真实判定路径。
+            // 同样只切换开关，不写任何配置与密钥。
+            if (petApp.conversation()) {
+                SpiritPet::ConversationExtension *conversation = petApp.conversation();
+                const bool fbBefore = conversation->fallbackEnabled();
+                const bool fbReady = conversation->fallbackReady();
+
+                // ① 关闭开关 -> 绝不允许使用备用通道（哪怕配置完整）
+                conversation->setFallbackEnabled(false);
+                const bool e16a = !conversation->fallbackEnabled() && !conversation->canUseFallback();
+                // ② 打开 -> 开关置位，且 fallbackReady 不因切换而改变（完整性只看配置）
+                conversation->setFallbackEnabled(true);
+                const bool e16b = conversation->fallbackEnabled();
+                const bool e16c = conversation->fallbackReady() == fbReady;
+                // ③ 还原
+                conversation->setFallbackEnabled(fbBefore);
+                const bool e16d = conversation->fallbackEnabled() == fbBefore;
+
+                const bool e16 = e16a && e16b && e16c && e16d;
+                qInfo() << "[SpiritPet][e2e] E16 备用通道开关 关=禁用/可开/还原 ="
+                        << e16 << (e16 ? "PASS" : "FAIL")
+                        << QString("(offDisables=%1 canOpen=%2 readyStable=%3 restored=%4)")
+                               .arg(e16a).arg(e16b).arg(e16c).arg(e16d);
             }
 
             // ---- 退出前还原用户设置（selftest 期间被 STEP2/3 与 E11 改动）----

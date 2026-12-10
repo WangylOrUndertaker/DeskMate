@@ -86,7 +86,9 @@ int OpenAiLlmClient::chat(const QList<ChatMessage> &messages)
 
     QNetworkRequest request(endpoint());
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-    request.setRawHeader("Authorization", QStringLiteral("Bearer %1").arg(m_config.apiKey).toUtf8());
+    // 免密钥端点（内置默认通道）不带 Authorization 头：部分公共服务对空的 Bearer 令牌返回 401
+    if (!m_config.apiKey.isEmpty())
+        request.setRawHeader("Authorization", QStringLiteral("Bearer %1").arg(m_config.apiKey).toUtf8());
     request.setRawHeader("Accept", QStringLiteral("text/event-stream").toUtf8());
 
     QJsonObject body;

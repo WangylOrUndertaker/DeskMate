@@ -50,19 +50,21 @@
 | 铁律 | 执行点 | 类型 |
 |---|---|---|
 | 1 交付前自验 / 12 析构顺序 | `--selftest` 退出码 0（selftest.ps1 断言） | 自动 |
-| 2 需求与交付单一事实源 | — | 靠自觉 |
+| 2 需求与交付单一事实源 | check-doc-sync [5] 校验已交付任务的来源可追溯 | 半自动 |
 | 3 内核零依赖 / 六层单向依赖 | `check-deps.py` → 提交门禁 [1] | 自动 |
 | 4 QML 零业务逻辑 | — | 靠自觉（代码评审） |
 | 5 不吞错误 / 6 保护用户数据 | — | 靠自觉（代码评审） |
-| 7 任务完成同步 GitHub | check-doc-sync [4] 校验门禁启用 + 待您处理.md 提醒 | 半自动 |
-| 8 指令必须登记 | — | 靠自觉 |
+| 7 任务完成同步 GitHub | `sync-github.ps1` **同步前强制跑门禁**（D-20 之前它是绕过门禁的暗道） | 自动 |
+| 8 指令必须登记 | check-doc-sync [5]：已评审/开发中/已交付任务的来源列必须能追溯到真实存在的 D-xx 或 REQ-xxx（写「AI 建议」的除外） | 自动 |
 | 9 Plan 先行 / 10 改动完整 | — | 靠自觉 |
 | 11 测试自动化 | `--selftest` 覆盖 + DELIVERY 中 🤖 标注规范 | 半自动 |
 | 13 三段式汇报 / 15 认领即告知 | — | 靠自觉 |
 | 14 文档自动产出 / 17 关联改动同步 | `check-doc-sync.py` → 提交门禁 [2] | 自动 |
 | 16 用户待办集中 | — | 靠自觉（check-doc-sync 保证文件本身存在） |
-| 18 规则必须带执行点 | `check-doc-sync.py` [4] + selftest.ps1 自动启用 hooksPath | 自动 |
+| 18 规则必须带执行点 | `check-doc-sync.py` [4] + selftest.ps1 自动启用 hooksPath + **sync-github.ps1 同步前门禁** | 自动 |
 | D-16 HTML 文档实时维护 | `gen-html-docs.py --check` → 提交门禁 [4] + selftest.ps1 | 自动 |
+
+> **D-20 教训（必须记住）**：本项目日常不走 `git commit`，而用 Git Data API 直传远端。`pre-commit` 只对 `git commit` 生效——**所以在给 `sync-github.ps1` 补上"同步前门禁"之前，所有"提交门禁"对真实提交路径从未生效过**。任何新增的"靠门禁保证"的规则，都要确认它同时接入两条路径：`git commit` 钩子 **和** GitHub 同步脚本。
 
 ---
 
@@ -115,7 +117,7 @@ cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 | 改动类型 | 必须执行的验证 |
 |----------|----------------|
 | QML 视觉改动 | 删 qrc_qml.cpp → 构建 → `--snapshot` 截图 → 用图像工具核对。**动画改动还要核对属性用对没有**：Node 的旋转必须用 `eulerRotation`（欧拉角），`rotation` 是四元数——写 `NumberAnimation on rotation.x` 不会报错但动画不正确（T-909 教训：四个动画从项目开始就没正确播放过，"代码审查通过"是假的） |
-| 交互/设置逻辑 | 构建 → `--selftest` → 核对 STEP1~5 日志 + **E1~E13 全 PASS + 退出码 0**。**新增/删除设置项时必须 grep 确认有读取方**：只有 setter 没有 getter 调用的开关是死开关（T-911 教训） |
+| 交互/设置逻辑 | 构建 → `--selftest` → 核对 STEP1~5 日志 + **E1~E16 全 PASS + 退出码 0**。**新增/删除设置项时必须 grep 确认有读取方**：只有 setter 没有 getter 调用的开关是死开关（T-911 教训） |
 | 用户可感知的行为（动画/反馈/交互） | 自动化只能证明"状态变了"，证明不了"用户看得见"。交付汇报的验收步骤里必须写明"用户应在几秒内看到什么"，并把该项如实标为待用户确认 |
 | 窗口样式/系统能力 | 在 `--selftest` 的 E 断言区新增进程内 Win32 断言（GetWindowLongPtrW 读自己的窗口样式） |
 | 任务数据链路 | `mock-progress` 写入 → `--snapshot` → 核对气泡 |
@@ -225,17 +227,24 @@ cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 
 本机网络策略阻断 git 协议（github.com:443 不通），仅 `api.github.com` 经代理可达。因此**不走 git push，用 Git Data API 同步**：
 
-```bash
-# 在项目根目录执行（token 从环境变量读取，不写死在脚本里）
-GH_TOKEN="<你的token>" python tools/dev/github_sync.py .
+```powershell
+# 推荐：一键同步（自动读仓库外的令牌，且同步前强制跑门禁）
+.\tools\dev\sync-github.ps1 -Message "feat(T-210): 自定义接口改为手动开启"
 ```
 
-脚本做的事：收集工作区文件（遵守 .gitignore 排除规则）→ 为每个文件创建 blob → 创建 tree → 创建 commit（父提交为当前 main）→ 更新 main 引用。
+脚本做的事：**先跑门禁**（check-deps + check-doc-sync + HTML 一致性，任一失败即中止）→ 收集工作区文件（遵守 .gitignore 排除规则）→ 为每个文件创建 blob → 创建 tree → 创建 commit（父提交为当前 main）→ 更新 main 引用。
+
+底层调用（需要自己管 token 时）：`GH_TOKEN="<token>" python tools/dev/github_sync.py .`
 
 注意事项：
 - token 权限需要 `repo` scope；不要把 token 写进任何入库文件
 - 该脚本为全量同步（每次上传所有文件），项目变大后可改造为增量
 - 同步完成后用 API 核对文件数，或让用户在网页端确认
+- **`-SkipGate` 只用于自举场景**（例如门禁脚本本身刚修好、检查还没法通过）。常规交付一律不带该参数——D-20 的流程违规正是因为同步路径绕过了门禁
+
+**提交信息格式**（阶段 7 要求，与 WORKFLOW 一致）：`<类型>(T-###): <描述>`，类型用 feat / fix / docs / refactor / test / chore。
+
+> PowerShell 传参坑：提交说明含英文双引号 `"` 时，PS 5.1 传给原生程序会丢失引号内容导致 argparse 报错。**用中文引号「」代替，且写成单行**（多行也会出问题）。
 
 ## 八、目录分层与归属判断
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """关联文档同步检查：防止"改了一处、漏了关联处"（铁律 17）。
 
-检查三类联动：
+检查五类联动：
   1. 断言编号一致性 —— selftest.ps1 的断言范围、TESTING.md 断言表、README 当前状态、
      WORKFLOW / PROCESS-CHECKLIST 门禁，对"最后一个断言编号"的描述必须一致。
      以 TESTING.md 断言表中的最大编号为事实源。
@@ -9,6 +9,9 @@
      README 的目录结构树里。
   3. 文档地图链接有效性 —— README / PROCESS-CHECKLIST 文档地图、AI_WORK_GUIDE 阅读顺序
      中引用的相对路径必须真实存在。
+  4. 提交门禁启用状态 —— core.hooksPath 必须指向 tools/dev/hooks（铁律 18）。
+  5. 任务可追溯性 —— 已评审/开发中/已交付任务的来源列必须能追溯到真实存在的
+     D-xx 指令登记或 REQ-xxx 需求单（铁律 8 + 铁律 2）。D-20 流程违规的直接整改。
 
 用法：python tools/dev/check-doc-sync.py [项目根目录]
 退出码：0 = 通过；1 = 有失同步项。
@@ -208,6 +211,67 @@ def check_hook_enabled(root, errors):
         print("  ✅ core.hooksPath = tools/dev/hooks")
 
 
+def check_task_traceability(root, errors):
+    """[5] 任务可追溯性（铁律 8「指令必须登记」+ 铁律 2「需求单一事实源」）。
+
+    这是 D-20 流程违规的直接整改：本轮 T-210~T-216 的来源列写成了自由文本
+    "用户要求 2026-12-10"，导致"每条已交付任务都能追溯到一条指令登记"
+    这个约束形同建议——没有 D 编号就无从自动校验。
+
+    规则：
+      - 状态为「已交付」/「开发中」/「已评审」的任务，来源列必须是 D-xx、REQ-xxx
+        或明确的 "AI 建议"（AI 自主发现的任务不对应用户指令，无需 D 编号）；
+      - 引用的 D-xx 必须在 docs/DIRECTIVES.md 中真实存在；
+      - 引用的 REQ-xxx 必须有对应的需求单文件。
+
+    抓的是 D-20 那类情况：来源写成"用户要求 2026-12-10"这种自由文本，
+    看起来有来源、实则无法追溯，等价于没登记指令。
+    """
+    print("[5] 任务可追溯性（指令登记 / 需求单，铁律 8）")
+    tasks_path = os.path.join(root, "docs", "dev", "TASKS.md")
+    directives_path = os.path.join(root, "docs", "DIRECTIVES.md")
+    req_dir = os.path.join(root, "docs", "dev", "requirements")
+    for p, label in ((tasks_path, "TASKS.md"), (directives_path, "DIRECTIVES.md")):
+        if not os.path.isfile(p):
+            fail(errors, f"{label} 不存在，无法校验任务可追溯性")
+            return
+
+    d_ids = {m.group(1) for m in re.finditer(r"^###\s+(D-\d+)", read(directives_path), re.M)}
+    req_files = set()
+    if os.path.isdir(req_dir):
+        req_files = {f.split("-")[1] for f in os.listdir(req_dir)
+                     if re.match(r"REQ-\d+-", f)}  # 取数字段：REQ-210-xxx.md → 210
+
+    # 已交付/开发中/已评审 必须可追溯
+    STRICT_STATUS = {"已交付", "开发中", "已评审"}
+    strict_checked = 0
+    for line in read(tasks_path).split("\n"):
+        if not line.startswith("| T-"):
+            continue
+        parts = [x.strip() for x in line.split("|")]
+        if len(parts) < 10:
+            continue
+        tid, status, source = parts[1], parts[6], parts[9]
+        d_refs = re.findall(r"D-\d+", source)
+        req_refs = re.findall(r"REQ-(\d+)", source)
+        if status in STRICT_STATUS:
+            strict_checked += 1
+            # "AI 建议" 是合法来源：AI 自主发现的任务不对应任何用户指令
+            if not d_refs and not req_refs and "AI 建议" not in source:
+                fail(errors, f"TASKS.md {tid}（{status}）来源列 = '{source}'，"
+                             f"必须能追溯到 D-xx 指令登记、REQ-xxx 需求单，或明确写「AI 建议」（铁律 8）")
+                continue
+        for d in d_refs:
+            if d not in d_ids:
+                fail(errors, f"TASKS.md {tid} 引用了 {d}，但 DIRECTIVES.md 中没有该条目")
+        for r in req_refs:
+            if r not in req_files:
+                fail(errors, f"TASKS.md {tid} 引用了 REQ-{r}，但 docs/dev/requirements/ 下没有对应需求单")
+    print(f"  ✅ {strict_checked} 条已评审/开发中/已交付任务均有 D-xx 或 REQ 追溯")
+    print(f"     指令登记 {len(d_ids)} 条，需求单 {len(req_files)} 份")
+
+
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     root = os.path.normpath(root)
@@ -217,13 +281,14 @@ def main():
     check_dir_tree(root, errors)
     check_doc_map_links(root, errors)
     check_hook_enabled(root, errors)
+    check_task_traceability(root, errors)
     print()
     if errors:
         print(f"❌ 发现 {len(errors)} 处文档失同步：")
         for e in errors:
             print(f"   - {e}")
         return 1
-    print("✅ 关联文档同步检查通过：断言编号、目录树、文档地图链接均一致")
+    print("✅ 关联文档同步检查通过：断言编号、目录树、文档地图链接、门禁状态、任务可追溯性均一致")
     return 0
 
 

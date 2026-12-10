@@ -152,12 +152,9 @@ Window {
         }
         onReleased: {
             if (petEngine) {
-                const wasDragging = petEngine.isDragging
                 petEngine.endDrag()
-                // 单击（未发生拖拽）→ 打开 AI 对话卡片（T-206）。
-                // 与 Happy 叠加态并存：叠加态是情绪表现，卡片是独立窗口，互不干扰。
-                if (!wasDragging && conversation)
-                    conversation.openPanel()
+                // T-213：单击宠物**不再**弹出对话卡片（用户反馈太容易误触）。
+                // 打开对话改由右键菜单"打开对话"触发；点击只保留情绪反应。
             }
         }
     }
