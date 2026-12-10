@@ -130,7 +130,15 @@ int main(int argc, char *argv[])
     petApp.setLlmClient(&llmClient);
     petApp.setCredentialStore(&credentialStore);
     if (!petApp.initialize()) {
-        return 0;    // 已有实例在运行：已通知旧实例激活，本实例静默退出
+        // 已有实例在运行：已通知旧实例激活，本实例静默退出。
+        // ⚠ 但 --selftest 时不能静默——自测被单实例拦下会表现为"秒退 + 无日志"，
+        // 自动化从日志里读不到任何断言，容易被误认为"跑完了"。明确报错退出。
+        if (selfTest) {
+            qWarning() << "[SpiritPet][selftest] ABORTED: 已有 SpiritPet 实例在运行，"
+                          "自测无法执行。请先退出已运行的实例（或 Stop-Process SpiritPet）后重试。";
+            return 2;
+        }
+        return 0;
     }
 
 
@@ -289,10 +297,83 @@ int main(int argc, char *argv[])
         // 该 lambda 执行时本 if 块早已退出，若按引用捕获即为悬空访问——
         // 曾表现为退出阶段偶发 0xC0000005 / 0xC0000374（栈内存恰好未被覆盖时侥幸通过）。
         const QString statePath = QDir::homePath() + QStringLiteral("/.workbuddy/pet3d-state.json");
+        const bool autoStartBefore = settings->autoStart();
+
+        // ---- 用户数据兜底还原（T-219）----
+        // 缺陷（已实测复现）：还原只挂在"正常退出路径"的 2000ms 回调末尾。
+        // 一旦进程被强杀（Stop-Process / 沙箱超时 / 关闭窗口 / 崩溃），还原永不执行，
+        // 用户皮肤和尺寸就被永久留在测试值上（实测残留 grayblue/large，来自本项目自己的截图脚本）。
+        // 修法：把备份**落盘**到 state.json 旁边的 .selftest-backup，并在**启动时**先检查残留：
+        //   · 有残留 → 上次 selftest 没走完还原 → 用备份覆盖回去，之后再备份；
+        //   · 无残留 → 直接备份。
+        // 这样即使每次 selftest 都被强杀，用户数据最多只被污染到"下一次启动前"。
+        //
+        // ⚠ 顺序陷阱（第一版就在这里写错了）：必须**先还原、后读取 stateBackup**。
+        // 若先读 stateBackup 再还原，读到的就是"上次残留的脏值"，本次结束时又把脏值写回去，
+        // 兜底完全失效（实测：还原执行了但最终仍是 grayblue/large）。
+        const QString backupPath = statePath + QStringLiteral(".selftest-backup");
+        auto restoreFromLeftoverBackup = [&backupPath, &statePath]() {
+            QFile bf(backupPath);
+            if (!bf.exists())
+                return false;
+            if (!bf.open(QIODevice::ReadOnly))
+                return false;
+            const QByteArray saved = bf.readAll();
+            bf.close();
+            if (saved.isEmpty())
+                return false;
+            QFile sf(statePath);
+            if (!sf.open(QIODevice::WriteOnly | QIODevice::Truncate))
+                return false;
+            sf.write(saved);
+            sf.close();
+            QFile::remove(backupPath);
+            qInfo() << "[SpiritPet][selftest] 检测到上次自测残留备份，已先还原用户设置";
+            return true;
+        };
+        const bool restoredLeftover = restoreFromLeftoverBackup();
+        if (restoredLeftover)
+            settings->load();   // 让内存态与刚还原的磁盘一致（也是 autoStartBefore 之后的正确基线）
+
+        // 还原之后再读基线：此时读到的一定是用户真实设置
         QByteArray stateBackup;
         if (QFile f(statePath); f.open(QIODevice::ReadOnly))
             stateBackup = f.readAll();
-        const bool autoStartBefore = settings->autoStart();
+
+        // 落盘本次备份（供"本次被强杀"的下一次启动还原）
+        if (!stateBackup.isEmpty()) {
+            QFile bf(backupPath);
+            if (bf.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                bf.write(stateBackup);
+                bf.close();
+            }
+        }
+
+        // E17 兜底还原自检（T-219）：验证"上次 selftest 被强杀留下的备份"能被本次启动还原。
+        // 只读式验证——不伪造、不删除用户数据：
+        //   ① 备份文件此刻必须存在（本次已落盘），否则说明备份机制没生效；
+        //   ② 备份内容必须是合法 JSON 且含 skin/petSize（否则还原会写坏用户文件）；
+        //   ③ 若刚才确实执行了残留还原（restoredLeftover），本次读到的基线不得是测试值。
+        // ⚠ 必须在"落盘本次备份"之后运行：放在之前会读到不存在的文件而恒定 FAIL。
+        {
+            QFile bf(backupPath);
+            const bool backupExists = bf.exists();
+            QJsonObject backupJson;
+            if (backupExists && bf.open(QIODevice::ReadOnly)) {
+                backupJson = QJsonDocument::fromJson(bf.readAll()).object();
+                bf.close();
+            }
+            const bool backupValid = backupJson.contains(QStringLiteral("skin"))
+                                     && backupJson.contains(QStringLiteral("petSize"));
+            const bool baseClean = !restoredLeftover
+                                   || (settings->skin() != QLatin1String("grayblue")
+                                       && settings->petSize() != QLatin1String("large"));
+            const bool e17 = backupExists && backupValid && baseClean;
+            qInfo() << "[SpiritPet][e2e] E17 自测兜底还原 备份存在/格式合法/基线干净 ="
+                    << e17 << (e17 ? "PASS" : "FAIL")
+                    << QString("(backupExists=%1 backupValid=%2 restoredLeftover=%3 baseClean=%4)")
+                           .arg(backupExists).arg(backupValid).arg(restoredLeftover).arg(baseClean);
+        }
 
         // 交互自检脚本（全部在事件循环内执行，验证真实链路）：
         //   1) 打开设置面板（验证 openSettings -> 信号 -> 窗口创建）
@@ -322,7 +403,8 @@ int main(int argc, char *argv[])
                     << " model.sizeId =" << petModel->sizeId();
         });
         QTimer::singleShot(2000, [&app, petEngine, petModel, settings, &settingsWindow, qmlWindow,
-                                   statePath, stateBackup, autoStartBefore, &petApp, &credentialStore]() {
+                                   statePath, stateBackup, autoStartBefore, backupPath,
+                                   &petApp, &credentialStore]() {
             if (settingsWindow) {
                 settingsWindow->close();
                 qInfo() << "[SpiritPet][selftest] STEP4: settings window closed";
@@ -1117,6 +1199,8 @@ int main(int argc, char *argv[])
                     f.write(stateBackup);
                     f.close();
                 }
+                // 还原成功才删除兜底备份；否则留着让下次启动补还原（T-219）
+                QFile::remove(backupPath);
                 settings->load();   // 让内存态与磁盘一致
                 // load() 不发 settingsChanged，需手动把还原后的值同步到模型，
                 // 否则内存态（模型/全屏监听）与磁盘不一致。

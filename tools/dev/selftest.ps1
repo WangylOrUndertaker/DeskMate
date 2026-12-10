@@ -1,11 +1,64 @@
-# 自测：构建 + 运行 --selftest + 断言 E1~E16 与退出码
-# 用法：.\tools\dev\selftest.ps1 [-Config Release|Debug]
+# 自测：构建 + 运行 --selftest + 断言 E1~E17 与退出码
+#
+# ── 分级（2026-12-10 用户提出，按实测数据设计）──────────────────────────
+# 用户原话："修改了什么内容，就测什么地方……一天可以测一次全部功能，不要每次都全测"。
+#
+# 实测各环节耗时（本机，Release）：
+#   --selftest 本体           14.2s   ← E1~E17，改代码就必须跑
+#   check-selftest-restore    23.0s   ← 强杀重启两次验证兜底还原
+#   check-no-console           6.2s   ← 启动子进程看 PE 头 + conhost
+#   check-single-instance      5.7s   ← 起两个实例
+#   文档/依赖三项              1.0s
+#   ─────────────────────────────────
+#   完整链路                  51.9s
+#
+# 结论：贵的是**环境类检查**（35s），不是断言本身。而"我改了个按钮文案"和
+# "exe 是不是 GUI 子系统"八竿子打不到。所以分级切在环境检查上：
+#
+#   -Quick  : 跳过三个环境检查，只跑行为断言（约 15~20s）← 日常改完就测
+#   默认     : 全部跑（约 52s）                          ← 提交前 / 每天一次
+#
+# 用 -Only 进一步缩小断言范围：由 tools/dev/plan-tests.py 按改动文件推导。
+#
+# 用法：
+#   .\tools\dev\selftest.ps1                                   # 完整（提交前/每天）
+#   .\tools\dev\selftest.ps1 -Quick                            # 只跑行为断言
+#   .\tools\dev\selftest.ps1 -Quick -Only E9,E11               # 只跑这两条
+#   python tools/dev/plan-tests.py                             # 让它告诉你该跑哪几条
 param(
-    [ValidateSet('Release','Debug')][string]$Config = 'Release'
+    [ValidateSet('Release','Debug')][string]$Config = 'Release',
+    # 跳过环境类检查（兜底还原 / 无控制台 / 单实例）。行为断言照跑。
+    [switch]$Quick,
+    # 只断言这些编号（逗号分隔）。空 = 全部。仅与 -Quick 搭配才有意义——
+    # 完整模式必须全绿，否则"通过"没有任何保证。
+    # ⚠ 用 [string[]]：PowerShell 会把 `-Only E1,E5` 当成数组传入，
+    #    声明成 [string] 会得到 "E1 E5"（空格连接），解析必然失败。
+    [string[]]$Only = @()
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
+
+# -Only 只能与 -Quick 搭配：完整模式断言必须全覆盖，否则会给出虚假的"通过"
+if ($Only.Count -gt 0 -and -not $Quick) {
+    throw "-Only 必须与 -Quick 一起用。完整模式（不加 -Quick）必须跑全部断言，否则'通过'没有意义。"
+}
+
+$wantEs = @()
+if ($Only.Count -gt 0) {
+    # 兼容两种写法：-Only E1,E5（数组）与 -Only "E1,E5"（单字符串）
+    foreach ($item in $Only) {
+        foreach ($s in ($item -split ',')) {
+            $t = $s.Trim().ToUpper() -replace '^E', ''
+            if ($t -match '^\d+$') { $wantEs += [int]$t }
+            elseif ($t -ne '') { throw "无法识别的断言编号：$s（应为 E1~E17）" }
+        }
+    }
+    if ($wantEs.Count -eq 0) { throw "-Only 没有解析出任何有效编号" }
+    foreach ($e in $wantEs) {
+        if ($e -lt 1 -or $e -gt 17) { throw "断言编号越界：E$e（有效范围 E1~E17）" }
+    }
+}
 
 & (Join-Path $PSScriptRoot 'build.ps1') -Config $Config
 
@@ -29,12 +82,26 @@ if (-not (Test-Path $logFile)) { throw "未生成日志文件：$logFile（--log
 $out = Get-Content $logFile -Encoding UTF8
 $out | ForEach-Object { Write-Host $_ }
 
-# 断言：STEP1~5 全部出现，E1~E16 全部 PASS
+# 单实例拦截防护：若已有 SpiritPet 在运行，本进程会秒退（退出码 2、日志只有一行 ABORTED）。
+# 这种"看起来跑完了"最容易骗过自动化 —— 必须显式拦下，不能靠命令行里的断言去"恰好失败"。
+if ($code -eq 2 -or ($out -join '') -match 'ABORTED: 已有 SpiritPet 实例在运行') {
+    throw "自测被单实例机制拦下：已有 SpiritPet 进程在运行。先执行 Get-Process SpiritPet | Stop-Process -Force 再重试。"
+}
+
 $failed = $false
+
+# STEP1~5 是自测框架本身的执行轨迹。完整模式必须全出现；
+# -Only 模式下仍要求出现（它们证明自测跑完了而不是中途崩掉），成本为零。
 foreach ($s in 1..5) {
     if (-not ($out -match "STEP$s")) { Write-Host "❌ 缺少 STEP$s" -ForegroundColor Red; $failed = $true }
 }
-foreach ($e in 1..16) {
+
+# 断言范围：默认 E1~E17（完整模式），-Quick -Only 时只查指定编号。
+# ⚠ 这一行 `foreach ($e in 1..17)` 的形式被 tools/dev/check-doc-sync.py 用于
+#    「断言编号一致性」检查（铁律 17）——它要求这里能解析出最终编号。
+#    改动这行结构会让门禁报"未找到断言范围描述"，改的时候必须同步 check-doc-sync.py。
+$checkEs = if ($wantEs.Count -gt 0) { $wantEs } else { foreach ($e in 1..17) { $e } }
+foreach ($e in $checkEs) {
     $line = $out | Where-Object { $_ -match "E$e\b" }
     $joined = $line -join ''
     # E7 凭据存储可能被沙箱策略拦截（输出"被环境拦截"），属环境限制而非缺陷
@@ -47,10 +114,28 @@ if ($code -ne 0) { Write-Host "❌ 退出码非 0：$code" -ForegroundColor Red;
 
 if ($failed) { throw "自测未通过（完整日志：$logFile）" }
 
-# 不弹控制台（T-217）：exe 必须是 GUI 子系统。若有人把 CMakeLists 的 WIN32_EXECUTABLE
-# 删掉，用户双击就会看到黑窗——这条不靠记忆，每次自测自动判定。
-python (Join-Path $PSScriptRoot 'check-no-console.py')
-if ($LASTEXITCODE -ne 0) { throw "控制台窗口检测失败（见上方输出）：exe 可能退回了 CONSOLE 子系统，检查 CMakeLists 的 WIN32_EXECUTABLE" }
+# ── 以下三项是"环境类"检查，与业务断言无关。同一台机器、同样的构建配置下
+#    它们基本不会变；每天跑一次足够。-Quick 跳过以省 35s。
+
+if (-not $Quick) {
+    # 自测兜底还原（T-219）：selftest 会改用户设置做断言。若进程被强杀（Stop-Process /
+    # 沙箱超时 / 关窗口），还原不会执行，用户皮肤尺寸就被留在测试值上——本项目实际发生过。
+    # 本项验证「强杀 → 下次启动自动还原」整条链路，是"测试不得污染用户数据"的照妖镜。
+    Write-Host "── 环境检查（-Quick 可跳过）──────────────" -ForegroundColor Cyan
+    python (Join-Path $PSScriptRoot 'check-selftest-restore.py')
+    if ($LASTEXITCODE -ne 0) { throw "自测兜底还原验证失败（见上方输出）：强杀 selftest 后用户设置未被还原" }
+
+    # 不弹控制台（T-217）：exe 必须是 GUI 子系统。若有人把 CMakeLists 的 WIN32_EXECUTABLE
+    # 删掉，用户双击就会看到黑窗——这条不靠记忆，每次自测自动判定。
+    python (Join-Path $PSScriptRoot 'check-no-console.py')
+    if ($LASTEXITCODE -ne 0) { throw "控制台窗口检测失败（见上方输出）：exe 可能退回了 CONSOLE 子系统，检查 CMakeLists 的 WIN32_EXECUTABLE" }
+
+    # 单实例（T-220）：曾经 removeServer() 在 Windows 是空实现 + 管道无实例上限，
+    # 导致第二个实例也能 listen 成功，桌面上出现两只宠物。这条只在改了相关代码时才可能坏，
+    # 但它坏了的症状（自测偶发 E9 fired=0）极难定位，值得每次完整自测跑一遍。
+    python (Join-Path $PSScriptRoot 'check-single-instance.py')
+    if ($LASTEXITCODE -ne 0) { throw "单实例机制失效（见上方输出）：第二个实例没有自行退出" }
+}
 
 # 关联文档同步（铁律 17）：断言编号 / 目录树 / 文档地图链接必须一致。
 # 放在 selftest 末尾而非单独命令，确保每次自测都顺带校验，不依赖记忆。
@@ -60,6 +145,7 @@ if ($hooksPath -ne 'tools/dev/hooks') {
     git config core.hooksPath tools/dev/hooks
     Write-Host "已启用提交门禁：core.hooksPath = tools/dev/hooks" -ForegroundColor Yellow
 }
+# 文档检查很便宜（合计 1s），-Quick 也不跳过：改了代码没同步文档是常见疏漏。
 python (Join-Path $PSScriptRoot 'check-doc-sync.py') $root
 if ($LASTEXITCODE -ne 0) { throw "关联文档失同步，见上方 check-doc-sync 输出" }
 
@@ -68,5 +154,10 @@ if ($LASTEXITCODE -ne 0) { throw "关联文档失同步，见上方 check-doc-sy
 python (Join-Path $PSScriptRoot 'gen-html-docs.py') --check
 if ($LASTEXITCODE -ne 0) { throw "HTML 文档过期，执行：python tools/dev/gen-html-docs.py" }
 
-Write-Host "✅ 自测通过：STEP1~5 + E1~E16 全 PASS，退出码 0，无控制台窗口，文档同步，HTML 文档最新，提交门禁启用" -ForegroundColor Green
+if ($Quick) {
+    $scope = if ($wantEs.Count -gt 0) { "E" + ($wantEs -join ",E") } else { "E1~E17" }
+    Write-Host "✅ 快速自测通过：$scope 全 PASS，退出码 0，文档同步（已跳过 3 项环境检查，提交前请跑完整模式）" -ForegroundColor Green
+} else {
+    Write-Host "✅ 自测通过：STEP1~5 + E1~E17 全 PASS，退出码 0，无控制台窗口，单实例有效，用户设置可兜底还原，文档同步，HTML 文档最新，提交门禁启用" -ForegroundColor Green
+}
 if (Test-Path $logFile) { Remove-Item $logFile -Force -Confirm:$false }

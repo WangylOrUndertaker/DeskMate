@@ -13,9 +13,9 @@
 | 2 评审 | AI 独立评估 | 需求单"评审记录"节；复杂任务另写 `PLAN-D-xx.md` | 评估完整性、遗漏风险、副作用；结论登记 DIRECTIVES.md |
 | 3 分支 | AI | `feature/T-###-<slug>` 分支 | 基于最新 main；`tools/dev/branch.ps1 -Action New` |
 | 4 开发 | AI | 代码 + 单元自测 + 文档更新 | 编译通过；`check-deps.py` 通过 |
-| 5 自测 | AI | `--selftest` 日志 | E1~E16 全 PASS；**退出码 0** |
+| 5 自测 | AI | `--selftest` 日志 | E1~E17 全 PASS；**退出码 0** |
 | 6 测试 | AI | `e2e_test.py` 报告 | 无 FAIL（SKIP 需说明原因） |
-| 7 提交 | AI | 合并到 main + GitHub 同步 + DELIVERY/TASKS 更新 + 关联文档同步 | 远端 commit 可查；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行 check-deps + check-doc-sync + HTML 文档一致性） |
+| 7 提交 | AI | 合并到 main + GitHub 同步 + DELIVERY/TASKS 更新 + 关联文档同步 | 远端 commit 可查；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行 check-deps + check-doc-sync + HTML 文档一致性 + 环境检查三项：无控制台/单实例/兜底还原） |
 
 **门禁规则**：任一阶段不通过，回到阶段 4 修复；不得跳过任何阶段。
 
@@ -68,13 +68,28 @@
 # 开始开发：创建分支
 .\tools\dev\branch.ps1 -Action New -Id T-205 -Slug calendar-summary
 
-# 自测
+# 自测（分级见下）
 .\tools\dev\selftest.ps1
 
 # 合并回 main 并同步远端
 .\tools\dev\branch.ps1 -Action Merge -Id T-205 -Slug calendar-summary
 python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 ```
+
+### 自测分级（T-221）
+
+全套 52s 里，行为断言只占 14.2s，其余 35s 是三项**环境检查**（兜底还原 23s / 无控制台 6.2s / 单实例 5.7s）。这类检查与具体业务改动无关，一天跑一次足够。因此：
+
+| 模式 | 命令 | 耗时 | 何时用 |
+|------|------|------|--------|
+| L1 快速 | `.\tools\dev\selftest.ps1 -Quick` | ~22s | 每次改完代码 |
+| L1 定向 | `.\tools\dev\selftest.ps1 -Quick -Only E9,E11` | ~22s | 只看相关断言（信噪比更好） |
+| L2 完整 | `.\tools\dev\selftest.ps1` | ~52s | **提交前 / 每天一次** |
+| L3 全量 | L2 + `e2e_test.py` | 沙箱外 | 里程碑 / 发版 |
+
+不确定该跑哪几条：`python tools\dev\plan-tests.py` 按 git 改动自动推导（规则表在脚本的 `RULES`）。
+
+**底线：不删断言。** 分级只砍"环境检查"的重复执行，行为断言（E1~E17）在任何模式下都完整执行。`-Quick` 通过时会明确提示"提交前请跑完整模式"。
 
 ---
 
@@ -97,14 +112,17 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `tools/dev/build.ps1` | 设置 MSVC 环境 + cmake 构建 | `.\tools\dev\build.ps1 [-Config Release\|Debug]` |
 | `tools/dev/build-installer.ps1` | 一键生成安装包：构建 Release → windeployqt 部署 → 裁剪无用组件 → Inno Setup 编译，产出 `dist\SpiritPet-Setup-<版本>.exe`（T-904） | `.\tools\dev\build-installer.ps1 [-SkipBuild]` |
 | `tools/dev/gen-icon.py` | 按品牌色矢量绘制猫头，生成 `ui/assets/spiritpet.ico`（7 尺寸）与 `spiritpet.png` | `python tools\dev\gen-icon.py` |
-| `tools/dev/selftest.ps1` | 构建 + 运行 `--selftest` + 断言。**日志经 `--log <file>` 落盘读取**（T-217：exe 是 GUI 子系统，stdout 无控制台承载） | `.\tools\dev\selftest.ps1` |
+| `tools/dev/selftest.ps1` | 构建 + 运行 `--selftest` + 断言。**日志经 `--log <file>` 落盘读取**（T-217：exe 是 GUI 子系统，stdout 无控制台承载）。**支持分级**（T-221）：`-Quick` 跳过三项环境检查，`-Only E9,E11` 收窄断言范围 | `.\tools\dev\selftest.ps1 [-Quick] [-Only E9,E11]` |
+| `tools/dev/plan-tests.py` | **按改动推导该测什么**（T-221）：读 git 改动文件 → 匹配 `RULES` 表 → 输出命中的断言编号与可直接复制的命令。未命中规则的产品代码保守升级为全跑 | `python tools\dev\plan-tests.py` |
+| `tools/dev/check-single-instance.py` | **验证单实例机制**（T-220）：启动两个实例，断言第二个 8s 内自行退出、首实例存活、窗口数不变。负向验证：改回旧写法必须 FAIL | `python tools\dev\check-single-instance.py` |
+| `tools/dev/check-selftest-restore.py` | **验证自测不污染用户数据**（T-219）：强杀 selftest 后再次启动，断言用户设置被完整还原 | `python tools\dev\check-selftest-restore.py` |
 | `tools/dev/branch.ps1` | 创建/合并分支 | `-Action New -Id <T-###> -Slug <slug>` / `-Action Merge -Id <T-###> -Slug <slug>` |
 | `tools/dev/new-task.ps1` | 需求单 + TASKS 条目 + 分支 | `-Id <T-###> -Title <标题> [选项]` |
 | `tools/dev/check-deps.py` | 分层依赖规则检查 | `python tools\dev\check-deps.py` |
 | `tools/dev/check-no-console.py` | **验证不弹控制台**（T-217）：PE 头 `Subsystem` 静态判据 + 运行时 `conhost.exe` 子进程判据，并对 `cmd.exe` 做负向验证确认判据有效 | `python tools\dev\check-no-console.py` |
 | `tools/dev/check-doc-sync.py` | 关联文档同步检查（断言编号一致性 / 目录树完整性 / 文档地图链接有效性 / 提交门禁启用） | `python tools\dev\check-doc-sync.py` |
 | `tools/dev/gen-html-docs.py` | 从 DELIVERY / TASKS / ROADMAP 生成根目录 `功能介绍.html` 与 `需求路线图.html`（D-16）；`--check` 只比对不写入 | `python tools\dev\gen-html-docs.py [--check]` |
-| `tools/dev/hooks/pre-commit` | **提交门禁**（铁律 18）：每次 commit 自动跑 check-deps + check-doc-sync + HTML 文档一致性 + 禁止入库文件检查，不通过则拒绝提交 | 自动执行；启用 `git config core.hooksPath tools/dev/hooks` |
+| `tools/dev/hooks/pre-commit` | **提交门禁**（铁律 18）：每次 commit 自动跑 check-deps + check-doc-sync + HTML 文档一致性 + 禁止入库文件 + 三项环境检查（无控制台 T-217 / 单实例 T-220 / 兜底还原 T-219），不通过则拒绝提交 | 自动执行；启用 `git config core.hooksPath tools/dev/hooks` |
 | `tools/dev/github_sync.py` | Git Data API 同步远端 | `GH_TOKEN=... python tools\dev\github_sync.py . -b main -m "..."` |
 | `tools/dev/sync-github.ps1` | **一键同步 GitHub**（自动从仓库外读取令牌，AI 每轮任务完成后自行执行） | `.\tools\dev\sync-github.ps1 -Message "feat: ..."` |
 | `tools/test/e2e_test.py` | E2E 黑盒测试 | `python tools\test\e2e_test.py` |
@@ -117,7 +135,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 
 - [ ] 编译通过（Release + Debug 双配置）
 - [ ] `check-deps.py` 退出码 0
-- [ ] `--selftest` E1~E16 全 PASS，退出码 0
+- [ ] `--selftest` E1~E17 全 PASS，退出码 0
 - [ ] 涉及交互的改动：`e2e_test.py` 对应用例 PASS（或 🤖 脚本就绪 + 拦截原因）
 - [ ] TASKS.md 状态 → 已交付；DELIVERY.md 新增/更新条目
 - [ ] 关联文档已同步，提交门禁通过（pre-commit 自动执行 check-deps + check-doc-sync + HTML 文档一致性，铁律 17/18 + D-16）

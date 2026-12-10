@@ -26,21 +26,39 @@ QString SingleInstanceGuard::serverName() const
 
 bool SingleInstanceGuard::tryLock()
 {
-    // 若旧实例已退出但管道残留（上次崩溃），先移除再监听
-    QLocalServer::removeServer(serverName());
+    // ⚠ 这里绝对不能用 QLocalServer::removeServer() 来"清理残留管道"。
+    //
+    // 实测结论（2026-12-10，T-220）：
+    //   · Qt 5.15 在 Windows 上的 removeServer() 是**空实现**（qlocalserver_win.cpp:236
+    //     直接 return true），完全不清管道；
+    //   · 而 addListener() 创建命名管道时用的是 **PIPE_UNLIMITED_INSTANCES**，
+    //     同名管道的多个实例可以同时存在。
+    // 所以"先 removeServer 再 listen"从来不会失败——第二个实例照样能 listen 成功，
+    // 单实例机制形同虚设。旧代码写 removeServer() 是照着 Unix 语义抄的，在 Windows 上无效。
+    //
+    // 正确做法：用"能否连上既有管道"来判断是否已有实例在运行。
+    //   ① 能连上 → 旧实例活着 → 发激活消息，返回 false（本实例退出）；
+    //   ② 连不上 → 没有活实例（管道不存在，或上次崩溃留下孤儿管道）→ 直接 listen。
+    // 注意不要在"连不上"时调用 removeServer：它本来就不做事，写了反而误导后来者。
+    {
+        QLocalSocket probe;
+        probe.connectToServer(serverName());
+        if (probe.waitForConnected(500)) {
+            // 已有实例在运行：发激活消息，让旧实例把窗口提到前面
+            probe.write("activate\n");
+            probe.flush();
+            probe.waitForBytesWritten(500);
+            probe.disconnectFromServer();
+            return false;
+        }
+        probe.abort();
+    }
 
-    if (m_server.listen(serverName())) {
+    if (m_server.listen(serverName()))
         return true;    // 本实例为首个实例
-    }
 
-    // 已有实例在运行：发送激活消息后退出
-    QLocalSocket socket;
-    socket.connectToServer(serverName());
-    if (socket.waitForConnected(500)) {
-        socket.write("activate\n");
-        socket.flush();
-        socket.waitForBytesWritten(500);
-    }
+    // listen 失败通常是权限问题（极少数是管道名被占），上报原因便于排查
+    qWarning() << "[SpiritPet] 单实例管道监听失败：" << m_server.errorString();
     return false;
 }
 
