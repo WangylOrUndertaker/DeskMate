@@ -54,6 +54,11 @@
 | REQ-003 | [飞书消息提醒](requirements/REQ-003-feishu-notify.md) | P1 | 提出 |
 | REQ-103 | [凭据存储](requirements/REQ-103-credential-store.md) | P1 | 已交付（T-103） |
 | REQ-204 | [待办提醒](requirements/REQ-204-todo-reminder.md) | P1 | 已交付（T-204） |
+| REQ-210 | [AI 通道改为手动开启](requirements/REQ-210-ai-channel-manual-switch.md) | P1 | 已交付（T-210~T-214） |
+| REQ-217 | [消除控制台窗口 + 设置页/对话页去标题栏](requirements/REQ-217-no-console-and-ui-round2.md) | P0 | 已交付（T-217/T-218） |
+| REQ-220 | [单实例修复 + 测试分级](requirements/REQ-220-single-instance-and-test-tiers.md) | P0 | 已交付（T-220/T-221） |
+| REQ-222 | [子窗口拖动 + 备用通道默认禁用 + 测试收紧](requirements/REQ-222-window-drag-and-fallback-lock.md) | P0 | 已交付（T-222~T-224） |
+| REQ-225 | [AI 接手总纲 + 全量内容更新](requirements/REQ-225-ai-handover-guide.md) | P0 | 已交付（T-225） |
 ---
 
 ## 五、维护规则

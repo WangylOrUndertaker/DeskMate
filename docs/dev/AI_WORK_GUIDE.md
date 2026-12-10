@@ -9,6 +9,7 @@
 
 | 顺序 | 文件 | 读什么 |
 |------|------|--------|
+| 0 | [AI 接手总纲](../handoff/AI-接手总纲.md) | **先读这一篇**：项目是什么、当前状态、必读清单、最容易踩的坑、用户边界、接手后第一件事做什么。它是给"下一个接手的 AI"的入口，本表其余各篇是它的展开 |
 | 1 | [DIRECTIVES.md](../DIRECTIVES.md) | 用户下过的全部指令和偏好——理解"为什么是现在这个样子" |
 | 2 | [ROADMAP.md](ROADMAP.md) | 产品定位声明与优先级总览——理解"我们要去哪" |
 | 3 | [TASKS.md](TASKS.md) | 任务表——找到状态为"排期"或"开发中"的条目，那就是你的工作 |
@@ -116,7 +117,7 @@ cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 
 | 改动类型 | 必须执行的验证 |
 |----------|----------------|
-| QML 视觉改动 | 删 qrc_qml.cpp → 构建 → `--snapshot` 截图 → 用图像工具核对。**动画改动还要核对属性用对没有**：Node 的旋转必须用 `eulerRotation`（欧拉角），`rotation` 是四元数——写 `NumberAnimation on rotation.x` 不会报错但动画不正确（T-909 教训：四个动画从项目开始就没正确播放过，"代码审查通过"是假的）。**逐帧动画（T-215 后的方案）另有三条**：① Qt 5.15 的 `Image` **没有 `sourceRect`**（Qt6 才有），切帧只能「clip 视口 + 整张 sheet 平移」；② 素材尺寸必须等于「帧数 × 单帧宽」，帧数/帧时长要与 `PetView.qml` 的 `stateDefs` 和 `generate_pet_assets.py` 的 `STATES` 三处对齐，改一处就要同步另两处；③ 静态截图证明不了动画在动，必须**连拍多帧比对像素差异** |
+| QML 视觉改动 | 删 qrc_qml.cpp → 构建 → `--snapshot` 截图 → 用图像工具核对。**逐帧动画（T-215 后的方案，唯一在用的动画方案）有四条**：① Qt 5.15 的 `Image` **没有 `sourceRect`**（Qt6 才有），切帧只能「clip 视口 + 整张 sheet 平移」（`Image.width = 视口宽 × 帧数`、`x = -帧序号 × 视口宽`）；② 素材尺寸必须等于「帧数 × 单帧宽(512)」，帧数/帧时长要与 `PetView.qml` 的 `stateDefs` 和 `generate_pet_assets.py` 的 `STATES` 三处对齐，改一处就要同步另两处；③ 静态截图证明不了动画在动，必须**连拍多帧比对像素差异**（且只裁宠物区，否则右键菜单会污染整窗）；④ **涉及"能不能操作"的改动（拖动/点击/缩放）必须构造真实操作路径**——只验"结构符合预期"会漏掉静默失败（T-218→T-222 的 `startSystemMove` 就因此漏了两轮） |
 | 交互/设置逻辑 | 构建 → `--selftest` → 核对 STEP1~5 日志 + **E1~E18 全 PASS + 退出码 0**。**新增/删除设置项时必须 grep 确认有读取方**：只有 setter 没有 getter 调用的开关是死开关（T-911 教训） |
 | 用户可感知的行为（动画/反馈/交互） | 自动化只能证明"状态变了"，证明不了"用户看得见"。交付汇报的验收步骤里必须写明"用户应在几秒内看到什么"，并把该项如实标为待用户确认 |
 | 窗口样式/系统能力 | 在 `--selftest` 的 E 断言区新增进程内 Win32 断言（GetWindowLongPtrW 读自己的窗口样式） |
@@ -175,9 +176,14 @@ cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 
 ### 加一种动画
 
-1. `features/pet/PetAnimationController.cpp` 在情绪→动画名映射中注册
-2. `ui/qml/PetView.qml` 添加对应 `NumberAnimation`，绑定 `petEngine.currentAnimation`/`overlayAnimation`
-3. 自验：临时把情绪切换间隔调小 → `--snapshot` 连拍核对
+> 当前是**逐帧图片**方案（T-215）。代码里已没有 Qt Quick 3D，`NumberAnimation` 那套是 3D 时期的做法，不要再照着加。
+
+1. 素材：`ui/assets/pet/<skin>/<state>.png`，横向 sheet，单帧 512×512，总宽 = 帧数 × 512
+2. 生成脚本 `ui/assets/pet/tools/generate_pet_assets.py` 的 `STATES` 加该状态的帧数/帧时长
+3. `ui/qml/PetView.qml` 的 `stateDefs` 加同名条目（**帧数、帧时长必须与第 2 步一致**）
+4. `features/pet/PetAnimationController.cpp` 在情绪→动画名映射中注册（若由情绪驱动）
+5. `ui/qml/qml.qrc` 登记新素材（alias `pet/<skin>/<state>.png`）
+6. 自验：`--snapshot` **连拍多帧**比对像素差异——单张静态截图证明不了动画在动
 
 ### 接入新的任务数据源（新扩展）
 
@@ -188,12 +194,12 @@ cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 5. 内核和 QML 零改动——任务自动流经总线到气泡
 6. 自验：造该数据源的一条数据 → 确认气泡显示；`--selftest` 退出码为 0
 
-### 改形象/配色
+### 换肤 / 改配色
 
-1. 皮肤配色表在 `features/pet/PetModel.cpp` 的 `kSkins[]`
-2. 几何形状在 `ui/qml/PetView.qml`（注意：贴面部件 z 坐标要凸出主体球面，否则会被埋没）
-3. 光照在 `ui/qml/Main.qml` 的 `DirectionalLight`——**brightness 保持 0.9 单灯**，调高会过爆（橘变黄、灰变白）
-4. 自验：`--snapshot` 截图核对色值（主色误差 ±2 内）
+1. 皮肤标识与元数据在 `features/pet/PetModel.cpp` 的 `kSkins[]`（`id`/显示名）
+2. **颜色已烘焙进素材**：改毛色/围巾色要重出该皮肤的 8 张 sheet，不是改代码色值。运行时 QML 不再调色（`MultiEffect`/`ColorOverlay` 已移除）
+3. 新增一整套皮肤：`ui/assets/pet/<新皮肤>/` 放 8 张 sheet → `PetModel.cpp` 的 `kSkins[]` 加一行 → `qml.qrc` 登记 → `SettingsPanel.qml` 加色块（含 `objectName`，E11 靠它点击）
+4. 自验：`--snapshot` 三档尺寸各截一张，确认不裁切；`--selftest` E11 覆盖皮肤切换持久化
 
 ### 全量改名（标识符 / 产品名 / 可执行文件名）
 
