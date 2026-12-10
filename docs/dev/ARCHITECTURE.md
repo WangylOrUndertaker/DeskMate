@@ -143,6 +143,7 @@ public:
 | 新的扩展点 | `interfaces/` 加纯虚接口 | `IPanelProvider` |
 | 新的视觉组件 | `ui/qml/` | `NotificationBubble.qml`、`ReminderBubble.qml` |
 | 图标等静态资源 | `ui/assets/`（图标经 `app.rc` 内嵌进 exe，改图标改 `gen-icon.py` 后重新生成） | `spiritpet.ico`、`design-tokens.json` |
+| 动画素材（序列帧） | `ui/assets/pet/<skin>/`，由 `ui/assets/pet/tools/generate_pet_assets.py` 产出后再登记 `ui/qml/qml.qrc`；**帧数/帧时长必须与 `PetView.qml` 的 `stateDefs` 一致** | `orange/breathing.png`（8 帧 × 512px 横向 sheet） |
 | 需要定时能力的扩展 | 构造注入 `IScheduler*`；调度器实例由 `app/main.cpp` 创建并经 `PetApplication::setScheduler()` 注入 | `features/todo/TodoExtension` |
 | 需要调用大模型的扩展 | 构造注入 `ILlmClient*` + `ICredentialStore*`；两者由 `app/main.cpp` 创建并经 `PetApplication::setLlmClient()` / `setCredentialStore()` 注入；**必须在 `petApp.initialize()` 之前注入**（扩展在 initialize 内注册）。情绪联动用 `setMoodTrigger(std::function)`，扩展不直接依赖 PetEngine | `features/conversation/ConversationExtension` |
 | 开发脚本 | `tools/dev/` | `build.ps1`、`build-installer.ps1`、`check-deps.py`、`check-doc-sync.py`、`gen-html-docs.py`；提交门禁 `tools/dev/hooks/pre-commit` |

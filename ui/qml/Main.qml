@@ -1,9 +1,8 @@
 import QtQuick 2.15
 import QtQuick.Window 2.15
-import QtQuick3D 1.15
 
 // 灵宠主界面（视图层入口，需求单 3.1/4.1）。
-// 职责：只负责布局——3D 视图 + 气泡 + 菜单 + 引导，不含任何业务逻辑。
+// 职责：只负责布局——2D 逐帧宠物 + 气泡 + 菜单 + 引导，不含任何业务逻辑。
 // 所有数据与行为来自 C++ 注入的 petEngine / petModel / petSettings。
 Window {
     id: main
@@ -48,7 +47,7 @@ Window {
         // 由 C++ 侧记录的位置在恢复时生效，这里不做持久化。
     }
 
-    // ---- 宠物区：3D 视图只占上半部分 ----
+    // ---- 宠物区：2D 逐帧形象只占上半部分 ----
     Item {
         id: petArea
         objectName: "petArea"   // 供 --selftest E10 合成鼠标事件定位（拖拽跟手断言）
@@ -57,32 +56,10 @@ Window {
         width: main.petSize
         height: main.petSize
 
-        View3D {
-            id: view3d
+        // T-215：由 Qt Quick 3D 代码猫改为逐帧图片驱动（PetView 内部自带帧时钟）。
+        // 透明窗口下 PNG 自带阴影，无需相机/灯光/环境。
+        PetView {
             anchors.fill: parent
-
-            environment: SceneEnvironment {
-                backgroundMode: SceneEnvironment.Transparent
-            }
-
-            PerspectiveCamera {
-                id: camera
-                // 取景：猫总高约 [-100, +175]，中心 y≈35。
-                // 相机对准中心、距离 400，模型完整入镜且占比合适。
-                position: Qt.vector3d(0, 35, 400)
-                eulerRotation: Qt.vector3d(0, 0, 0)
-            }
-
-            DirectionalLight {
-                eulerRotation: Qt.vector3d(-30, -20, 0)
-                ambientColor: "#FFFFFF"
-                // 光照校准实测：brightness 0.9 单灯 + 无环境光，
-                // #EF9648 能还原为橘色（更高的亮度会过曝成黄色/白色）
-                brightness: 0.9
-            }
-
-            PetView {
-            }
         }
     }
 

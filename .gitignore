@@ -52,3 +52,6 @@ __pycache__/
 
 # 安装包输出
 dist/
+
+# 宠物素材的预览拼图（由 generate_pet_assets.py 生成，可随时重跑；未被打包进 qrc）
+ui/assets/pet/contact_*.png
