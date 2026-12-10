@@ -53,6 +53,13 @@ def rgba(hexc, a=255):
 def lerp(a, b, t):
     return a + (b - a) * t
 
+def cubic(p0, p1, p2, p3, t):
+    """三次贝塞尔曲线上一点"""
+    u = 1 - t
+    x = u**3*p0[0] + 3*u*u*t*p1[0] + 3*u*t*t*p2[0] + t**3*p3[0]
+    y = u**3*p0[1] + 3*u*u*t*p1[1] + 3*u*t*t*p2[1] + t**3*p3[1]
+    return (x, y)
+
 # ---------- 基础绘制（全部在超采样坐标系）----------
 def layer():
     return Image.new("RGBA", (S, S), (0, 0, 0, 0))
@@ -218,12 +225,96 @@ def render_head(p, pal):
                  fill=wk, width=2.4)
     return l
 
+# ---------- 超人套装（仅橘猫皮肤）----------
+SUI_RED   = "#D32F3E"   # 披风 / 战靴 / 盾牌底
+SUI_RED_D = "#A82431"   # 深红褶皱/暗部
+SUI_BLUE  = "#2F5FC4"   # 连体战衣袖腿
+SUI_BLUE_D= "#244A9B"
+SUI_GOLD  = "#F4C542"   # 盾牌描边 / 腰带
+
+def _super_cape(p, sway, lift):
+    """单独图层绘制飘动披风。sway 左右摆动量，lift 上掀量(>0 飞起)。返回 RGBA 大图。"""
+    l = layer()
+    d = ImageDraw.Draw(l)
+    ph = p.get("capePhase", 0.0)
+    amp = p.get("capeAmp", 1.0)        # 摆幅倍率
+    spread_k = p.get("capeSpread", 1.0)
+    w2 = math.sin(ph)                       # 二级摆动
+    # 领口两端（背后，略宽于身体）
+    al, ar = (192, 300), (320, 300)
+    # 披风下摆两角：随相位左右飘、随 lift 上掀
+    spread = (78 + 26*w2) * spread_k
+    hem_y = 452 - 4*w2*amp - lift
+    bl = (al[0] - spread + 16*w2*amp, hem_y + 6*math.cos(ph))
+    br = (ar[0] + spread + 16*w2*amp, hem_y - 6*math.cos(ph))
+    # 上缘（颈后）轻微弧
+    top_c = (256, 286 - 6*w2)
+    top = []
+    for k in range(9):
+        u = k / 8
+        x = lerp(al[0], ar[0], u)
+        y = lerp(al[1], ar[1], u) - 10*math.sin(math.pi*u)*(0.6+0.4*w2)
+        top.append((x, y))
+    # 左、右外缘（贝塞尔向外鼓）
+    left = [cubic(al, (al[0]-spread*0.55, 340), (bl[0]-10, 400), bl, k/8) for k in range(9)]
+    right = [cubic(ar, (ar[0]+spread*0.55, 340), (br[0]+10, 400), br, k/8) for k in range(9)]
+    # 下摆波浪边
+    bot = []
+    for k in range(9):
+        u = k / 8
+        x = lerp(bl[0], br[0], u)
+        y = lerp(bl[1], br[1], u) + 16*math.sin(math.pi*u)*(0.7+0.3*w2)
+        bot.append((x, y))
+    # 闭合：颈上缘(左→右) + 右外缘 + 下摆(右→左) + 左外缘(底→顶)
+    outline = top + right[1:] + bot[-2::-1] + left[-1:0:-1]
+    poly(d, outline, fill=rgba(SUI_RED))
+    # 暗部褶皱（从领口放射的几道深红，随相位错动）
+    for k, fx in enumerate((0.30, 0.52, 0.74)):
+        sx = lerp(al[0], ar[0], fx)
+        ex = lerp(bl[0], br[0], fx) + 10*math.sin(ph + k)
+        ey = lerp(bl[1], br[1], fx) - 6
+        line(d, [(sx, 300), (sx + 14*math.sin(ph+k), 350), (ex, ey)],
+             fill=rgba(SUI_RED_D, 150), width=7)
+    # 领口金色细绳
+    line(d, [(al[0]+6, 300), (256, 290), (ar[0]-6, 300)], fill=rgba(SUI_GOLD), width=6)
+    # 下摆高光线
+    line(d, bot, fill=(255, 255, 255, 60), width=4)
+    return l
+
+def draw_shield(d, cx, cy, r):
+    """胸口金边猫爪盾牌"""
+    pts = []
+    for k in range(20):
+        a = -math.pi/2 + k*math.pi/19
+        pts.append((cx + r*math.cos(a), cy - r*0.92 + r*1.02*math.sin(a)))
+    # 盾牌：上圆下收尖
+    shield = [(cx-r, cy-r*0.8), (cx+r, cy-r*0.8),
+              (cx+r*0.92, cy+r*0.15), (cx, cy+r*1.05),
+              (cx-r*0.92, cy+r*0.15)]
+    poly(d, shield, fill=rgba(SUI_GOLD))
+    inner = [(cx-r*0.78, cy-r*0.58), (cx+r*0.78, cy-r*0.58),
+             (cx+r*0.70, cy+r*0.10), (cx, cy+r*0.82),
+             (cx-r*0.70, cy+r*0.10)]
+    poly(d, inner, fill=rgba(SUI_RED))
+    # 白色猫爪：掌垫 + 4 趾垫
+    paw = (255, 255, 255, 255)
+    ellipse(d, cx, cy+r*0.18, r*0.30, r*0.24, fill=paw)
+    for k, ox in enumerate((-0.34, -0.12, 0.12, 0.34)):
+        ellipse(d, cx + ox*r, cy - r*0.20 - (3 if abs(ox) > 0.2 else 0),
+                r*0.115, r*0.14, fill=paw)
+
 # ---------- 整猫 ----------
 def render_cat(p, pal):
     body, belly, accent, scarf = pal
+    is_super = (body == SKINS["orange"][0])     # 橘猫皮肤 = 超人套装
     l = layer()
     d = ImageDraw.Draw(l)
     GROUND = 468.0
+
+    # ---- 披风（最底层，身后，随帧相位飘动；仅超人）----
+    if is_super:
+        cape = _super_cape(p, p.get("capeSway", 0), p.get("capeLift", 0))
+        l.alpha_composite(cape)
 
     # ---- 地面软阴影（先占位，最终帧在外面根据腾空高度重画；此处画一个兜底）----
     # ---- 尾巴（身后）：从右臀卷起，圆头粗尾 + 奶白尾尖 + 纹 ----
@@ -255,13 +346,25 @@ def render_cat(p, pal):
         ellipse(d, x, y, lerp(tailw, 20, i/12)+1, 8, fill=shade(body, 0.8))
 
     # ---- 身体（梨形：肩 + 臀 两个同色椭圆融合）----
-    ellipse(d, 256, 300, 84, 74, fill=body)
-    ellipse(d, 256, 362, 112, 116, fill=body)
-    # 肚皮奶白
-    ellipse(d, 256, 372, 68, 88, fill=rgba(belly))
-    # 背纹
-    for x0 in (188, 214, 240):
-        line(d, [(x0, 300), (x0-6, 330)], fill=shade(body, 0.8), width=8)
+    if is_super:
+        # 超人战衣：胸肩红、下肢蓝
+        ellipse(d, 256, 300, 84, 74, fill=rgba(SUI_RED))
+        ellipse(d, 256, 362, 112, 116, fill=rgba(SUI_BLUE))
+        # 红胸甲下摆（让红蓝交界呈 V 形紧身衣感）
+        poly(d, [(176, 322), (336, 322), (300, 372), (256, 392), (212, 372)],
+             fill=rgba(SUI_RED))
+        # 下腹一点奶白毛色露在腰带下（呼应海报）
+        ellipse(d, 256, 408, 42, 40, fill=rgba(belly))
+        # 战衣暗部
+        soft_ellipse(l, 322, 340, 40, 70, "#000000", 26, blur=20)
+    else:
+        ellipse(d, 256, 300, 84, 74, fill=body)
+        ellipse(d, 256, 362, 112, 116, fill=body)
+        # 肚皮奶白
+        ellipse(d, 256, 372, 68, 88, fill=rgba(belly))
+        # 背纹
+        for x0 in (188, 214, 240):
+            line(d, [(x0, 300), (x0-6, 330)], fill=shade(body, 0.8), width=8)
 
     # ---- 前爪（奶白）----
     keyboard = p.get("keyboard", False)
@@ -273,13 +376,29 @@ def render_cat(p, pal):
         line(d, [(190, 425), (322, 425)], fill=rgba("#AEB4BE"), width=3)
         for i, s in enumerate((-1, 1)):
             up = (tap if s < 0 else -tap)
-            ellipse(d, 256 + s*40, 420 + up, 24, 18, fill=rgba(belly),
-                    outline=shade(body, 0.86), width=2)
+            paw_fill = rgba(SUI_RED) if is_super else rgba(belly)
+            paw_out = shade(SUI_RED, 0.7) if is_super else shade(body, 0.86)
+            # 蓝色袖口
+            if is_super:
+                ellipse(d, 256 + s*40, 406 + up, 17, 12, fill=rgba(SUI_BLUE_D))
+            ellipse(d, 256 + s*40, 420 + up, 24, 18, fill=paw_fill,
+                    outline=paw_out, width=2)
     else:
         pawsUp = p.get("pawsUp", False)
         for s in (-1, 1):
             cy = 440
-            if pawsUp:
+            if is_super:
+                if pawsUp:
+                    # 举起的红色拳头 + 蓝袖
+                    ellipse(d, 256 + s*52, 352, 15, 20, fill=rgba(SUI_BLUE_D))
+                    ellipse(d, 256 + s*54, 338, 21, 22, fill=rgba(SUI_RED),
+                            outline=shade(SUI_RED, 0.7), width=2)
+                else:
+                    # 站姿：红手套自然垂在身前
+                    ellipse(d, 256 + s*40, 414, 16, 22, fill=rgba(SUI_BLUE_D))
+                    ellipse(d, 256 + s*42, cy - 6, 22, 19, fill=rgba(SUI_RED),
+                            outline=shade(SUI_RED, 0.72), width=2)
+            elif pawsUp:
                 ellipse(d, 256 + s*46, 372, 20, 30, fill=rgba(belly),
                         outline=shade(body, 0.86), width=2)
             else:
@@ -290,20 +409,35 @@ def render_cat(p, pal):
                 line(d, [(256+s*38+7, cy-2), (256+s*38+7, cy+8)],
                      fill=rgba("#E7C9B8"), width=2)
 
-    # ---- 围巾：颈环 + 结 + 垂角 ----
-    ellipse(d, 256, 296, 96, 32, fill=rgba(scarf))                 # 颈环
-    ellipse(d, 300, 306, 20, 18, fill=shade(scarf, 0.82))          # 结
-    # 垂角
-    flap = [(300, 312), (338, 322), (330, 388), (306, 372), (292, 330)]
-    poly(d, flap, fill=rgba(scarf))
-    line(d, [(307, 336), (330, 342)], fill=shade(scarf, 0.75), width=5)
-    line(d, [(306, 352), (327, 357)], fill=shade(scarf, 0.75), width=5)
-    # 环顶高光
-    hl = Image.new("RGBA", l.size, (0, 0, 0, 0))
-    dhl = ImageDraw.Draw(hl)
-    dhl.ellipse([M(180), M(272), M(300), M(292)], fill=(255, 255, 255, 40))
-    hl = hl.filter(ImageFilter.GaussianBlur(M(6)))
-    l.alpha_composite(hl)
+    # ---- 战靴 / 金腰带 / 猫爪盾（仅超人）----
+    if is_super:
+        # 金腰带（收窄，落在红蓝交界的腰封位置）
+        ellipse(d, 256, 386, 58, 12, fill=rgba(SUI_GOLD))
+        # 红色战靴（底部两只）
+        ellipse(d, 222, 456, 34, 20, fill=rgba(SUI_RED_D))
+        ellipse(d, 290, 456, 34, 20, fill=rgba(SUI_RED_D))
+        # 胸口猫爪盾（落在颈圈与腰带之间的红胸甲上）
+        draw_shield(d, 256, 330, 38)
+
+    # ---- 围巾：颈环 + 结 + 垂角（超人皮肤改为金色颈圈，不画围巾）----
+    if not is_super:
+        ellipse(d, 256, 296, 96, 32, fill=rgba(scarf))                 # 颈环
+        ellipse(d, 300, 306, 20, 18, fill=shade(scarf, 0.82))          # 结
+        # 垂角
+        flap = [(300, 312), (338, 322), (330, 388), (306, 372), (292, 330)]
+        poly(d, flap, fill=rgba(scarf))
+        line(d, [(307, 336), (330, 342)], fill=shade(scarf, 0.75), width=5)
+        line(d, [(306, 352), (327, 357)], fill=shade(scarf, 0.75), width=5)
+        # 环顶高光
+        hl = Image.new("RGBA", l.size, (0, 0, 0, 0))
+        dhl = ImageDraw.Draw(hl)
+        dhl.ellipse([M(180), M(272), M(300), M(292)], fill=(255, 255, 255, 40))
+        hl = hl.filter(ImageFilter.GaussianBlur(M(6)))
+        l.alpha_composite(hl)
+    else:
+        # 超人不单画颈圈：披风领口已有金色细绳，避免与盾牌/腰带叠成"奖杯"
+        pass
+
 
     # ---- 头 ----
     head = render_head(p, pal)
@@ -344,6 +478,10 @@ def render_frame(state, i, n, pal):
     sx = sy = 1.0
     shadow_s = 1.0
     shadow_a = 1.0
+    # 披风默认参数（轻柔持续飘动）；各状态再覆盖
+    p["capePhase"] = t * 2 * math.pi
+    p["capeSway"] = 0.0
+    p["capeLift"] = 0.0
 
     if state == "breathing":
         ph = math.sin(t*2*math.pi)
@@ -351,6 +489,8 @@ def render_frame(state, i, n, pal):
         sx = 1.0 - 0.016*ph
         p["headDy"] = -2.2*ph
         p["tailWag"] = 7*math.sin(t*2*math.pi)
+        p["capeAmp"] = 0.9
+        p["capeLift"] = 6*ph
         if i == 6:
             p["eyes"] = "blink"
     elif state == "keyboard":
@@ -360,6 +500,8 @@ def render_frame(state, i, n, pal):
         p["headDy"] = 3*abs(ph)
         p["eyes"] = "open"
         p["tailWag"] = 14*math.sin(t*2*math.pi)
+        p["capeAmp"] = 0.7
+        p["capeLift"] = 3*ph
     elif state == "yawn":
         # 0-1 准备 -> 2-4 大哈欠 -> 5 回正
         k = [0, 0.35, 1.0, 1.0, 0.5, 0][i]
@@ -367,6 +509,8 @@ def render_frame(state, i, n, pal):
         p["eyes"] = "closed" if k > 0.2 else "open"
         p["mouth"] = "yawn" if k > 0.2 else "cat"
         p["tailWag"] = 4
+        p["capeAmp"] = 0.8
+        p["capeLift"] = 8*k
     elif state == "curlSleep":
         ph = math.sin(t*2*math.pi)
         sy = 0.94 + 0.015*ph
@@ -376,6 +520,11 @@ def render_frame(state, i, n, pal):
         p["eyes"] = "closed"
         p["mouth"] = "cat"
         p["tailWag"] = 2
+        # 睡觉时披风松弛垂落、在身侧铺开，几乎不动
+        p["capePhase"] = t * 2 * math.pi * 0.5
+        p["capeAmp"] = 0.35
+        p["capeSpread"] = 1.35
+        p["capeLift"] = -14
     elif state == "drag":
         ph = math.sin(t*2*math.pi)
         tilt = 5*ph
@@ -385,6 +534,9 @@ def render_frame(state, i, n, pal):
         p["mouth"] = "smile" if i in (2, 5) else "cat"
         p["headTilt"] = -4*ph
         p["tailWag"] = -10 + 6*ph
+        # 被拎起：披风剧烈摆动、上掀
+        p["capeAmp"] = 1.7
+        p["capeLift"] = 26 + 22*ph
     elif state == "confused":
         # 前 2 帧静止，中间左右歪头，结尾回正
         seq = [0, 0, -12, 12, -12, 12, 0, 0]
@@ -392,6 +544,8 @@ def render_frame(state, i, n, pal):
         p["eyes"] = "open"
         p["mouth"] = "cat"
         p["tailWag"] = 5*math.sin(t*2*math.pi)
+        p["capeAmp"] = 1.0
+        p["capeLift"] = 6*math.sin(t*2*math.pi)
     elif state == "celebrate":
         # 跳跃：起-腾空顶点-落，循环
         jump = max(0, math.sin(t*2*math.pi))
@@ -407,6 +561,10 @@ def render_frame(state, i, n, pal):
         p["pawsUp"] = jump > 0.35
         p["tailWag"] = 22*math.sin(t*2*math.pi)
         p["headDy"] = -2
+        # 腾空越高，披风越向后上方翻飞
+        p["capeAmp"] = 1.35
+        p["capeLift"] = 30 + 95*jump
+        p["capeSpread"] = 1.15 + 0.25*jump
     elif state == "happy":
         jump = max(0, math.sin(t*2*math.pi))
         air = -34*jump
@@ -417,6 +575,8 @@ def render_frame(state, i, n, pal):
         p["earL"] = 6*math.sin(t*4*math.pi)
         p["earR"] = 6*math.sin(t*4*math.pi)
         p["tailWag"] = 16*math.sin(t*2*math.pi)
+        p["capeAmp"] = 1.2
+        p["capeLift"] = 18 + 60*jump
 
     cat = render_cat(p, pal)
 
@@ -491,7 +651,10 @@ def quantize_save(img, path, colors=128):
 def main():
     os.makedirs(OUT, exist_ok=True)
     manifest = []
+    only = os.environ.get("ONLY_SKIN", "").strip()   # 仅重生成某皮肤
     for skin_id, pal in SKINS.items():
+        if only and skin_id != only:
+            continue
         sd = os.path.join(OUT, skin_id)
         os.makedirs(sd, exist_ok=True)
         for state, (n, ms) in STATES.items():

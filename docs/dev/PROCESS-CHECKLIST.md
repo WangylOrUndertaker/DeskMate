@@ -13,9 +13,9 @@
 | **2 评审** | 独立评估完整性、风险、替代方案；非平凡任务写 Plan | 需求单"评审记录"节；复杂任务另出 `PLAN-D-xx.md`；DIRECTIVES.md 登记 | **拍板**（仅当有需要决策的分叉点，如定位、方案取舍） |
 | **3 分支** | 基于最新 main 创建 `feature/T-###-<slug>` | —（git 记录） | 无 |
 | **4 开发** | 编码 + 单元自测 + 同步更新相关文档 | 代码；ARCHITECTURE.md（若涉及分层变动） | 无 |
-| **5 自测** | `selftest.ps1`：构建 + `--selftest` E1~E16 + 退出码断言 | selftest 日志（证据） | 无 |
+| **5 自测** | `selftest.ps1`：构建 + `--selftest` E1~E17 + 退出码断言 | selftest 日志（证据） | 无 |
 | **6 测试** | `e2e_test.py` 黑盒测试 | `e2e-report.json` | **沙箱外执行一次**（仅当有用例被沙箱拦截，🤖 标注） |
-| **7 提交** | 合并 main；更新 DELIVERY/TASKS；**关联文档同步**；GitHub 同步。**提交门禁自动执行** check-deps + check-doc-sync + HTML 文档一致性，不通过则拒绝提交 | DELIVERY.md 条目；TASKS 状态→已交付 | **执行一条同步命令**（GH_TOKEN 不在 AI 环境） |
+| **7 提交** | 合并 main；更新 DELIVERY/TASKS；**关联文档同步**；GitHub 同步。**提交门禁自动执行** check-deps + check-doc-sync + HTML 文档一致性 + 三项环境检查，不通过则拒绝提交 | DELIVERY.md 条目；TASKS 状态→已交付 | **执行一条同步命令**（GH_TOKEN 不在 AI 环境） |
 
 **门禁**：任一阶段不通过，回到阶段 4 修复，不得跳过。
 
@@ -41,7 +41,7 @@
 | 1 需求 | TASKS.md 有这条任务吗？需求单 8 字段齐吗？验收标准可自动化吗？ | 补齐后再进评审 |
 | 2 评审 | DIRECTIVES.md 登记了吗？复杂任务有 Plan 吗？ | 补齐后再建分支 |
 | 4 开发 | 新增的层/接口写进 ARCHITECTURE.md 了吗？新增脚本写进 WORKFLOW.md 了吗？ | 补齐后再自测 |
-| 5 自测 | selftest 日志能证明 E1~E16 全 PASS 吗？新增断言写进 TESTING.md 了吗？**门禁文档（WORKFLOW/本清单）里的断言编号同步了吗？** | 补齐后再测试 |
+| 5 自测 | selftest 日志能证明 E1~E17 全 PASS 吗？新增断言写进 TESTING.md 了吗？**门禁文档（WORKFLOW/本清单）里的断言编号同步了吗？** | 补齐后再测试 |
 | 7 提交 | DELIVERY.md 有对应条目吗？TASKS 状态改了吗？README 当前状态更新了吗？**新增目录进 README 目录树了吗？** | 补齐后再同步（提交门禁会自动拦截文档失同步） |
 
 ---

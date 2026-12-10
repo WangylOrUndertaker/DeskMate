@@ -27,6 +27,39 @@ cd F:\桌面宠物
 powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 ```
 
+#### 测试分级（T-221，2026-12-10）
+
+全套 52 秒并不是花在断言上。实测拆解：
+
+| 环节 | 耗时 | 性质 |
+|------|------|------|
+| `--selftest` 本体（E1~E17） | 14.2s | **行为断言** |
+| `check-selftest-restore` 兜底还原 | 23.0s | 环境检查 |
+| `check-no-console` 无控制台 | 6.2s | 环境检查 |
+| `check-single-instance` 单实例 | 5.7s | 环境检查 |
+| 构建（无改动） | 3.3s | 必需 |
+| 文档三项 | 1.0s | 文档 |
+
+**结论：贵的是环境检查（35s），不是断言（14.2s）。** 所以分级切在这里，**不删任何断言**。
+
+| 模式 | 命令 | 耗时 | 何时用 |
+|------|------|------|--------|
+| L1 快速 | `.\tools\dev\selftest.ps1 -Quick` | ~22s | **每次改完代码** |
+| L1 定向 | `.\tools\dev\selftest.ps1 -Quick -Only E9,E11` | ~22s | 只想看相关断言时（信噪比更好） |
+| L2 完整 | `.\tools\dev\selftest.ps1` | ~52s | **提交前 / 每天一次** |
+| L3 全量 | L2 + `python tools\test\e2e_test.py` | 沙箱外 | 里程碑 / 发版前 |
+
+不知道该跑哪几条？让它按改动文件推导：
+
+```powershell
+python tools\dev\plan-tests.py
+```
+
+它会列出改动文件、命中的断言编号、以及可以直接复制的命令。规则在 `plan-tests.py` 的 `RULES` 表里，新增模块时记得加一行。
+
+> ⚠ **`-Only` 的语义**：目前只收窄**校验范围**（程序内部仍跑完整断言流程，只是不检查未指定的编号），主要收益是信噪比；真正省时间的是 `-Quick`。
+> ⚠ **`-Quick` 跳过的三项检查在提交前必须跑一次**——它们守的是"配置没被误改"（允许第二个实例、exe 退回控制台子系统、自测污染用户数据），坏了不会在业务断言里暴露。
+
 手动跑单个自测时：
 
 ```powershell
@@ -62,6 +95,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E14 点击弹出对话卡片 | J3 / T-206 | 合成鼠标按下/松开事件到宠物区 → 必须触发 QML `MouseArea.onReleased` → `conversation.openPanel()`（`panelRequestCount` +1）。覆盖"QML 组件能否加载 + context property 注入是否及时"整条链路——曾因 `ChatPanel.qml` 缺 `import QtQuick.Window`、`conversation` 注入晚于 `engine.load()` 而失效，E13 只测 C++ 层 mock 流式完全没覆盖到。**几何子断言（T-912 层叠照妖镜）**：经 `conv-inject` 注入两条消息 → 断言气泡真实渲染，且每个 delegate 行高必须容纳内部气泡（`bubble.height ≤ 行高`）、相邻行不重叠——旧版行高写 `bubble.implicitHeight + 8` 而 Rectangle 的 implicitHeight 恒为 0，每行仅 8px、33px 的气泡溢出行外全部层叠（用户 2026-12-10 报告）。负向验证：① 移除 `import QtQuick.Window` → `after=before` FAIL；② 行高改回 `bubble.implicitHeight + 8` → `h=8, bubble=33`、`noOverlap=0` FAIL |
 | E15 自定义接口开关 | J7 / T-210 / T-211 | **"默认只用免费通道"的照妖镜**，只读式：只切换开关，**不写入、不删除任何用户配置与密钥**。① 关闭开关 → `usingDefault=true`；② 本地存有完整自定义配置但开关关闭 → **仍** `usingDefault=true`（"是否使用"只由开关决定，不能因为本地有配置就自动改走自定义通道）；③ 打开开关 → `usingDefault=false`；④ 再关掉 → 回到 `usingDefault=true`；⑤ 开关与配置就绪状态还原到测试前。输出里 `covered` 表示第 ③ 步是否真实覆盖：本机有完整自定义配置时 `covered=1`，否则跳过第 ③ 步（不影响判定）。**为什么只读**：自检若尝试写入测试密钥，在受限环境下会写不进凭据管理器，随后的"还原"逻辑因此走错分支，曾清空用户真实的主密钥与接口地址。负向验证：把通道选择改回"配置完整就用自定义" → 输出 `off=0 cfgOff=0 ... covered=1` FAIL。同族规则：设置页未开启时自定义区域必须 `enabled=false`（置灰）并显示"未开启"提示，已用截图核验 |
 | E16 备用通道开关 | J6 / T-212 | **"不许在用户不知情下自动扣费"的照妖镜**，只读式：① 关闭开关 → `fallbackEnabled=false`（这就是"额度用尽不自动切换"的开关位）；② 打开 → 开关置位，且 `fallbackReady` 不因切换而改变（配置完整性只看地址/模型/密钥是否齐全）；③ 还原到测试前的值。与 E15 同样**不写入任何配置与密钥**。负向验证：把 `applyFallbackConfig()` 里的 `if (!m_fallbackEnabled) return false;` 删掉 → 额度用尽时仍会自动切到计费通道 |
+| E17 自测兜底还原 | T-219 | **"selftest 不能污染用户数据"的照妖镜**。缺陷背景：还原只挂在正常退出路径，进程被强杀（Stop-Process / 沙箱超时 / 关窗口 / 崩溃）时还原永不执行，用户皮肤与尺寸被永久留在测试值上——**本项目实际发生过**（用于 UI 截图的脚本 `proc.terminate()` 强杀程序，把用户皮肤留在了 pink）。断言内容：① 本次已落盘 `.selftest-backup` 兜底备份；② 备份内容为合法 JSON 且含 `skin`/`petSize`（否则还原会写坏用户文件）；③ 若启动了残留还原，本次基线不得是测试值（`grayblue`/`large`）。完整强杀→重启还原链路另由 `tools/dev/check-selftest-restore.py` 验证（强杀后必须有备份、再次运行必须完全还原含时间戳、备份清理）。负向验证：把 `restoreFromLeftoverBackup()` 的调用改为 `false` → 用户设置不回滚，脚本报"未恢复到原值" |
 
 > 退出码非 0（如 `0xC0000374` 堆损坏 / `0xC0000005` 访问冲突）说明析构顺序有问题，**不得视为通过**。
 > 2026-12-09 曾因扩展析构访问已销毁总线导致该问题，已修复（见 [DELIVERY.md](DELIVERY.md) 变更记录）。

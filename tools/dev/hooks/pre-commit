@@ -40,6 +40,18 @@ else
     fail=1
 fi
 
+# [6] 自测不污染用户数据（T-219）：selftest 被强杀后，用户设置必须能在下次启动自动还原。
+# 本项目实际发生过——用于 UI 截图的脚本强杀程序，把用户皮肤留在了测试值上。
+if [ -f build-ninja/bin/SpiritPet.exe ]; then
+    if python tools/dev/check-selftest-restore.py >/tmp/spiritpet-gate-restore.log 2>&1; then
+        echo "  ✅ 自测不污染用户数据"
+    else
+        echo "  ❌ 自测兜底还原失效："
+        sed 's/^/     /' /tmp/spiritpet-gate-restore.log
+        fail=1
+    fi
+fi
+
 # [5] 不弹控制台（T-217）：CMakeLists 的 WIN32_EXECUTABLE 若被误删，exe 会退回
 # CONSOLE 子系统、用户双击就见到黑窗。这条规则必须自动判定——靠记忆检查必然漏。
 # 注意：本项要求已构建的 exe 存在；未构建时跳过（构建本身在 selftest 里做）。
@@ -53,6 +65,21 @@ if [ -f build-ninja/bin/SpiritPet.exe ]; then
     fi
 else
     echo "  ⏭  跳过控制台检查（exe 未构建）"
+fi
+
+# [7] 单实例有效（T-220）：曾因 Windows 上 QLocalServer::removeServer() 是空实现
+# + 管道用 PIPE_UNLIMITED_INSTANCES，导致第二个实例也能启动、桌面上出现两只宠物。
+# 这条坏了的症状极隐蔽（自测偶发 E9 fired=0，看起来像定时器问题），必须自动判定。
+if [ -f build-ninja/bin/SpiritPet.exe ]; then
+    if python tools/dev/check-single-instance.py >/tmp/spiritpet-gate-single.log 2>&1; then
+        echo "  ✅ 单实例有效（第二实例自行退出）"
+    else
+        echo "  ❌ 单实例机制失效："
+        sed 's/^/     /' /tmp/spiritpet-gate-single.log
+        fail=1
+    fi
+else
+    echo "  ⏭  跳过单实例检查（exe 未构建）"
 fi
 
 # [3] 禁止入库文件（.gitignore 兜底：防止 token / 构建产物被 git add -f 强行加入）
