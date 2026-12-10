@@ -105,6 +105,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `tools/dev/gen-html-docs.py` | 从 DELIVERY / TASKS / ROADMAP 生成根目录 `功能介绍.html` 与 `需求路线图.html`（D-16）；`--check` 只比对不写入 | `python tools\dev\gen-html-docs.py [--check]` |
 | `tools/dev/hooks/pre-commit` | **提交门禁**（铁律 18）：每次 commit 自动跑 check-deps + check-doc-sync + HTML 文档一致性 + 禁止入库文件检查，不通过则拒绝提交 | 自动执行；启用 `git config core.hooksPath tools/dev/hooks` |
 | `tools/dev/github_sync.py` | Git Data API 同步远端 | `GH_TOKEN=... python tools\dev\github_sync.py . -b main -m "..."` |
+| `tools/dev/sync-github.ps1` | **一键同步 GitHub**（自动从仓库外读取令牌，AI 每轮任务完成后自行执行） | `.\tools\dev\sync-github.ps1 -Message "feat: ..."` |
 | `tools/test/e2e_test.py` | E2E 黑盒测试 | `python tools\test\e2e_test.py` |
 
 ---

@@ -194,27 +194,48 @@ def count_popup_windows(pid):
 
 def ipc(cmd, timeout=3.0):
     """向运行中的宠物发送一行命令，读取一行 JSON 响应。"""
-    import struct
+    # 优先用 ctypes（零第三方依赖）；pywin32 仅作兜底。
+    # 旧版优先走 pywin32 且调用不存在的 win32file.CreateFileR（正确名是 CreateFile），
+    # 装了 pywin32 的机器上所有依赖命令通道的用例会全部 FAIL（H3 冷启动等）。
     try:
-        import win32pipe  # type: ignore
-        import win32file  # type: ignore
-    except ImportError:
-        win32pipe = None
-    if win32pipe is not None:
-        handle = win32file.CreateFileR(PIPE_NAME, win32file.GENERIC_READ | win32file.GENERIC_WRITE,
-                                       0, None, win32file.OPEN_EXISTING, 0, None)
-        try:
-            win32file.WriteFile(handle, (cmd + "\n").encode("utf-8"))
-            data = b""
-            deadline = time.time() + timeout
-            while time.time() < deadline and b"\n" not in data:
-                _, chunk = win32file.ReadFile(handle, 4096)
-                data += chunk
-        finally:
-            handle.close()
-        return json.loads(data.decode("utf-8").strip().splitlines()[0])
+        return _ipc_ctypes(cmd, timeout)
+    except RuntimeError:
+        if _has_pywin32():
+            try:
+                return _ipc_pywin32(cmd, timeout)
+            except Exception:  # noqa: BLE001 - 兜底也失败时抛回 ctypes 的原始错误
+                pass
+        raise
 
-    # 无 pywin32：用 CreateFileW 直接打开命名管道
+
+def _has_pywin32():
+    try:
+        import win32file  # type: ignore
+        import win32pipe  # noqa: F401 - 仅探测是否安装
+        return True
+    except ImportError:
+        return False
+
+
+def _ipc_pywin32(cmd, timeout):
+    import win32file  # type: ignore
+
+    handle = win32file.CreateFile(
+        PIPE_NAME, win32file.GENERIC_READ | win32file.GENERIC_WRITE,
+        0, None, win32file.OPEN_EXISTING, 0, None)
+    try:
+        win32file.WriteFile(handle, (cmd + "\n").encode("utf-8"))
+        data = b""
+        deadline = time.time() + timeout
+        while time.time() < deadline and b"\n" not in data:
+            _, chunk = win32file.ReadFile(handle, 4096)
+            data += chunk
+    finally:
+        handle.close()
+    return json.loads(data.decode("utf-8").strip().splitlines()[0])
+
+
+def _ipc_ctypes(cmd, timeout):
     GENERIC_READ, GENERIC_WRITE, OPEN_EXISTING = 0x80000000, 0x40000000, 3
     handle = kernel32.CreateFileW(PIPE_NAME, GENERIC_READ | GENERIC_WRITE, 0, None, OPEN_EXISTING, 0, None)
     if handle == wintypes.HANDLE(-1).value:
@@ -233,6 +254,8 @@ def ipc(cmd, timeout=3.0):
             data += buf.raw[: got.value]
     finally:
         kernel32.CloseHandle(handle)
+    if not data.strip():
+        raise RuntimeError("empty response from pipe")
     return json.loads(data.decode("utf-8").strip().splitlines()[0])
 
 
