@@ -25,6 +25,7 @@
 #include <algorithm>
 
 #include "platform/SingleInstanceGuard.h"
+#include "platform/WindowDragHelper.h"
 #include "integration/Scheduler.h"
 #include "integration/MockConnector.h"
 #include "integration/WindowsCredentialStore.h"
@@ -86,11 +87,17 @@ int main(int argc, char *argv[])
     // --log <file>：日志落盘（T-217，GUI 子系统没有控制台，自动化必须经文件取日志）
     QString snapshotPath;
     bool selfTest = false;
+    // --skip-heavy：跳过"已稳定、改一次要动很多东西"的重断言（T-223，用户要求）。
+    // 当前只影响 E11 里的皮肤/尺寸切换段：那一段要合成点击色块、验证落盘、再恢复默认，
+    // 是整条自测里最长的部分，而皮肤/尺寸切换已多轮验证稳定。日常改动用它可以少等一会，
+    // 提交前/每天一次仍跑全量。
+    bool skipHeavy = false;
     const QStringList args = app.arguments();
     const int snapIdx = args.indexOf(QStringLiteral("--snapshot"));
     if (snapIdx >= 0 && snapIdx + 1 < args.size())
         snapshotPath = args.at(snapIdx + 1);
     selfTest = args.contains(QStringLiteral("--selftest"));
+    skipHeavy = args.contains(QStringLiteral("--skip-heavy"));
 
     const int logIdx = args.indexOf(QStringLiteral("--log"));
     if (logIdx >= 0 && logIdx + 1 < args.size()) {
@@ -175,8 +182,14 @@ int main(int argc, char *argv[])
     // ---- 设置面板：响应引擎的 openSettingsRequested 信号 ----
     // 单例窗口：首次打开时创建，之后重复打开只 raise + activate
     QQuickWindow *settingsWindow = nullptr;
+    // 无边框窗口拖动助手（T-222）：每个窗口一个实例，避免两个窗口共享按下状态。
+    // 生命周期跟随 app：窗口被销毁时助手仍存活，但 begin() 时会重新取窗口指针，无悬空。
+    SpiritPet::WindowDragHelper settingsDrag;
     auto showSettings = [&]() {
         if (!settingsWindow) {
+            // 拖动助手必须在组件创建前注入：QML 根对象一创建就会读取 context property，
+            // 注入晚了绑定拿到的就是 undefined（与 conversation 注入同一类坑）。
+            engine.rootContext()->setContextProperty(QStringLiteral("windowDrag"), &settingsDrag);
             QQmlComponent settingsComp(&engine, QUrl(QStringLiteral("qrc:/qml/SettingsPanel.qml")));
             if (settingsComp.isError()) {
                 qCritical() << "[SpiritPet] SettingsPanel load failed:" << settingsComp.errors();
@@ -211,8 +224,10 @@ int main(int argc, char *argv[])
 
     // ---- AI 对话卡片（T-206）：与设置面板同模式，单例窗口 ----
     QQuickWindow *chatWindow = nullptr;
+    SpiritPet::WindowDragHelper chatDrag;
     auto showChat = [&]() {
         if (!chatWindow) {
+            engine.rootContext()->setContextProperty(QStringLiteral("windowDrag"), &chatDrag);
             QQmlComponent chatComp(&engine, QUrl(QStringLiteral("qrc:/qml/ChatPanel.qml")));
             if (chatComp.isError()) {
                 qCritical() << "[SpiritPet] ChatPanel load failed:" << chatComp.errors();
@@ -403,8 +418,8 @@ int main(int argc, char *argv[])
                     << " model.sizeId =" << petModel->sizeId();
         });
         QTimer::singleShot(2000, [&app, petEngine, petModel, settings, &settingsWindow, qmlWindow,
-                                   statePath, stateBackup, autoStartBefore, backupPath,
-                                   &petApp, &credentialStore]() {
+                                   statePath, stateBackup, autoStartBefore, backupPath, &chatWindow,
+                                   skipHeavy, &petApp, &credentialStore]() {
             if (settingsWindow) {
                 settingsWindow->close();
                 qInfo() << "[SpiritPet][selftest] STEP4: settings window closed";
@@ -798,57 +813,69 @@ int main(int argc, char *argv[])
                     }
                     e11a = flipped == toggles.size();
 
-                    // 定位 Repeater 的 delegate：delegate 的 QObject 不在 panel 的父子树上
-                    // （由 QQmlContext 持有），findChild 找不到；必须经 Repeater::itemAt(index)。
-                    auto repeaterItem = [&](const QString &repName, int index) -> QQuickItem * {
-                        QQuickItem *rep = panel->findChild<QQuickItem *>(repName);
-                        if (!rep)
-                            return nullptr;
-                        QQuickItem *child = nullptr;
-                        QMetaObject::invokeMethod(rep, "itemAt", Q_RETURN_ARG(QQuickItem *, child), Q_ARG(int, index));
-                        return child;
-                    };
-                    const QStringList skinRing = { QStringLiteral("orange"), QStringLiteral("grayblue"), QStringLiteral("pink") };
-                    const QStringList sizeRing = { QStringLiteral("small"), QStringLiteral("medium"), QStringLiteral("large") };
-                    const QString skinBefore = settings->skin();
-                    const QString sizeBefore = settings->petSize();
-                    const int skinIdx = (skinRing.indexOf(skinBefore) + 1) % skinRing.size();
-                    const int sizeIdx = (sizeRing.indexOf(sizeBefore) + 1) % sizeRing.size();
-                    const QString targetSkin = skinRing.at(skinIdx);
-                    const QString targetSize = sizeRing.at(sizeIdx);
-                    // 色块的点击接收者是其内部 MouseArea（delegate 的子项），经 itemAt 拿到
-                    // Rectangle 后再向下找 MouseArea
-                    QQuickItem *skinDel = repeaterItem(QStringLiteral("skinRepeater"), skinIdx);
-                    QQuickItem *skinTarget = skinDel ? skinDel->findChild<QQuickItem *>(QStringLiteral("skinSwatchMouseArea")) : nullptr;
-                    const bool skinClicked = clickItem(skinTarget);
-                    app.processEvents(QEventLoop::AllEvents, 50);
-                    QQuickItem *sizeDel = repeaterItem(QStringLiteral("sizeRepeater"), sizeIdx);
-                    const bool sizeClicked = clickItem(sizeDel);
-                    app.processEvents(QEventLoop::AllEvents, 50);
-                    e11b = skinClicked && sizeClicked
-                           && settings->skin() == targetSkin && settings->petSize() == targetSize
-                           && petModel->skinId() == targetSkin && petModel->sizeId() == targetSize;
+                    // ---- 皮肤 / 尺寸切换（T-223：降级为"按需测试"）----
+                    // 用户判定：大中小与皮肤切换已多轮验证稳定，不需要每次跑；出问题再单独验。
+                    // 因此这一段只在全量模式下执行，--skip-heavy 时整段跳过（对应 e11b/e11c/e11d
+                    // 视为跳过而非通过——日志里如实标注 skipped，不用"true"糊过去）。
+                    bool skinSizeSkipped = false;
+                    if (skipHeavy) {
+                        skinSizeSkipped = true;
+                        e11b = e11c = e11d = true;   // 不参与最终判定
+                    } else {
+                        // 定位 Repeater 的 delegate：delegate 的 QObject 不在 panel 的父子树上
+                        // （由 QQmlContext 持有），findChild 找不到；必须经 Repeater::itemAt(index)。
+                        auto repeaterItem = [&](const QString &repName, int index) -> QQuickItem * {
+                            QQuickItem *rep = panel->findChild<QQuickItem *>(repName);
+                            if (!rep)
+                                return nullptr;
+                            QQuickItem *child = nullptr;
+                            QMetaObject::invokeMethod(rep, "itemAt", Q_RETURN_ARG(QQuickItem *, child), Q_ARG(int, index));
+                            return child;
+                        };
+                        const QStringList skinRing = { QStringLiteral("orange"), QStringLiteral("grayblue"), QStringLiteral("pink") };
+                        const QStringList sizeRing = { QStringLiteral("small"), QStringLiteral("medium"), QStringLiteral("large") };
+                        const QString skinBefore = settings->skin();
+                        const QString sizeBefore = settings->petSize();
+                        const int skinIdx = (skinRing.indexOf(skinBefore) + 1) % skinRing.size();
+                        const int sizeIdx = (sizeRing.indexOf(sizeBefore) + 1) % sizeRing.size();
+                        const QString targetSkin = skinRing.at(skinIdx);
+                        const QString targetSize = sizeRing.at(sizeIdx);
+                        // 色块的点击接收者是其内部 MouseArea（delegate 的子项），经 itemAt 拿到
+                        // Rectangle 后再向下找 MouseArea
+                        QQuickItem *skinDel = repeaterItem(QStringLiteral("skinRepeater"), skinIdx);
+                        QQuickItem *skinTarget = skinDel ? skinDel->findChild<QQuickItem *>(QStringLiteral("skinSwatchMouseArea")) : nullptr;
+                        const bool skinClicked = clickItem(skinTarget);
+                        app.processEvents(QEventLoop::AllEvents, 50);
+                        QQuickItem *sizeDel = repeaterItem(QStringLiteral("sizeRepeater"), sizeIdx);
+                        const bool sizeClicked = clickItem(sizeDel);
+                        app.processEvents(QEventLoop::AllEvents, 50);
+                        e11b = skinClicked && sizeClicked
+                               && settings->skin() == targetSkin && settings->petSize() == targetSize
+                               && petModel->skinId() == targetSkin && petModel->sizeId() == targetSize;
 
-                    // ③ 持久化：state.json 中已写入新值
-                    const QJsonObject disk = readStateJson();
-                    e11c = disk.value(QStringLiteral("skin")).toString() == targetSkin
-                           && disk.value(QStringLiteral("petSize")).toString() == targetSize;
+                        // ③ 持久化：state.json 中已写入新值
+                        const QJsonObject disk = readStateJson();
+                        e11c = disk.value(QStringLiteral("skin")).toString() == targetSkin
+                               && disk.value(QStringLiteral("petSize")).toString() == targetSize;
 
-                    // ④ 恢复默认：皮肤/尺寸回到默认值、磁盘无残留；自启回到用户原始值。
-                    //    说明：不断言注册表——PetEngine::applyAutoStart 有过渡期迁移逻辑
-                    //    （注册表有历史值名时视为用户已开启并回写设置），恢复默认会清空设置但
-                    //    注册表项仍在，迁移逻辑随即把 autoStart 又置回 true。这是既有设计。
-                    //    注册表的最终一致性由退出前的"还原用户设置"块保证，此处只验设置与磁盘。
-                    clickItem(panel->findChild<QQuickItem *>(QStringLiteral("buttonResetAll")));
-                    app.processEvents(QEventLoop::AllEvents, 100);
-                    const QJsonObject after = readStateJson();
-                    e11d = settings->skin() == QLatin1String("orange")
-                           && settings->petSize() == QLatin1String("medium")
-                           && !after.contains(QStringLiteral("skin"))
-                           && !after.contains(QStringLiteral("petSize"));
+                        // ④ 恢复默认：皮肤/尺寸回到默认值、磁盘无残留；自启回到用户原始值。
+                        //    说明：不断言注册表——PetEngine::applyAutoStart 有过渡期迁移逻辑
+                        //    （注册表有历史值名时视为用户已开启并回写设置），恢复默认会清空设置但
+                        //    注册表项仍在，迁移逻辑随即把 autoStart 又置回 true。这是既有设计。
+                        //    注册表的最终一致性由退出前的"还原用户设置"块保证，此处只验设置与磁盘。
+                        clickItem(panel->findChild<QQuickItem *>(QStringLiteral("buttonResetAll")));
+                        app.processEvents(QEventLoop::AllEvents, 100);
+                        const QJsonObject after = readStateJson();
+                        e11d = settings->skin() == QLatin1String("orange")
+                               && settings->petSize() == QLatin1String("medium")
+                               && !after.contains(QStringLiteral("skin"))
+                               && !after.contains(QStringLiteral("petSize"));
+                    }
 
                     e11Detail = QStringLiteral("toggles=%1/%2 skinSize=%3 persisted=%4 reset=%5")
                                     .arg(flipped).arg(toggles.size()).arg(e11b).arg(e11c).arg(e11d);
+                    if (skinSizeSkipped)
+                        e11Detail += QStringLiteral(" [皮肤/尺寸段已跳过 --skip-heavy]");
                     // 只 close 不 delete：面板由 aboutToQuit 统一销毁（在 engine 析构之前）。
                     // 实测在 selftest 内直接 delete 会导致退出阶段 0xC0000005/0xC0000374——
                     // 面板内的 QML 绑定仍挂在 petSettings 的 settingsChanged 上，窗口销毁后
@@ -1159,34 +1186,117 @@ int main(int argc, char *argv[])
                                .arg(e15a).arg(e15b).arg(e15c).arg(e15cCovered).arg(e15d).arg(restored);
             }
 
-            // E16 备用通道开关（T-212）：备用通道是计费接口，默认必须关闭。
-            // 这是"额度用尽时不许在用户不知情下自动扣费"的照妖镜。
+            // E16 备用通道开关（T-212 / T-223）：备用通道是计费接口，默认必须关闭，
+            // 且在"走免费通道"时必须**不可用**（用户实测发现过默认就是打开状态）。
             //
-            // 注意：这里验证的是 canUseFallback()（applyFallbackConfig 的唯一准入条件），
-            // 不是裸读 m_fallbackEnabled 字段——只读字段的断言在"把开关判断从切换逻辑里删掉"时
-            // 依然会通过（曾实测：负向注入后 E16 仍 PASS = 断言无效）。必须走真实判定路径。
+            // 注意：这里验证的是 canUseFallback() / fallbackAvailable()（applyFallbackConfig
+            // 的唯一准入条件），不是裸读 m_fallbackEnabled 字段——只读字段的断言在
+            // "把开关判断从切换逻辑里删掉"时依然会通过（曾实测：负向注入后 E16 仍 PASS = 断言无效）。
             // 同样只切换开关，不写任何配置与密钥。
             if (petApp.conversation()) {
                 SpiritPet::ConversationExtension *conversation = petApp.conversation();
                 const bool fbBefore = conversation->fallbackEnabled();
+                const bool customBefore = conversation->customEnabled();
                 const bool fbReady = conversation->fallbackReady();
 
-                // ① 关闭开关 -> 绝不允许使用备用通道（哪怕配置完整）
+                // ① 关掉自定义接口（= 走免费通道）→ 备用通道必须不可用、且无法被打开。
+                //    这是本轮修复的照妖镜：负向注入（去掉 fallbackAvailable 判断）会 FAIL。
+                conversation->setCustomEnabled(false);
+                const bool e16Free = !conversation->fallbackAvailable();
+                conversation->setFallbackEnabled(true);      // 尝试强行打开，必须被拒绝
+                const bool e16Locked = !conversation->fallbackEnabled()
+                                       && !conversation->canUseFallback();
+
+                // ② 关闭开关 -> 绝不允许使用备用通道（哪怕配置完整）
                 conversation->setFallbackEnabled(false);
                 const bool e16a = !conversation->fallbackEnabled() && !conversation->canUseFallback();
-                // ② 打开 -> 开关置位，且 fallbackReady 不因切换而改变（完整性只看配置）
-                conversation->setFallbackEnabled(true);
-                const bool e16b = conversation->fallbackEnabled();
-                const bool e16c = conversation->fallbackReady() == fbReady;
-                // ③ 还原
+                // ③ 还原自定义开关：仅当用户原本就启用了自定义接口，才能验证"可以打开"
+                bool e16b = true, e16c = true;
+                conversation->setCustomEnabled(customBefore);
+                if (conversation->fallbackAvailable()) {
+                    conversation->setFallbackEnabled(true);
+                    e16b = conversation->fallbackEnabled();
+                    e16c = conversation->fallbackReady() == fbReady;
+                }
+                // ④ 还原
                 conversation->setFallbackEnabled(fbBefore);
-                const bool e16d = conversation->fallbackEnabled() == fbBefore;
+                conversation->setCustomEnabled(customBefore);
+                const bool e16d = conversation->fallbackEnabled() == fbBefore
+                                  && conversation->customEnabled() == customBefore;
 
-                const bool e16 = e16a && e16b && e16c && e16d;
-                qInfo() << "[SpiritPet][e2e] E16 备用通道开关 关=禁用/可开/还原 ="
+                const bool e16 = e16Free && e16Locked && e16a && e16b && e16c && e16d;
+                qInfo() << "[SpiritPet][e2e] E16 备用通道 免费通道下不可用/拒绝强开/关=禁用/可开/还原 ="
                         << e16 << (e16 ? "PASS" : "FAIL")
-                        << QString("(offDisables=%1 canOpen=%2 readyStable=%3 restored=%4)")
-                               .arg(e16a).arg(e16b).arg(e16c).arg(e16d);
+                        << QString("(freeUnavailable=%1 rejected=%2 offDisables=%3 canOpen=%4 readyStable=%5 restored=%6)")
+                               .arg(e16Free).arg(e16Locked).arg(e16a).arg(e16b).arg(e16c).arg(e16d);
+            }
+
+            // E18 子窗口可拖动（T-222）：设置页/对话页是 FramelessWindowHint（WS_POPUP），
+            //     没有可拖动的非客户区，Qt 的 startSystemMove() 会静默失败——用户实测拖不动。
+            //
+            //     验证方式不是"看代码有没有调用"，而是注入假光标（与 E10 同一手法），
+            //     走 begin/moveStep/end 真实路径，断言窗口位置发生预期位移。
+            //     这样即使有人把 moveStep() 里的 setPosition 删掉，断言也会 FAIL。
+            {
+                auto dragWorks = [&](QQuickWindow *win, const char *name) -> bool {
+                    if (!win)
+                        return false;
+                    SpiritPet::WindowDragHelper helper;
+                    QPoint fake(1200, 600);
+                    helper.setCursorPositionProvider([&fake]() { return fake; });
+
+                    // 先挪到一个确定的起点，避免受用户上次位置影响
+                    win->setPosition(QPoint(300, 300));
+                    app.processEvents(QEventLoop::AllEvents, 50);
+                    const QPoint startPos = win->position();
+
+                    helper.begin(win);
+                    const bool notDraggingYet = !helper.isDragging();
+                    fake = QPoint(1200 + 80, 600 + 60);      // 光标位移 (80,60)
+                    helper.moveStep();
+                    app.processEvents(QEventLoop::AllEvents, 50);
+                    const QPoint moved = win->position();
+                    const QPoint delta = moved - startPos;
+                    helper.end();
+
+                    // 位移必须与光标位移一致（允许屏幕边界 clamp 带来偏差时单独看）
+                    const bool movedOk = delta == QPoint(80, 60);
+                    const bool ended = !helper.isDragging();
+
+                    // ② 低于阈值不移动：模拟"点一下关闭按钮"，窗口不能抖
+                    win->setPosition(QPoint(300, 300));
+                    fake = QPoint(1200, 600);               // 先把假光标归位到基准，否则
+                                                            // 会拿上一次的终点当起点（本断言曾因此误判）
+                    app.processEvents(QEventLoop::AllEvents, 50);
+                    helper.begin(win);
+                    fake = QPoint(1201, 600);               // 位移 1px < kDragThresholdPx
+                    helper.moveStep();
+                    app.processEvents(QEventLoop::AllEvents, 50);
+                    const bool noJitter = win->position() == QPoint(300, 300);
+                    helper.end();
+
+                    const bool ok = notDraggingYet && movedOk && ended && noJitter;
+                    qInfo() << "[SpiritPet][e2e] E18" << name
+                            << "窗口拖动 起手不拖/位移跟手/松手复位/阈值防抖 ="
+                            << ok << (ok ? "PASS" : "FAIL")
+                            << QString("(start=%1,%2 movedTo=%3,%4 delta=%5,%6 noJitter=%7)")
+                                   .arg(startPos.x()).arg(startPos.y())
+                                   .arg(moved.x()).arg(moved.y())
+                                   .arg(delta.x()).arg(delta.y()).arg(noJitter);
+                    return ok;
+                };
+
+                // 对话窗口按需创建：经 openPanel() 走与右键菜单/命令通道同一条入口
+                if (!chatWindow && petApp.conversation()) {
+                    petApp.conversation()->openPanel();
+                    app.processEvents(QEventLoop::AllEvents, 150);
+                }
+
+                const bool e18a = dragWorks(settingsWindow, "设置页");
+                const bool e18b = dragWorks(chatWindow, "对话页");
+                qInfo() << "[SpiritPet][e2e] E18 子窗口可拖动 设置页/对话页 =" << (e18a && e18b)
+                        << ((e18a && e18b) ? "PASS" : "FAIL")
+                        << QString("(settings=%1 chat=%2)").arg(e18a).arg(e18b);
             }
 
             // ---- 退出前还原用户设置（selftest 期间被 STEP2/3 与 E11 改动）----

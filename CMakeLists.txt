@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(SpiritPet VERSION 0.2.0 LANGUAGES CXX)
+project(SpiritPet VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -35,6 +35,7 @@ set(PET_SOURCES
     platform/FullscreenDetector.cpp
     platform/AutoStart.cpp
     platform/SingleInstanceGuard.cpp
+    platform/WindowDragHelper.cpp
     integration/Scheduler.cpp
     integration/HttpClient.cpp
     integration/MockConnector.cpp
@@ -61,6 +62,7 @@ set(PET_HEADERS
     platform/FullscreenDetector.h
     platform/AutoStart.h
     platform/SingleInstanceGuard.h
+    platform/WindowDragHelper.h
     interfaces/IFeature.h
     interfaces/ITaskSource.h
     integration/IConnector.h

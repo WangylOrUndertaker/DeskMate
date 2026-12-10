@@ -51,6 +51,7 @@ class ConversationExtension : public QObject, public IFeature
     Q_PROPERTY(bool customDirty READ customDirty NOTIFY configChanged)     // 导入后尚未写入的配置（"保存"按钮据此显示）
     Q_PROPERTY(bool fallbackEnabled READ fallbackEnabled NOTIFY configChanged)  // 备用通道开关（T-212，默认关闭）
     Q_PROPERTY(bool fallbackReady READ fallbackReady NOTIFY configChanged)      // 备用配置是否完整（地址+模型+密钥）
+    Q_PROPERTY(bool fallbackAvailable READ fallbackAvailable NOTIFY configChanged)  // 备用通道是否可用（T-223：须先启用自定义接口）
 
 public:
     // 内置默认通道（T-209）：免密钥的公共 AI 服务，开箱即用。
@@ -98,8 +99,14 @@ public:
     Q_INVOKABLE void setFallbackEnabled(bool enabled);
     bool fallbackEnabled() const { return m_fallbackEnabled; }
     bool fallbackReady() const;
-    // 是否允许使用备用通道 = 开关打开 && 配置完整。applyFallbackConfig() 的唯一准入条件，
-    // 也供断言直接验证真实判定路径（只读字段的断言抓不到"判断被删掉"的缺陷）。
+    // 备用通道是否**可用**（T-223）：只有用户启用了自定义接口、且自定义配置完整时才可用。
+    //
+    // 理由：备用通道的语义是"自定义接口额度用尽时切到备用计费接口"。走内置免费通道时
+    // 根本不存在"额度用尽"这回事（免费通道失败就是失败，切到付费接口属于替用户花钱）。
+    // 所以免费通道下这个开关必须是**禁用状态**，而不是"默认打开、让用户自己去关"。
+    bool fallbackAvailable() const;
+    // 是否允许使用备用通道 = 可用（启用自定义接口且配置完整）&& 开关打开 && 备用配置完整。
+    // applyFallbackConfig() 的唯一准入条件，也供断言直接验证真实判定路径。
     bool canUseFallback() const;
     // 清除已保存的密钥
     Q_INVOKABLE void clearApiKey();

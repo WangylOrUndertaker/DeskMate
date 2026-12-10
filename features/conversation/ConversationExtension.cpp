@@ -215,6 +215,10 @@ bool ConversationExtension::fallbackReady() const
 
 void ConversationExtension::setFallbackEnabled(bool enabled)
 {
+    // T-223：不可用时（未启用自定义接口 / 自定义配置不完整）拒绝打开。
+    // 只在 C++ 里拦一道，QML 的 enabled 只是第一层——否则界面一旦漏绑就又能替用户开计费通道。
+    if (enabled && !fallbackAvailable())
+        return;
     if (m_fallbackEnabled == enabled)
         return;
     m_fallbackEnabled = enabled;
@@ -242,12 +246,20 @@ bool ConversationExtension::isQuotaError(const QString &msg) const
         || msg.contains(QLatin1String("429"), Qt::CaseInsensitive);
 }
 
-// 是否允许使用备用通道（T-212）：开关必须打开 + 备用配置必须完整。
+// 备用通道是否可用（T-223）：先启用自定义接口且配置完整，才谈得上"额度用尽"。
+// 免费通道下永远不可用——那条通道失败就是失败，不能替用户切到计费接口。
+bool ConversationExtension::fallbackAvailable() const
+{
+    return m_customEnabled && customReady();
+}
+
+// 是否允许使用备用通道（T-212 / T-223）：
+// 可用（自定义接口已启用且完整）+ 开关打开 + 备用配置完整，三者同时成立。
 // 单独抽出来是为了让断言能直接验证"真实判定路径"——如果断言只读 m_fallbackEnabled 字段，
 // 那么把 applyFallbackConfig() 里的开关判断删掉也测不出来（负向验证会通过 = 断言无效）。
 bool ConversationExtension::canUseFallback() const
 {
-    return m_fallbackEnabled && fallbackReady();
+    return fallbackAvailable() && m_fallbackEnabled && fallbackReady();
 }
 
 // 切换到备用 key + 备用模型，重发最近一次请求的上下文。
@@ -315,6 +327,13 @@ void ConversationExtension::load()
     m_backupBaseUrlCache = root.value(QStringLiteral("backupBaseUrl")).toString();
     m_customEnabled = root.value(customEnabledKey()).toBool(false);
     m_fallbackEnabled = root.value(fallbackEnabledKey()).toBool(false);
+
+    // T-223 迁移：历史上备用开关可以在"免费通道"下被打开（默认就是打开，用户实测看到
+    // 默认启用）。现在语义收紧为"必须先启用自定义接口"，所以这里把不一致的历史状态
+    // 归零，避免界面显示一个实际不可用的开关仍处于开启位。
+    if (!fallbackAvailable())
+        m_fallbackEnabled = false;
+
     m_history = root.value(QStringLiteral("messages")).toArray();
 }
 

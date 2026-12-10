@@ -1,10 +1,10 @@
-# 自测：构建 + 运行 --selftest + 断言 E1~E17 与退出码
+# 自测：构建 + 运行 --selftest + 断言 E1~E18 与退出码
 #
 # ── 分级（2026-12-10 用户提出，按实测数据设计）──────────────────────────
 # 用户原话："修改了什么内容，就测什么地方……一天可以测一次全部功能，不要每次都全测"。
 #
 # 实测各环节耗时（本机，Release）：
-#   --selftest 本体           14.2s   ← E1~E17，改代码就必须跑
+#   --selftest 本体           14.2s   ← E1~E18，改代码就必须跑
 #   check-selftest-restore    23.0s   ← 强杀重启两次验证兜底还原
 #   check-no-console           6.2s   ← 启动子进程看 PE 头 + conhost
 #   check-single-instance      5.7s   ← 起两个实例
@@ -18,17 +18,24 @@
 #   -Quick  : 跳过三个环境检查，只跑行为断言（约 15~20s）← 日常改完就测
 #   默认     : 全部跑（约 52s）                          ← 提交前 / 每天一次
 #
+# -SkipHeavy 进一步砍掉"已稳定、改一次要动很多"的重断言（T-223，用户要求）。
+#   当前只影响 E11 的皮肤/尺寸切换段。它**不是**"少测几条保险"，而是用户明确
+#   判定该功能已稳定、出问题再单独验；日志里会标注"已跳过"，不会假装通过。
+#
 # 用 -Only 进一步缩小断言范围：由 tools/dev/plan-tests.py 按改动文件推导。
 #
 # 用法：
 #   .\tools\dev\selftest.ps1                                   # 完整（提交前/每天）
 #   .\tools\dev\selftest.ps1 -Quick                            # 只跑行为断言
+#   .\tools\dev\selftest.ps1 -Quick -SkipHeavy                 # 再跳过皮肤/尺寸切换
 #   .\tools\dev\selftest.ps1 -Quick -Only E9,E11               # 只跑这两条
 #   python tools/dev/plan-tests.py                             # 让它告诉你该跑哪几条
 param(
     [ValidateSet('Release','Debug')][string]$Config = 'Release',
     # 跳过环境类检查（兜底还原 / 无控制台 / 单实例）。行为断言照跑。
     [switch]$Quick,
+    # 跳过已稳定的重断言（T-223：E11 的皮肤/尺寸切换段）。
+    [switch]$SkipHeavy,
     # 只断言这些编号（逗号分隔）。空 = 全部。仅与 -Quick 搭配才有意义——
     # 完整模式必须全绿，否则"通过"没有任何保证。
     # ⚠ 用 [string[]]：PowerShell 会把 `-Only E1,E5` 当成数组传入，
@@ -56,7 +63,7 @@ if ($Only.Count -gt 0) {
     }
     if ($wantEs.Count -eq 0) { throw "-Only 没有解析出任何有效编号" }
     foreach ($e in $wantEs) {
-        if ($e -lt 1 -or $e -gt 17) { throw "断言编号越界：E$e（有效范围 E1~E17）" }
+        if ($e -lt 1 -or $e -gt 18) { throw "断言编号越界：E$e（有效范围 E1~E18）" }
     }
 }
 
@@ -74,7 +81,9 @@ $env:QT_FORCE_STDERR_LOGGING = '1'
 # 调用期间放宽为 Continue：退出码单独判断。
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
-& $exe --selftest --log $logFile 2>&1 | Out-Null
+$exeArgs = @('--selftest', '--log', $logFile)
+if ($SkipHeavy) { $exeArgs += '--skip-heavy' }
+& $exe @exeArgs 2>&1 | Out-Null
 $code = $LASTEXITCODE
 $ErrorActionPreference = $prevEap
 
@@ -96,11 +105,10 @@ foreach ($s in 1..5) {
     if (-not ($out -match "STEP$s")) { Write-Host "❌ 缺少 STEP$s" -ForegroundColor Red; $failed = $true }
 }
 
-# 断言范围：默认 E1~E17（完整模式），-Quick -Only 时只查指定编号。
-# ⚠ 这一行 `foreach ($e in 1..17)` 的形式被 tools/dev/check-doc-sync.py 用于
-#    「断言编号一致性」检查（铁律 17）——它要求这里能解析出最终编号。
-#    改动这行结构会让门禁报"未找到断言范围描述"，改的时候必须同步 check-doc-sync.py。
-$checkEs = if ($wantEs.Count -gt 0) { $wantEs } else { foreach ($e in 1..17) { $e } }
+# 断言范围：默认 E1~E18（完整模式），-Quick -Only 时只查指定编号。
+# ⚠ 这一行逐项遍历的形式被 tools/dev/check-doc-sync.py 用于「断言编号一致性」检查
+#    （铁律 17）——它要求这里能解析出最终编号。改动这行结构必须同步 check-doc-sync.py。
+$checkEs = if ($wantEs.Count -gt 0) { $wantEs } else { foreach ($e in 1..18) { $e } }
 foreach ($e in $checkEs) {
     $line = $out | Where-Object { $_ -match "E$e\b" }
     $joined = $line -join ''
@@ -136,6 +144,9 @@ if (-not $Quick) {
     python (Join-Path $PSScriptRoot 'check-single-instance.py')
     if ($LASTEXITCODE -ne 0) { throw "单实例机制失效（见上方输出）：第二个实例没有自行退出" }
 }
+# 子窗口拖动已由进程内断言 E18 覆盖（注入假光标走真实 begin/moveStep/end 路径）。
+# 这里不再做鼠标自动化：本机自动化会话投递不了鼠标拖拽（连记事本都拖不动），
+# 那条路只会产生假 FAIL。E18 已在 -Quick 模式下照跑。
 
 # 关联文档同步（铁律 17）：断言编号 / 目录树 / 文档地图链接必须一致。
 # 放在 selftest 末尾而非单独命令，确保每次自测都顺带校验，不依赖记忆。
@@ -155,9 +166,10 @@ python (Join-Path $PSScriptRoot 'gen-html-docs.py') --check
 if ($LASTEXITCODE -ne 0) { throw "HTML 文档过期，执行：python tools/dev/gen-html-docs.py" }
 
 if ($Quick) {
-    $scope = if ($wantEs.Count -gt 0) { "E" + ($wantEs -join ",E") } else { "E1~E17" }
-    Write-Host "✅ 快速自测通过：$scope 全 PASS，退出码 0，文档同步（已跳过 3 项环境检查，提交前请跑完整模式）" -ForegroundColor Green
+    $scope = if ($wantEs.Count -gt 0) { "E" + ($wantEs -join ",E") } else { "E1~E18" }
+    $heavy = if ($SkipHeavy) { "，已跳过皮肤/尺寸切换（-SkipHeavy）" } else { "" }
+    Write-Host "✅ 快速自测通过：$scope 全 PASS，退出码 0，文档同步（已跳过 3 项环境检查$heavy，提交前请跑完整模式）" -ForegroundColor Green
 } else {
-    Write-Host "✅ 自测通过：STEP1~5 + E1~E17 全 PASS，退出码 0，无控制台窗口，单实例有效，用户设置可兜底还原，文档同步，HTML 文档最新，提交门禁启用" -ForegroundColor Green
+    Write-Host "✅ 自测通过：STEP1~5 + E1~E18 全 PASS，退出码 0，无控制台窗口，单实例有效，用户设置可兜底还原，文档同步，HTML 文档最新，提交门禁启用" -ForegroundColor Green
 }
 if (Test-Path $logFile) { Remove-Item $logFile -Force -Confirm:$false }

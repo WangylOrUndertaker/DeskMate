@@ -118,29 +118,49 @@ ApplicationWindow {
 
             // ---- 页头 ----
             // T-218：无边框后这既是标题也是拖动区（原生标题栏已去掉）。
-            ColumnLayout {
+            // T-222：整块页头（标题 + 副标题）作为一个不参与布局的容器，拖动热区铺满它。
+            //   直接在 ColumnLayout 的子项上写 anchors.fill 会触发
+            //   "Detected anchors on an item that is managed by a layout" 告警
+            //   （布局子项的坐标由布局接管，anchors 属未定义行为）。
+            Item {
                 objectName: "settingsHeader"
                 Layout.fillWidth: true
                 Layout.topMargin: 2
-                spacing: 2
-                Text {
-                    objectName: "settingsTitleText"
-                    text: "灵宠设置"
-                    font.pixelSize: theme.fontPageTitle
-                    font.bold: true
-                    color: theme.textPrimary
+                // 页头高度 = 标题 + 副标题 + 间距，随字体缩放自适应
+                Layout.preferredHeight: headerColumn.implicitHeight
 
-                    MouseArea {
-                        objectName: "settingsTitleDrag"
-                        anchors.fill: parent
-                        cursorShape: Qt.SizeAllCursor
-                        onPressed: settingsPanel.startSystemMove()
+                ColumnLayout {
+                    id: headerColumn
+                    anchors.fill: parent
+                    spacing: 2
+                    Text {
+                        objectName: "settingsTitleText"
+                        text: "灵宠设置"
+                        font.pixelSize: theme.fontPageTitle
+                        font.bold: true
+                        color: theme.textPrimary
+                    }
+                    Text {
+                        text: "外观、行为与 AI 接口偏好"
+                        font.pixelSize: theme.fontCaption
+                        color: theme.textSecondary
                     }
                 }
-                Text {
-                    text: "外观、行为与 AI 接口偏好"
-                    font.pixelSize: theme.fontCaption
-                    color: theme.textSecondary
+
+                // T-222：拖动热区覆盖整个页头，而不是只压在"灵宠设置"四个字的字形上
+                //（原实现可用面积不到 20×90px，用户体感就是"拖不动"）。
+                //
+                // 关键：这里在 ScrollView 里，Flickable 默认会把按下+移动当成滚动手势抢走
+                // → 必须 preventStealing，否则收不到 onPositionChanged，表现依然是"拖不动"。
+                MouseArea {
+                    objectName: "settingsTitleDrag"
+                    anchors.fill: parent
+                    preventStealing: true
+                    cursorShape: Qt.SizeAllCursor
+                    onPressed: if (windowDrag) windowDrag.begin(settingsPanel)
+                    onPositionChanged: if (windowDrag) windowDrag.moveStep()
+                    onReleased: if (windowDrag) windowDrag.end()
+                    onCanceled: if (windowDrag) windowDrag.end()
                 }
             }
 
@@ -532,12 +552,19 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         text: "启用备用通道"
                         font.bold: true
+                        // T-223：只有"启用自定义接口且配置完整"时才允许碰这个开关。
+                        // 走免费通道时不存在"额度用尽"，切到别人家计费接口就是替用户花钱，
+                        // 因此默认是禁用状态（而不是"默认打开、让用户自己去关"）。
+                        enabled: conversation !== null && conversation.fallbackAvailable
+                        opacity: enabled ? 1.0 : 0.45
                         checked: conversation ? conversation.fallbackEnabled : false
                         onToggled: if (conversation) conversation.setFallbackEnabled(checked)
                     }
                     Rectangle {
                         Layout.fillWidth: true
-                        visible: conversation !== null && !conversation.fallbackEnabled
+                        // 提示分两种：① 免费通道下不可用 ② 自定义接口已启用但备用开关没开
+                        visible: conversation !== null
+                                 && (!conversation.fallbackAvailable || !conversation.fallbackEnabled)
                         implicitHeight: fbLockedHint.implicitHeight + 14
                         radius: theme.radiusSmall
                         color: theme.hintWarnBg
@@ -548,7 +575,9 @@ ApplicationWindow {
                             anchors.margins: 7
                             verticalAlignment: Text.AlignVCenter
                             wrapMode: Text.WordWrap
-                            text: "未开启：额度用尽时会直接提示，不会自动切换（备用通道按量计费，需你主动开启）。"
+                            text: conversation !== null && !conversation.fallbackAvailable
+                                  ? "当前走内置免费通道，用不着备用通道，开关已锁定。备用通道只在自定义接口额度用尽时才生效（按量计费）；要用请先启用上方的自定义接口。"
+                                  : "未开启：额度用尽时会直接提示，不会自动切换（备用通道按量计费，需你主动开启）。"
                             font.pixelSize: theme.fontHint
                             color: theme.hintWarnText
                         }
@@ -558,7 +587,8 @@ ApplicationWindow {
                         objectName: "llmFallbackArea"
                         Layout.fillWidth: true
                         spacing: theme.spaceSm
-                        enabled: conversation !== null && conversation.fallbackEnabled
+                        enabled: conversation !== null && conversation.fallbackAvailable
+                                 && conversation.fallbackEnabled
                         opacity: enabled ? 1.0 : 0.45
                         PetField {
                             objectName: "llmFallbackBaseUrlField"

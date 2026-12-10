@@ -129,7 +129,10 @@
 | J6 | 备用通道（需手动开启；额度用尽自动切换） | T-206 / T-212 | 备用通道**默认关闭**：未开启时主通道额度用尽**不会**自动切换到计费接口，而是给出明确中文提示（"额度已用尽，可在设置里开启备用通道"），避免在用户不知情下产生扣费。开启后（设置页"启用备用通道"开关 + 地址/模型/密钥齐全）才在额度用尽时自动切到备用通道重发本轮对话，成功后下轮自动切回主通道。密钥存凭据管理器 `SpiritPet/llm.apiKey.backup`。未开启时备用区整体置灰并提示"未开启…" | `--selftest` E16：关→`canUseFallback()` 必须为 false；开→开关置位；还原。负向验证：删掉 `canUseFallback()` 里的开关判断 → `offDisables=0` FAIL。`conv-status` 的 `fallbackActive`/`fallbackEnabled`/`fallbackReady` | ✅ 通过（E16，含负向验证） |
 | J8 | 右键菜单与对话窗口控件（T-213 / T-214） | T-213 / T-214 | **右键菜单**：打开对话 / 打开设置 / 退出灵宠（去掉"切换大小"，设置页已有）。**单击宠物不再弹对话卡片**（避免误触），改为右键菜单打开。**对话窗口**提供三个常驻按钮：清空（两段式确认，4 秒内再点生效）、最小化、关闭 | `--selftest` E14：① 合成点击宠物 → `panelRequestCount` 不变（点击不弹）；② 走菜单等价入口 → 面板打开且气泡渲染不层叠。负向验证：恢复点击即弹 → `clickIgnored=0` FAIL | ✅ 通过（E14，含负向验证） |
 | J9 | 单实例（重复启动不产生第二只宠物） | T-220 | 已有实例在跑时，再次启动**不会出现第二只宠物**：新进程发激活消息给旧实例后自行退出（退出码 0），旧实例窗口被提到前面 | `python tools/dev/check-single-instance.py`：起两个实例 → 第二个 8s 内自行退出、首实例存活、可见窗口数不变。负向验证：`tryLock()` 改回「先 `removeServer` 再 `listen`」→ 8s 仍未退出，精确 FAIL | ✅ 通过（正负向双验） |
-| J10 | 测试分级（按改动选择验证范围） | T-221 | 日常改动不必等全套 52s：`selftest.ps1 -Quick` 只跑行为断言（~22s）；完整模式仍覆盖 E1~E17 + 三项环境检查；`plan-tests.py` 按 git 改动自动推导该跑哪些断言 | `.\tools\dev\selftest.ps1 -Quick` 实测 21.8s 通过；`.\tools\dev\selftest.ps1` 完整模式仍全绿；`python tools/dev/plan-tests.py` 输出与改动相符 | ✅ 通过 |
+| J10 | 测试分级（按改动选择验证范围） | T-221 | 日常改动不必等全套 52s：`selftest.ps1 -Quick` 只跑行为断言（~22s）；完整模式仍覆盖 E1~E18 + 三项环境检查；`plan-tests.py` 按 git 改动自动推导该跑哪些断言 | `.\tools\dev\selftest.ps1 -Quick` 实测 21.8s 通过；`.\tools\dev\selftest.ps1` 完整模式仍全绿；`python tools/dev/plan-tests.py` 输出与改动相符 | ✅ 通过 |
+| J11 | 设置页 / 对话页可拖动 | T-222 | 两个无系统标题栏的窗口，**按住页头/标题行可以拖动整个窗口**，跟手不抖，拖不出屏幕（至少留 60px 可见）。缺陷背景：T-218 用 QML `startSystemMove()` 补拖动，而 Qt 在 Windows 把它实现为 `PostMessage(WM_SYSCOMMAND, SC_DRAGMOVE)`，依赖窗口有非客户区；`FramelessWindowHint` 是 `WS_POPUP` → **返回 true 但窗口不动**，静默失败两轮才被用户实测发现 | `--selftest` E18：注入假光标（与 E10 同手法）走真实 `begin/moveStep/end`，断言 ① 起手 `isDragging=false` ② 光标位移 (80,60) → 窗口位移 (80,60) ③ 松手复位 ④ 位移 1px 不移动；设置页与对话页各一遍。负向：删掉 `m_window->setPosition(...)` → `delta=(0,0)` 精确 FAIL | ✅ 通过（正负向双验） |
+| J12 | 免费通道下备用通道开关禁用 | T-223 | 默认走内置免费通道时，「启用备用通道」开关呈**禁用态**且无法被强开。备用通道只在**自定义接口额度用尽**时才生效（按量计费）；免费通道下不存在"额度用尽"这一前提，允许开启等于替用户开计费通道。提示文案区分「免费通道下锁定」与「已启用自定义接口但备用开关没开」 | `--selftest` E16 扩展：`fallbackAvailable()==false` 时 `setFallbackEnabled(true)` 必须被拒（`rejected=1`），`canUseFallback()` 仍为 false；启用自定义接口后能正常打开（`canOpen=1`）。负向：去掉 `fallbackAvailable` 准入 → `rejected=0` 精确 FAIL | ✅ 通过（正负向双验） |
+| J13 | 皮肤/尺寸切换按需测试 | T-224 | 大中小与皮肤切换已稳定，日常不重复跑。`--skip-heavy` / `-SkipHeavy` 跳过 E11 的皮肤/尺寸切换段，**日志如实标注"已跳过"**（不假装通过）；断言代码完整保留，全量模式照跑 | `.\tools\dev\selftest.ps1 -SkipHeavy` 日志出现 `[皮肤/尺寸段已跳过 --skip-heavy]`；不加该参数时该段照常执行并 PASS | ✅ 通过 |
 | J7 | 内置免费通道（开箱即用） | T-209 / T-210 / T-211 | **安装包与代码只自带内置免费通道**（Pollinations，无需密钥），装好即可直接聊天，这也是默认通道。想用自己的接口：在设置页打开"使用自定义接口"开关 → 把配置文件拖进虚线框 → 点"保存"。设置面板如实告知当前通道，并可一键"恢复内置免费通道"。**权衡（已在界面与设置页告知用户）**：内置通道是第三方公共服务，对话内容会发送到外部服务器，且不保证稳定性和速度 | 零配置启动 → `conv-status` 返回 `usingDefault=true`、`configured=true` → `conv-send` → 收到回复；开关关闭时即使有自定义配置也 `usingDefault=true`（E15） | ✅ 通过（零配置真实对话验证 + E15） |
 
 ---
@@ -149,6 +152,17 @@ python tools\test\e2e_test.py --only I4,I5     # 只跑跨进程持久化类
 
 退出码：0=全部 PASS；1=有 FAIL（产品缺陷）；2=有 SKIP（SendInput 被拒，非产品缺陷）。
 已在沙箱内完成的替代验证：B1/B2/C4/C3/G3 的进程内断言（`--selftest` E1~E5）。
+
+### 2026-12-10（T-222 ~ T-224）
+
+| 项 | 内容 |
+|---|---|
+| 用户反馈 | ① 设置页/对话页**拖不动**（必须支持拖动）；② 默认走免费通道时，备用通道开关**应禁用**，实际默认启用；③ 大中小与皮肤切换**不必重复测**；④ 所有文档/用例/GitHub/安装包同步到最新，清理无用产物 |
+| 修复 | ① **T-222**：新增 `platform/WindowDragHelper`（按全局光标算位移，与宠物拖动同算法），两窗口拖动热区扩到整块页头/标题行，设置页补 `preventStealing`；② **T-223**：新增 `fallbackAvailable() = customEnabled && customReady()`，`setFallbackEnabled(true)` 不可用时直接拒绝，`load()` 迁移历史不一致状态；③ **T-224**：`--skip-heavy` / `-SkipHeavy` 跳过皮肤/尺寸段（日志如实标注已跳过） |
+| 验证 | E18（拖动，设置页+对话页，正负向）、E16（备用通道准入，正负向）均通过；全量自测 **E1~E18 全 PASS、0 FAIL、退出码 0**；`-SkipHeavy` 模式日志正确标注跳过段 |
+| 版本与安装包 | 修正版本号不一致：文档声明 **v0.3.0**，而 `CMakeLists.txt` 仍是 `0.2.0`（安装包也随之是 0.2.0）。已统一为 **0.3.0**，重新生成 `dist\SpiritPet-Setup-0.3.0.exe` |
+| **顺带清理（打包 3D 残留）** | 安装包仍在打包 **QtQuick3D + qsgd3d12backend + assimp** 等 3D 组件——T-215 起宠物已改为逐帧 sprite sheet，`Main.qml` 不再 `import QtQuick3D`、`PetView.qml` 根节点也已从 `Node` 改为 `Item`，这些全是死重量。补进裁剪表后安装包 **16.99MB → 13.77MB**（少 3.2MB）。**验证方式**：用裁剪后的 `installer-staging` 目录直接跑 `--selftest`，20 项 PASS、0 FAIL，确认没裁错 |
+| **本轮的验收教训** | T-218 的验收只证明了"标题栏没了、控件没改"（`WS_CAPTION` 不存在 + 63 objectName 零变更），**没有任何一条证明"窗口还能被拖动"**。于是 `startSystemMove()` 在 `WS_POPUP` 窗口上的静默失败被漏了两轮。**涉及"能不能操作"的交付，必须构造一次真实操作路径来验证，不能只验结构符合预期。** |
 
 ### 2026-12-10（T-213/T-214 之后）的执行结论
 

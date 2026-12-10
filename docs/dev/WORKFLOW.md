@@ -13,7 +13,7 @@
 | 2 评审 | AI 独立评估 | 需求单"评审记录"节；复杂任务另写 `PLAN-D-xx.md` | 评估完整性、遗漏风险、副作用；结论登记 DIRECTIVES.md |
 | 3 分支 | AI | `feature/T-###-<slug>` 分支 | 基于最新 main；`tools/dev/branch.ps1 -Action New` |
 | 4 开发 | AI | 代码 + 单元自测 + 文档更新 | 编译通过；`check-deps.py` 通过 |
-| 5 自测 | AI | `--selftest` 日志 | E1~E17 全 PASS；**退出码 0** |
+| 5 自测 | AI | `--selftest` 日志 | E1~E18 全 PASS；**退出码 0** |
 | 6 测试 | AI | `e2e_test.py` 报告 | 无 FAIL（SKIP 需说明原因） |
 | 7 提交 | AI | 合并到 main + GitHub 同步 + DELIVERY/TASKS 更新 + 关联文档同步 | 远端 commit 可查；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行 check-deps + check-doc-sync + HTML 文档一致性 + 环境检查三项：无控制台/单实例/兜底还原） |
 
@@ -84,12 +84,15 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 |------|------|------|--------|
 | L1 快速 | `.\tools\dev\selftest.ps1 -Quick` | ~22s | 每次改完代码 |
 | L1 定向 | `.\tools\dev\selftest.ps1 -Quick -Only E9,E11` | ~22s | 只看相关断言（信噪比更好） |
+| L1 最省 | `.\tools\dev\selftest.ps1 -Quick -SkipHeavy` | ~15s | 再跳过皮肤/尺寸切换段（已稳定） |
 | L2 完整 | `.\tools\dev\selftest.ps1` | ~52s | **提交前 / 每天一次** |
 | L3 全量 | L2 + `e2e_test.py` | 沙箱外 | 里程碑 / 发版 |
 
 不确定该跑哪几条：`python tools\dev\plan-tests.py` 按 git 改动自动推导（规则表在脚本的 `RULES`）。
 
-**底线：不删断言。** 分级只砍"环境检查"的重复执行，行为断言（E1~E17）在任何模式下都完整执行。`-Quick` 通过时会明确提示"提交前请跑完整模式"。
+**底线：不删断言。** 分级只砍"环境检查"的重复执行，行为断言（E1~E18）在任何模式下都完整执行。`-Quick` 通过时会明确提示"提交前请跑完整模式"。
+
+`-SkipHeavy` 是**唯一的例外**，且边界很窄：只跳过用户明确判定"已稳定、出问题再单独验"的皮肤/尺寸切换段（E11 的一部分）。跳过的段在日志里标注「皮肤/尺寸段已跳过」，**不当作通过**；断言代码完整保留，去掉该参数即恢复全量。不要把它扩展成"日常少测几条保险"的借口。
 
 ---
 
@@ -112,7 +115,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `tools/dev/build.ps1` | 设置 MSVC 环境 + cmake 构建 | `.\tools\dev\build.ps1 [-Config Release\|Debug]` |
 | `tools/dev/build-installer.ps1` | 一键生成安装包：构建 Release → windeployqt 部署 → 裁剪无用组件 → Inno Setup 编译，产出 `dist\SpiritPet-Setup-<版本>.exe`（T-904） | `.\tools\dev\build-installer.ps1 [-SkipBuild]` |
 | `tools/dev/gen-icon.py` | 按品牌色矢量绘制猫头，生成 `ui/assets/spiritpet.ico`（7 尺寸）与 `spiritpet.png` | `python tools\dev\gen-icon.py` |
-| `tools/dev/selftest.ps1` | 构建 + 运行 `--selftest` + 断言。**日志经 `--log <file>` 落盘读取**（T-217：exe 是 GUI 子系统，stdout 无控制台承载）。**支持分级**（T-221）：`-Quick` 跳过三项环境检查，`-Only E9,E11` 收窄断言范围 | `.\tools\dev\selftest.ps1 [-Quick] [-Only E9,E11]` |
+| `tools/dev/selftest.ps1` | 构建 + 运行 `--selftest` + 断言。**日志经 `--log <file>` 落盘读取**（T-217：exe 是 GUI 子系统，stdout 无控制台承载）。**支持分级**（T-221/T-224）：`-Quick` 跳过三项环境检查，`-SkipHeavy` 跳过已稳定的皮肤/尺寸切换段（日志标注已跳过），`-Only E9,E11` 收窄断言范围 | `.\tools\dev\selftest.ps1 [-Quick] [-SkipHeavy] [-Only E9,E11]` |
 | `tools/dev/plan-tests.py` | **按改动推导该测什么**（T-221）：读 git 改动文件 → 匹配 `RULES` 表 → 输出命中的断言编号与可直接复制的命令。未命中规则的产品代码保守升级为全跑 | `python tools\dev\plan-tests.py` |
 | `tools/dev/check-single-instance.py` | **验证单实例机制**（T-220）：启动两个实例，断言第二个 8s 内自行退出、首实例存活、窗口数不变。负向验证：改回旧写法必须 FAIL | `python tools\dev\check-single-instance.py` |
 | `tools/dev/check-selftest-restore.py` | **验证自测不污染用户数据**（T-219）：强杀 selftest 后再次启动，断言用户设置被完整还原 | `python tools\dev\check-selftest-restore.py` |
@@ -135,7 +138,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 
 - [ ] 编译通过（Release + Debug 双配置）
 - [ ] `check-deps.py` 退出码 0
-- [ ] `--selftest` E1~E17 全 PASS，退出码 0
+- [ ] `--selftest` E1~E18 全 PASS，退出码 0
 - [ ] 涉及交互的改动：`e2e_test.py` 对应用例 PASS（或 🤖 脚本就绪 + 拦截原因）
 - [ ] TASKS.md 状态 → 已交付；DELIVERY.md 新增/更新条目
 - [ ] 关联文档已同步，提交门禁通过（pre-commit 自动执行 check-deps + check-doc-sync + HTML 文档一致性，铁律 17/18 + D-16）
