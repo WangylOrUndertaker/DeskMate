@@ -183,6 +183,8 @@ python tools\test\e2e_test.py --only I4,I5     # 只跑跨进程持久化类
 4. ~~**托盘图标为系统默认图标**~~：**已修复**（2026-12-10，T-903）。新增品牌图标 `ui/assets/spiritpet.ico`（由 `tools/dev/gen-icon.py` 按品牌色矢量生成，7 个尺寸），经 `ui/assets/app.rc` 内嵌进 exe；托盘与 exe 文件图标均使用它。
 5. ~~**无安装包**~~：**已修复**（2026-12-10，T-904）。运行 `tools\dev\build-installer.ps1` 一键生成 `dist\SpiritPet-Setup-<版本>.exe`（Inno Setup 6，用户级安装无需管理员权限，卸载保留用户数据）。
 6. **安装包未做代码签名**：Windows SmartScreen 首次运行可能提示"未知发布者"，需用户点"仍要运行"。
+7. ~~**启动时弹出控制台窗口**~~：**已修复**（2026-12-10，T-217）。根因为 CMake 默认 CONSOLE 子系统（PE `Subsystem=3`），改为 `WIN32_EXECUTABLE TRUE`（`Subsystem=2`）。**日志获取方式随之变更**：GUI 子系统无 stdout 承载，自动化改经 `--log <file>` 落盘读取（`tools/dev/selftest.ps1` 已同步）。
+8. **设置页/对话页的精细视觉仍未重做**：T-218 本轮只完成"去系统标题栏 + 拖动/缩放"（机制层），按钮/气泡/输入区的视觉精修已外发，交接书见 `docs/handoff/T-218/交接书-设置页对话页UI精修.md`，待外部 AI 执行后由本项目验收。
 
 ---
 
@@ -190,6 +192,7 @@ python tools\test\e2e_test.py --only I4,I5     # 只跑跨进程持久化类
 
 | 日期 | 变更 | 说明 |
 |------|------|------|
+| 2026-12-10 | 消除启动控制台窗口 + UI 二轮（T-217 / T-218，用户报告与要求） | **T-217 控制台窗口**：根因是 `CMakeLists.txt` 的 `add_executable` 未设 `WIN32_EXECUTABLE`，CMake 默认按 CONSOLE 子系统链接（PE 可选头 0x5C 处 `Subsystem=3`），Windows 启动时必然为进程分配控制台，用户双击即见黑窗。修复为 `set_target_properties(SpiritPet PROPERTIES WIN32_EXECUTABLE TRUE)`（`Subsystem` 3→2）。**连带风险（本次关键）**：GUI 子系统没有控制台承载 stdout，而 E1~E16 全部靠解析 stdout 断言——只改一行 CMake 会让自测静默失效。同步新增 `--log <file>` 日志落盘（`qInstallMessageHandler` + `QMutex` 串行化），`selftest.ps1` 改为读日志文件断言并在失败时打印日志路径。**新增验证脚本** `tools/dev/check-no-console.py`：两条独立判据（① PE 头 `Subsystem` 静态值 ② 运行中进程是否派生 `conhost.exe` 子进程），并对 `cmd.exe` 做**负向验证**确认判据有效。**T-218 去系统标题栏**：`SettingsPanel.qml` / `ChatPanel.qml` 改 `Qt.FramelessWindowHint`，由自绘页头承担标题与关闭；窗口拖动经 `startSystemMove()`、缩放经四边 4px 细条 `startSystemResize()`（Qt 5.15 的 QML `Window` 已暴露这两个方法，已在 `plugins.qmltypes` 确认）。63 个 `objectName` 零变更，E11/E14 仍 PASS。**视觉精修外发**：按用户要求「UI 输出文档给其他 AI、逻辑自己做」，产出自包含交接书 `docs/handoff/T-218/交接书-设置页对话页UI精修.md`（五类设计任务、57 项不可改契约、6 个已踩坑、5 项必附证据、10 条打回条件）。**验证**：`check-no-console.py` 双判据 + 负向均通过；`--selftest` E1~E16 全 PASS、退出码 0；两窗口 `WS_CAPTION` 均为 False；交接书 63 个 `objectName` 经脚本逐项核对与代码完全一致 |
 | 2026-12-09 | 全量改名 lingchong → SpiritPet | 命名空间、exe/目标名、applicationName、日志标签、IPC 管道名、数据库连接名、注册表值名、QML 模块名、全部文档；历史遗留注册表值自动迁移清理；`grep -ri lingchong` 代码层清零 |
 | 2026-12-09 | 修复退出崩溃（0xC0000374 / 0xC0000005） | 扩展析构访问已销毁总线；新增 `IFeature::shutdown()` 与 `ExtensionManager::shutdownAll()`，由 `PetApplication` 析构体在子对象销毁前调用；托盘图标在 `aboutToQuit` 时 `NIM_DELETE` |
 | 2026-12-09 | 测试自动化（D-08） | 本地命令通道（activate/status/set-clickthrough/snapshot/quit）；`--selftest` 新增 E1~E5 进程内断言；`tools/test/e2e_test.py` 黑盒脚本（B3/C1/C2/C5/G3/H1~H3）；B1/B2/C4 转为自动化通过 |

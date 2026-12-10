@@ -72,7 +72,7 @@ build-ninja\bin\SpiritPet.exe
 | **研发流程（需求→评审→开发→测试→提交）** | [研发流程 WORKFLOW](docs/dev/WORKFLOW.md) |
 | **每个阶段谁做什么、什么时候需要我出面** | [流程检查清单 PROCESS-CHECKLIST](docs/dev/PROCESS-CHECKLIST.md) |
 | **有没有需要我处理的事** | [待您处理](docs/todo/待您处理.md)（只有您能做的事：同步 GitHub、沙箱外测试、需要拍板的决策） |
-| **要交给外部 AI 做视觉改造** | [视觉改造交接书](docs/handoff/T-215-T-216-视觉改造交接书.md)（T-215 图片素材化 + T-216 设置页 UI，功能不变） |
+| **要交给外部 AI 做视觉改造** | [UI 精修交接书（第二轮）](docs/handoff/T-218/交接书-设置页对话页UI精修.md)（设置页/对话页控件、页头、气泡、输入区，功能不变）<br>[视觉改造交接书（第一轮，已完成）](docs/handoff/T-215-T-216-视觉改造交接书.md)（T-215 图片素材化 + T-216 设置页初版） |
 | **AI 接手项目要读什么、遵守什么** | [AI 工作指南](docs/dev/AI_WORK_GUIDE.md) |
 | **用户下达过哪些指令、为什么是现在这样** | [指令台账 DIRECTIVES](docs/DIRECTIVES.md) |
 

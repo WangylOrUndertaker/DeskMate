@@ -22,10 +22,60 @@ Window {
     minimumHeight: 360
     title: "和灵宠聊聊"
     color: "#FFFFFF"
-    flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint | Qt.WindowStaysOnTopHint
+    // T-218：去掉系统标题栏。原生标题栏（白色标题条 + 系统按钮）与自定义 UI 风格割裂，
+    // 用户两轮反馈"有标题栏、按钮很丑"。改 FramelessWindowHint 后由自绘工具栏承担
+    // 标题/最小化/关闭，标题区可拖动（startSystemMove 由 Qt 5.15 的 QML Window 提供）。
+    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
 
     // Esc 关闭
     Shortcut { sequence: "Esc"; onActivated: chatPanel.close() }
+
+    // ---- 无边框窗口的窗口级交互（T-218）----
+    // 去掉系统标题栏后，窗口默认既拖不动也缩不了，必须自己补：
+    //   · 拖动：标题区按下左键 → startSystemMove()（Qt 5.15 的 QML Window 已暴露此方法，
+    //          它把拖动交给系统，比手工累加 x/y 更跟手，也不会抖）
+    //   · 缩放：窗口四边各放一条 4px 细条，按下 → startSystemResize(edges)
+    // 注意：这两个方法在 QtQuick/Window 的 plugins.qmltypes 里已确认存在；
+    // 换 Qt 版本需重新确认，否则调用静默失败、表现为"拖不动"。
+    //
+    // 为什么不是"一个全屏 MouseArea 判断命中边缘"：全屏 MouseArea 会盖住内部控件，
+    // 把 z 调低又收不到事件。用四条细条最省事，且完全不干扰内部交互。
+    MouseArea {
+        objectName: "chatResizeLeft"
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 4
+        cursorShape: Qt.SizeHorCursor
+        onPressed: chatPanel.startSystemResize(Qt.LeftEdge)
+    }
+    MouseArea {
+        objectName: "chatResizeRight"
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 4
+        cursorShape: Qt.SizeHorCursor
+        onPressed: chatPanel.startSystemResize(Qt.RightEdge)
+    }
+    MouseArea {
+        objectName: "chatResizeTop"
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 4
+        cursorShape: Qt.SizeVerCursor
+        onPressed: chatPanel.startSystemResize(Qt.TopEdge)
+    }
+    MouseArea {
+        objectName: "chatResizeBottom"
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 4
+        cursorShape: Qt.SizeVerCursor
+        onPressed: chatPanel.startSystemResize(Qt.BottomEdge)
+    }
 
     // 主题令牌
     ThemeTokens { id: theme }
@@ -55,6 +105,16 @@ Window {
                 font.pixelSize: theme.fontBody
                 font.bold: true
                 elide: Text.ElideRight
+
+                // 标题区拖动（T-218）：去掉系统标题栏后，用户仍需要能拖窗口。
+                // 直接在 Text 上挂 MouseArea（而不是往 RowLayout 里塞兄弟项——那会破坏布局）。
+                // startSystemMove 交给系统处理，比手工改 x/y 更跟手、也不会拖出屏幕抖动。
+                MouseArea {
+                    objectName: "chatTitleDrag"
+                    anchors.fill: parent
+                    cursorShape: Qt.SizeAllCursor
+                    onPressed: chatPanel.startSystemMove()
+                }
             }
             Button {
                 objectName: "chatClear"

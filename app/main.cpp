@@ -20,6 +20,8 @@
 #include <QQuickItem>
 #include <QScreen>
 #include <QTcpServer>
+#include <QMutex>
+#include <QMutexLocker>
 #include <algorithm>
 
 #include "platform/SingleInstanceGuard.h"
@@ -38,6 +40,38 @@
 #include "features/todo/TodoExtension.h"
 #include "features/conversation/ConversationExtension.h"
 
+// ---- 日志出口（T-217）----
+// 程序是 GUI 子系统（CMakeLists: WIN32_EXECUTABLE），双击运行不会分配控制台，
+// 从 PowerShell 启动也不会自动附加到父控制台 → stdout/stderr 无处可去，qInfo 全部丢失。
+// 自动化（selftest.ps1 / e2e_test.py）靠解析日志断言，因此必须留一个可靠的落盘通道：
+//   SpiritPet.exe --selftest --log <file>   把全部日志写入文件（同时尽量仍写 stderr）
+// 不传 --log 时行为与以前一致（照常写 stderr，只是没有控制台时看不到）。
+static QString g_logFilePath;
+static QtMessageHandler g_prevMessageHandler = nullptr;
+
+static void fileLogHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &msg)
+{
+    static QMutex mutex;
+    QMutexLocker locker(&mutex);
+    QFile f(g_logFilePath);
+    if (f.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+        const char *level = "INFO";
+        switch (type) {
+        case QtDebugMsg:    level = "DEBUG"; break;
+        case QtInfoMsg:     level = "INFO"; break;
+        case QtWarningMsg:  level = "WARN"; break;
+        case QtCriticalMsg: level = "CRIT"; break;
+        case QtFatalMsg:    level = "FATAL"; break;
+        }
+        f.write(QStringLiteral("[%1] %2\n").arg(QLatin1String(level), msg).toUtf8());
+        f.close();
+    } else {
+        // 打不开日志文件不能影响主流程，退回默认处理器
+        if (g_prevMessageHandler)
+            g_prevMessageHandler(type, ctx, msg);
+    }
+}
+
 int main(int argc, char *argv[])
 {
     // 高 DPI 支持
@@ -49,6 +83,7 @@ int main(int argc, char *argv[])
     // --snapshot <file>：自检模式，启动 1.5 秒后截图保存并退出（供开发期验证形象）
     // --selftest：交互自检模式，启动后依次自动触发"打开设置→改皮肤→改大小→关闭设置"
     //             并输出结果日志后退出（供交付前验证基本功能，不依赖人工点击）
+    // --log <file>：日志落盘（T-217，GUI 子系统没有控制台，自动化必须经文件取日志）
     QString snapshotPath;
     bool selfTest = false;
     const QStringList args = app.arguments();
@@ -56,6 +91,13 @@ int main(int argc, char *argv[])
     if (snapIdx >= 0 && snapIdx + 1 < args.size())
         snapshotPath = args.at(snapIdx + 1);
     selfTest = args.contains(QStringLiteral("--selftest"));
+
+    const int logIdx = args.indexOf(QStringLiteral("--log"));
+    if (logIdx >= 0 && logIdx + 1 < args.size()) {
+        g_logFilePath = args.at(logIdx + 1);
+        QFile::remove(g_logFilePath);   // 每次运行覆盖，避免上次残留干扰断言
+        g_prevMessageHandler = qInstallMessageHandler(fileLogHandler);
+    }
 
     // 透明窗口需要 OpenGL 支持 alpha 通道
     QSurfaceFormat format;

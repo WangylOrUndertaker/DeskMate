@@ -40,6 +40,21 @@ else
     fail=1
 fi
 
+# [5] 不弹控制台（T-217）：CMakeLists 的 WIN32_EXECUTABLE 若被误删，exe 会退回
+# CONSOLE 子系统、用户双击就见到黑窗。这条规则必须自动判定——靠记忆检查必然漏。
+# 注意：本项要求已构建的 exe 存在；未构建时跳过（构建本身在 selftest 里做）。
+if [ -f build-ninja/bin/SpiritPet.exe ]; then
+    if python tools/dev/check-no-console.py >/tmp/spiritpet-gate-console.log 2>&1; then
+        echo "  ✅ 无控制台窗口（GUI 子系统）"
+    else
+        echo "  ❌ 控制台窗口检测失败："
+        sed 's/^/     /' /tmp/spiritpet-gate-console.log
+        fail=1
+    fi
+else
+    echo "  ⏭  跳过控制台检查（exe 未构建）"
+fi
+
 # [3] 禁止入库文件（.gitignore 兜底：防止 token / 构建产物被 git add -f 强行加入）
 staged=$(git diff --cached --name-only)
 if [ -n "$staged" ]; then

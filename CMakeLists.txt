@@ -95,6 +95,13 @@ target_link_libraries(SpiritPet PRIVATE
 if(WIN32)
     target_link_libraries(SpiritPet PRIVATE shell32 advapi32)
     target_sources(SpiritPet PRIVATE ui/assets/app.rc)
+
+    # GUI 子系统（T-217）：CMake 默认给 add_executable 用 CONSOLE 子系统，
+    # 双击运行时系统会为它分配一个黑色控制台窗口——用户不需要也关不掉。
+    # 设 WIN32_EXECUTABLE 后 PE 头 Subsystem 变为 2(WINDOWS)，不再出现控制台。
+    # 代价：stdout 没有控制台承载 → 自测/排查日志改由 --log <file> 落盘（见 app/main.cpp）。
+    # 校验方法：python -c "…读 PE 头 0x5c 处 2 字节，应为 2"
+    set_target_properties(SpiritPet PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 
 target_include_directories(SpiritPet PRIVATE

@@ -21,8 +21,54 @@ ApplicationWindow {
     minimumHeight: 480
     title: "灵宠设置"
     color: theme.windowBg
+    // T-218：去掉系统标题栏（原生标题条与自绘卡片 UI 风格割裂，用户两轮反馈）。
+    // 标题改由页面内的"灵宠设置"页头承担，并提供拖动区与关闭按钮。
+    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
 
     ThemeTokens { id: theme }
+
+    // ---- 无边框窗口的窗口级交互（T-218）----
+    // 去掉标题栏后必须自己补"能拖、能缩"，否则用户只能靠关闭按钮重新打开。
+    //   · 拖动：页头区域按下 → startSystemMove()
+    //   · 缩放：四边各 4px 细条 → startSystemResize(edges)
+    // 为什么不用"一个全屏 MouseArea 判断是否命中边缘"：全屏 MouseArea 会盖住内部控件，
+    // 把 z 调低又收不到事件。四条细条最省事且完全不干扰内部交互。
+    MouseArea {
+        objectName: "settingsResizeLeft"
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 4
+        cursorShape: Qt.SizeHorCursor
+        onPressed: settingsPanel.startSystemResize(Qt.LeftEdge)
+    }
+    MouseArea {
+        objectName: "settingsResizeRight"
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 4
+        cursorShape: Qt.SizeHorCursor
+        onPressed: settingsPanel.startSystemResize(Qt.RightEdge)
+    }
+    MouseArea {
+        objectName: "settingsResizeTop"
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 4
+        cursorShape: Qt.SizeVerCursor
+        onPressed: settingsPanel.startSystemResize(Qt.TopEdge)
+    }
+    MouseArea {
+        objectName: "settingsResizeBottom"
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 4
+        cursorShape: Qt.SizeVerCursor
+        onPressed: settingsPanel.startSystemResize(Qt.BottomEdge)
+    }
 
     // ============ 固定底部操作栏（主操作恒在可视区，自动化点击必命中）============
     Rectangle {
@@ -71,15 +117,25 @@ ApplicationWindow {
             spacing: theme.cardGap
 
             // ---- 页头 ----
+            // T-218：无边框后这既是标题也是拖动区（原生标题栏已去掉）。
             ColumnLayout {
+                objectName: "settingsHeader"
                 Layout.fillWidth: true
                 Layout.topMargin: 2
                 spacing: 2
                 Text {
+                    objectName: "settingsTitleText"
                     text: "灵宠设置"
                     font.pixelSize: theme.fontPageTitle
                     font.bold: true
                     color: theme.textPrimary
+
+                    MouseArea {
+                        objectName: "settingsTitleDrag"
+                        anchors.fill: parent
+                        cursorShape: Qt.SizeAllCursor
+                        onPressed: settingsPanel.startSystemMove()
+                    }
                 }
                 Text {
                     text: "外观、行为与 AI 接口偏好"
