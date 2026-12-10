@@ -82,6 +82,9 @@ public:
     // 持久化文件路径（供 selftest 断言）
     static QString storagePath();
 
+    // 诊断：openPanel() 被调用的累计次数（确认 QML→C++ 调用链是否通畅）
+    int panelRequestCount() const { return m_panelRequestCount; }
+
 signals:
     void busyChanged();
     void streamingChanged();
@@ -117,6 +120,7 @@ private:
     QString m_streamingText;      // 正在生成的回复（逐字增长）
     QString m_lastError;
     int m_activeRequest = 0;      // 进行中的请求 id；0 表示无
+    int m_panelRequestCount = 0;  // openPanel() 累计调用次数（诊断用）
     bool m_busy = false;
     bool m_enabled = false;
     bool m_initialized = false;

@@ -104,6 +104,11 @@ int main(int argc, char *argv[])
         engine.rootContext()->setContextProperty(QStringLiteral("petModel"), petModel);
     if (settings)
         engine.rootContext()->setContextProperty(QStringLiteral("petSettings"), settings);
+    // conversation 必须在 engine.load() 之前注入：QML 在加载时解析标识符，
+    // 之后注入的 context property 对已加载组件不可见（曾因注入过晚导致单击无响应）。
+    SpiritPet::ConversationExtension *conversation = petApp.conversation();
+    if (conversation)
+        engine.rootContext()->setContextProperty(QStringLiteral("conversation"), conversation);
 
     engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) {
@@ -143,21 +148,18 @@ int main(int argc, char *argv[])
         settingsWindow->raise();
         settingsWindow->requestActivate();
     };
-    SpiritPet::ConversationExtension *conversation = petApp.conversation();
-    if (conversation) {
-        engine.rootContext()->setContextProperty(QStringLiteral("conversation"), conversation);
-
-        // 预置 AI 接口配置：仅当用户尚未配置时，从仓库外的引导文件读取并写入。
-        // 引导文件：%USERPROFILE%/.workbuddy/spiritpet-llm-bootstrap.json
-        //   格式 {"baseUrl": "...", "model": "...", "apiKey": "..."}
-        // 密钥绝不硬编码入库（GitHub 密钥扫描会拦截提交）；该文件不随仓库分发，
-        // 其他机器克隆后需在设置面板手工填写，或自行创建引导文件。
+    // 预置 AI 接口配置：仅当用户尚未配置时，从仓库外的引导文件读取并写入。
+    // 引导文件：%USERPROFILE%/.workbuddy/spiritpet-llm-bootstrap.json
+    //   格式 {"baseUrl": "...", "model": "...", "apiKey": "..."}
+    // 密钥绝不硬编码入库（GitHub 密钥扫描会拦截提交）；该文件不随仓库分发，
+    // 其他机器克隆后需在设置面板手工填写，或自行创建引导文件。
+    if (conversation
+        && conversation->apiBaseUrl().isEmpty() && conversation->apiModel().isEmpty()) {
         const QString bootstrapPath =
             QDir(QStandardPaths::writableLocation(QStandardPaths::HomeLocation))
                 .filePath(QStringLiteral(".workbuddy/spiritpet-llm-bootstrap.json"));
         QFile bootstrapFile(bootstrapPath);
-        if (conversation->apiBaseUrl().isEmpty() && conversation->apiModel().isEmpty()
-            && bootstrapFile.open(QIODevice::ReadOnly)) {
+        if (bootstrapFile.open(QIODevice::ReadOnly)) {
             const QJsonObject bootstrap =
                 QJsonDocument::fromJson(bootstrapFile.readAll()).object();
             const QString presetBaseUrl = bootstrap.value(QStringLiteral("baseUrl")).toString();

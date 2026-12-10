@@ -117,6 +117,8 @@ python tools/test/e2e_test.py --only B3,C1,C2  # 子集
 | `todo-add <标题> \| <+ms 或 ISO时间>` | `{"ok":true,"id":"<n>"}`；失败时 `{"ok":false,"error":"..."}`。标题与时间用 ` \| ` 分隔；`+300` 表示 300ms 后，也可用 `2026-12-09T18:00:00` 绝对时间 |
 | `todo-list` | `{"ok":true,"todos":[{id,title,dueAt,reminded}]}` |
 | `todo-remove <id>` | `{"ok":true,"removed":bool}` |
+| `conv-status` | `{"ok":true,"present":bool,"configured":bool,"panelRequestCount":int,"busy":bool,"streamingText":"...","lastError":"...","messageCount":int,"baseUrl":"...","model":"...","apiKeySet":bool}`（对话扩展诊断；`present:false` 表示扩展未注册） |
+| `conv-send <text>` | `{"ok":bool}`（经对话扩展发送消息；false = 未配置/正忙/空文本。配合 `conv-status` 轮询可自动化验证真实 LLM 交互） |
 
 管道名：`\\.\pipe\SpiritPet-pet3d`。请求/响应均为单行，`\n` 结尾。
 

@@ -266,6 +266,38 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
+    // conv-status：对话扩展诊断（点击宠物是否触发 openPanel / 配置是否就绪）
+    if (cmd == QStringLiteral("conv-status")) {
+        QJsonObject reply;
+        reply["ok"] = true;
+        reply["cmd"] = cmd;
+        if (m_conversation) {
+            reply["present"] = true;
+            reply["panelRequestCount"] = m_conversation->panelRequestCount();
+            reply["configured"] = m_conversation->configured();
+            reply["baseUrl"] = m_conversation->apiBaseUrl();
+            reply["model"] = m_conversation->apiModel();
+            reply["apiKeySet"] = m_conversation->apiKeySet();
+            reply["busy"] = m_conversation->busy();
+            reply["streamingText"] = m_conversation->streamingText();
+            reply["lastError"] = m_conversation->lastError();
+            reply["messageCount"] = m_conversation->messages().size();
+        } else {
+            reply["present"] = false;
+        }
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    // conv-send <text>：经对话扩展发送一条消息（自动化验证真实 LLM 交互）
+    if (cmd == QStringLiteral("conv-send")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        reply["ok"] = m_conversation ? m_conversation->sendMessage(arg) : false;
+        writeJsonReply(client, reply);
+        return;
+    }
+
     // activate 及任何未知命令：保持旧行为——激活窗口
     QJsonObject reply;
     reply["ok"] = true;

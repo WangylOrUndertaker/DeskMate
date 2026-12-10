@@ -186,6 +186,7 @@ QJsonArray ConversationExtension::messages() const
 
 void ConversationExtension::openPanel()
 {
+    ++m_panelRequestCount;
     emit panelRequested();
 }
 
