@@ -39,6 +39,7 @@ set(PET_SOURCES
     integration/HttpClient.cpp
     integration/MockConnector.cpp
     integration/WindowsCredentialStore.cpp
+    integration/OpenAiLlmClient.cpp
     features/pet/PetModel.cpp
     features/pet/PetAnimationController.cpp
     features/workbuddy/WorkBuddyLinkExtension.cpp
@@ -46,6 +47,7 @@ set(PET_SOURCES
     features/workbuddy/DatabaseSnapshotReader.cpp
     features/workbuddy/IpcClient.cpp
     features/todo/TodoExtension.cpp
+    features/conversation/ConversationExtension.cpp
 )
 
 set(PET_HEADERS
@@ -70,6 +72,8 @@ set(PET_HEADERS
     integration/HttpClient.h
     integration/MockConnector.h
     integration/WindowsCredentialStore.h
+    integration/ILlmClient.h
+    integration/OpenAiLlmClient.h
     features/pet/PetModel.h
     features/pet/PetAnimationController.h
     features/workbuddy/WorkBuddyLinkExtension.h
@@ -77,6 +81,7 @@ set(PET_HEADERS
     features/workbuddy/DatabaseSnapshotReader.h
     features/workbuddy/IpcClient.h
     features/todo/TodoExtension.h
+    features/conversation/ConversationExtension.h
 )
 
 # 可执行文件名 = 仓库名 Spirit-Pet（去掉连字符，Windows exe 命名惯例）
@@ -109,6 +114,7 @@ set(PET_QML
     ui/qml/SettingsPanel.qml
     ui/qml/OnboardingBubble.qml
     ui/qml/ThemeTokens.qml
+    ui/qml/ChatPanel.qml
     ui/qml/qmldir
 )
 

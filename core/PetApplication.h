@@ -19,7 +19,10 @@ class PetEngine;
 class PetModel;
 class SingleInstanceGuard;
 class TodoExtension;
+class ConversationExtension;
 class IScheduler;
+class ILlmClient;
+class ICredentialStore;
 
 // 应用组合根（需求单 11 章架构）。
 //
@@ -54,6 +57,13 @@ public:
     PetModel *model() const { return m_model; }
     SettingsStore *settings() const { return m_settings; }
     TodoExtension *todo() const { return m_todo; }
+    ConversationExtension *conversation() const { return m_conversation; }
+    ILlmClient *llmClient() const { return m_llm; }
+
+    // 注入 LLM 客户端与凭据存储（组合根 main.cpp 调用）。扩展只依赖抽象接口，
+    // 内核经裸指针持有扩展供命令通道/组合根访问（与 todo 同模式）。
+    void setLlmClient(ILlmClient *llm);
+    void setCredentialStore(ICredentialStore *store);
 
 signals:
     // 命令通道收到 quit：由 main.cpp 保存设置并结束事件循环
@@ -79,6 +89,9 @@ private:
     SingleInstanceGuard *m_guard = nullptr;
     IScheduler *m_scheduler = nullptr;
     TodoExtension *m_todo = nullptr;
+    ConversationExtension *m_conversation = nullptr;
+    ILlmClient *m_llm = nullptr;
+    ICredentialStore *m_credentialStore = nullptr;
     std::function<std::optional<QString>(const QString &)> m_credentialProbe;
 
     bool m_initialized = false;

@@ -86,6 +86,7 @@ public:
 
     // ---- QML 可调用方法 ----
     Q_INVOKABLE void simulateClickInteraction(); // 点击互动（QML 按下左键时转发）
+    Q_INVOKABLE void triggerConfusedOverlay();   // 触发"困惑"叠加态（扩展经情绪回调调用，如 AI 回复出错）
     Q_INVOKABLE void cyclePetSize();            // 循环切换大小档位
     // 鼠标穿透（仅供 selftest/E2E 验证窗口样式与通知抑制路径，不再暴露给右键菜单——T-910：
     // 穿透后鼠标点不到宠物，没有任何解除入口，用户会"再也选不中宠物"）

@@ -128,7 +128,7 @@ public:
 | R5 | 一功能一目录：删除 `features/<name>/` 后编译仍通过（在 CMake 中移除该目录后） | 删除后构建 exit=0 |
 | R6 | QML 零业务逻辑（铁律 4） | 代码审查 |
 | R7 | 凭据不落明文：token 只经 `ICredentialStore` | `grep -r "token" features/ core/` 无硬编码；E7/I4 |
-| R8 | 内核需要集成层能力时，由组合根（`app/main.cpp`）以 `std::function` 或抽象指针注入，内核不 include `integration/` | `check-deps.py` 通过（T-103 的 cred-probe 用 std::function；T-204 的 `PetApplication::setScheduler(IScheduler*)` 用抽象指针） |
+| R8 | 内核需要集成层能力时，由组合根（`app/main.cpp`）以 `std::function` 或抽象指针注入，内核不 include `integration/` | `check-deps.py` 通过（T-103 的 cred-probe 用 std::function；T-204 的 `PetApplication::setScheduler(IScheduler*)`、T-205 的 `setLlmClient(ILlmClient*)` / `setCredentialStore(ICredentialStore*)` 用抽象指针） |
 
 ---
 
@@ -144,6 +144,7 @@ public:
 | 新的视觉组件 | `ui/qml/` | `NotificationBubble.qml`、`ReminderBubble.qml` |
 | 图标等静态资源 | `ui/assets/`（图标经 `app.rc` 内嵌进 exe，改图标改 `gen-icon.py` 后重新生成） | `spiritpet.ico`、`design-tokens.json` |
 | 需要定时能力的扩展 | 构造注入 `IScheduler*`；调度器实例由 `app/main.cpp` 创建并经 `PetApplication::setScheduler()` 注入 | `features/todo/TodoExtension` |
+| 需要调用大模型的扩展 | 构造注入 `ILlmClient*` + `ICredentialStore*`；两者由 `app/main.cpp` 创建并经 `PetApplication::setLlmClient()` / `setCredentialStore()` 注入；**必须在 `petApp.initialize()` 之前注入**（扩展在 initialize 内注册）。情绪联动用 `setMoodTrigger(std::function)`，扩展不直接依赖 PetEngine | `features/conversation/ConversationExtension` |
 | 开发脚本 | `tools/dev/` | `build.ps1`、`build-installer.ps1`、`check-deps.py`、`check-doc-sync.py`、`gen-html-docs.py`；提交门禁 `tools/dev/hooks/pre-commit` |
 | 安装包定义 | `installer/`（Inno Setup 脚本 + 语言文件；产物在 `dist/`，不入库） | `SpiritPet.iss` |
 | 测试脚本 | `tools/test/` | `e2e_test.py` |

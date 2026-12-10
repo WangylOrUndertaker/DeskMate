@@ -163,6 +163,14 @@ int PetEngine::overlayRetriggerCount() const
     return m_anim ? m_anim->overlayRetriggerCount() : 0;
 }
 
+void PetEngine::triggerConfusedOverlay()
+{
+    if (m_state) {
+        m_state->onUserInteraction();
+        m_state->triggerConfused();
+    }
+}
+
 void PetEngine::simulateClickInteraction()
 {
     if (m_state) {

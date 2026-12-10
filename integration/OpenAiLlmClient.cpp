@@ -1,0 +1,213 @@
+#include "integration/OpenAiLlmClient.h"
+
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QNetworkRequest>
+#include <QAuthenticator>
+#include <QTimer>
+#include <QDebug>
+
+namespace SpiritPet {
+
+OpenAiLlmClient::OpenAiLlmClient(QObject *parent)
+    : ILlmClient(parent)
+    , m_idleTimer(new QTimer(this))
+    , m_connectTimer(new QTimer(this))
+{
+    m_idleTimer->setSingleShot(true);
+    m_idleTimer->setInterval(m_idleTimeoutMs);
+    m_connectTimer->setSingleShot(true);
+    m_connectTimer->setInterval(m_connectTimeoutMs);
+    connect(m_idleTimer, &QTimer::timeout, this, [this]() {
+        // 首包迟迟不来 / 流中途长时间无新数据 → 判超时
+        const int id = m_activeId;
+        cancel();
+        emit failed(id, QStringLiteral("模型响应超时，请稍后重试"));
+    });
+    connect(m_connectTimer, &QTimer::timeout, this, [this]() {
+        const int id = m_activeId;
+        cancel();
+        emit failed(id, QStringLiteral("连接模型服务超时，请检查网络或接口地址"));
+    });
+    // 收到 401/407 时 Qt 会先发 authenticationRequired 并挂起等待凭据；
+    // 我们的凭据只能来自配置，立即 abort 以让 reply 马上以错误结束（否则请求会一直挂着）。
+    connect(&m_nam, &QNetworkAccessManager::authenticationRequired, this,
+            [this](QNetworkReply *reply, QAuthenticator *auth) {
+        Q_UNUSED(auth)
+        if (reply == m_reply)
+            reply->abort();
+    });
+}
+
+OpenAiLlmClient::~OpenAiLlmClient()
+{
+    cancel();
+}
+
+void OpenAiLlmClient::setConfig(const LlmConfig &config)
+{
+    m_config = config;
+}
+
+void OpenAiLlmClient::resetRequestState()
+{
+    m_buffer.clear();
+    m_fullText.clear();
+    m_sawDone = false;
+}
+
+void OpenAiLlmClient::setEndpointOverride(const QString &url)
+{
+    m_endpointOverride = url;
+}
+
+QString OpenAiLlmClient::endpoint() const
+{
+    QString base = m_endpointOverride.isEmpty() ? m_config.baseUrl : m_endpointOverride;
+    base = base.trimmed();
+    if (base.isEmpty())
+        return QString();
+    while (base.endsWith(QLatin1Char('/')))
+        base.chop(1);
+    // 用户可能直接填完整的 chat/completions 地址，此时不再补后缀
+    if (base.endsWith(QLatin1String("/chat/completions")))
+        return base;
+    return base + QStringLiteral("/chat/completions");
+}
+
+int OpenAiLlmClient::chat(const QList<ChatMessage> &messages)
+{
+    if (!m_config.isComplete() && m_endpointOverride.isEmpty())
+        return 0;
+
+    // 同一时刻只允许一个请求：新请求取消旧请求（旧请求不收到 finished）
+    cancel();
+
+    QNetworkRequest request(endpoint());
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setRawHeader("Authorization", QStringLiteral("Bearer %1").arg(m_config.apiKey).toUtf8());
+    request.setRawHeader("Accept", QStringLiteral("text/event-stream").toUtf8());
+
+    QJsonObject body;
+    body.insert(QStringLiteral("model"), m_config.model);
+    QJsonArray msgs;
+    for (const ChatMessage &m : messages) {
+        QJsonObject o;
+        o.insert(QStringLiteral("role"), m.role);
+        o.insert(QStringLiteral("content"), m.content);
+        msgs.append(o);
+    }
+    body.insert(QStringLiteral("messages"), msgs);
+    body.insert(QStringLiteral("stream"), true);
+
+    ++m_requestId;
+    m_activeId = m_requestId;
+    resetRequestState();
+    m_reply = m_nam.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    connect(m_reply, &QNetworkReply::readyRead, this, &OpenAiLlmClient::onReadyRead);
+    connect(m_reply, &QNetworkReply::finished, this, &OpenAiLlmClient::onFinished);
+
+    m_connectTimer->start();
+    m_idleTimer->start();
+    return m_requestId;
+}
+
+void OpenAiLlmClient::cancel()
+{
+    if (!m_reply)
+        return;
+    disconnect(m_reply, nullptr, this, nullptr);
+    m_reply->abort();
+    m_reply->deleteLater();
+    m_reply = nullptr;
+    resetRequestState();
+    m_activeId = 0;
+    m_connectTimer->stop();
+    m_idleTimer->stop();
+}
+
+void OpenAiLlmClient::onReadyRead()
+{
+    if (!m_reply)
+        return;
+    m_buffer += m_reply->readAll();
+    m_idleTimer->start();   // 有新数据到达：刷新空闲超时
+
+    int idx;
+    while ((idx = m_buffer.indexOf('\n')) >= 0) {
+        const QByteArray line = m_buffer.left(idx).trimmed();
+        m_buffer.remove(0, idx + 1);
+        if (!line.startsWith("data:"))
+            continue;
+        const QByteArray payload = line.mid(5).trimmed();
+        if (payload == "[DONE]") {
+            m_sawDone = true;
+            continue;
+        }
+        const QJsonDocument doc = QJsonDocument::fromJson(payload);
+        if (!doc.isObject())
+            continue;
+        const QString delta = doc.object()
+                                  .value(QStringLiteral("choices")).toArray()
+                                  .at(0).toObject()
+                                  .value(QStringLiteral("delta")).toObject()
+                                  .value(QStringLiteral("content")).toString();
+        if (!delta.isEmpty()) {
+            m_fullText += delta;
+            emit deltaReceived(m_activeId, delta);
+        }
+    }
+}
+
+void OpenAiLlmClient::onFinished()
+{
+    if (!m_reply)
+        return;
+    const int id = m_activeId;
+    m_connectTimer->stop();
+    m_idleTimer->stop();
+
+    // 先把 socket 里可能残留的最后一行（无换行结尾）也解析掉
+    onReadyRead();
+
+    const QNetworkReply::NetworkError err = m_reply->error();
+    const int httpCode = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QString raw = QString::fromUtf8(m_reply->readAll());
+    m_reply->deleteLater();
+    m_reply = nullptr;
+    m_activeId = 0;
+
+    if (err != QNetworkReply::NoError) {
+        emit failed(id, friendlyError(raw.isEmpty() ? QStringLiteral("网络错误") : raw, httpCode));
+        return;
+    }
+    if (httpCode != 200 && httpCode != 0) {
+        emit failed(id, friendlyError(raw, httpCode));
+        return;
+    }
+    if (!m_sawDone)
+        qWarning() << "[Llm] stream ended without [DONE]; fullText length =" << m_fullText.size();
+    emit finished(id, m_fullText);
+}
+
+QString OpenAiLlmClient::friendlyError(const QString &raw, int httpCode) const
+{
+    if (httpCode == 401 || httpCode == 403)
+        return QStringLiteral("密钥无效或已过期，请在设置里更新 API Key");
+    if (httpCode == 404)
+        return QStringLiteral("接口地址不正确（404），请检查 Base URL");
+    if (httpCode == 429)
+        return QStringLiteral("请求过于频繁或额度已用尽，请稍后再试");
+    if (raw.contains(QLatin1String("AccountQuotaExceeded"), Qt::CaseInsensitive))
+        return QStringLiteral("账户额度已用尽，请检查该 API Key 的可用额度");
+    if (raw.contains(QLatin1String("timeout"), Qt::CaseInsensitive)
+        || raw.contains(QLatin1String("timed out"), Qt::CaseInsensitive)) {
+        return QStringLiteral("模型响应超时，请稍后重试");
+    }
+    if (httpCode >= 500)
+        return QStringLiteral("模型服务暂时不可用（%1），请稍后重试").arg(httpCode);
+    return QStringLiteral("连接模型服务失败：%1").arg(raw);
+}
+
+} // namespace SpiritPet

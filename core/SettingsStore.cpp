@@ -131,6 +131,36 @@ void SettingsStore::setTaskNotification(bool on)
     touchAndSave();
 }
 
+// ---- AI 对话配置（T-205）----
+
+QString SettingsStore::llmBaseUrl() const
+{
+    return m_root.value("llmBaseUrl").toString();
+}
+
+void SettingsStore::setLlmBaseUrl(const QString &url)
+{
+    const QString trimmed = url.trimmed();
+    if (m_root.value("llmBaseUrl").toString() == trimmed)
+        return;
+    m_root["llmBaseUrl"] = trimmed;
+    touchAndSave();
+}
+
+QString SettingsStore::llmModel() const
+{
+    return m_root.value("llmModel").toString();
+}
+
+void SettingsStore::setLlmModel(const QString &model)
+{
+    const QString trimmed = model.trimmed();
+    if (m_root.value("llmModel").toString() == trimmed)
+        return;
+    m_root["llmModel"] = trimmed;
+    touchAndSave();
+}
+
 // ---- 状态项 ----
 
 QPointF SettingsStore::petPosition() const

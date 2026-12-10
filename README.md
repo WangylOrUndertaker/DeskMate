@@ -51,8 +51,8 @@ build-ninja\bin\SpiritPet.exe
 
 | 维度 | 状态 |
 |---|---|
-| 版本 | v0.2.2（桌面宠物 P0 已交付；办公助手基座 M1 已完成；待办提醒 M3 已起步） |
-| 自动化验证 | `--selftest` 五步 + 进程内断言 E1~E12 全部通过，退出码 0（开发目录与安装目录均已验证） |
+| 版本 | v0.3.0（桌面宠物 P0 已交付；办公助手基座 M1 已完成；待办提醒 M3 已起步；**AI 对话已上线**） |
+| 自动化验证 | `--selftest` 五步 + 进程内断言 E1~E13 全部通过，退出码 0 |
 | 交付项 | 31 项自动化通过；8 项 E2E 脚本就绪待沙箱外执行 |
 | 已知缺陷 | 见 [交付清单](docs/test/DELIVERY.md) 第三章（1 项：QML 缓存；另安装包未做代码签名） |
 
@@ -86,8 +86,8 @@ build-ninja\bin\SpiritPet.exe
 ├── core/                     内核：生命周期、情绪、设置、事件总线
 ├── platform/                 Windows 平台集成：置顶、穿透、自启、单实例
 ├── interfaces/               扩展契约
-├── integration/              集成层：飞书 / WorkBuddy / HTTP 等外部系统接入（建设中）
-├── features/                 功能模块：pet（宠物本体）、workbuddy（任务联动）、todo（待办提醒）
+├── integration/              集成层：大模型（OpenAI 兼容流式）/ HTTP / 凭据 / 调度 / 飞书（建设中）
+├── features/                 功能模块：pet（宠物本体）、workbuddy（任务联动）、todo（待办提醒）、conversation（AI 对话）
 ├── ui/                       QML 视图与设计资产（assets/ 含应用图标 spiritpet.ico 及其生成脚本产物）
 ├── installer/                安装包定义：SpiritPet.iss（Inno Setup 脚本）+ 简体中文语言文件
 ├── dist/                     安装包输出目录（由 build-installer.ps1 生成，不入库）

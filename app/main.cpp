@@ -17,11 +17,13 @@
 #include <QMouseEvent>
 #include <QQuickItem>
 #include <QScreen>
+#include <QTcpServer>
 
 #include "platform/SingleInstanceGuard.h"
 #include "integration/Scheduler.h"
 #include "integration/MockConnector.h"
 #include "integration/WindowsCredentialStore.h"
+#include "integration/OpenAiLlmClient.h"
 
 #include <windows.h>
 
@@ -31,6 +33,7 @@
 #include "platform/AutoStart.h"
 #include "features/pet/PetModel.h"
 #include "features/todo/TodoExtension.h"
+#include "features/conversation/ConversationExtension.h"
 
 int main(int argc, char *argv[])
 {
@@ -64,18 +67,27 @@ int main(int argc, char *argv[])
     // 保证扩展 shutdown() 解除引用后调度器才被销毁，不会留下悬挂定时器回调。
     SpiritPet::Scheduler scheduler;
 
+    // 组合根注入 ②：凭据存储由 app 层创建并注入内核（内核只持 std::function，不依赖 integration/）。
+    // 组合根注入 ③（T-205）：LLM 客户端 + 凭据存储 → AI 对话扩展。
+    // 与 WorkBuddy 无关联：接口地址/密钥/模型全部由用户配置，可随时在设置里更换。
+    // 两者都必须在 petApp.initialize() 之前注入：setupExtensions() 在 initialize() 内部注册扩展，
+    // 届时扩展就要取得这些指针（与调度器同样的道理）。
+    // 栈对象析构顺序为构造逆序：先于 petApp 构造 → 晚于 petApp 析构，
+    // 保证扩展 shutdown() 解除引用后它们才被销毁（铁律 12）。
+    SpiritPet::WindowsCredentialStore credentialStore;
+    SpiritPet::OpenAiLlmClient llmClient;
+
     SpiritPet::PetApplication petApp;
     // 调度器必须在 initialize() 之前注入：setupExtensions() 在 initialize() 内部注册待办扩展，
     // 届时扩展就要取得 IScheduler*（见 PetApplication::setupExtensions）
     petApp.setScheduler(&scheduler);
+    petApp.setCredentialProbe([&credentialStore](const QString &key) { return credentialStore.get(key); });
+    petApp.setLlmClient(&llmClient);
+    petApp.setCredentialStore(&credentialStore);
     if (!petApp.initialize()) {
         return 0;    // 已有实例在运行：已通知旧实例激活，本实例静默退出
     }
 
-    // 组合根注入 ②：凭据存储由 app 层创建并注入内核（内核只持 std::function，不依赖 integration/）。
-    // 该实例随 main 存活到退出，确保命令通道 cred-probe 在进程生命周期内可用。
-    SpiritPet::WindowsCredentialStore credentialStore;
-    petApp.setCredentialProbe([&credentialStore](const QString &key) { return credentialStore.get(key); });
 
     QQmlApplicationEngine engine;
 
@@ -129,6 +141,51 @@ int main(int argc, char *argv[])
         settingsWindow->raise();
         settingsWindow->requestActivate();
     };
+    SpiritPet::ConversationExtension *conversation = petApp.conversation();
+    if (conversation) {
+        engine.rootContext()->setContextProperty(QStringLiteral("conversation"), conversation);
+
+        // 预置 AI 接口配置（用户 2026-12-10 提供）：仅在尚未配置时写入，之后可在设置面板随时更改。
+        // 密钥进 Windows 凭据管理器；地址/模型名随对话扩展的私有状态持久化。
+        const QString presetBaseUrl = QStringLiteral("https://ark.cn-beijing.volces.com/api/plan/v3");
+        const QString presetModel = QStringLiteral("glm-5.3-flash");
+        const QString presetKey = QStringLiteral("***REMOVED_API_KEY***");
+        if (conversation->apiBaseUrl().isEmpty() && conversation->apiModel().isEmpty()) {
+            conversation->saveApiConfig(presetBaseUrl, presetModel, presetKey);
+            qInfo() << "[SpiritPet] LLM 预置配置已写入（接口地址/模型/密钥）";
+        }
+    }
+
+    // ---- AI 对话卡片（T-206）：与设置面板同模式，单例窗口 ----
+    QQuickWindow *chatWindow = nullptr;
+    auto showChat = [&]() {
+        if (!chatWindow) {
+            QQmlComponent chatComp(&engine, QUrl(QStringLiteral("qrc:/qml/ChatPanel.qml")));
+            if (chatComp.isError()) {
+                qCritical() << "[SpiritPet] ChatPanel load failed:" << chatComp.errors();
+                return;
+            }
+            QObject *obj = chatComp.create();
+            if (!obj) {
+                qCritical() << "[SpiritPet] ChatPanel create failed:" << chatComp.errors();
+                return;
+            }
+            chatWindow = qobject_cast<QQuickWindow *>(obj);
+            if (!chatWindow) {
+                qCritical() << "[SpiritPet] ChatPanel root is not a window";
+                delete obj;
+                return;
+            }
+            chatWindow->setTitle(QStringLiteral("和灵宠聊聊"));
+        }
+        chatWindow->show();
+        chatWindow->raise();
+        chatWindow->requestActivate();
+    };
+    if (conversation) {
+        QObject::connect(conversation, &SpiritPet::ConversationExtension::panelRequested, &app, showChat);
+    }
+
     if (petEngine) {
         QObject::connect(petEngine, &SpiritPet::PetEngine::openSettingsRequested, &app, showSettings);
         // 退出：保存设置后结束事件循环
@@ -148,14 +205,18 @@ int main(int argc, char *argv[])
     // 退出前清理：托盘图标持有 QML 窗口的 hWnd，必须在 engine 销毁窗口前移除，
     // 否则 Explorer 侧留下悬空回调注册，且析构阶段访问已销毁窗口会导致堆损坏（0xC0000374）。
     // aboutToQuit 在事件循环结束、栈对象析构之前触发，是唯一安全的清理时机。
-    QObject::connect(&app, &QGuiApplication::aboutToQuit, &app, [petEngine, &settingsWindow]() {
+    QObject::connect(&app, &QGuiApplication::aboutToQuit, &app, [petEngine, &settingsWindow, &chatWindow]() {
         if (petEngine)
             petEngine->releaseTrayIcon();
-        // 设置窗口由 QQmlComponent::create() 创建（无 parent），必须在此显式销毁；
+        // 设置窗口 / 对话卡片由 QQmlComponent::create() 创建（无 parent），必须在此显式销毁；
         // 否则 engine 析构后再访问其 QML 对象树即为悬空访问。
         if (settingsWindow) {
             delete settingsWindow;
             settingsWindow = nullptr;
+        }
+        if (chatWindow) {
+            delete chatWindow;
+            chatWindow = nullptr;
         }
     });
 
@@ -484,7 +545,12 @@ int main(int argc, char *argv[])
                 if (!qmlWindow) {
                     e10Detail = QStringLiteral("window not ready");
                 } else {
-                    const QPoint start(qmlWindow->position());
+                    // 起点取屏幕内安全位置（左上角内侧 100px）：若直接用当前摆放位置，
+                    // 宠物停在屏幕下方时 +80px 的下拉会被 clampToScreen 截断（曾因此误报 FAIL）。
+                    QScreen *primary = QGuiApplication::primaryScreen();
+                    const QRect avail = primary->availableGeometry();
+                    const QPoint start(avail.left() + 100, avail.top() + 100);
+                    qmlWindow->setPosition(start);
                     QPoint cursor;   // 注入的光标位置（由测试推进）
 
                     petEngine->setCursorPositionProvider([&cursor]() { return cursor; });
@@ -529,8 +595,6 @@ int main(int argc, char *argv[])
                     // ⑤ 拖出屏幕边界（T-907）：把光标拖到屏幕外很远的地方，窗口必须仍在屏幕内。
                     //    这是"程序在运行但看不到宠物"的照妖镜——保存位置越界 / 分辨率变化都会触发。
                     qmlWindow->setPosition(start);
-                    QScreen *primary = QGuiApplication::primaryScreen();
-                    const QRect avail = primary->availableGeometry();
                     // 向右下拖出屏幕：目标 = 屏幕右下角再往外 3000px
                     const QPoint farTarget(avail.right() + 3000, avail.bottom() + 3000);
                     const QPoint after5 = dragBy(farTarget.x() - 1000, farTarget.y() - 1000, 5, false);
@@ -670,6 +734,139 @@ int main(int argc, char *argv[])
                         << (e11 ? "PASS" : "FAIL") << e11Detail;
             }
 
+            // E13 AI 对话流式拼接（T-205）：用本地 QTcpServer 模拟 OpenAI 兼容的 SSE 流，
+            //     验证"逐段到达的增量被拼成完整回复"。不访问外网——额度/网络不影响自检。
+            //     a) 3 段增量 → finished 的 fullText == 三段拼接
+            //     b) 错误路径：服务端返回 401 → failed 携带可读中文（"密钥"）
+            //     c) 流中断（无 [DONE] 直接关连接）→ 仍发出 finished 且内容完整
+            //     d) 取消：挂起连接 → cancel → 不发 finished、busy 复位
+            {
+                QTcpServer server;
+                int mode = 0;   // 0=正常流 1=401 2=无 [DONE] 3=挂起（用于取消测试）
+                SpiritPet::ConversationExtension *conv = petApp.conversation();
+                auto *openAi = qobject_cast<SpiritPet::OpenAiLlmClient *>(petApp.llmClient());
+                if (!server.listen(QHostAddress::LocalHost, 0)) {
+                    qWarning() << "[SpiritPet][e2e] E13 对话流式 = FAIL (mock server listen failed)";
+                } else if (!conv || !openAi) {
+                    qWarning() << "[SpiritPet][e2e] E13 对话流式 = FAIL (conversation/llm not registered)";
+                } else {
+                    // 非阻塞 mock：用 readyRead 信号累积请求，收齐后再回包。
+                    // 旧版在 newConnection 里用 waitForReadyRead 阻塞 GUI 线程，
+                    // 客户端的 onFinished 永远排不上事件循环 → 401 用例永远不结束。
+                    auto *buffers = new QHash<QTcpSocket *, QByteArray>();
+                    QObject::connect(&server, &QTcpServer::newConnection, &app, [&, buffers]() {
+                        QTcpSocket *sock = server.nextPendingConnection();
+                        if (!sock)
+                            return;
+                        (*buffers)[sock] = QByteArray();
+                        QObject::connect(sock, &QTcpSocket::readyRead, &app, [&, sock, buffers]() {
+                            (*buffers)[sock] += sock->readAll();
+                            const QByteArray &buf = (*buffers)[sock];
+                            const int hdrEnd = buf.indexOf("\r\n\r\n");
+                            if (hdrEnd < 0)
+                                return;
+                            const QByteArray headers = buf.left(hdrEnd);
+                            const int clIdx = headers.toLower().indexOf("content-length:");
+                            const int bodyLen = clIdx >= 0
+                                ? headers.mid(clIdx + 15, headers.indexOf('\n', clIdx) - clIdx - 15).trimmed().toInt() : 0;
+                            if (buf.size() < hdrEnd + 4 + bodyLen)
+                                return;
+                            // 请求收齐：按 mode 回包
+                            QObject::disconnect(sock, &QTcpSocket::readyRead, &app, nullptr);
+                            if (mode == 3)
+                                return;   // 挂起：不回任何数据，等客户端取消
+                            if (mode == 1) {
+                                const QByteArray body = "{\"error\":{\"message\":\"invalid api key\"}}";
+                                sock->write("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: "
+                                            + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\nn" + body);
+                            } else {
+                                sock->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+                                const QList<QByteArray> pieces = {"{\"choices\":[{\"delta\":{\"content\":\"你\"}}]}",
+                                                                  "{\"choices\":[{\"delta\":{\"content\":\"好\"}}]}",
+                                                                  "{\"choices\":[{\"delta\":{\"content\":\"！\"}}]}"};
+                                for (const QByteArray &piece : pieces) {
+                                    sock->write("data: " + piece + "\n\n");
+                                    sock->flush();
+                                }
+                                if (mode != 2)
+                                    sock->write("data: [DONE]\n\n");
+                            }
+                            sock->flush();
+                            sock->disconnectFromHost();
+                        });
+                        QObject::connect(sock, &QTcpSocket::disconnected, &app, [sock, buffers]() {
+                            buffers->remove(sock);
+                            sock->deleteLater();
+                        });
+                    });
+
+                    openAi->setEndpointOverride(QStringLiteral("http://127.0.0.1:") + QString::number(server.serverPort()) + QStringLiteral("/v1"));
+
+                    int deltaCount = 0;
+                    QString joined;
+                    QString gotError;
+                    int finishedCount = 0;
+                    QString finishedText;
+                    auto cDelta = QObject::connect(openAi, &SpiritPet::ILlmClient::deltaReceived, &app,
+                                                   [&](int, const QString &t) { ++deltaCount; joined += t; });
+                    auto cFin = QObject::connect(openAi, &SpiritPet::ILlmClient::finished, &app,
+                                                 [&](int, const QString &t) { ++finishedCount; finishedText = t; });
+                    auto cFail = QObject::connect(openAi, &SpiritPet::ILlmClient::failed, &app,
+                                                  [&](int, const QString &m) { gotError = m; });
+                    auto waitMs = [&](int ms) {
+                        QDeadlineTimer dl(ms);
+                        while (!dl.hasExpired())
+                            app.processEvents(QEventLoop::AllEvents, 20);
+                    };
+                    auto resetCounters = [&]() {
+                        joined.clear(); finishedText.clear(); gotError.clear();
+                        finishedCount = 0; deltaCount = 0;
+                    };
+
+                    // a) 正常流：3 段增量拼成 "你好！"
+                    mode = 0;
+                    resetCounters();
+                    const int idA = openAi->chat({{QStringLiteral("user"), QStringLiteral("hi")}});
+                    waitMs(1500);
+                    const bool e13a = idA > 0 && deltaCount == 3 && joined == QStringLiteral("你好！")
+                                      && finishedCount == 1 && finishedText == QStringLiteral("你好！") && gotError.isEmpty();
+
+                    // b) 401 → 可读中文错误
+                    mode = 1;
+                    resetCounters();
+                    openAi->chat({{QStringLiteral("user"), QStringLiteral("hi")}});
+                    waitMs(1500);
+                    const bool e13b = finishedCount == 0 && gotError.contains(QStringLiteral("密钥"));
+
+                    // c) 无 [DONE] 直接关连接 → 仍发出 finished 且内容完整
+                    mode = 2;
+                    resetCounters();
+                    openAi->chat({{QStringLiteral("user"), QStringLiteral("hi")}});
+                    waitMs(1500);
+                    const bool e13c = finishedCount == 1 && finishedText == QStringLiteral("你好！");
+
+                    // d) 取消：挂起连接 → cancel → 不发 finished、busy 复位
+                    mode = 3;
+                    resetCounters();
+                    openAi->chat({{QStringLiteral("user"), QStringLiteral("hi")}});
+                    waitMs(200);
+                    openAi->cancel();
+                    waitMs(300);
+                    const bool e13d = finishedCount == 0 && !openAi->isBusy() && gotError.isEmpty();
+
+                    QObject::disconnect(cDelta);
+                    QObject::disconnect(cFin);
+                    QObject::disconnect(cFail);
+                    openAi->setEndpointOverride(QString());
+                    server.close();
+
+                    const bool e13 = e13a && e13b && e13c && e13d;
+                    qInfo() << "[SpiritPet][e2e] E13 对话流式 拼接/错误/断流/取消 =" << e13
+                            << (e13 ? "PASS" : "FAIL")
+                            << QString("(joined=%1 err=%2 interrupted=%3 cancel=%4)").arg(e13a).arg(e13b).arg(e13c).arg(e13d);
+                }
+            }
+
             // ---- 退出前还原用户设置（selftest 期间被 STEP2/3 与 E11 改动）----
             // 自启比较特殊：它写注册表，必须经 setAutoStart 恢复而不是只还原 JSON
             if (settings->autoStart() != autoStartBefore)
@@ -693,9 +890,9 @@ int main(int argc, char *argv[])
             qInfo() << "[SpiritPet][selftest] STEP5: calling requestQuit()";
             petEngine->requestQuit();
         });
-        QTimer::singleShot(8000, [&]() {
+        QTimer::singleShot(14000, [&]() {
             // STEP6 若还在事件循环内（quit 未生效）说明退出逻辑有问题。
-            // 各断言的最坏等待之和：E5 1.5s + E6 0.4s + E9 a 1.8s + E9 b 0.7s ≈ 4.4s，
+            // 各断言的最坏等待之和：E5 1.5s + E6 0.4s + E9 a 1.8s + E9 b 0.7s + E13 5.2s ≈ 9.6s，
             // 加上管道连接与 E8 等，兜底必须留足余量，否则会在正常退出前误报。
             qWarning() << "[SpiritPet][selftest] STEP6 FAILED: still running after requestQuit";
             app.quit();

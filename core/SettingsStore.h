@@ -23,6 +23,8 @@ class SettingsStore : public QObject
     Q_PROPERTY(bool hideOnFullscreen READ hideOnFullscreen NOTIFY settingsChanged)
     Q_PROPERTY(bool taskNotification READ taskNotification NOTIFY settingsChanged)
     Q_PROPERTY(bool onboardingDone READ onboardingDone NOTIFY settingsChanged)
+    Q_PROPERTY(QString llmBaseUrl READ llmBaseUrl NOTIFY settingsChanged)
+    Q_PROPERTY(QString llmModel READ llmModel NOTIFY settingsChanged)
 public:
     explicit SettingsStore(QObject *parent = nullptr);
 
@@ -45,6 +47,15 @@ public:
 
     bool taskNotification() const;      // 任务完成系统通知
     Q_INVOKABLE void setTaskNotification(bool on);
+
+    // ---- AI 对话配置（T-205）----
+    // baseUrl / model 存 state.json（非敏感）；apiKey 只存 Windows 凭据管理器（经 ICredentialStore），
+    // 不进入本类。修改后由组合根重新组装 LlmConfig 并注入客户端，立即对下一次请求生效。
+    QString llmBaseUrl() const;         // 如 https://ark.cn-beijing.volces.com/api/plan/v3
+    Q_INVOKABLE void setLlmBaseUrl(const QString &url);
+
+    QString llmModel() const;           // 如 glm-5.3-flash
+    Q_INVOKABLE void setLlmModel(const QString &model);
 
     // ---- 状态项 ----
     QPointF petPosition() const;        // 宠物窗口位置

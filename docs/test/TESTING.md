@@ -47,6 +47,7 @@ $env:QT_FORCE_STDERR_LOGGING = "1"
 | E10 拖拽跟手 | B3 / T-906 / T-907 | 注入确定性光标序列驱动 `PetEngine::beginDrag/moveDrag/endDrag`：① 拖 (+120,+80) 窗口位移误差 ≤2px；② 反向拖 (−70,−40) 无累积漂移；③ **每步故意把窗口放偏 15px**（模拟窗口滞后一帧）仍精确到位——这是旧 QML 局部坐标算法的"照妖镜"；④ 位置已持久化；⑤ **向屏幕外拖 3000px**，窗口仍被约束在屏幕内（至少 80px 可见）——这是"程序在运行但看不到宠物"的照妖镜 |
 | E11 设置面板 | D1~D5 / T-302 | 合成鼠标事件点击真实 QML 控件（非直接调 setter）：① 行为开关（全屏隐藏 / 任务通知）点击后值翻转；② 皮肤色块 + 尺寸按钮点击后 `settings` 与 `petModel` 同步变化（目标值取"三值环移的下一项"以保证必变）；③ `state.json` 已落盘新值；④ 点"恢复默认"后皮肤/尺寸回默认且磁盘无残留。控件经 `Repeater::itemAt(index)` 定位（delegate 不在 QObject 父子树上，`findChild` 找不到） |
 | E12 点击重触发 | C1 / T-908 | **前置归零**：注入光标做一次 40px 微型拖拽再松手——断言拖拽中 `overlayMood=dragged`、松手后叠加态清空（`onDragStarted` 此前无任何调用方，拖拽态从未进入，本断言顺带覆盖）。随后连续两次 `simulateClickInteraction()`：第一次后 `overlayMood=happy` 且叠加动画为 happy；第二次后 `overlayRetriggerCount` 必须 +1。旧版对同一叠加态只刷新计时不发信号，"再点一次没反应"——本断言是其照妖镜。负向验证：撤掉 `overlayRetriggered` 信号 → 计数 `0->0` FAIL；撤掉 `onDragStarted` 调用 → `dragged=false` FAIL |
+| E13 对话流式 | J1 / T-205 | 本地 `QTcpServer` **非阻塞** mock OpenAI 兼容 SSE 流（在 `newConnection` 里用 `waitForReadyRead` 会阻塞 GUI 线程，客户端 `onFinished` 永远排不上事件循环——这是本断言的照妖镜）：**a** 三段增量经 `deltaReceived` 拼成完整回复且 `finished` 的 fullText 一致；**b** 服务端 401 → `failed` 携带含"密钥"的可读中文；**c** 无 `[DONE]` 直接断连 → 仍发出 `finished` 且内容完整（不丢已生成内容）；**d** 挂起连接 → `cancel()` → 不发 `finished`、`isBusy()` 复位。负向验证：撤掉增量累加 → `joined=0` FAIL。本断言不访问外网，额度/网络不影响自检 |
 
 > 退出码非 0（如 `0xC0000374` 堆损坏 / `0xC0000005` 访问冲突）说明析构顺序有问题，**不得视为通过**。
 > 2026-12-09 曾因扩展析构访问已销毁总线导致该问题，已修复（见 [DELIVERY.md](DELIVERY.md) 变更记录）。

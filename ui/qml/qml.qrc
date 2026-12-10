@@ -9,5 +9,6 @@
         <file>SettingsPanel.qml</file>
         <file>OnboardingBubble.qml</file>
         <file>ThemeTokens.qml</file>
+        <file>ChatPanel.qml</file>
     </qresource>
 </RCC>

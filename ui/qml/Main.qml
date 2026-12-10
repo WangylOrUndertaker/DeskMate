@@ -151,11 +151,14 @@ Window {
             if (pressed && petEngine) petEngine.moveDrag()
         }
         onReleased: {
-            if (petEngine) petEngine.endDrag()
-        }
-        onClicked: function(mouse) {
-            if (mouse.button === Qt.RightButton)
-                contextMenu.popup()
+            if (petEngine) {
+                const wasDragging = petEngine.isDragging
+                petEngine.endDrag()
+                // 单击（未发生拖拽）→ 打开 AI 对话卡片（T-206）。
+                // 与 Happy 叠加态并存：叠加态是情绪表现，卡片是独立窗口，互不干扰。
+                if (!wasDragging && conversation)
+                    conversation.openPanel()
+            }
         }
     }
 }

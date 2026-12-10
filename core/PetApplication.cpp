@@ -15,6 +15,7 @@
 #include "features/pet/PetModel.h"
 #include "features/workbuddy/WorkBuddyLinkExtension.h"
 #include "features/todo/TodoExtension.h"
+#include "features/conversation/ConversationExtension.h"
 
 namespace SpiritPet {
 
@@ -84,6 +85,32 @@ void PetApplication::setupExtensions()
         m_todo = todo.get();
         m_extensions->registerExtension(std::move(todo));
     }
+
+    // AI 对话（D-19 / T-205 + T-206）：LLM 客户端与凭据存储由组合根注入。
+    // 情绪联动经 std::function 回调，扩展不直接依赖 PetEngine。
+    if (m_llm && m_credentialStore) {
+        auto conv = std::make_unique<ConversationExtension>(m_llm, m_credentialStore);
+        m_conversation = conv.get();
+        m_conversation->setMoodTrigger([this](const QString &mood) {
+            if (m_engine) {
+                if (mood == QLatin1String("happy"))
+                    m_engine->simulateClickInteraction();   // 复用点击互动的 Happy 叠加态
+                else if (mood == QLatin1String("confused"))
+                    m_engine->triggerConfusedOverlay();
+            }
+        });
+        m_extensions->registerExtension(std::move(conv));
+    }
+}
+
+void PetApplication::setLlmClient(ILlmClient *llm)
+{
+    m_llm = llm;
+}
+
+void PetApplication::setCredentialStore(ICredentialStore *store)
+{
+    m_credentialStore = store;
 }
 
 void PetApplication::setScheduler(IScheduler *scheduler)

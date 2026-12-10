@@ -131,6 +131,41 @@ ApplicationWindow {
                 onToggled: petSettings.setAutoStart(checked)
             }
 
+            // ---- AI 对话接口（T-205）----
+            // 与 WorkBuddy 无关联：由用户自行配置 OpenAI 兼容接口的地址/密钥/模型，可随时更换。
+            // 密钥只存 Windows 凭据管理器（C++ 侧），此处输入框不回显已保存的密钥。
+            Text {
+                Layout.fillWidth: true
+                text: "AI 对话接口"
+                font.pixelSize: 14
+                font.bold: true
+                color: "#3B3F45"
+            }
+            TextField {
+                objectName: "llmBaseUrlField"
+                Layout.fillWidth: true
+                placeholderText: "接口地址，如 https://ark.cn-beijing.volces.com/api/plan/v3"
+                text: conversation ? conversation.apiBaseUrl : ""
+                onEditingFinished: if (conversation) conversation.saveApiConfig(text, llmModelField.text, "")
+            }
+            TextField {
+                objectName: "llmModelField"
+                Layout.fillWidth: true
+                placeholderText: "模型名称，如 glm-5.3-flash"
+                text: conversation ? conversation.apiModel : ""
+                onEditingFinished: if (conversation) conversation.saveApiConfig(llmBaseUrlField.text, text, "")
+            }
+            TextField {
+                objectName: "llmApiKeyField"
+                Layout.fillWidth: true
+                placeholderText: conversation && conversation.apiKeySet ? "密钥已保存（留空保持不变）" : "API Key"
+                echoMode: TextInput.Password
+                onEditingFinished: if (conversation && text.length > 0) {
+                    conversation.saveApiConfig(llmBaseUrlField.text, llmModelField.text, text)
+                    text = ""
+                }
+            }
+
             Item { Layout.preferredHeight: 8 }
 
             RowLayout {

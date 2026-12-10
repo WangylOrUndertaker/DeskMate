@@ -1,4 +1,4 @@
-# 自测：构建 + 运行 --selftest + 断言 E1~E12 与退出码
+# 自测：构建 + 运行 --selftest + 断言 E1~E13 与退出码
 # 用法：.\tools\dev\selftest.ps1 [-Config Release|Debug]
 param(
     [ValidateSet('Release','Debug')][string]$Config = 'Release'
@@ -22,12 +22,12 @@ $code = $LASTEXITCODE
 $ErrorActionPreference = $prevEap
 $out | ForEach-Object { Write-Host $_ }
 
-# 断言：STEP1~5 全部出现，E1~E12 全部 PASS
+# 断言：STEP1~5 全部出现，E1~E13 全部 PASS
 $failed = $false
 foreach ($s in 1..5) {
     if (-not ($out -match "STEP$s")) { Write-Host "❌ 缺少 STEP$s" -ForegroundColor Red; $failed = $true }
 }
-foreach ($e in 1..12) {
+foreach ($e in 1..13) {
     $line = $out | Where-Object { $_ -match "E$e\b" }
     $joined = $line -join ''
     # E7 凭据存储可能被沙箱策略拦截（输出"被环境拦截"），属环境限制而非缺陷
@@ -56,4 +56,4 @@ if ($LASTEXITCODE -ne 0) { throw "关联文档失同步，见上方 check-doc-sy
 python (Join-Path $PSScriptRoot 'gen-html-docs.py') --check
 if ($LASTEXITCODE -ne 0) { throw "HTML 文档过期，执行：python tools/dev/gen-html-docs.py" }
 
-Write-Host "✅ 自测通过：STEP1~5 + E1~E12 全 PASS，退出码 0，文档同步，HTML 文档最新，提交门禁启用" -ForegroundColor Green
+Write-Host "✅ 自测通过：STEP1~5 + E1~E13 全 PASS，退出码 0，文档同步，HTML 文档最新，提交门禁启用" -ForegroundColor Green
