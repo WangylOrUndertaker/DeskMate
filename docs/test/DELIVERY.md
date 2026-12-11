@@ -163,7 +163,7 @@ python tools\test\e2e_test.py --only I4,I5     # 只跑跨进程持久化类
 | 缺口②：不检查分支 | 实测 main 直提，门禁 7 项全过。**这正是 T-226"跳过阶段 3"的结构性原因**——`WORKFLOW` 写了"不得跳过"，但物理上无任何拦阻 |
 | 缺口③：不检查自测 | 实测改 `core/PetEngine.cpp` 后零自测照样放行 |
 | 覆盖面 | 七阶段中门禁原本只守阶段 4、7 共 3 项；阶段 1/2/3/5/6 无物理约束 |
-| 交付 | ① 新增 `tools/dev/check-gate.py`（`branch`/`staged-docs`/`selftest` 三项），接入 `pre-commit` 为 [8][9][10]；② `staged-docs` 用 `git checkout-index -a --prefix` **完整导出 index** 校验（初版手工造影子树产生 23 条假错，已改）；③ `selftest.ps1` 完整模式通过后写 `build-ninja\.selftest-passed`（含时间 + HEAD） |
+| 交付 | ① 新增 `tools/dev/check-gate.py`（`branch`/`staged-docs`/`selftest` 三项）；② `pre-commit` 接入**暂存区文档校验**与**自测证据**两项；③ **分支约束独立为 `commit-msg` 钩子**（因 pre-commit 阶段读不到本次提交信息，`[direct-main]` 豁免只能在 commit-msg 判定）；④ `selftest.ps1` 完整模式通过后写 `build-ninja\.selftest-passed`（含时间 + HEAD） |
 | 放行与豁免 | main 上存在 `MERGE_HEAD` → 放行合并提交（否则 `branch.ps1 -Action Merge` 直接失效）；直提 main 可用提交信息 `[direct-main]` 或 `SPIRITPET_ALLOW_MAIN_COMMIT=1` 留痕豁免；纯文档提交不要求自测（避免逼人 `--no-verify`，那会连其他 9 项一起跳过） |
 | 明确不做 | 阶段 1/2/6 的内容质量判断不做自动判定：硬做只能查"文件是否存在"，会诱导补空 REQ 通过，沦为形式主义。已写入 `REQ-229` §5 |
 | 验证 | **反向**：main 直提被拒（输出修复命令）、暂存区错值被拒（精确报「声明 99 项 / 实际 58 行」）、改代码无标记被拒；**正向**：干净状态放行、纯文档放行、合并提交放行（本任务合作为回归） |

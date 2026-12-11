@@ -132,4 +132,5 @@ sh tools/dev/hooks/pre-commit
 | 日期 | 变更 | 说明 |
 |---|---|---|
 | 2026-12-11 | 创建 | 实测发现 3 个可绕过缺口（暂存区/分支/自测），并确认门禁仅覆盖 7 阶段中的 3 个 |
-| 2026-12-11 | 已交付 | 新增 `check-gate.py`（三项检查），接入 `pre-commit`；`selftest.ps1` 通过后写标记；正反向各实测 |
+| 2026-12-11 | 已交付 | 新增 `check-gate.py`（三项检查）；`pre-commit` 接入暂存区校验与自测证据；**分支约束独立为 `commit-msg` 钩子**；`selftest.ps1` 通过后写标记；正反向各实测 |
+| 2026-12-11 | 踩坑订正 | ① `[direct-main]` 豁免初版写在 pre-commit → 该阶段读不到本次提交信息，带标记仍被拒；已移入 `commit-msg`，正反向复验通过。② 暂存区校验初版手工造影子树 → 缺文件产生 23 条假错误；已改为 `git checkout-index -a --prefix` 完整导出 index |

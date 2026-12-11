@@ -419,7 +419,8 @@
 | 落地①：新脚本 | 新增 `tools/dev/check-gate.py`，三项独立检查：`branch`（阶段 3）/ `staged-docs`（校验对象修正）/ `selftest`（阶段 5）。每项可单独跑，失败必给可复制修复命令 |
 | 落地②：暂存区校验 | 用 `git checkout-index -a --prefix=<tmp>/` 把 **index 完整导出**到临时目录后再跑 `check-doc-sync`/`check-doc-facts`——与 commit 实际写入内容一致，且完全不碰工作区。**初版用"手工复制部分文件造影子树"，产生 23 条假错误（缺文件所致），已改为上述方式** |
 | 落地③：自测标记 | `selftest.ps1` **完整模式**通过后写 `build-ninja\.selftest-passed`（含时间与 HEAD）；`-Quick` 不写（它跳过三项环境检查，`WORKFLOW §2.4` 明确不足以作提交依据） |
-| 落地④：接入门禁 | `pre-commit` 新增 [8][9][10] 三项调用，与原有 7 项并列；`check-gate.py` 缺失时降级为警告而非静默通过 |
+| 落地④：接入门禁 | `pre-commit` 新增暂存区校验与自测证据两项；**分支约束独立为 `commit-msg` 钩子**——因为 git 的 pre-commit 运行时本次提交信息尚未生成（`COMMIT_EDITMSG` 里是上一条提交的内容），"提交信息含 `[direct-main]` 即豁免"这条规则在 pre-commit 里永远判不出来。**这是本任务开发中实际踩到的坑**：先写成 pre-commit 内判断，结果带标记仍被拒；改为 commit-msg 后正反向均正确 |
+| 踩坑记录（避免下一个人重犯） | ① 暂存区校验初版"手工复制部分文件造影子树"→ 缺文件导致 23 条假错误，改为 `git checkout-index -a --prefix` 完整导出 index；② `[direct-main]` 豁免初版放在 pre-commit → 永远读不到本次提交信息，移到 commit-msg；③ `check-gate.py` 内用中文引号包裹含中文引号的字符串 → Python 语法错误，改用单引号 |
 | 放行与豁免（防止门禁过严反被 `--no-verify` 绕过） | ① main 上存在 `MERGE_HEAD` 时放行合并提交（否则 `branch.ps1 -Action Merge` 直接失效）；② 直提 main 可用提交信息 `[direct-main]` 或 `SPIRITPET_ALLOW_MAIN_COMMIT=1` 豁免，**但必须留痕**以便事后审计；③ 纯文档改动不要求自测 |
 | 为什么不做阶段 1/2/6 的自动判定 | 这三项是"内容质量判断"，脚本无法可靠判定。硬做只能检查文件存在性，会诱导用补空 REQ 的方式通过——把规则变成形式主义，比不做更坏。已明确写入 `REQ-229` §5 范围外并说明理由 |
 | 验证（正反向各实测） | **反向**：main 直提 → 拒绝并输出 `checkout -b` 修复命令（历史首次）；暂存区 99 项 + 工作区 58 项 → 拒绝，精确报「README.md 声明 99 项，DELIVERY 实际 58 行」；改 `core/PetEngine.cpp` 无标记 → 拒绝并提示跑 selftest。**正向**：干净状态 → "✅ 无需额外校验"放行；纯文档提交 → 放行；`branch.ps1 -Action Merge` → 合并提交被放行（以本任务合作为回归） |
