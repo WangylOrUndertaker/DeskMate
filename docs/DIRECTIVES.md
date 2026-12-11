@@ -489,3 +489,40 @@
 | 关联 | `docs/dev/requirements/REQ-232-feishu-connect.md`（新）、`docs/dev/PLAN-T-232.md`（新）、`docs/dev/TASKS.md`（T-232/T-233/T-234 新增，T-230/T-231 撤销）、`integration/IFeishuBackend.h`、`integration/FeishuCapabilities.*`、`integration/LarkCliBackend.*`、`integration/FeishuConnector.*`、`features/feishu/FeishuExtension.*` |
 
 ---
+
+### D-33 灵宠是独立程序：授权必须自己完成（2026-12-11 **推翻 D-32 的"借 CLI"方案**）
+
+| 项 | 内容 |
+|----|------|
+| 原始指令 | "我这个灵宠和 workdbuddy 本身没有任何关联，他是一个独立的程序，所以数据本身和 workbuddy 是不互通的，另外我们这个程序不光运行在我电脑上，其他人也可以使用，所有我们只需要提供一个飞书连接授权通道就行，可以参考 workbuddy 连接飞书功能，我记得 workbuddy 连接飞书是扫个二维码，还是打开连接直接授权。然后员工号这些也不需要，只要授权成功后。授权需要它自己做，你需要给他开发这个连接飞书能力，是否授权使它自己决定的" |
+| 分类 | **A 需求澄清 + B 缺陷修正（方案性错误）**。用户第二次指出同一类问题：我把开发机上"恰好能用"的东西当成了产品能力 |
+| 我错在哪（必须记住） | D-32 我选了"借本机 lark-cli 授权"——**lark-cli 是 WorkBuddy 装的，灵宠是独立分发给别人的程序**。在开发机上看似能跑，在用户机器上必然回你"我没有接入飞书"。用户截图里那句话就是这个方案错误导致的，**不是"没验证就提交"能解释掉的**。更深一层的错：我当时明知"lark-cli 不随灵宠分发"却只在文档风险表里记了一笔就继续做——**明知不成立还做 = 主动选择交付一个跑不通的东西** |
+| 关键认知 | 判断一个依赖能不能进产品，问一句：**"别人的电脑上有没有这个东西？"** 只要答案是"我碰巧装了"，就不能作为产品依赖。开发机环境 ≠ 用户环境 |
+| 落地①：自建 OAuth | 新建 `integration/FeishuOAuthBackend`，走飞书 OAuth 2.0 授权码模式 + **本地回环回调**（`QTcpServer` 只监听 `127.0.0.1`）。用户点"连接飞书"→ 系统浏览器打开飞书授权页（已登录则点一下同意）→ 回调拿 code → 换 `user_access_token` → 存 Windows 凭据管理器。**不依赖任何外部程序** |
+| 落地②：删 lark-cli | 删除 `integration/LarkCliBackend.h/.cpp`。保留 `IFeishuBackend` 抽象（换后端仍然只加实现） |
+| 落地③：去掉员工号 | 用户明确"员工号这些也不需要"。改按授权用户的 `open_id` 查询（OAuth 拿到的就是"我是谁"，不需要用户填）。删除 `employeeNo` 属性/设置项/持久化 |
+| 落地④：端口必须固定 | **实测**：飞书要求 `redirect_uri` 事先登记在应用「安全设置 → 重定向 URL」白名单，随机端口无法登记，授权页直接报 `20029 redirect_uri 请求不合法`。故回调端口固定为 `38217`（占用则顺延 38218~38220），并在设置页把**要登记的完整地址**直接显示给用户 |
+| 落地⑤：错误必须说清原因 | **实测发现两个真缺陷**：① `HttpClient::send()` 遇到 HTTP 4xx 直接丢弃响应体 → 永远拿不到飞书的业务错误码；② `describeApiError()` 只读 `msg` 字段，而飞书 OAuth 端点用的是 `error`/`error_description` → 所有 OAuth 错误都退化成"无法识别的内容"。两处都已修：先读响应体再判错，两套格式都解析，并按 20003/20029/20002/99991672 等给出可操作中文 |
+| 实测验证（**这次真跑了，不是推测**） | ① 设备码 `POST accounts.feishu.cn/oauth/v1/app/registration`（form + `action=begin&archetype=PersonalAgent&auth_method=client_secret`）→ 真实返回 `user_code` 与授权链接；② `POST /oauth/v1/device_authorization` 存在（假 secret 返回 20002 而非 404）；③ 考勤/任务/日历三个 OpenAPI 路径均正确（假 token 返回 99991668 而非 404）；④ 换 token 假 code 返回 `{"code":20003,"error_description":"The authorization code is not found..."}`；⑤ 授权页对未登记 redirect_uri 返回 20029；⑥ **真机驱动灵宠**：`feishu-auth-url` 生成正确链接、回调端口真实可连、state 不匹配被拒、state 匹配走换 token 并给出准确中文原因 |
+| 断言调整 | E19 保留六项（状态机/拒未连接/能力表/未知能力/权限分类/失败态）；E20 未连接引导文案改为"App ID/App Secret + 去授权"两步引导 |
+| 用户需配合的一步 | 在飞书开放平台 → 应用 → 安全设置 → 重定向 URL 添加 `http://127.0.0.1:38217/callback`。**这一步无法由代码完成**（是飞书侧的安全策略），已写进设置页提示与 `待您处理.md` |
+| 状态 | 🔄 代码已交付并真机验证到"换 token"环节；完整闭环等用户登记回调地址后跑一次 |
+| 关联 | `integration/FeishuOAuthBackend.h/.cpp`（新）、`integration/HttpClient.cpp`（修错误体丢弃）、`integration/FeishuConnector.*`、`features/feishu/FeishuExtension.*`、`ui/qml/SettingsPanel.qml`、`tools/test/verify_feishu.py`（新） |
+
+---
+
+### D-34 只留两条通道 + 配置改一次长期生效（2026-12-11）
+
+| 项 | 内容 |
+|----|------|
+| 原始指令 | "第三个，备用通道去掉吧，只保留一个自定义通道和免费通道，另外 token 等数据，不要保留在代码里，我可以手动去传。第四个，设置页面的所有配置，需要支持修改一次，一直生效，除非手动切换" |
+| 分类 | **A 需求澄清（缩减范围）** |
+| 落地①：删备用通道 | 删 `ConversationExtension` 里 fallback 全套（`fallbackReady/setFallbackEnabled/saveFallbackConfig/available/canUseFallback/applyFallbackConfig/isQuotaError` + 相关成员）、QML 卡片 4、命令通道 `conv-fallback` / `conv-fallback-switch`、`pet-conversation.json` 里的 `backupBaseUrl`/`backupModel`/`fallbackEnabled` 三个旧字段（用户选"连旧配置一起清"）。`onFailed` 里"额度用尽自动切备用"的分支改为直接如实报错 |
+| 落地②：token 不进代码 | 全仓扫描确认**本来就没有硬编码密钥**（`sk-`/`Bearer <长串>`/字面量 key 均 0 命中）。飞书 App Secret 与 access/refresh token 一律走 `ICredentialStore`（Windows 凭据管理器），baseUrl/model 等非敏感项才进 `pet-conversation.json` |
+| 落地③：配置改一次长期生效 | 设置页原先把 baseUrl/model 输入框设为 `enabled: false`（只能靠导入配置文件填），且没有密钥输入框 → 用户"手动改"根本走不通。改法：三个字段都可编辑，`onEditingFinished` 自动落盘并立即生效，密钥框 `echoMode: Password` 且留空=保持原值；保留"立即保存"按钮作为显式兜底 |
+| 落地④：E16 断言改写 | 原 E16 验证"备用通道在免费通道下不可用"，备用通道删掉后**这个断言会变成永远 PASS 的空断言**（比没有更糟）。改写为 **E16 通道唯一性**：断言可切换通道只有免费/自定义两条且切换语义正确，防的是"以后又悄悄加回第三条" |
+| 副作用修复 | 新增卡片让设置页内容变高，`buttonResetAll` 可能被 `ScrollView` 裁到可视区外 → 合成点击 `mapToGlobal` 得到屏幕外坐标而落空，E11 假 FAIL。**这是测试手法问题不是产品缺陷**（已用"直接调 resetAll"双向判定证实产品正常）。改法：点之前先把按钮滚入可视区 |
+| 验证 | 自测 E1~E20 全 PASS（含改写后的 E16、修好的 E11）；`check-deps` 通过 |
+| 关联 | `features/conversation/ConversationExtension.h/.cpp`、`ui/qml/SettingsPanel.qml`、`app/main.cpp`（E11/E16）、`core/PetApplication.cpp`（命令通道）、`~/.workbuddy/pet-conversation.json`（清理旧字段） |
+
+---

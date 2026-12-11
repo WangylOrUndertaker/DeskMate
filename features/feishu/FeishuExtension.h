@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QStringList>
 
 #include "interfaces/IFeature.h"
@@ -15,17 +16,19 @@ namespace SpiritPet {
 class FeishuConnector;
 class ICredentialStore;
 
-// 飞书扩展（REQ-232）：把连接器包装成对用户可见、可配置、可对话的能力。
+// 飞书扩展（REQ-232 / D-33）：把连接器包装成对用户可见、可配置、可对话的能力。
 //
-// 与其它扩展一致：本类是 IFeature，经 ExtensionManager 注册；内核只认 IFeature，
-// 不认识飞书——删掉 features/feishu 目录不影响其它功能。
-// 它承担三件事：
-//   ① 设置页展示：连接状态、后端方式、能力清单（含授权状态）、员工号
-//   ② 用户操作：连接 / 断开
-//   ③ 对话入口：把"查我这周打卡"翻译成一次查询，把原始数据交回对话层
+// D-33 的关键定性与上一轮不同：灵宠是**独立分发**的程序，用户机器上不会有
+// WorkBuddy 装的 CLI。因此授权必须由灵宠自己完成（OAuth 授权码 + 本地回环回调），
+// 不能借任何外部工具。
 //
-// 明确不做：任何工时口径计算。用户问"工时多少"时，本类只返回打卡明细，
-// 怎么算由用户在对话里交代、由模型执行（REQ-232 范围外第 1 条）。
+// 本类承担四件事：
+//   ① 设置页展示：连接状态、已授权用户、能力清单
+//   ② App 凭证：App ID / App Secret（存 Windows 凭据管理器，不落明文）
+//   ③ 授权动作：连接（打开浏览器授权）/ 断开（清 token）
+//   ④ 对话入口：把"查我这周打卡"翻译成一次查询，把原始数据交回对话层
+//
+// 明确不做：任何工时口径计算（REQ-232 范围外第 1 条）。
 class FeishuExtension : public QObject, public IFeature
 {
     Q_OBJECT
@@ -35,7 +38,11 @@ class FeishuExtension : public QObject, public IFeature
     Q_PROPERTY(QString lastError READ lastError NOTIFY errorChanged)
     Q_PROPERTY(QString backendName READ backendName NOTIFY stateChanged)
     Q_PROPERTY(QVariantList capabilityList READ capabilityList NOTIFY stateChanged)
-    Q_PROPERTY(QString employeeNo READ employeeNo WRITE setEmployeeNo NOTIFY employeeNoChanged)
+    Q_PROPERTY(QString appId READ appId WRITE setAppId NOTIFY appCredentialsChanged)
+    Q_PROPERTY(bool appCredentialsReady READ appCredentialsReady NOTIFY appCredentialsChanged)
+    Q_PROPERTY(QString authorizedUser READ authorizedUser NOTIFY stateChanged)
+    Q_PROPERTY(bool authorizing READ isAuthorizing NOTIFY authorizationChanged)
+    Q_PROPERTY(QString redirectUriHint READ redirectUriHint CONSTANT)
 
 public:
     explicit FeishuExtension(FeishuConnector *connector,
@@ -50,10 +57,21 @@ public:
     bool isEnabled() const override { return m_enabled; }
     void shutdown() override;   // 持有可能被销毁的指针，必须解除（铁律 12）
 
-    // ---- QML 可调用 ----
+    // ---- App 凭证（设置页）----
+    QString appId() const;
+    void setAppId(const QString &id);
+    Q_INVOKABLE void saveAppCredentials(const QString &appId, const QString &appSecret);
+    bool appCredentialsReady() const;
+
+    // ---- 授权 ----
+    // 发起授权：打开浏览器让用户同意。失败原因写进 lastError 并返回 false。
+    Q_INVOKABLE bool startAuthorization();
+    Q_INVOKABLE void cancelAuthorization();
+    // 重新探测连接（不重新授权，仅校验现有 token 是否还有效）
     Q_INVOKABLE void connectFeishu();
+    // 断开：清掉本地 token（用户下次要重新授权）
     Q_INVOKABLE void disconnectFeishu();
-    // 查询一个能力；返回 {ok, data|error, hint}。hint 是未授权时的授权指引。
+
     Q_INVOKABLE QVariantMap queryCapability(const QString &capability,
                                             const QString &fromDate = QString(),
                                             const QString &toDate = QString());
@@ -62,41 +80,46 @@ public:
     QString stateText() const;
     bool isConnected() const;
     bool isConnecting() const;
+    bool isAuthorizing() const;
     QString lastError() const;
     QString backendName() const;
     QVariantList capabilityList() const;
-    QString employeeNo() const { return m_employeeNo; }
-    void setEmployeeNo(const QString &no);
+    QString authorizedUser() const;
+    // 需要在飞书后台登记的回调地址（固定端口，可事先展示）
+    QString redirectUriHint() const;
 
     // ---- 对话入口（ConversationExtension 调用）----
-    // 判断一句话是否在问飞书数据；命中返回能力 id，否则空。
     static QString matchIntent(const QString &text);
-    // 执行一次意图查询，返回给模型组织答案用的**原始数据摘要**（JSON 文本）。
-    // 失败时 errorOut 为可展示的中文原因（含连接引导 / 授权指引）。
     bool runIntent(const QString &capabilityId,
                    const QString &userText,
                    QString *dataTextOut,
                    QString *errorOut);
 
-    // 供 selftest 直接访问连接器
     FeishuConnector *connector() const { return m_connector; }
 
 signals:
     void stateChanged();
     void errorChanged();
-    void employeeNoChanged();
+    void appCredentialsChanged();
+    void authorizationChanged();
+    // 授权结果：ok=false 时 message 是可直接展示的中文原因
+    void authorizationFinished(bool ok, const QString &message);
+    // 需要用户手动打开链接时（浏览器没打开成功）
+    void authUrlReady(const QString &url);
 
 private:
     void refreshStateText();
-    // 从用户话里抽日期范围（"这周""上周""这个月"等）；抽不到返回 false 由调用方取默认
     static bool parseDateRange(const QString &text, QString *fromIso, QString *toIso);
+    // 当前后端（默认就是 FeishuOAuthBackend）；测试注入假后端时可能为 nullptr
+    class FeishuOAuthBackend *backend() const;
 
     FeishuConnector *m_connector = nullptr;
     ICredentialStore *m_creds = nullptr;
-    QString m_employeeNo;
     QString m_stateText;
     bool m_enabled = false;
     bool m_initialized = false;
+    bool m_authorizing = false;
+    QString m_lastAuthError;   // 授权过程中的失败原因（与连接错误分开存，避免互相覆盖）
 };
 
 } // namespace SpiritPet

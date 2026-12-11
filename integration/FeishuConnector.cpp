@@ -1,18 +1,19 @@
 #include "integration/FeishuConnector.h"
-#include "integration/LarkCliBackend.h"
+#include "integration/IFeishuBackend.h"
 #include "integration/FeishuCapabilities.h"
 
 namespace SpiritPet {
 
 FeishuConnector::FeishuConnector(QObject *parent)
     : QObject(parent)
-    , m_backend(std::make_unique<LarkCliBackend>())
 {
+    // 默认后端由配置注入（见 setDefaultBackend）；没有注入时保持空，
+    // connect() 会明确报"后端未初始化"，而不是偷偷去借外部 CLI。
 }
 
 FeishuConnector::FeishuConnector(std::unique_ptr<IFeishuBackend> backend, QObject *parent)
     : QObject(parent)
-    , m_backend(backend ? std::move(backend) : std::make_unique<LarkCliBackend>())
+    , m_backend(std::move(backend))
 {
 }
 
@@ -77,7 +78,9 @@ bool FeishuConnector::query(const QString &capability,
     // 未连接必须拒绝。理由：空结果是合法业务状态（那天没打卡），
     // 若用空结果表示"没连上"，用户无法区分"没数据"与"没连通"。
     if (m_state != ConnectorState::Connected) {
-        const QString msg = QStringLiteral("尚未连接飞书，请先在设置里连接，或对我说\"连一下飞书\"");
+        const QString msg = QStringLiteral(
+            "还没连上飞书。请到设置页 →「飞书接入」保存 App ID / App Secret，"
+            "再点「连接飞书（去授权）」按提示同意一次。");
         m_lastError = msg;
         emit errorChanged();
         if (errorOut)

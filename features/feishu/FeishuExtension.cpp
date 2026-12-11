@@ -1,6 +1,7 @@
 #include "features/feishu/FeishuExtension.h"
 #include "integration/FeishuConnector.h"
 #include "integration/FeishuCapabilities.h"
+#include "integration/FeishuOAuthBackend.h"
 #include "integration/ICredentialStore.h"
 
 #include <QJsonDocument>
@@ -17,13 +18,20 @@ FeishuExtension::FeishuExtension(FeishuConnector *connector,
     : QObject(parent)
     , m_connector(connector)
     , m_creds(creds)
-    , m_employeeNo(QStringLiteral("C2503003"))
 {
+}
+
+FeishuOAuthBackend *FeishuExtension::backend() const
+{
+    if (!m_connector)
+        return nullptr;
+    // 测试会注入假后端，此时返回 nullptr——所有依赖真实后端的操作
+    // （填凭证、发起授权）都应视为"不可用"，而不是崩溃。
+    return dynamic_cast<FeishuOAuthBackend *>(m_connector->backend());
 }
 
 FeishuExtension::~FeishuExtension()
 {
-    // shutdown() 已由 ExtensionManager 在 connect 对象销毁前调用
     setEnabled(false);
 }
 
@@ -32,7 +40,7 @@ FeatureManifest FeishuExtension::manifest() const
     FeatureManifest m;
     m.id = QStringLiteral("feishu");
     m.name = QStringLiteral("飞书连接");
-    m.version = QStringLiteral("0.1.0");
+    m.version = QStringLiteral("0.2.0");
     m.apiVersion = 1;
     return m;
 }
@@ -48,6 +56,26 @@ void FeishuExtension::initialize()
         connect(m_connector, &FeishuConnector::errorChanged,
                 this, &FeishuExtension::errorChanged);
     }
+    // 授权结果从后端透传到 UI（QML 只认本扩展，不直接碰后端）
+    if (auto *b = backend()) {
+        connect(b, &FeishuOAuthBackend::authorizationFinished, this,
+                [this](bool ok, const QString &msg) {
+                    m_authorizing = false;
+                    // 失败原因必须落到 lastError——否则界面上什么都看不到，
+                    // 用户只知道"点了没反应"（实测踩过：回调失败但 lastError 为空）。
+                    if (!ok)
+                        m_lastAuthError = msg;
+                    else
+                        m_lastAuthError.clear();
+                    emit errorChanged();
+                    emit authorizationChanged();
+                    if (ok)
+                        connectFeishu();      // 授权成功顺手真实探测一次，确认真的能用
+                    emit authorizationFinished(ok, msg);
+                });
+        connect(b, &FeishuOAuthBackend::authUrlReady,
+                this, &FeishuExtension::authUrlReady);
+    }
     refreshStateText();
 }
 
@@ -60,10 +88,97 @@ void FeishuExtension::shutdown()
 {
     if (m_connector)
         disconnect(m_connector, nullptr, this, nullptr);
-    // m_connector 由组合根持有（PetApplication），本类不拥有，只解除引用
+    // m_connector 由组合根持有，本类不拥有，只解除引用
     m_connector = nullptr;
     m_creds = nullptr;
 }
+
+// ---- App 凭证 ----
+
+QString FeishuExtension::appId() const
+{
+    auto *b = backend();
+    return b ? b->appId() : QString();
+}
+
+void FeishuExtension::setAppId(const QString &id)
+{
+    auto *b = backend();
+    if (!b)
+        return;
+    b->setAppCredentials(id, QString());   // 只改 ID 时不动 secret
+    emit appCredentialsChanged();
+}
+
+void FeishuExtension::saveAppCredentials(const QString &appId, const QString &appSecret)
+{
+    auto *b = backend();
+    if (!b) {
+        emit authorizationFinished(false, QStringLiteral("飞书后端未就绪"));
+        return;
+    }
+    b->setAppCredentials(appId, appSecret);
+    emit appCredentialsChanged();
+    refreshStateText();
+    emit stateChanged();
+}
+
+bool FeishuExtension::appCredentialsReady() const
+{
+    auto *b = backend();
+    return b && b->hasAppCredentials();
+}
+
+// ---- 授权 ----
+
+bool FeishuExtension::startAuthorization()
+{
+    auto *b = backend();
+    if (!b) {
+        emit authorizationFinished(false, QStringLiteral("飞书后端未就绪"));
+        return false;
+    }
+    QString err;
+    if (!b->startAuthorization(&err)) {
+        m_lastAuthError = err.isEmpty() ? QStringLiteral("发起授权失败") : err;
+        emit errorChanged();
+        emit authorizationFinished(false, m_lastAuthError);
+        return false;
+    }
+    m_authorizing = true;
+    emit authorizationChanged();
+    return true;
+}
+
+void FeishuExtension::cancelAuthorization()
+{
+    auto *b = backend();
+    if (b)
+        b->cancelAuthorization();
+    m_authorizing = false;
+    emit authorizationChanged();
+}
+
+void FeishuExtension::connectFeishu()
+{
+    if (m_connector)
+        m_connector->connect();
+}
+
+void FeishuExtension::disconnectFeishu()
+{
+    // 断开有两层含义：状态回到 Disconnected + 清掉本地 token。
+    // 用户说"断开"就是不希望再拿他的身份查数据，token 必须一起清掉。
+    if (m_connector)
+        m_connector->disconnect();
+    auto *b = backend();
+    if (b)
+        b->signOut();
+    refreshStateText();
+    emit stateChanged();
+}
+
+// ---- 状态 ----
 
 void FeishuExtension::refreshStateText()
 {
@@ -79,27 +194,7 @@ void FeishuExtension::refreshStateText()
     }
 }
 
-void FeishuExtension::connectFeishu()
-{
-    if (m_connector)
-        m_connector->connect();
-}
-
-void FeishuExtension::disconnectFeishu()
-{
-    if (m_connector)
-        m_connector->disconnect();
-}
-
-QString FeishuExtension::stateText() const
-{
-    return m_stateText;
-}
-
-QString FeishuExtension::lastError() const
-{
-    return m_connector ? m_connector->lastError() : QString();
-}
+QString FeishuExtension::stateText() const { return m_stateText; }
 
 bool FeishuExtension::isConnected() const
 {
@@ -111,18 +206,30 @@ bool FeishuExtension::isConnecting() const
     return m_connector && m_connector->state() == ConnectorState::Connecting;
 }
 
+bool FeishuExtension::isAuthorizing() const { return m_authorizing; }
+
+QString FeishuExtension::lastError() const
+{
+    // 授权失败的原因优先展示：那是用户刚操作完最需要看到的
+    if (!m_lastAuthError.isEmpty())
+        return m_lastAuthError;
+    return m_connector ? m_connector->lastError() : QString();
+}
+
 QString FeishuExtension::backendName() const
 {
     return m_connector ? m_connector->backendDisplayName() : QString();
 }
 
-void FeishuExtension::setEmployeeNo(const QString &no)
+QString FeishuExtension::redirectUriHint() const
 {
-    const QString t = no.trimmed();
-    if (m_employeeNo == t)
-        return;
-    m_employeeNo = t;
-    emit employeeNoChanged();
+    return FeishuOAuthBackend::redirectUriHint();
+}
+
+QString FeishuExtension::authorizedUser() const
+{
+    auto *b = backend();
+    return b ? b->userName() : QString();
 }
 
 QVariantList FeishuExtension::capabilityList() const
@@ -155,14 +262,12 @@ QVariantMap FeishuExtension::queryCapability(const QString &capability,
         params.insert(QStringLiteral("from"), fromDate.trimmed());
     if (!toDate.trimmed().isEmpty())
         params.insert(QStringLiteral("to"), toDate.trimmed());
-    params.insert(QStringLiteral("employeeNo"), m_employeeNo);
 
     QJsonValue data;
     QString err;
     if (!m_connector->query(capability, params, &data, &err)) {
         out.insert(QStringLiteral("ok"), false);
         out.insert(QStringLiteral("error"), err);
-        // 未授权时附带授权指引，用户能照着做
         if (err.contains(QStringLiteral("权限"))) {
             const FeishuCapability *c = findFeishuCapability(capability);
             if (c)
@@ -172,8 +277,6 @@ QVariantMap FeishuExtension::queryCapability(const QString &capability,
     }
 
     out.insert(QStringLiteral("ok"), true);
-    // data 可能是对象或数组：统一转成紧凑 JSON 文本，QML 侧按文本展示，
-    // 对话侧再交给模型——避免在 C++ 里对每种能力的结构做假设。
     if (data.isObject())
         out.insert(QStringLiteral("data"), QString::fromUtf8(
             QJsonDocument(data.toObject()).toJson(QJsonDocument::Compact)));
@@ -248,18 +351,31 @@ bool FeishuExtension::runIntent(const QString &capabilityId,
     }
     // 未连接时给引导，而不是让用户看到"没有数据"
     if (!isConnected()) {
-        if (errorOut)
-            *errorOut = QStringLiteral(
-                "还没连上飞书。你可以在设置页点「连接飞书」，或者直接对我说\"连一下飞书\"。");
+        if (errorOut) {
+            // 分清两种"没连上"：没填凭证 vs 填了但没授权
+            if (!appCredentialsReady()) {
+                *errorOut = QStringLiteral(
+                    "还没连接飞书。请到设置页 →「飞书接入」，填入飞书应用的 App ID 和 App Secret，"
+                    "然后点「连接飞书」按提示授权一次。");
+            } else {
+                *errorOut = QStringLiteral(
+                    "飞书还没授权。请到设置页 →「飞书接入」点「连接飞书」，"
+                    "在弹出的浏览器里同意授权。");
+            }
+        }
         return false;
     }
 
     QJsonObject params;
-    params.insert(QStringLiteral("employeeNo"), m_employeeNo);
     QString from, to;
     if (parseDateRange(userText, &from, &to)) {
         params.insert(QStringLiteral("from"), from);
         params.insert(QStringLiteral("to"), to);
+    } else {
+        // 没说话日期：默认查最近 7 天——用户说"查打卡"就是想看最近的
+        const QDate today = QDate::currentDate();
+        params.insert(QStringLiteral("from"), today.addDays(-6).toString(Qt::ISODate));
+        params.insert(QStringLiteral("to"), today.toString(Qt::ISODate));
     }
 
     QJsonValue data;
@@ -271,7 +387,7 @@ bool FeishuExtension::runIntent(const QString &capabilityId,
             if (c && err.contains(QStringLiteral("权限"))) {
                 const QString hint = m_connector->authHint(c->scopes);
                 if (!hint.isEmpty())
-                    *errorOut = err + QStringLiteral("\n授权命令：") + hint;
+                    *errorOut = err + QStringLiteral("\n") + hint;
             }
         }
         return false;

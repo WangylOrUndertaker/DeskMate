@@ -42,7 +42,7 @@ set(PET_SOURCES
     integration/WindowsCredentialStore.cpp
     integration/OpenAiLlmClient.cpp
     integration/FeishuCapabilities.cpp
-    integration/LarkCliBackend.cpp
+    integration/FeishuOAuthBackend.cpp
     integration/FeishuConnector.cpp
     features/pet/PetModel.cpp
     features/pet/PetAnimationController.cpp
@@ -82,7 +82,7 @@ set(PET_HEADERS
     integration/OpenAiLlmClient.h
     integration/IFeishuBackend.h
     integration/FeishuCapabilities.h
-    integration/LarkCliBackend.h
+    integration/FeishuOAuthBackend.h
     integration/FeishuConnector.h
     features/pet/PetModel.h
     features/pet/PetAnimationController.h
