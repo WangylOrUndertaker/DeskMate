@@ -59,7 +59,18 @@ def fail(lines):
 
 # ---------- 阶段 3：必须在特性分支上提交 ----------
 
-def check_branch():
+def check_branch(msg_file=None):
+    """阶段 3：必须在特性分支上提交。
+
+    关于豁免的实现细节（T-229 自查时踩过的坑）：
+    git 的 **pre-commit 钩子运行时，提交信息还没写入**——`COMMIT_EDITMSG` 里是上一条
+    提交的内容。因此"提交信息含 [direct-main]"这类豁免**只能在 commit-msg 钩子里判断**，
+    那个钩子会收到提交信息文件的路径作为第一个参数。
+
+    故本函数接受可选的 msg_file 参数：
+      - 由 commit-msg 钩子调用时传入 → 能读到本次提交信息，支持 [direct-main] 标记；
+      - 由 pre-commit 或手工调用时传 None → 只认环境变量豁免。
+    """
     print("[阶段 3] 分支约束")
     code, branch = git("rev-parse", "--abbrev-ref", "HEAD")
     branch = branch.strip()
@@ -69,7 +80,7 @@ def check_branch():
         return fail(["当前处于游离 HEAD 状态，提交会丢失分支归属。",
                      "修复：git checkout -b feature/T-###-<slug>"])
 
-    # 允许的分支：main（仅限合并且非直接提交）、feature/*、fix/*、docs/*、refactor/*
+    # 允许的分支：main（仅限合并/留痕豁免）、feature/*、fix/*、docs/*、refactor/*、test/*、chore/*
     if branch == "main":
         # 合并提交必须放行——否则 branch.ps1 -Action Merge 无法工作。
         # 判据：存在 MERGE_HEAD（正在合并）。
@@ -77,13 +88,14 @@ def check_branch():
         if os.path.exists(merge_head):
             say_ok("当前在 main 上执行合并提交（MERGE_HEAD 存在），放行")
             return 0
-        # 显式豁免：环境变量或提交信息里带 [direct-main]，用于确实需要直改 main 的场合
-        # （例如修 CI 配置、紧急修正），但必须留痕。
+
+        # 豁免一：环境变量（pre-commit 与 commit-msg 都可用）
         if os.environ.get("SPIRITPET_ALLOW_MAIN_COMMIT") == "1":
             say_ok("main 直提已由 SPIRITPET_ALLOW_MAIN_COMMIT=1 显式豁免")
             return 0
-        msg_file = os.path.join(ROOT, ".git", "COMMIT_EDITMSG")
-        if os.path.isfile(msg_file):
+
+        # 豁免二：提交信息含 [direct-main]（仅 commit-msg 钩子能判断）
+        if msg_file and os.path.isfile(msg_file):
             try:
                 with open(msg_file, encoding="utf-8", errors="replace") as f:
                     if "[direct-main]" in f.read():
@@ -91,14 +103,16 @@ def check_branch():
                         return 0
             except OSError:
                 pass
+
         return fail([
             "当前在 main 分支上直接提交，违反 WORKFLOW 阶段 3（不得跳过分支）。",
             "修复（推荐）：",
             "    git checkout -b feature/T-###-<slug>",
             "    git commit ...",
             "    .\\tools\\dev\\branch.ps1 -Action Merge -Id T-### -Slug <slug>",
-            "确需直改 main（如紧急修 CI/文档笔误）时，二选一留痕：",
-            "    提交信息里加 [direct-main] 标记，或临时设置 SPIRITPET_ALLOW_MAIN_COMMIT=1",
+            "确需直改 main 时，二选一留痕（否则不予放行）：",
+            "    ① 提交信息里加 [direct-main]（由 commit-msg 钩子判定）；",
+            "    ② 临时设置 SPIRITPET_ALLOW_MAIN_COMMIT=1",
         ])
 
     allowed_prefixes = ("feature/", "fix/", "docs/", "refactor/", "test/", "chore/")
@@ -245,15 +259,18 @@ def check_selftest():
 
 def main():
     if len(sys.argv) < 2:
-        print("用法：python tools/dev/check-gate.py {branch|staged-docs|selftest|all}")
+        print("用法：python tools/dev/check-gate.py {branch|staged-docs|selftest|all} [提交信息文件]")
         return 2
     what = sys.argv[1].lower()
+    msg_file = sys.argv[2] if len(sys.argv) > 2 else None
     if what == "all":
         rc = 0
         for fn in (check_branch, check_staged_docs, check_selftest):
             rc = max(rc, fn())
         return rc
-    fn = {"branch": check_branch, "staged-docs": check_staged_docs, "selftest": check_selftest}.get(what)
+    if what == "branch":
+        return check_branch(msg_file)
+    fn = {"staged-docs": check_staged_docs, "selftest": check_selftest}.get(what)
     if not fn:
         print(f"未知检查项：{what}")
         return 2

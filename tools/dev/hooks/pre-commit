@@ -101,14 +101,11 @@ fi
 #   - 门禁完全不检查分支，在 main 上直提被视为合法（正是 T-226 跳过阶段 3 的成因）；
 #   - 门禁不检查自测是否跑过，改了 C++ 不跑 selftest 也能提交。
 if [ -f tools/dev/check-gate.py ]; then
-    # [8] 阶段 3：必须在特性分支上提交（合并提交与显式留痕的直提放行）
-    if python tools/dev/check-gate.py branch >/tmp/spiritpet-gate-branch.log 2>&1; then
-        grep -E '✅' /tmp/spiritpet-gate-branch.log | sed 's/^ */  /' | head -2
-    else
-        echo "  ❌ 分支约束未满足（阶段 3）："
-        sed 's/^/     /' /tmp/spiritpet-gate-branch.log
-        fail=1
-    fi
+    # [8] 阶段 3（分支约束）**不在这里判**：
+    #     pre-commit 运行时提交信息尚未生成，无法识别 [direct-main] 豁免标记。
+    #     该检查整体移到 commit-msg 钩子（那边能拿到提交信息文件）。
+    #     这里只提示一句，避免人误以为门禁没管分支。
+    echo "  ℹ  分支约束由 commit-msg 钩子判定（阶段 3）"
 
     # [9] 暂存区文档校验：提交的内容（而非工作区）必须通过文档事实/同步校验
     if python tools/dev/check-gate.py staged-docs >/tmp/spiritpet-gate-staged.log 2>&1; then
@@ -128,7 +125,7 @@ if [ -f tools/dev/check-gate.py ]; then
         fail=1
     fi
 else
-    echo "  ⚠  未找到 tools/dev/check-gate.py，跳过分支/暂存区/自测三项加固检查"
+    echo "  ⚠  未找到 tools/dev/check-gate.py，跳过暂存区/自测两项加固检查"
 fi
 
 if [ "$fail" -ne 0 ]; then

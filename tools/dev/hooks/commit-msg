@@ -1,0 +1,26 @@
+#!/bin/sh
+# 提交信息门禁（T-229）：只做 pre-commit 拿不到的事。
+#
+# 为什么需要这个钩子：
+# git 的 pre-commit 钩子运行时，**本次提交信息还没有生成**——`COMMIT_EDITMSG` 里躺的是
+# 上一条提交的内容。所以"提交信息里写了 [direct-main] 因此允许直提 main"这类规则，
+# 在 pre-commit 里永远判不出来（T-229 开发时就踩过：写了标记仍被拒绝）。
+# commit-msg 钩子会收到提交信息文件的路径（$1），是唯一能读到它的时机。
+#
+# 注意：这里只重跑"分支约束"这一项（依赖提交信息的那部分），
+# 其余检查仍在 pre-commit 里做，避免重复跑导致耗时翻倍。
+
+if [ -f tools/dev/check-gate.py ]; then
+    python tools/dev/check-gate.py branch "$1" >/tmp/spiritpet-gate-commitmsg.log 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "── 提交信息门禁 ──────────────────────────────"
+        sed 's/^/  /' /tmp/spiritpet-gate-commitmsg.log
+        echo ""
+        echo "提交被拒绝（阶段 3：分支约束）。"
+        echo "（不得使用 --no-verify 绕过——这是项目铁律 18 的物理门禁）"
+        exit 1
+    fi
+    # 通过时不打屏，保持提交输出干净
+fi
+exit 0
