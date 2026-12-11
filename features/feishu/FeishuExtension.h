@@ -43,6 +43,7 @@ class FeishuExtension : public QObject, public IFeature
     Q_PROPERTY(QString authorizedUser READ authorizedUser NOTIFY stateChanged)
     Q_PROPERTY(bool authorizing READ isAuthorizing NOTIFY authorizationChanged)
     Q_PROPERTY(QString redirectUriHint READ redirectUriHint CONSTANT)
+    Q_PROPERTY(QString lastConnectedAt READ lastConnectedAt NOTIFY stateChanged)
 
 public:
     explicit FeishuExtension(FeishuConnector *connector,
@@ -78,6 +79,25 @@ public:
                                             const QString &fromDate = QString(),
                                             const QString &toDate = QString());
 
+    // ---- 跨重启保持连接（T-243）----
+    // 用户诉求原话："上一次连接成功模型，或者是飞书，下一次打开软件还是需要保持连接"。
+    //
+    // 问题根因（实测确认）：FeishuConnector 的 m_state 只活在内存里，每次启动都是
+    // Disconnected。设置页显示"已连接"是因为它读的是 authorizedUser / token 是否存在，
+    // 与 connector 状态是两套东西——于是出现"设置页说已连接、一对话说没接入"这种
+    // 前后矛盾。修法：启动时如果本地有 token，就**静默**探一次，把状态恢复成 Connected。
+    //
+    // 静默的含义：不弹错误、不改 lastError。没网/被撤销时就是"未连接"，用户点
+    // 「重新检查连接」能拿到具体原因——启动时不该用红字糊用户一脸。
+    void restoreSessionOnStartup();
+
+    // 上次成功连上飞书的时间（ISO 字符串，空 = 从未成功）。与"当前状态"分开，
+    // 因为用户想知道的是"这台机器上一次连上是什么时候"，而不是"此刻通不通"。
+    QString lastConnectedAt() const { return m_lastConnectedAt; }
+
+    // 供测试/诊断：轻量连通性自检，返回可展示的中文结论（不抛异常、不改 UI 状态）
+    Q_INVOKABLE QString checkConnection();
+
     // ---- QML 可读 ----
     QString stateText() const;
     bool isConnected() const;
@@ -92,6 +112,11 @@ public:
 
     // ---- 对话入口（ConversationExtension 调用）----
     static QString matchIntent(const QString &text);
+    // 这句话是不是在问"飞书连上没有"（T-243）。是则必须由程序如实回答，
+    // 不能当普通聊天丢给模型——模型不知道真实状态，会编造。
+    static bool isStatusQuery(const QString &text);
+    // 用中文如实描述当前连接状况（供对话直接展示）
+    QString describeStatus();
     bool runIntent(const QString &capabilityId,
                    const QString &userText,
                    QString *dataTextOut,
@@ -115,6 +140,12 @@ private:
     // 当前后端（默认就是 FeishuOAuthBackend）；测试注入假后端时可能为 nullptr
     class FeishuOAuthBackend *backend() const;
 
+    // "上次成功连上的时间"落盘路径（与 token 分开存：token 在凭据管理器里，
+    // 这个只是给人看的时间戳，不含任何敏感信息）
+    static QString sessionStampPath();
+    void saveConnectedStamp();
+    void loadConnectedStamp();
+
     FeishuConnector *m_connector = nullptr;
     ICredentialStore *m_creds = nullptr;
     QString m_stateText;
@@ -122,6 +153,7 @@ private:
     bool m_initialized = false;
     bool m_authorizing = false;
     QString m_lastAuthError;   // 授权过程中的失败原因（与连接错误分开存，避免互相覆盖）
+    QString m_lastConnectedAt; // 上次成功连接时间（ISO），空 = 从未成功
 };
 
 } // namespace SpiritPet

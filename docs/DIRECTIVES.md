@@ -562,3 +562,20 @@
 | 关联 | `platform/WindowDragHelper.*`、`core/PetEngine.*`、`features/pet/PetModel.cpp`、`features/conversation/ConversationExtension.*`、`integration/ILlmClient.h`、`integration/OpenAiLlmClient.cpp`、`ui/qml/{Main,PetView,SettingsPanel,ChatPanel}.qml`、`app/main.cpp`（E10/E11/E17）、`tools/dev/hooks/pre-commit`、`tools/dev/selftest.ps1`、`tools/dev/stamp-age.py`（新）、`tools/dev/build.ps1`、`tools/dev/check-selftest-restore.py`、`tools/test/verify_images.py`（新）、`CMakeLists.txt` |
 
 ---
+
+### D-37 两个"看着成功、实际不通"的问题（2026-12-12 用户报告）
+
+| 项 | 内容 |
+|----|------|
+| 原始指令 | 用户附截图："第一个问题是，目前聊天界面文字提示模型超时，我感觉是异常的，有时候正常他还是会报错。你需要做到的是，可以在设置页面，直观的知道是否连接成功模型，比如上一次连接成功模型，或者是飞书，下一次打开软件还是需要保持连接。如果需要授权可以跟我说。<br>另一个问题是，设置页面你提示飞书连接很成功，但是我对话时候，还是提示不支持飞书。你判断一下问题原因，我感觉飞书也链接成功了，啥都成功了，结果聊天提示是失败，你可以在聊天本身试一下" |
+| 分类 | 缺陷（**两处都是"界面显示与实际能力不一致"**） |
+| 问题一：超时误报 | 根因不是网络慢，是**计时器没归位**。`m_connectTimer`（连接 10s）与 `m_idleTimer`（空闲 30s）在 `chat()` 里同时启动，`onReadyRead()` 只刷新 idleTimer，**从不停止 connectTimer**——于是"连接超时"和"等首包"两个计时器在请求建立后同时跑，慢首包（几秒才出第一个字）的请求会被连接计时器误杀成"连接模型服务超时"。<br>修法：① 首包一到就 `connectTimer->stop()`（首包到达本身就证明连接成功了）；② 超时改成三段语义——`kConnectMs=15s` 连不上 / `kFirstTokenMs=90s` 一个字都不出（推理型模型思考 20~60s 是常态）/ `kIdleMs=30s` 已开讲却卡住；③ 失败文案区分"没开始回答"与"回答中途停住"，不再一律说"模型响应超时"。 |
+| 问题二：飞书"说已连接但对话说不支持" | 根因有**两层**，都不是飞书接口本身的问题：<br>① **连接状态没有跨进程持久化**。`FeishuConnector::m_state` 只活在内存里，每次启动都是 `Disconnected`；设置页显示"已连接"读的是另一套东西（token 是否存在 / authorizedUser）。两套状态各说各话，于是出现"设置页绿点、一对话说没接入"。修法：启动时若本地有 token，`restoreSessionOnStartup()` **静默**探一次并恢复状态（后端本就支持 refresh_token 续期，只是从没在启动时被调用过）。静默的含义是失败不留红字——没网/被撤销时就是"未连接"，具体原因等用户点「重新检查连接」再给。<br>② **"飞书连上了吗"这类问法压根没被识别**。这类话不含"考勤/待办/日历"任何关键词 → `matchFeishuIntent` 返回空 → bridge 不触发 → **问题被当普通聊天原文丢给模型**。模型不知道灵宠有飞书能力，就按通用知识编了一句"我本身不支持接入飞书，你可以打开飞书 App 去打卡"。**那句话是模型编的，不是程序写的**——但它看起来像官方答复，用户就信了，还照着做了。<br>修法：新增 `isFeishuStatusQuery()` 独立判定（**不塞进能力表**——能力表描述"能查什么数据"，要 scopes 要 API 调用；"你连上了吗"没有数据可查，也不该占一条权限），命中则用 `describeStatus()` 由程序如实作答，并在 system 提示里明确告知模型"你已接入飞书，不要声称不能接入"。 |
+| 落地③：设置页直观显示连通性 | 用户要"直观知道是否连接成功、上次什么时候成功"。做法是两个卡片各加一块：<br>· AI 接口卡：`checkModelConnection()` 发一次**最小真实请求**（一句"在吗"，限定只回一个字），因为**配置齐 ≠ 能用**——密钥过期、地址写错、模型名不存在、额度用尽，只有真请求才知道。结果显示"上次连接成功：刚刚 / 3 小时前"，并持久化到 `~/.workbuddy/pet-conn-state.json`，重启后仍能看到。<br>· 飞书卡：显示上次连接成功的时间（`feishu-session.json`），与"此刻状态"分开——只有此刻状态的话，用户没法区分"从来没配好"和"临时断网"。 |
+| 落地④：自检请求不得污染对话 | 自检也是一次 `chat()`，会走同一套 `onDelta/onFinished/onFailed`。若不区分，自检内容会出现在对话气泡里、还会触发宠物情绪动画。用 `m_connCheckRequestId` 单独标记：命中时不进历史、不触发情绪，只记结果。另加一条判断——**接口通了但一个字都没回，不算成功**（多半被限流或模型拒答），否则用户拿去对话一样是空的。 |
+| 落地⑤：状态说明要分清"三种没连上" | 原先只有一句"没连接"。现在 `describeStatus()` 区分：没填凭证 / 填了没授权 / 有 token 但失效（过期或被撤销），三种给三种不同的下一步。实测用户当前正是第二种——App 凭证已填好、但从未完成浏览器授权，本地没有 token。**这也解释了截图里"设置页绿点"的由来**：绿点看的是 `connected`，而它当时确实短暂为 Connected，之后失效/重启丢失。 |
+| 验证（全部真机驱动） | `verify_conn_state.py`（新）8/8 PASS：自检记录成功时间、结论跨重启保留、飞书状态两次重启一致。<br>`verify_feishu_chat_reply.py`（新）6/6 PASS：用用户实际打过的三句话（"飞书连接成功了吗""连接好了吗""飞书能连上吗"）真实发送，断言回复里**不得出现**"不支持接入飞书/没有接入飞书/打开飞书 App"这类编造，且必须落到真实状态。修复后回答变为"App 凭证已填好，但还没完成授权，请到设置页点「连接飞书」"——这才是实情。<br>新增断言 **E21**（识别/不误判/如实作答三项），并同步 selftest 范围与 5 处文档。 |
+| 落地⑥：**我又犯了同一类错**（必须记下来） | 本轮跑 `verify_feishu_chain.py` 做回归验证时，它的收尾逻辑是**无条件** `feishu-clear-app`，把用户真实填好的 App ID / App Secret 一起清掉了。App ID 已写回（`cli_aa21c10e64f99ccc`），**App Secret 无法恢复**（凭据管理器不给明文回读，这是设计如此）。<br>这与 D-35 记的"脚本声称的清理动作没写代码"是**同一类错误的两面**：上次是"说了没做"，这次是"做了但做过头"。<br>共同点：**把收尾当成"清空"而不是"恢复原状"**。已改为运行前备份、结束时原样写回，并在 secret 无法恢复时明确提示用户重填——而不是假装恢复成功。教训：验证脚本的 finally 块里，第一个问题必须是"运行前是什么状态"，不是"怎么弄干净"。 |
+| 关联 | `integration/OpenAiLlmClient.{h,cpp}`（三段超时 + 停表）、`integration/FeishuCapabilities.{h,cpp}`（isFeishuStatusQuery）、`features/feishu/FeishuExtension.{h,cpp}`（restoreSessionOnStartup / describeStatus / checkConnection / 时间戳）、`features/conversation/ConversationExtension.{h,cpp}`（连通性自检 + status 分支）、`core/PetApplication.cpp`（启动恢复 + conv-check-model/conn-check-state/feishu-check）、`ui/qml/SettingsPanel.qml`、`app/main.cpp`（E21）、`tools/test/verify_conn_state.py`（新）、`tools/test/verify_feishu_chat_reply.py`（新） |
+
+---

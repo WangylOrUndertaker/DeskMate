@@ -127,6 +127,18 @@ void PetApplication::setupExtensions()
         FeishuExtension *f = m_feishu;
         m_conversation->setFeishuBridge(
             [f](const QString &text, QString *dataOut, QString *errorOut) -> QString {
+                // 先判"是不是在问连接状态"（T-243）。这一步必须在意图匹配之前：
+                // "飞书连接成功了吗"不含任何能力关键词，会直接漏给模型，
+                // 而模型不知道真实状态，会编一句"我本身不支持接入飞书"。
+                if (FeishuExtension::isStatusQuery(text)) {
+                    if (dataOut)
+                        *dataOut = f->describeStatus();
+                    // errorOut 留空 = 这次"取数"是成功的，让对话层把 dataOut
+                    // 当成事实交给模型转述；这里不能用错误路径，否则模型会
+                    // 把正常的状态说明讲成"出错了"。
+                    return QStringLiteral("status");
+                }
+
                 const QString cap = FeishuExtension::matchIntent(text);
                 if (cap.isEmpty())
                     return QString();
@@ -135,6 +147,14 @@ void PetApplication::setupExtensions()
                 return cap;
             });
     }
+
+    // 跨重启保持连接（T-243）：用户要求"上一次连上的，下次打开还是连着"。
+    //
+    // 必须在扩展注册完之后做：此时凭据管理器与后端已就绪，能读到上次授权的 token。
+    // 放到这里的另一层原因——它要发起一次真实网络请求（probe → user_info），
+    // 放在构造期会拖慢窗口出现；构造只装配，真正"联网确认"留到这一步。
+    if (m_feishu)
+        m_feishu->restoreSessionOnStartup();
 }
 
 void PetApplication::setLlmClient(ILlmClient *llm)
@@ -394,6 +414,33 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
+    // conv-check-model：触发一次模型连通性自检（T-243 自动化验证用）。
+    // 注意它是**异步**的：命令立即返回，真实结果要稍后读 conn-check-state。
+    if (cmd == QStringLiteral("conv-check-model")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        reply["ok"] = m_conversation != nullptr;
+        if (m_conversation)
+            m_conversation->checkModelConnection();
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    // conn-check-state：读连通性自检的结果（含上次成功时间与失败原因）
+    if (cmd == QStringLiteral("conn-check-state")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        reply["ok"] = m_conversation != nullptr;
+        if (m_conversation) {
+            reply["checking"] = m_conversation->connChecking();
+            reply["lastOkAt"] = m_conversation->lastModelOkAt();
+            reply["failReason"] = m_conversation->lastModelFailReason();
+            reply["text"] = m_conversation->connCheckText();
+        }
+        writeJsonReply(client, reply);
+        return;
+    }
+
     // conv-custom <0|1>：打开/关闭"使用自定义接口"开关（自动化验证用）
     if (cmd == QStringLiteral("conv-custom")) {
         QJsonObject reply;
@@ -533,6 +580,23 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
             reply["authorizing"] = m_feishu->isAuthorizing();
             if (!started)
                 reply["error"] = m_feishu->lastError();
+        } else {
+            reply["ok"] = false;
+        }
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    // feishu-check：轻量连通性自检，返回可直接展示的中文结论（T-243）
+    if (cmd == QStringLiteral("feishu-check")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_feishu) {
+            reply["ok"] = true;
+            reply["result"] = m_feishu->checkConnection();
+            reply["stateText"] = m_feishu->stateText();
+            reply["connected"] = m_feishu->isConnected();
+            reply["lastConnectedAt"] = m_feishu->lastConnectedAt();
         } else {
             reply["ok"] = false;
         }

@@ -73,4 +73,34 @@ QString matchFeishuIntent(const QString &text)
     return best;
 }
 
+bool isFeishuStatusQuery(const QString &text)
+{
+    const QString t = text.toLower();
+
+    // 必须提到"飞书"，或者是明确的"连上没有"这类问法。
+    // 只问"连接好了吗"也算——用户刚在设置页点完按钮，回到对话里问的就是这件事。
+    const bool mentionsFeishu = t.contains(QStringLiteral("飞书"))
+                                || t.contains(QStringLiteral("feishu"));
+    const bool mentionsConnect = t.contains(QStringLiteral("连"))
+                                 || t.contains(QStringLiteral("授权"))
+                                 || t.contains(QStringLiteral("接入"));
+
+    if (!mentionsFeishu && !mentionsConnect)
+        return false;
+
+    // 这些词指向"状态"而不是"数据"。注意"成功""好了""通"都是用户实际用过的说法。
+    static const QStringList kStateWords = {
+        QStringLiteral("连上"), QStringLiteral("连接"), QStringLiteral("接入"),
+        QStringLiteral("授权"), QStringLiteral("成功"), QStringLiteral("好了"),
+        QStringLiteral("能连"), QStringLiteral("通不"), QStringLiteral("通了"),
+        QStringLiteral("可用"), QStringLiteral("能用"), QStringLiteral("状态"),
+        QStringLiteral("有没有连"), QStringLiteral("连上没有"),
+    };
+    for (const QString &w : kStateWords) {
+        if (t.contains(w))
+            return true;
+    }
+    return false;
+}
+
 } // namespace SpiritPet

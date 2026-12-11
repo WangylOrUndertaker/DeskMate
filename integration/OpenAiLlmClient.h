@@ -16,7 +16,14 @@ namespace SpiritPet {
 //   - 全异步（QNetworkAccessManager），不阻塞 GUI 线程；回复逐段经 deltaReceived 报出
 //   - 兼容"基础地址"与"完整地址"两种写法：用户填 https://ark.cn-beijing.volces.com/api/plan/v3
 //     时自动补 /chat/completions；直接填完整地址也照常工作（换厂商不改代码）
-//   - 超时分两段：连接 10s + 首包 30s，之后每段增量刷新空闲超时；流中断开连接即报错
+//   - 超时分三段（T-243 重新划分，原先是"连接 10s + 空闲 30s"两段，会把慢模型误判成超时）：
+//       kConnectMs      连接超时：TCP/TLS 建连 + 请求头往返
+//       kFirstTokenMs   首字超时：请求已发出，等模型吐第一个字。推理型模型可能要想
+//                       十几二十秒且一个字节都不发，所以这里给得比空闲超时更宽
+//       kIdleMs         流中途空闲：已经收到过内容，这么久没有新内容才算卡住
+//     关键：首包一到就停掉连接计时器。原先只在 chat() 里 start、onFinished 里 stop，
+//     两个计时器在请求建立后同时跑，慢首包会被"连接超时"误杀——用户看到的
+//     "有时候正常还是报超时"就是这个，报的不是真超时，是计时器没归位。
 //   - 取消 = abort()；正在进行的请求 id 不会收到 finished，避免把半截回复当完整
 //   - 错误转成用户可读的中文（密钥无效 / 额度用尽 / 超时 / 网络不可用），面板直接显示
 class OpenAiLlmClient : public ILlmClient
@@ -49,15 +56,20 @@ private:
     QString endpoint() const;
     QString friendlyError(const QString &raw, int httpCode) const;
 
+    // 三段超时阈值（T-243）。取值的依据是用户实际遇到的场景，不是凭感觉：
+    //   · 连接 15s：国内到海外 API 的 TLS 握手 + 首字节往返，10s 在弱网下偏紧
+    //   · 首字 90s：推理型模型思考 20~60s 不出字是常态；给太短就等于"能用的模型也用不了"
+    //   · 空闲 30s：已经开讲了却半分钟不出一个字，基本可以判定流断了
+    static constexpr int kConnectMs = 15000;
+    static constexpr int kFirstTokenMs = 90000;
+    static constexpr int kIdleMs = 30000;
+
     QNetworkAccessManager m_nam;
     LlmConfig m_config;
     QString m_endpointOverride;
     QNetworkReply *m_reply = nullptr;
     int m_requestId = 0;          // 最近一次请求的 id（0 表示无进行中请求）
     int m_activeId = 0;           // 当前收到增量所属的请求 id
-    int m_idleTimeoutMs = 30000;
-    int m_connectTimeoutMs = 10000;
-    int m_idleTimerId = 0;        // 首包/增量间空闲超时
     QTimer *m_idleTimer = nullptr;
     QTimer *m_connectTimer = nullptr;
     QByteArray m_buffer;         // SSE 按行切分前的残留字节（跨 readyRead 拼接）

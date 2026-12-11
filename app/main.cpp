@@ -1505,6 +1505,44 @@ int main(int argc, char *argv[])
                         << e20 << (e20 ? "PASS" : "FAIL") << "|" << e20Detail;
             }
 
+            // E21 飞书状态询问必须由程序作答（T-243）
+            //     用户实测：设置页显示已连接，对话里问"飞书连接成功了吗"却回
+            //     "我本身不支持接入飞书，你可以打开飞书 App 去打卡"——那句话是模型编的。
+            //     根因：这类问法不含"考勤/待办/日历"关键词，意图匹配为空，bridge 不触发，
+            //     问题被当普通聊天丢给模型，而模型不知道灵宠有飞书能力。
+            //     断言两件事：①这些问法能被识别为状态询问；②普通聊天不会被误判。
+            {
+                const bool e21Live =
+                    SpiritPet::isFeishuStatusQuery(QStringLiteral("飞书连接成功了吗"))
+                    && SpiritPet::isFeishuStatusQuery(QStringLiteral("连接好了吗"))
+                    && SpiritPet::isFeishuStatusQuery(QStringLiteral("飞书能连上吗"))
+                    && SpiritPet::isFeishuStatusQuery(QStringLiteral("飞书授权了吗"));
+
+                // 负向：普通闲聊/查数据不能被当成状态询问（否则每句话都去查状态）
+                const bool e21Neg =
+                    !SpiritPet::isFeishuStatusQuery(QStringLiteral("今天天气怎么样"))
+                    && !SpiritPet::isFeishuStatusQuery(QStringLiteral("你好"))
+                    && !SpiritPet::isFeishuStatusQuery(QStringLiteral("帮我写个函数"));
+
+                // 状态说明必须有实质内容、且要说清下一步该做什么
+                bool e21Desc = false;
+                QString e21Text;
+                if (petApp.feishu()) {
+                    e21Text = petApp.feishu()->describeStatus();
+                    e21Desc = e21Text.size() > 10
+                              && (e21Text.contains(QStringLiteral("设置页"))
+                                  || e21Text.contains(QStringLiteral("已连接"))
+                                  || e21Text.contains(QStringLiteral("授权")));
+                }
+
+                const bool e21 = e21Live && e21Neg && e21Desc;
+                qInfo() << "[SpiritPet][e2e] E21 飞书状态询问 识别/不误判/如实作答 ="
+                        << e21 << (e21 ? "PASS" : "FAIL")
+                        << "|" << QStringLiteral("识别=%1 不误判=%2 作答=%3 内容=%4")
+                               .arg(e21Live).arg(e21Neg).arg(e21Desc)
+                               .arg(e21Text.left(70));
+            }
+
             // ---- 退出前还原用户设置（selftest 期间被 STEP2/3 与 E11 改动）----
             // 自启比较特殊：它写注册表，必须经 setAutoStart 恢复而不是只还原 JSON
             if (settings->autoStart() != autoStartBefore)
