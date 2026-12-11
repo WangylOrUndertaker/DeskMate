@@ -121,7 +121,7 @@
 |---|---|---|
 | **1 需求** | 把用户一句话需求整理成需求单 | `docs/dev/requirements/REQ-###-<slug>.md`（8 字段，模板 `TEMPLATE.md`）+ TASKS.md 新增一行（状态"提出"） |
 | **2 评审** | 独立评估完整性/风险/副作用，别直接动手 | 需求单"评审记录"节；复杂任务另写 `PLAN-D-xx.md`；**DIRECTIVES.md 登记 D-xx** |
-| **3 分支** | 基于最新 main 建分支 | `feature/T-###-<slug>`（`tools/dev/branch.ps1 -Action New -Id T-### -Slug <slug>`） |
+| **3 分支** | 基于最新 main 建分支 | `feature/T-###-<slug>`（`tools/dev/branch.ps1 -Action New -Id T-### -Slug <slug>`）。**注意**：脚本要求工作区**完全干净**（含未跟踪文件），否则直接报错；该脚本曾因 git 的 stderr 被误判为错误而必然崩溃（T-228 已修），若再次遇到"建分支莫名失败"，先查此处 |
 | **4 开发** | 编码 + 同步更新文档 | 代码；分层变动写进 ARCHITECTURE |
 | **5 自测** | 跑自动化断言 | `.\tools\dev\selftest.ps1` → E1~E18 全 PASS + **退出码 0** |
 | **6 测试** | 黑盒 E2E | `python tools\test\e2e_test.py`（沙箱内会被拦，见 §6.3） |
