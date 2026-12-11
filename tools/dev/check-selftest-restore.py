@@ -64,9 +64,25 @@ def main():
     ok1 = ok2 = False
     try:
         # ---- ① 强杀 ----
+        #
+        # 固定 sleep(6.0) 曾是本脚本的脆弱点（T-232 实测踩到）：机器负载高时
+        # （例如门禁里前面刚跑完单实例/无控制台检查），6 秒内 selftest 还没走到
+        # E11 改皮肤那一步，state.json 尚未变化 → changed=False → 误报
+        # "用户设置未被测试改动（无法验证还原机制）"，把一个时序问题伪装成产品缺陷。
+        # 改为**轮询直到设置真的被改动**再强杀，最长等 30s；这样既不会误报，
+        # 也不会因为"恰好等得久"而放松断言（没变化仍然 FAIL）。
         p = subprocess.Popen([exe, "--selftest"], cwd=os.path.dirname(exe))
-        time.sleep(6.0)
+        deadline = time.time() + 30.0
         mid = snap()
+        while time.time() < deadline:
+            time.sleep(0.5)
+            mid = snap()
+            if mid != original:
+                break
+        waited = 30.0 - max(0.0, deadline - time.time())
+        if mid == original:
+            print("  ⚠ 等了 %.1fs，自测仍未改动用户设置（selftest 可能没跑到 E11，"
+                  "或本次没有可改的设置项）" % 30.0)
         p.kill()
         p.wait(timeout=10)
         time.sleep(1.0)
@@ -74,7 +90,7 @@ def main():
         dead = snap()
         has_backup = os.path.exists(BACKUP)
         changed = dead != original
-        print("  运行中(6s)   =", mid)
+        print("  运行中(%.1fs) = %s" % (waited, mid))
         print("  强杀后       =", dead)
         print("  兜底备份存在 =", has_backup)
         ok1 = changed and has_backup
