@@ -9,6 +9,10 @@
 #include <QDate>
 #include <QDateTime>
 #include <QVariantMap>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSaveFile>
 
 namespace SpiritPet {
 
@@ -50,9 +54,16 @@ void FeishuExtension::initialize()
     if (m_initialized)
         return;
     m_initialized = true;
+    loadConnectedStamp();
     if (m_connector) {
         connect(m_connector, &FeishuConnector::stateChanged,
-                this, [this](ConnectorState) { refreshStateText(); emit stateChanged(); });
+                this, [this](ConnectorState s) {
+                    // 连上就记一笔时间，供设置页显示"上次连接成功 …"。
+                    if (s == ConnectorState::Connected)
+                        saveConnectedStamp();
+                    refreshStateText();
+                    emit stateChanged();
+                });
         connect(m_connector, &FeishuConnector::errorChanged,
                 this, &FeishuExtension::errorChanged);
     }
@@ -77,6 +88,84 @@ void FeishuExtension::initialize()
                 this, &FeishuExtension::authUrlReady);
     }
     refreshStateText();
+}
+
+// ---- 跨重启保持连接（T-243）----
+
+QString FeishuExtension::sessionStampPath()
+{
+    return QDir::homePath() + QStringLiteral("/.workbuddy/feishu-session.json");
+}
+
+void FeishuExtension::loadConnectedStamp()
+{
+    QFile f(sessionStampPath());
+    if (!f.open(QIODevice::ReadOnly))
+        return;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    m_lastConnectedAt = o.value(QStringLiteral("lastConnectedAt")).toString();
+}
+
+void FeishuExtension::saveConnectedStamp()
+{
+    m_lastConnectedAt = QDateTime::currentDateTime().toString(Qt::ISODate);
+    // 只存一个时间戳，不含 token / 用户信息——token 在凭据管理器里，不重复存。
+    QJsonObject o;
+    o.insert(QStringLiteral("lastConnectedAt"), m_lastConnectedAt);
+
+    const QString path = sessionStampPath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly))
+        return;
+    out.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
+    out.commit();
+}
+
+void FeishuExtension::restoreSessionOnStartup()
+{
+    // 只在"本地确实有 token"时才探。没 token 就是真没授权过，
+    // 探了也只是拿到一条失败原因，没必要在启动时多制造一次网络请求。
+    auto *b = backend();
+    if (!b || !b->hasToken())
+        return;
+
+    // 静默探测。为什么不能直接复用 connectFeishu() 的副作用：
+    // 它会把失败原因写进 connector 的 lastError 并发 errorChanged，
+    // 启动阶段没网 / token 被撤销时，用户一开程序就被红字糊一脸。
+    // 这种失败应当表现为"未连接"，具体原因等用户点「重新检查连接」再给。
+    const QString prevError = m_lastAuthError;
+    connectFeishu();
+    if (!isConnected()) {
+        if (m_connector)
+            m_connector->disconnect();
+        m_lastAuthError = prevError;
+        emit errorChanged();
+    }
+    refreshStateText();
+    emit stateChanged();
+}
+
+QString FeishuExtension::checkConnection()
+{
+    // 与 restoreSessionOnStartup 的区别：这是**用户主动点的**，
+    // 所以他就是在问"到底通不通"，失败原因必须如实给出。
+    if (!m_connector)
+        return QStringLiteral("飞书扩展未就绪");
+    if (!appCredentialsReady())
+        return QStringLiteral("还没填 App ID / App Secret");
+    auto *b = backend();
+    if (b && !b->hasToken())
+        return QStringLiteral("还没授权。点「连接飞书」按提示同意一次即可");
+
+    connectFeishu();
+    if (isConnected()) {
+        const QString who = authorizedUser();
+        return who.isEmpty() ? QStringLiteral("连接正常")
+                             : QStringLiteral("连接正常（%1）").arg(who);
+    }
+    const QString err = lastError();
+    return err.isEmpty() ? QStringLiteral("连接失败，原因未知") : err;
 }
 
 void FeishuExtension::setEnabled(bool enabled)
@@ -307,6 +396,50 @@ QVariantMap FeishuExtension::queryCapability(const QString &capability,
 QString FeishuExtension::matchIntent(const QString &text)
 {
     return matchFeishuIntent(text);
+}
+
+bool FeishuExtension::isStatusQuery(const QString &text)
+{
+    return isFeishuStatusQuery(text);
+}
+
+QString FeishuExtension::describeStatus()
+{
+    // "你连上飞书了吗"这类问题的答案必须由程序如实给出（T-243）。
+    // 不能让模型去猜：它不知道灵宠到底连没连上，会编出一句
+    // "我本身不支持接入飞书，请打开飞书 App 去打卡"——用户照做了，问题还在。
+    if (!appCredentialsReady())
+        return QStringLiteral(
+            "飞书还没配置。请到设置页 →「飞书接入」填 App ID 和 App Secret，"
+            "然后点「连接飞书」按提示同意一次。");
+
+    auto *b = backend();
+    const bool hasTok = b && b->hasToken();
+    if (!hasTok)
+        return QStringLiteral(
+            "App 凭证已填好，但还没完成授权。请到设置页 →「飞书接入」点「连接飞书」，"
+            "在弹出的浏览器里同意授权。");
+
+    if (isConnected()) {
+        const QString who = authorizedUser();
+        const QString at = m_lastConnectedAt.isEmpty()
+                               ? QString()
+                               : QStringLiteral("（连接时间 %1）")
+                                     .arg(m_lastConnectedAt.replace(QLatin1Char('T'),
+                                                                    QLatin1Char(' ')).left(16));
+        if (who.isEmpty())
+            return QStringLiteral("飞书已连接，可以正常查询考勤、待办和日历%1。").arg(at);
+        return QStringLiteral("飞书已连接，当前授权用户是 %1%2，可以直接问我考勤、待办或日程。")
+            .arg(who, at);
+    }
+
+    // 有 token 但没连上：说明 token 失效了（过期 / 被撤销 / 应用停用）
+    const QString err = lastError();
+    if (err.isEmpty())
+        return QStringLiteral(
+            "飞书授权信息在，但现在连不上（可能是网络或授权已失效）。"
+            "请到设置页 →「飞书接入」点「连接飞书」重新授权一次。");
+    return QStringLiteral("飞书现在连不上：%1\n请到设置页 →「飞书接入」重新连接。").arg(err);
 }
 
 bool FeishuExtension::parseDateRange(const QString &text, QString *fromIso, QString *toIso)

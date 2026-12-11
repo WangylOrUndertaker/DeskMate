@@ -340,6 +340,53 @@ ApplicationWindow {
                         }
                     }
 
+                    // ---- 连通性自检（T-243）----
+                    // 用户诉求原话："设置页面能直观知道是否连接成功模型，比如上一次
+                    // 连接成功模型"。所以这里显示的不是"配好了"而是"真的通了 / 上次什么时候通的"。
+                    // 必须真发一次请求才算数：配置齐 ≠ 能用，密钥过期、模型名写错、
+                    // 额度用尽都只有真请求才知道。
+                    Rectangle {
+                        Layout.fillWidth: true
+                        visible: conversation !== null
+                        implicitHeight: connCol.implicitHeight + 14
+                        radius: theme.radiusSmall
+                        color: conversation && conversation.lastModelFailReason.length > 0
+                               ? theme.hintWarnBg
+                               : (conversation && conversation.lastModelOkAt.length > 0
+                                  ? theme.hintOkBg : theme.cardBg)
+                        border.width: 1
+                        border.color: theme.divider
+
+                        ColumnLayout {
+                            id: connCol
+                            anchors.fill: parent
+                            anchors.margins: 7
+                            spacing: 6
+
+                            Text {
+                                objectName: "llmConnStatus"
+                                Layout.fillWidth: true
+                                wrapMode: TextEdit.WordWrap
+                                text: conversation ? conversation.connCheckText : ""
+                                color: conversation && conversation.lastModelFailReason.length > 0
+                                       ? theme.hintWarnText
+                                       : (conversation && conversation.lastModelOkAt.length > 0
+                                          ? theme.hintOkText : theme.textSecondary)
+                                font.pixelSize: theme.fontHint
+                            }
+
+                            Button {
+                                objectName: "llmCheckButton"
+                                Layout.alignment: Qt.AlignLeft
+                                text: conversation && conversation.connChecking
+                                      ? "检查中…" : "检查连接"
+                                enabled: conversation !== null && !conversation.connChecking
+                                onClicked: if (conversation) conversation.checkModelConnection()
+                            }
+                        }
+                    }
+
+
                     // 总开关（默认关闭）
                     PetSwitch {
                         id: llmCustomSwitch
@@ -499,6 +546,21 @@ ApplicationWindow {
                             font.pixelSize: theme.fontBody
                             color: theme.textPrimary
                         }
+                    }
+
+                    // T-243：上次成功连接的时间。用户要的是"我上次连成功过没有"，
+                    // 这与"此刻通不通"是两件事——只有此刻的状态，用户没法判断
+                    // 是从来没配好还是临时断网。
+                    Text {
+                        objectName: "feishuLastOk"
+                        Layout.fillWidth: true
+                        visible: feishu !== null && feishu.lastConnectedAt.length > 0
+                        text: feishu !== null && feishu.lastConnectedAt.length > 0
+                              ? ("上次连接成功：" + feishu.lastConnectedAt.replace("T", " ").substring(0, 16))
+                              : ""
+                        font.pixelSize: theme.fontHint
+                        color: theme.textSecondary
+                        wrapMode: Text.WordWrap
                     }
 
                     // 应用凭证（D-33）：灵宠自己发起 OAuth，用户填一次即可长期有效。

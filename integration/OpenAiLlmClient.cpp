@@ -37,14 +37,30 @@ OpenAiLlmClient::OpenAiLlmClient(QObject *parent)
     , m_connectTimer(new QTimer(this))
 {
     m_idleTimer->setSingleShot(true);
-    m_idleTimer->setInterval(m_idleTimeoutMs);
+    m_idleTimer->setInterval(kIdleMs);
     m_connectTimer->setSingleShot(true);
-    m_connectTimer->setInterval(m_connectTimeoutMs);
+    m_connectTimer->setInterval(kConnectMs);
     connect(m_idleTimer, &QTimer::timeout, this, [this]() {
-        // 首包迟迟不来 / 流中途长时间无新数据 → 判超时
+        // 首包迟迟不来 / 流中途长时间无新数据 → 判超时。
+        //
+        // T-243：这里必须区分两种情况，否则会把"模型正在思考"误报成"没响应"。
+        // 推理型模型（o1/r1 类、长思考模型）在吐第一个字之前可能真的要想十几二十秒，
+        // 且这段时间一个字节都不发。所以：
+        //   · 一个字都还没收到 → 是"首个字迟迟不来"，用较长阈值（kFirstTokenMs）
+        //   · 已经收到内容     → 是"流中途卡住"，用较短阈值（kIdleMs）
         const int id = m_activeId;
         cancel();
-        emit failed(id, QStringLiteral("模型响应超时，请稍后重试"));
+        if (m_fullText.isEmpty()) {
+            emit failed(id, QStringLiteral(
+                "模型迟迟没有开始回答（等待 %1 秒无响应）。"
+                "如果这个模型本身较慢，可以稍后重试；反复出现请检查接口地址或换模型。")
+                .arg(kFirstTokenMs / 1000));
+        } else {
+            emit failed(id, QStringLiteral(
+                "模型回答中途停住了（已输出 %1 字后 %2 秒无新内容）。请重试。")
+                .arg(m_fullText.size())
+                .arg(kIdleMs / 1000));
+        }
     });
     connect(m_connectTimer, &QTimer::timeout, this, [this]() {
         const int id = m_activeId;
@@ -170,6 +186,8 @@ int OpenAiLlmClient::chat(const QList<ChatMessage> &messages)
     connect(m_reply, &QNetworkReply::finished, this, &OpenAiLlmClient::onFinished);
 
     m_connectTimer->start();
+    // 先按"首字超时"给一个宽阈值；收到第一段增量后 onReadyRead 会切换成空闲阈值。
+    m_idleTimer->setInterval(kFirstTokenMs);
     m_idleTimer->start();
     return m_requestId;
 }
@@ -193,6 +211,16 @@ void OpenAiLlmClient::onReadyRead()
     if (!m_reply)
         return;
     m_buffer += m_reply->readAll();
+
+    // T-243：**首包到达 = 连接已成功**，连接超时必须立刻停掉。
+    // 原来只在 chat() 里 start、onFinished 里 stop，中间不判——于是"连接 10s 超时"
+    // 与"首包 30s 超时"两个计时器在请求建立后同时跑，慢首包（1~9s 才出第一个字）
+    // 的请求会在连接计时器到点时被误杀成"连接模型服务超时"。用户说的
+    // "有时候正常还是会报错"就是这一条：它报的不是真超时，是计时器没归位。
+    m_connectTimer->stop();
+    // 一旦开始有内容，超时语义就从"等首字"改成"流别断"，阈值同步收紧到 kIdleMs。
+    if (m_idleTimer->interval() != kIdleMs)
+        m_idleTimer->setInterval(kIdleMs);
     m_idleTimer->start();   // 有新数据到达：刷新空闲超时
 
     int idx;

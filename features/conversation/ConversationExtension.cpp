@@ -15,6 +15,29 @@
 
 namespace SpiritPet {
 
+namespace {
+// 把 ISO 时间转成用户看得懂的相对说法（T-243）。
+// 为什么不用绝对时间：用户关心的是"刚才/今天/三天前"，而不是精确到秒的时间戳。
+QString prettyTime(const QString &iso)
+{
+    const QDateTime t = QDateTime::fromString(iso, Qt::ISODate);
+    if (!t.isValid())
+        return iso;
+    const qint64 secs = t.secsTo(QDateTime::currentDateTime());
+    if (secs < 0)
+        return t.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+    if (secs < 60)
+        return QStringLiteral("刚刚");
+    if (secs < 3600)
+        return QStringLiteral("%1 分钟前").arg(secs / 60);
+    if (secs < 86400)
+        return QStringLiteral("%1 小时前").arg(secs / 3600);
+    if (secs < 86400 * 30)
+        return QStringLiteral("%1 天前").arg(secs / 86400);
+    return t.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+}
+} // namespace
+
 ConversationExtension::ConversationExtension(ILlmClient *llm, ICredentialStore *creds, QObject *parent)
     : QObject(parent)
     , m_llm(llm)
@@ -49,6 +72,7 @@ void ConversationExtension::initialize()
         return;
     m_initialized = true;
     load();
+    loadConnState();
     refreshApiKeyFlag();
     applyConfigToClient();
     if (m_llm) {
@@ -157,6 +181,88 @@ void ConversationExtension::clearApiKey()
     if (m_creds)
         m_creds->remove(apiKeyCredKey());
     applyConfigToClient();
+}
+
+// ---- 模型连通性自检（T-243）----
+
+QString ConversationExtension::connStatePath()
+{
+    return QDir::homePath() + QStringLiteral("/.workbuddy/pet-conn-state.json");
+}
+
+void ConversationExtension::loadConnState()
+{
+    QFile f(connStatePath());
+    if (!f.open(QIODevice::ReadOnly))
+        return;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    m_lastModelOkAt = o.value(QStringLiteral("lastModelOkAt")).toString();
+    m_lastModelFailReason = o.value(QStringLiteral("lastModelFailReason")).toString();
+}
+
+void ConversationExtension::saveConnState()
+{
+    QJsonObject o;
+    o.insert(QStringLiteral("lastModelOkAt"), m_lastModelOkAt);
+    o.insert(QStringLiteral("lastModelFailReason"), m_lastModelFailReason);
+    QDir().mkpath(QFileInfo(connStatePath()).absolutePath());
+    QSaveFile out(connStatePath());
+    if (!out.open(QIODevice::WriteOnly))
+        return;
+    out.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
+    out.commit();
+}
+
+QString ConversationExtension::connCheckText() const
+{
+    if (m_connChecking)
+        return QStringLiteral("正在检查…");
+    if (!m_lastModelFailReason.isEmpty()) {
+        // 有失败原因时，如果同时也成功过，把时间一起给出来——用户才能判断
+        // 是"一直没好过"还是"好过但现在坏了"。
+        if (!m_lastModelOkAt.isEmpty())
+            return QStringLiteral("上次失败：%1（此前成功过：%2）")
+                .arg(m_lastModelFailReason, prettyTime(m_lastModelOkAt));
+        return QStringLiteral("上次失败：%1").arg(m_lastModelFailReason);
+    }
+    if (!m_lastModelOkAt.isEmpty())
+        return QStringLiteral("上次连接成功：%1").arg(prettyTime(m_lastModelOkAt));
+    return QStringLiteral("还没检查过");
+}
+
+void ConversationExtension::checkModelConnection()
+{
+    if (m_connChecking)
+        return;
+    if (!m_llm || !m_llm->isConfigured()) {
+        m_lastModelFailReason = QStringLiteral(
+            "接口配置不完整：请在设置里填写接口地址、模型名与密钥");
+        emit connCheckChanged();
+        saveConnState();
+        return;
+    }
+
+    m_connChecking = true;
+    emit connCheckChanged();
+
+    // 最小请求：只让它回一个字。目的是"验证链路通不通"，不是拿回答。
+    QList<ChatMessage> probe;
+    ChatMessage sys;
+    sys.role = QStringLiteral("system");
+    sys.content = QStringLiteral("这是一次连通性检查，请只回复一个字：好");
+    probe.append(sys);
+    ChatMessage user;
+    user.role = QStringLiteral("user");
+    user.content = QStringLiteral("在吗");
+    probe.append(user);
+
+    m_connCheckRequestId = m_llm->chat(probe);
+    if (m_connCheckRequestId == 0) {
+        m_connChecking = false;
+        m_lastModelFailReason = QStringLiteral("请求未能发出，请检查接口地址");
+        emit connCheckChanged();
+        saveConnState();
+    }
 }
 
 void ConversationExtension::load()
@@ -366,6 +472,14 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
     ChatMessage sys;
     sys.role = QStringLiteral("system");
     sys.content = QStringLiteral("你是灵宠，一只住在用户桌面上的办公助手。回答简洁、友好，用中文。");
+    // T-243：明确告诉模型"你这边接了飞书"。不写这句时，用户问"飞书连上了吗"，
+    // 模型按自己的通用知识回答"我是一个语言模型，没有接入飞书的能力"——
+    // 这句话是它编的，但用户会当成官方答复。能力边界必须由程序告知，不能让模型猜。
+    if (m_feishuBridge)
+        sys.content += QStringLiteral(
+            "你已接入飞书（可查考勤打卡、待办、日历），"
+            "相关数据或状态会作为上下文提供给你。"
+            "不要声称自己不能接入飞书或让用户去别的 App 操作。");
     context.append(sys);
 
     // 飞书查询（REQ-232）：这句话若在问飞书数据，先取数，把**原始数据**作为
@@ -378,7 +492,16 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
         if (!cap.isEmpty()) {
             ChatMessage ctxMsg;
             ctxMsg.role = QStringLiteral("system");
-            if (feishuErr.isEmpty()) {
+            if (cap == QLatin1String("status")) {
+                // 连接状态询问（T-243）：这段是程序给出的**确定事实**，不是模型推测。
+                // 必须明确告诉模型"这是真实状态、照实转述"，否则它容易拿自己的
+                // 通用知识覆盖掉（用户实测就遇到过模型回"我本身不支持接入飞书"）。
+                ctxMsg.content = QStringLiteral(
+                    "用户在问飞书连接状态。以下是程序刚查到的**真实状态**，"
+                    "请照实转述给用户，不要加入你自己的推测，"
+                    "也不要说自己\"没有接入飞书的能力\"——灵宠确实有飞书能力，"
+                    "状态如下：\n%1").arg(dataText);
+            } else if (feishuErr.isEmpty()) {
                 ctxMsg.content = QStringLiteral(
                     "以下是刚从飞书取回的真实数据（能力：%1），请据此回答用户。\n"
                     "注意：数据只有原始打卡/记录，不含任何计算结果。\n"
@@ -457,6 +580,8 @@ void ConversationExtension::cancel()
 
 void ConversationExtension::onDelta(int requestId, const QString &text)
 {
+    if (requestId == m_connCheckRequestId)
+        return;   // 自检请求的流式增量不进对话气泡
     if (requestId != m_activeRequest)
         return;
     m_streamingText += text;
@@ -465,6 +590,23 @@ void ConversationExtension::onDelta(int requestId, const QString &text)
 
 void ConversationExtension::onFinished(int requestId, const QString &fullText)
 {
+    // 自检请求：只记结果，不写进对话历史、不触发宠物情绪。
+    if (requestId == m_connCheckRequestId) {
+        m_connCheckRequestId = 0;
+        m_connChecking = false;
+        if (fullText.trimmed().isEmpty()) {
+            // 链路通了但一个字都没回：多半是被服务端限流或模型拒答，
+            // 不能因此说"连接成功"——用户拿去对话一样是空的。
+            m_lastModelFailReason = QStringLiteral("接口能连通，但模型没有返回内容");
+        } else {
+            m_lastModelOkAt = QDateTime::currentDateTime().toString(Qt::ISODate);
+            m_lastModelFailReason.clear();
+        }
+        saveConnState();
+        emit connCheckChanged();
+        return;
+    }
+
     if (requestId != m_activeRequest)
         return;
     m_activeRequest = 0;
@@ -485,6 +627,14 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
 
 void ConversationExtension::onFailed(int requestId, const QString &message)
 {
+    if (requestId == m_connCheckRequestId) {
+        m_connCheckRequestId = 0;
+        m_connChecking = false;
+        m_lastModelFailReason = message;
+        saveConnState();
+        emit connCheckChanged();
+        return;
+    }
     if (requestId != m_activeRequest)
         return;
     m_activeRequest = 0;

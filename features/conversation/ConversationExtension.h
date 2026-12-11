@@ -44,6 +44,13 @@ class ConversationExtension : public QObject, public IFeature
     Q_PROPERTY(QString defaultModel READ defaultModel CONSTANT)            // 内置默认通道的模型名（设置页展示用）
     Q_PROPERTY(bool customEnabled READ customEnabled NOTIFY configChanged)  // 用户是否已在设置里开启自定义接口
     Q_PROPERTY(bool customReady READ customReady NOTIFY configChanged)     // 自定义配置是否完整（地址+模型+密钥）
+    // T-243：设置页要能"直观看到模型通不通、上次什么时候通过"。
+    // 用户原话："可以在设置页面，直观的知道是否连接成功模型，比如上一次连接成功模型，
+    // 下一次打开软件还是需要保持连接"。
+    Q_PROPERTY(QString lastModelOkAt READ lastModelOkAt NOTIFY connCheckChanged)
+    Q_PROPERTY(QString lastModelFailReason READ lastModelFailReason NOTIFY connCheckChanged)
+    Q_PROPERTY(QString connCheckText READ connCheckText NOTIFY connCheckChanged)
+    Q_PROPERTY(bool connChecking READ connChecking NOTIFY connCheckChanged)
     // T-237：importError / customDirty 已删除——拖放导入功能按用户要求砍掉，
     // 只剩手动输入（输入即保存，"待保存"这个中间态不再存在）。
 
@@ -123,6 +130,19 @@ public:
     bool customEnabled() const { return m_customEnabled; }
     bool customReady() const { return !m_baseUrlCache.isEmpty() && !m_modelCache.isEmpty() && m_apiKeySet; }
 
+    // ---- 模型连通性自检（T-243）----
+    // 用户诉求："设置页面能直观知道是否连接成功模型，比如上一次连接成功模型"。
+    //
+    // 做法：发一个**最小**请求（一句话、不要长回答）走真实链路，把结果落盘。
+    // 为什么必须真发一次而不是"看配置齐不齐"：配置齐 ≠ 能用。密钥过期、地址写错、
+    // 模型名不存在、额度用尽——这些都只有真请求才知道，而用户正是因为
+    // "看着配好了、用起来报错"才提这个需求的。
+    Q_INVOKABLE void checkModelConnection();
+    QString lastModelOkAt() const { return m_lastModelOkAt; }
+    QString lastModelFailReason() const { return m_lastModelFailReason; }
+    QString connCheckText() const;
+    bool connChecking() const { return m_connChecking; }
+
     // 持久化文件路径（供 selftest 断言）
     static QString storagePath();
 
@@ -141,6 +161,8 @@ signals:
     void errorChanged();
     void configChanged();
     void messagesChanged();
+    // 连通性自检结果变化（设置页据此刷新"上次成功 …"那一行）
+    void connCheckChanged();
     // 请求用户打开对话卡片（点击宠物时；由 main.cpp 创建/显示 ChatPanel 窗口）
     void panelRequested();
 
@@ -183,6 +205,15 @@ private:
     bool m_usingDefault = false;     // 当前是否走内置默认（免费）通道
     bool m_customEnabled = false;    // 用户是否主动开启了自定义接口（默认 false = 走免费通道）
     QList<ChatMessage> m_lastContext;   // 最近一次发送的上下文（调试/诊断用）
+
+    // ---- 连通性自检（T-243）----
+    QString m_lastModelOkAt;         // 上次真实连通成功的时间（ISO），空 = 从未成功
+    QString m_lastModelFailReason;   // 上次自检失败的原因（中文，可直接展示）
+    bool m_connChecking = false;
+    int m_connCheckRequestId = 0;    // 自检所用的请求 id（与正常对话请求区分开）
+    void saveConnState();
+    void loadConnState();
+    static QString connStatePath();
 
     static constexpr int kMaxMessages = 50;
     // 单张图片上限（T-240）。10MB 足够覆盖截图/照片，同时避免把请求体撑到离谱，
