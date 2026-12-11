@@ -1,4 +1,6 @@
-# 一键同步代码到 GitHub（铁律 7 的执行点）
+# 一键同步代码到 GitHub（铁律 7 的执行点 —— 但**只在用户明确要求推送时才跑**，D-38）
+# 为什么不再每次任务都推：一轮任务常有多次修订，"提交→改→再提交"反复全量上传要 4~5 分钟/次，
+# 时间全花在上传上。本地 git commit 已经留痕，推远端按需进行。
 # 用法：.\tools\dev\sync-github.ps1 -Message "feat(T-210): xxx"
 #       .\tools\dev\sync-github.ps1                      # 使用默认提交信息
 #       .\tools\dev\sync-github.ps1 -SkipGate             # 仅限"门禁本身刚被修好"等自举场景

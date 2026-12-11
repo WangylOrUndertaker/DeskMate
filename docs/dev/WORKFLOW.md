@@ -29,7 +29,7 @@
 | 4 开发 | ❌ | 全自动，文档同步更新 |
 | 5 自测 | ❌ | 全自动 |
 | 6 测试 | ⚠️ 仅沙箱拦截时 | 用户在普通 PowerShell 跑一次 e2e |
-| 7 提交 | ✅ 推送 GitHub | token 在用户手里 |
+| 7 提交 | ✅ 本地 commit（**推送 GitHub 仅在用户指令时**，D-38） | token 在用户手里 |
 
 **文档是流程的副产物**：每个阶段必须产出对应文档（见 PROCESS-CHECKLIST 第三章），不依赖用户开口要求。
 
@@ -71,8 +71,10 @@
 # 自测（分级见下）
 .\tools\dev\selftest.ps1
 
-# 合并回 main 并同步远端
+# 合并回 main
 .\tools\dev\branch.ps1 -Action Merge -Id T-205 -Slug calendar-summary
+
+# 推远端：**只在用户说"推 GitHub"时才做**（D-38），平时合并完就结束
 python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 ```
 
@@ -130,7 +132,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `tools/dev/hooks/commit-msg` | **分支约束门禁**（T-229）：禁止在 main 直提，`MERGE_HEAD` 存在时放行合并。**必须独立成钩子**——pre-commit 运行时提交信息尚未生成，无法识别 `[direct-main]` 豁免标记（开发时踩过：写了标记仍被拒） | 自动执行 |
 | `tools/dev/check-gate.py` | **流程门禁强限制**（T-229）：`branch` 禁止在 main 直提（`MERGE_HEAD` 时放行合并；可用提交信息 `[direct-main]` 或 `SPIRITPET_ALLOW_MAIN_COMMIT=1` 留痕豁免）；`staged-docs` 用 `git checkout-index` 导出 index 后校验**暂存区内容**（防止"工作区改对了、暂存区还是错的"）；`selftest` 要求改动产品代码时存在完整自测通过标记 | `python tools\dev\check-gate.py {branch\|staged-docs\|selftest\|all} [提交信息文件]` |
 | `tools/dev/github_sync.py` | Git Data API 同步远端 | `GH_TOKEN=... python tools\dev\github_sync.py . -b main -m "..."` |
-| `tools/dev/sync-github.ps1` | **一键同步 GitHub**（自动从仓库外读取令牌，AI 每轮任务完成后自行执行） | `.\tools\dev\sync-github.ps1 -Message "feat: ..."` |
+| `tools/dev/sync-github.ps1` | **一键同步 GitHub**（自动从仓库外读取令牌）。**仅在用户明确要求推送时执行**，默认不跑（D-38） | `.\tools\dev\sync-github.ps1 -Message "feat: ..."` |
 | `tools/test/e2e_test.py` | E2E 黑盒测试 | `python tools\test\e2e_test.py` |
 
 ---
@@ -145,4 +147,4 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 - [ ] 涉及交互的改动：`e2e_test.py` 对应用例 PASS（或 🤖 脚本就绪 + 拦截原因）
 - [ ] TASKS.md 状态 → 已交付；DELIVERY.md 新增/更新条目
 - [ ] 关联文档已同步，提交门禁通过（pre-commit 自动执行 check-deps + check-doc-sync + HTML 文档一致性，铁律 17/18 + D-16）
-- [ ] GitHub 远端 commit 可查
+- [ ] 本地 commit 已产生（**不用推 GitHub**；用户明确要求时才推，D-38）
