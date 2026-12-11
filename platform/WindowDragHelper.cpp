@@ -76,12 +76,18 @@ QPoint WindowDragHelper::clampToScreen(const QPoint &pos, const QSize &windowSiz
     int x = pos.x();
     int y = pos.y();
 
-    // 左/上：窗口左上角不能越过屏幕边缘
+    // 整窗完整落在可用区内（T-908）。
+    // 旧版是"至少保留 N 像素可见"，结果宠物能被拖成屏幕边缘的一条缝，
+    // 用户找不到它。用户要求："宠物一定不能超过屏幕范围"。
+    // 左/上：左上角不得越过屏幕左上角；
+    // 右/下：右下角不得越过屏幕右下角。
     x = qMax(x, avail.left());
     y = qMax(y, avail.top());
-    // 右/下：至少保留 kMinVisiblePx 可见（窗口比屏幕大时也不能反转为负）
-    x = qMin(x, avail.right() - kMinVisiblePx + 1);
-    y = qMin(y, avail.bottom() - kMinVisiblePx + 1);
+    x = qMin(x, avail.right() - windowSize.width() + 1);
+    y = qMin(y, avail.bottom() - windowSize.height() + 1);
+
+    // 窗口比屏幕还大（极端分辨率/超小屏）时，上式会反转：
+    // 此时以"左上角贴住屏幕左上角"为准，保证至少能看到宠物头部。
     if (x < avail.left())
         x = avail.left();
     if (y < avail.top())

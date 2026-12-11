@@ -7,8 +7,9 @@ import QtQuick.Layouts 1.15
 // 统一控件（PetSwitch / PetField / PetPrimaryButton / PetSecondaryButton）。
 // 只换外观，不改任何行为：
 //   · 所有 objectName 原样保留（selftest E11/E15/E16 靠它合成点击/定位）
-//   · 所有 setter 调用、enabled 置灰、onEditingFinished、customDirty、拖放逻辑不变
+//   · 所有 setter 调用、enabled 置灰、onEditingFinished 逻辑不变
 //   · QML 不保存业务状态，只展示与转发 petSettings / conversation。
+//   · 拖放导入已在 T-237 删除（用户："只需要手动输入就行"）。
 ApplicationWindow {
     id: settingsPanel
     objectName: "settingsPanel"
@@ -239,26 +240,9 @@ ApplicationWindow {
                         }
                     }
 
-                    Text {
-                        Layout.fillWidth: true
-                        text: "尺寸"
-                        font.pixelSize: theme.fontOption
-                        color: theme.textSecondary
-                    }
-                    Row {
-                        Layout.alignment: Qt.AlignHCenter
-                        spacing: 10
-                        Repeater {
-                            objectName: "sizeRepeater"
-                            model: ["small", "medium", "large"]
-                            PetSecondaryButton {
-                                text: modelData === "small" ? "小" : modelData === "medium" ? "中" : "大"
-                                highlighted: petSettings && petSettings.petSize === modelData
-                                implicitWidth: 86
-                                onClicked: petSettings.setPetSize(modelData)
-                            }
-                        }
-                    }
+                    // 尺寸切换已砍掉（T-236，用户 2026-12-11："设置页面大小切换这个功能砍掉，
+                    // 我们需要的尺寸就是最小的尺寸，再小一点"）。现固定为唯一尺寸，
+                    // 具体像素在 C++（PetModel::petSizePx）与 Main.qml 里，用户无需选择。
                 }
             }
 
@@ -395,84 +379,9 @@ ApplicationWindow {
                         enabled: conversation !== null && conversation.customEnabled
                         opacity: enabled ? 1.0 : 0.45
 
-                        Text {
-                            objectName: "llmImportTitle"
-                            Layout.fillWidth: true
-                            text: "把配置文件拖到下面的虚线框里"
-                            font.pixelSize: theme.fontHint
-                            color: theme.textPrimary
-                        }
-                        // 不使用系统 FileDialog（QtQuick.Dialogs 依赖 Qt Widgets，会令安装包翻倍）：
-                        // 改为拖放，或粘贴路径后点导入。
-                        DropArea {
-                            id: llmDropArea
-                            objectName: "llmDropArea"
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 68
-                            keys: ["text/uri-list"]
-                            onDropped: if (drop.hasUrls && conversation)
-                                llmImportStatus.lastOk = conversation.importCustomConfig(drop.urls[0].toString().replace(/^file:\/\/\//, ""))
-                            Rectangle {
-                                anchors.fill: parent
-                                anchors.margins: 2
-                                radius: theme.radiusSmall
-                                color: theme.dropBg
-                                border.color: llmDropArea.containsDrag ? theme.dropBorderActive : theme.dropBorder
-                                border.width: llmDropArea.containsDrag ? 2 : 1
-                            }
-                            Text {
-                                objectName: "llmDropHint"
-                                anchors.centerIn: parent
-                                width: parent.width - 24
-                                horizontalAlignment: Text.AlignHCenter
-                                wrapMode: TextEdit.WordWrap
-                                font.pixelSize: theme.fontCaption
-                                color: theme.dropText
-                                text: llmDropArea.containsDrag ? "松手即可导入"
-                                                               : "把「灵宠-自定义AI接口配置.json」拖到这里"
-                            }
-                        }
-                        // 导入结果
-                        Text {
-                            id: llmImportStatus
-                            objectName: "llmImportStatus"
-                            Layout.fillWidth: true
-                            font.pixelSize: theme.fontHint
-                            color: conversation && conversation.customDirty ? theme.hintOkText : theme.hintErrorText
-                            wrapMode: TextEdit.WordWrap
-                            visible: text.length > 0
-                            property bool importFailed: false
-                            property bool lastOk: false
-                            text: {
-                                if (!conversation)
-                                    return "";
-                                if (importFailed)
-                                    return "导入失败：" + conversation.importError;
-                                if (conversation.customDirty)
-                                    return "已读取配置。点下方「保存」后，自定义接口才会启用。";
-                                return "";
-                            }
-                            Connections {
-                                target: conversation
-                                function onImportResult() { llmImportStatus.importFailed = !conversation.customDirty }
-                            }
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: theme.spaceSm
-                            PetField {
-                                id: llmPathField
-                                objectName: "llmPathField"
-                                Layout.fillWidth: true
-                                placeholderText: "或粘贴配置文件路径"
-                            }
-                            PetSecondaryButton {
-                                objectName: "llmImportButton"
-                                text: "导入"
-                                enabled: conversation !== null && llmPathField.text.length > 0
-                                onClicked: if (conversation) conversation.importCustomConfig(llmPathField.text)
-                            }
-                        }
+                        // T-237（用户 2026-12-11）："拖入密钥这个功能砍掉，只需要手动输入就行"。
+                        // 原先是 DropArea + 路径输入框 + 导入按钮（为绕开 Qt Widgets 依赖而做的拖放方案），
+                        // 现整块删除，只保留下方三个可直接编辑的输入框。
                         // D-34：地址/模型/密钥都可直接编辑，改完自动保存并立即生效，
                         // 重启后继续沿用（不需要再点"保存"才生效）。
                         PetField {
@@ -533,7 +442,6 @@ ApplicationWindow {
                                 conversation.setCustomEnabled(false)
                                 conversation.clearApiKey()
                                 conversation.saveApiConfig("", "", "")
-                                llmImportStatus.importFailed = false
                             }
                         }
                     }

@@ -344,7 +344,6 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
             reply["usingDefault"] = m_conversation->usingDefault();
             reply["customEnabled"] = m_conversation->customEnabled();
             reply["customReady"] = m_conversation->customReady();
-            reply["customDirty"] = m_conversation->customDirty();
         } else {
             reply["present"] = false;
         }
@@ -357,6 +356,40 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         QJsonObject reply;
         reply["cmd"] = cmd;
         reply["ok"] = m_conversation ? m_conversation->sendMessage(arg) : false;
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    // conv-send-images <text>|<path1>,<path2>：带图片发送（T-240 自动化验证用）
+    if (cmd == QStringLiteral("conv-send-images")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        QStringList imgs;
+        if (m_conversation) {
+            const int sep = arg.indexOf(QLatin1Char('|'));
+            const QString text = sep < 0 ? arg : arg.left(sep);
+            const QString paths = sep < 0 ? QString() : arg.mid(sep + 1);
+            for (const QString &p : paths.split(QLatin1Char(',')))
+                if (!p.trimmed().isEmpty())
+                    imgs.append(p.trimmed());
+            reply["ok"] = m_conversation->sendMessageWithImages(text, imgs);
+            reply["imageCount"] = imgs.size();
+            reply["lastError"] = m_conversation->lastError();
+            reply["supportsImages"] = m_conversation->supportsImages();
+        } else {
+            reply["ok"] = false;
+        }
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    // conv-supports-images：当前通道是否支持图片输入（T-240）
+    if (cmd == QStringLiteral("conv-supports-images")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        reply["ok"] = m_conversation != nullptr;
+        reply["supportsImages"] = m_conversation ? m_conversation->supportsImages() : false;
+        reply["usingDefault"] = m_conversation ? m_conversation->usingDefault() : false;
         writeJsonReply(client, reply);
         return;
     }
@@ -377,14 +410,22 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
-    // conv-import <path>：从配置文件导入自定义接口（不经界面；自动化验证用）
-    if (cmd == QStringLiteral("conv-import")) {
+    // T-237：conv-import 已删除（拖放/文件导入功能按用户要求砍掉，只剩手动输入）。
+    // 自动化验证仍可用 conv-set-api 直接写三项配置 + conv-save 落盘。
+
+    // conv-set-api <baseUrl>|<model>|<key>：直接写入自定义接口三项配置（自动化验证用）。
+    // 存在的理由：手动输入的界面路径无法在无鼠标环境合成，需要一条等价的程序入口。
+    if (cmd == QStringLiteral("conv-set-api")) {
         QJsonObject reply;
         reply["cmd"] = cmd;
         if (m_conversation) {
-            reply["ok"] = m_conversation->importCustomConfig(arg.trimmed());
-            reply["customDirty"] = m_conversation->customDirty();
-            reply["importError"] = m_conversation->importError();
+            const QStringList parts = arg.split(QLatin1Char('|'));
+            const QString url = parts.value(0).trimmed();
+            const QString model = parts.value(1).trimmed();
+            const QString key = parts.value(2).trimmed();
+            m_conversation->saveApiConfig(url, model, key);
+            reply["ok"] = true;
+            reply["customReady"] = m_conversation->customReady();
         } else {
             reply["ok"] = false;
         }
@@ -392,14 +433,13 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
-    // conv-save：保存已导入的自定义配置（等价于设置页的"保存"按钮；自动化验证用）
+    // conv-save：把当前内存中的自定义配置落盘（等价于设置页的"立即保存"；自动化验证用）
     if (cmd == QStringLiteral("conv-save")) {
         QJsonObject reply;
         reply["cmd"] = cmd;
         if (m_conversation) {
             m_conversation->saveApiConfig(m_conversation->apiBaseUrl(), m_conversation->apiModel(), "");
             reply["ok"] = true;
-            reply["customDirty"] = m_conversation->customDirty();
             reply["customReady"] = m_conversation->customReady();
         } else {
             reply["ok"] = false;

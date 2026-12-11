@@ -6,9 +6,30 @@
 #include <QNetworkRequest>
 #include <QAuthenticator>
 #include <QTimer>
+#include <QFile>
+#include <QFileInfo>
 #include <QDebug>
 
 namespace SpiritPet {
+
+namespace {
+// 按扩展名推断 MIME（T-240）。
+// 只按扩展名而不读文件头：调用方已经把可选范围限制在常见图片格式，
+// 为这点收益去做魔数嗅探不值得；判错时服务端会明确报"不支持的图片格式"。
+QString guessImageMime(const QString &path)
+{
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    if (suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg"))
+        return QStringLiteral("image/jpeg");
+    if (suffix == QLatin1String("webp"))
+        return QStringLiteral("image/webp");
+    if (suffix == QLatin1String("gif"))
+        return QStringLiteral("image/gif");
+    if (suffix == QLatin1String("bmp"))
+        return QStringLiteral("image/bmp");
+    return QStringLiteral("image/png");
+}
+} // namespace
 
 OpenAiLlmClient::OpenAiLlmClient(QObject *parent)
     : ILlmClient(parent)
@@ -97,7 +118,45 @@ int OpenAiLlmClient::chat(const QList<ChatMessage> &messages)
     for (const ChatMessage &m : messages) {
         QJsonObject o;
         o.insert(QStringLiteral("role"), m.role);
-        o.insert(QStringLiteral("content"), m.content);
+
+        if (m.hasImages()) {
+            // T-240：OpenAI 多模态格式——content 从字符串变成数组，
+            // 文本块与图片块按顺序排列。图片用 data URL 内联，
+            // 这样不依赖第三方图床（用户图片不应被上传到别处）。
+            QJsonArray parts;
+            if (!m.content.isEmpty()) {
+                QJsonObject textPart;
+                textPart.insert(QStringLiteral("type"), QStringLiteral("text"));
+                textPart.insert(QStringLiteral("text"), m.content);
+                parts.append(textPart);
+            }
+            for (const QString &path : m.imagePaths) {
+                QFile f(path);
+                if (!f.open(QIODevice::ReadOnly))
+                    continue;   // 读不到就跳过：宁可少一张图，也不要整个请求失败
+                const QByteArray raw = f.readAll();
+                f.close();
+                if (raw.isEmpty())
+                    continue;
+                const QString mime = guessImageMime(path);
+                const QString dataUrl = QStringLiteral("data:%1;base64,%2")
+                                            .arg(mime, QString::fromLatin1(raw.toBase64()));
+                QJsonObject imgUrl;
+                imgUrl.insert(QStringLiteral("url"), dataUrl);
+                QJsonObject imgPart;
+                imgPart.insert(QStringLiteral("type"), QStringLiteral("image_url"));
+                imgPart.insert(QStringLiteral("image_url"), imgUrl);
+                parts.append(imgPart);
+            }
+            // 图片全部读取失败时退化成纯文本，避免发出 content 空数组的非法请求
+            if (parts.isEmpty()) {
+                o.insert(QStringLiteral("content"), m.content);
+            } else {
+                o.insert(QStringLiteral("content"), parts);
+            }
+        } else {
+            o.insert(QStringLiteral("content"), m.content);
+        }
         msgs.append(o);
     }
     body.insert(QStringLiteral("messages"), msgs);

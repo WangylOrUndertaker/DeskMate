@@ -22,9 +22,19 @@ $env:INCLUDE = "$msvc\include;$sdk\Include\$sdkVer\ucrt;$sdk\Include\$sdkVer\um;
 $env:LIB = "$msvc\lib\x64;$sdk\Lib\$sdkVer\ucrt\x64;$sdk\Lib\$sdkVer\um\x64"
 $env:Path = "$msvc\bin\Hostx64\x64;$sdk\bin\$sdkVer\x64;$env:Path"
 
-if (-not (Test-Path $buildDir)) {
+# 何时需要（重新）配置：
+#   - 构建目录不存在；或
+#   - 目录在、但 CMakeFiles/rules.ninja 缺失 —— 说明中间产物被清理过
+#     （T-239 实测：只删 build-ninja/CMakeFiles 以释放空间后，ninja 报
+#      "loading 'CMakeFiles\rules.ninja': 系统找不到指定的路径" 直接失败）。
+#     原脚本只在"目录不存在"时配置，于是"清缓存"这个正常操作会把构建搞坏，
+#     必须人工删整个目录才能恢复。这里改成按"配置状态是否完整"判断。
+$needConfigure = (-not (Test-Path $buildDir)) -or
+                 (-not (Test-Path (Join-Path $buildDir 'CMakeFiles/rules.ninja')))
+if ($needConfigure) {
     $ninja = 'F:\Qt\Tools\Ninja\ninja.exe'
     $extra = if ($Config -eq 'Debug') { '-DCMAKE_BUILD_TYPE=Debug' } else { '' }
+    Write-Host "（重新）配置 CMake：$buildDir" -ForegroundColor DarkGray
     cmake -S . -B $buildDir -G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" "-DCMAKE_PREFIX_PATH=$qt" $extra
     if ($LASTEXITCODE -ne 0) { throw "CMake 配置失败" }
 }

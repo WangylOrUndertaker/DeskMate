@@ -9,7 +9,7 @@
 
 验什么
 ------
-① 通过命名管道 `conv-import` 导入一套自定义配置（地址/模型/密钥）
+① 通过命名管道 `conv-set-api` 写入一套自定义配置（地址/模型/密钥）
 ② `conv-save` 落盘（等价设置页"保存"按钮）
 ③ 结束进程，重新启动
 ④ 新进程 `conv-status` 必须读回 ①②写入的 baseUrl / model / apiKeySet
@@ -120,26 +120,15 @@ def main():
         }
         print("① 启动成功。保存前配置 =", json.dumps(original, ensure_ascii=False))
 
-        # ② 导入 + 保存
-        cfg = {"baseUrl": TEST_BASE, "model": TEST_MODEL, "apiKey": "persist-check-key"}
-        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
-            json.dump(cfg, tf, ensure_ascii=False)
-            cfg_path = tf.name
-        try:
-            r1 = pipe_call("conv-import " + cfg_path) or {}
-        finally:
-            try:
-                os.remove(cfg_path)
-            except OSError:
-                pass
-        print("② 导入配置 ok =", r1.get("ok"), "| importError =", repr(r1.get("importError", "")))
+        # ② 写入三项配置（T-237 起用 conv-set-api 代替已删除的 conv-import）
+        r1 = pipe_call("conv-set-api %s|%s|persist-check-key" % (TEST_BASE, TEST_MODEL)) or {}
+        print("② 写入配置 ok =", r1.get("ok"), "| customReady =", r1.get("customReady"))
         if not r1.get("ok"):
-            print("❌ 导入失败，无法继续")
+            print("❌ 写入失败，无法继续")
             return 1
 
         r2 = pipe_call("conv-save") or {}
-        print("③ 保存 ok =", r2.get("ok"), "| customDirty =", r2.get("customDirty"),
-              "| customReady =", r2.get("customReady"))
+        print("③ 落盘 ok =", r2.get("ok"), "| customReady =", r2.get("customReady"))
 
         # ④ 重启
         stop(proc)
@@ -157,18 +146,9 @@ def main():
         print("   地址持久化 =", ok_url, "| 模型持久化 =", ok_model, "| 密钥仍在 =", ok_key)
 
         # ⑤ 还原现场
-        restore = {"baseUrl": original["baseUrl"], "model": original["model"],
-                   "apiKey": "persist-check-key"}   # 密钥无法读回原值，只能保持"已设置"
-        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
-            json.dump(restore, tf, ensure_ascii=False)
-            rp = tf.name
-        try:
-            pipe_call("conv-import " + rp)
-        finally:
-            try:
-                os.remove(rp)
-            except OSError:
-                pass
+        # 密钥无法读回原值（凭据管理器只存不读明文），只能保持"已设置"状态；
+        # 地址与模型写回用户原值，避免测试值留在他的配置里。
+        pipe_call("conv-set-api %s|%s|persist-check-key" % (original["baseUrl"], original["model"]))
         pipe_call("conv-save")
         print("⑤ 已把地址/模型写回原值：", original["baseUrl"] or "(空)", "|", original["model"] or "(空)")
 
