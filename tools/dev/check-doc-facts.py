@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """文档事实校验：防止"散文里的数字"与代码/台账实况脱节（铁律 17 + 铁律 18）。
 
-检查四类事实：
+检查五类事实：
   1. 任务数 —— TASKS.md 实际任务行数、各状态计数，必须与 README / 总纲 的声明一致。
   2. 代码规模 —— 仓库实际 .h/.cpp 文件数，必须与总纲"规模参考"的声明一致。
   3. 交付条目 —— DELIVERY.md 功能表实际行数与 ✅/🤖 计数，必须与 README / 总纲一致。
   4. 右键菜单 —— PetMenu.qml 的实际菜单项，必须与 TESTING.md T2 步骤文案一致。
+  5. 台账叙述 —— TASKS 描述列 / DIRECTIVES 落地行 / REQ 验收表里，禁止残留已订正的错误数字（T-228）。
   另附：阅读文档项数 —— README 散文里的"共 N 项"必须等于 AI_WORK_GUIDE 阅读顺序行数。
 
 为什么需要这个脚本（D-27 根因）：
@@ -278,6 +279,49 @@ def check_read_order(root, errors):
         ok(f"README = 共 {got} 项")
 
 
+def check_ledger_prose(root, errors):
+    """[6] 台账叙述里的数字：禁止残留已被订正的错误值（T-228）。
+
+    背景：T-226 中途曾把交付条目误改为 57/48（统计脚本漏掉 `~~C4~~` 行所致），
+    随后只把 README 与总纲改回 58/49，**台账叙述（TASKS 描述列 / DIRECTIVES 落地行 /
+    REQ 验收表）里的错误值漏改**，造成"正文对、台账错"的分裂——比全错更难排查，
+    因为读者不知道该信哪一处。
+
+    本项不解析语义，只做"禁止出现特定错误串"的形态断言：规则单一，误伤面小。
+    若将来确实需要写这些数字（例如记录"当时误判为 X"），必须同时带上订正说明，
+    届时请把该串从 BANNED 中移除并说明理由，而不是绕开本检查。
+    """
+    print("[6] 台账叙述中的数字（禁止残留已订正的错误值）")
+
+    # (相对路径, 错误串, 正确值说明)
+    BANNED = [
+        ("docs/dev/TASKS.md", "54/41 → 55/42", "任务数应为 57/43（T-228 订正）"),
+        ("docs/dev/TASKS.md", "58/49 → 57/48", "交付条目经核对维持 58/49，未变更（T-228 订正）"),
+        ("docs/DIRECTIVES.md", "→ **55 / 42**", "任务数应为 57 / 43（T-228 订正）"),
+        ("docs/DIRECTIVES.md", "→ **57 / 48**", "交付条目维持 58 / 49，未变更（T-228 订正）"),
+        ("docs/dev/requirements/REQ-226-doc-fact-drift.md", "共 57 行；其中 48 行 ✅", "应为 58 行 / 49 行纯 ✅（T-228 订正）"),
+        ("docs/dev/requirements/REQ-226-doc-fact-drift.md", "按 57 项统计", "应为按 58 行（表格实际行数）统计（T-228 订正）"),
+    ]
+
+    hit = 0
+    for rel, bad, why in BANNED:
+        path = os.path.join(root, rel)
+        if not os.path.isfile(path):
+            fail(errors, f"{rel} 不存在（台账叙述校验所需）")
+            hit += 1
+            continue
+        text = read(path)
+        if bad in text:
+            # 定位行号，方便直接跳过去改
+            for i, line in enumerate(text.split("\n"), 1):
+                if bad in line:
+                    fail(errors, f"{rel}:{i} 残留错误数字「{bad}」——{why}")
+                    hit += 1
+                    break
+    if hit == 0:
+        ok(f"{len(BANNED)} 处已订正的错误数字均未残留")
+
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -297,7 +341,7 @@ def main():
         return 2
 
     errors = []
-    for fn in (check_tasks, check_cpp_files, check_delivery, check_menu, check_read_order):
+    for fn in (check_tasks, check_cpp_files, check_delivery, check_menu, check_read_order, check_ledger_prose):
         fn(root, errors)
 
     print()
@@ -308,7 +352,7 @@ def main():
         print("\n提示：这些都是「散文里写的数字/清单」，改代码或加任务后必须同步；")
         print("      不要再靠肉眼核对——本脚本就是为此存在的（D-27）。")
         return 1
-    print("✅ 文档事实校验通过：任务数、代码规模、交付条目、右键菜单、阅读项数均与实况一致")
+    print("✅ 文档事实校验通过：任务数、代码规模、交付条目、右键菜单、阅读项数、台账叙述均与实况一致")
     return 0
 
 
