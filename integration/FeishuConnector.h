@@ -54,6 +54,10 @@ public:
     // 当前后端给出的授权指引（未授权时非空）
     QString authHint(const QStringList &missingScopes) const;
 
+    // 后端原始指针（不转移所有权）。飞书扩展需要它来做授权、填 App 凭证；
+    // 测试注入假后端时，dynamic_cast 到具体类型会返回 nullptr，扩展需容忍。
+    IFeishuBackend *backend() const { return m_backend.get(); }
+
     // 测试注入：不调真实后端，直接把状态置为指定值（供断言构造前置态）
     void forceStateForTest(ConnectorState s, const QString &err = QString());
 

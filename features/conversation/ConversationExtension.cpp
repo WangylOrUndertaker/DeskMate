@@ -197,122 +197,12 @@ void ConversationExtension::clearApiKey()
     applyConfigToClient();
 }
 
-// ---- 备用通道 ----
-
-// 备用通道配置是否完整（T-212）：地址 + 模型 + 密钥三者齐全才算"可开启"。
-// 密钥每次从凭据管理器重读，不信任内存标志。
-bool ConversationExtension::fallbackReady() const
-{
-    if (m_backupModelCache.isEmpty())
-        return false;
-    if (m_backupBaseUrlCache.isEmpty())
-        return false;
-    if (!m_creds)
-        return false;
-    const auto key = m_creds->get(backupKeyCredKey());
-    return key.has_value() && !key->isEmpty();
-}
-
-void ConversationExtension::setFallbackEnabled(bool enabled)
-{
-    // T-223：不可用时（未启用自定义接口 / 自定义配置不完整）拒绝打开。
-    // 只在 C++ 里拦一道，QML 的 enabled 只是第一层——否则界面一旦漏绑就又能替用户开计费通道。
-    if (enabled && !fallbackAvailable())
-        return;
-    if (m_fallbackEnabled == enabled)
-        return;
-    m_fallbackEnabled = enabled;
-    save();
-    emit configChanged();
-}
-
-void ConversationExtension::saveFallbackConfig(const QString &baseUrl, const QString &model, const QString &apiKey)
-{
-    if (m_creds && !apiKey.isEmpty())
-        m_creds->set(backupKeyCredKey(), apiKey.trimmed());
-    if (!baseUrl.isEmpty())
-        m_backupBaseUrlCache = baseUrl.trimmed();
-    m_backupModelCache = model.trimmed();
-    save();
-    emit configChanged();
-}
-
-bool ConversationExtension::isQuotaError(const QString &msg) const
-{
-    // 注意：中文必须用 QStringLiteral（UTF-16）；QLatin1String 按 Latin-1 单字节解释，
-    // 与 UTF-16 的 QString 永远比较不相等（曾导致 fallback 永远不触发）。
-    return msg.contains(QStringLiteral("额度"), Qt::CaseInsensitive)
-        || msg.contains(QLatin1String("quota"), Qt::CaseInsensitive)
-        || msg.contains(QLatin1String("429"), Qt::CaseInsensitive);
-}
-
-// 备用通道是否可用（T-223）：先启用自定义接口且配置完整，才谈得上"额度用尽"。
-// 免费通道下永远不可用——那条通道失败就是失败，不能替用户切到计费接口。
-bool ConversationExtension::fallbackAvailable() const
-{
-    return m_customEnabled && customReady();
-}
-
-// 是否允许使用备用通道（T-212 / T-223）：
-// 可用（自定义接口已启用且完整）+ 开关打开 + 备用配置完整，三者同时成立。
-// 单独抽出来是为了让断言能直接验证"真实判定路径"——如果断言只读 m_fallbackEnabled 字段，
-// 那么把 applyFallbackConfig() 里的开关判断删掉也测不出来（负向验证会通过 = 断言无效）。
-bool ConversationExtension::canUseFallback() const
-{
-    return fallbackAvailable() && m_fallbackEnabled && fallbackReady();
-}
-
-// 切换到备用 key + 备用模型，重发最近一次请求的上下文。
-// 返回 false 表示没有可用的备用配置（未开启备用通道、未设置备用 key 或模型）。
-bool ConversationExtension::applyFallbackConfig()
-{
-    if (!m_llm || !m_creds)
-        return false;
-    // T-212：备用通道默认关闭。未开启时绝不自动切换——备用通道是计费接口，
-    // 在用户不知情的情况下切过去会产生扣费，必须先由用户在设置里主动打开开关。
-    if (!canUseFallback())
-        return false;
-    const auto backupKey = m_creds->get(backupKeyCredKey());
-    const bool keyOk = backupKey.has_value() && !backupKey->isEmpty();
-    if (!keyOk || m_backupModelCache.isEmpty())
-        return false;
-
-    LlmConfig cfg;
-    // 备用通道地址独立配置（计费接口与 plan 接口路径不同）；未配置时回落到主地址
-    cfg.baseUrl = m_backupBaseUrlCache.isEmpty() ? apiBaseUrl() : m_backupBaseUrlCache;
-    cfg.model = m_backupModelCache;
-    cfg.apiKey = *backupKey;
-    m_llm->setConfig(cfg);
-    m_fallbackActive = true;
-    m_fallbackTried = true;
-    emit configChanged();
-
-    // 重发同一批上下文（用户消息已入列，不重复 append）
-    m_lastError.clear();
-    emit errorChanged();
-    m_streamingText.clear();
-    m_busy = true;
-    emit busyChanged();
-    m_activeRequest = m_llm->chat(m_lastContext);
-    if (m_activeRequest == 0) {
-        m_busy = false;
-        emit busyChanged();
-        m_lastError = QStringLiteral("备用通道请求未能发出");
-        emit errorChanged();
-        return false;
-    }
-    return true;
-}
-
 void ConversationExtension::load()
 {
     m_history = QJsonArray();
     m_baseUrlCache.clear();
     m_modelCache.clear();
-    m_backupModelCache.clear();
-    m_backupBaseUrlCache.clear();
     m_customEnabled = false;
-    m_fallbackEnabled = false;
 
     QFile f(storagePath());
     if (!f.open(QIODevice::ReadOnly))
@@ -323,17 +213,7 @@ void ConversationExtension::load()
     const QJsonObject root = doc.object();
     m_baseUrlCache = root.value(QStringLiteral("baseUrl")).toString();
     m_modelCache = root.value(QStringLiteral("model")).toString();
-    m_backupModelCache = root.value(QStringLiteral("backupModel")).toString();
-    m_backupBaseUrlCache = root.value(QStringLiteral("backupBaseUrl")).toString();
     m_customEnabled = root.value(customEnabledKey()).toBool(false);
-    m_fallbackEnabled = root.value(fallbackEnabledKey()).toBool(false);
-
-    // T-223 迁移：历史上备用开关可以在"免费通道"下被打开（默认就是打开，用户实测看到
-    // 默认启用）。现在语义收紧为"必须先启用自定义接口"，所以这里把不一致的历史状态
-    // 归零，避免界面显示一个实际不可用的开关仍处于开启位。
-    if (!fallbackAvailable())
-        m_fallbackEnabled = false;
-
     m_history = root.value(QStringLiteral("messages")).toArray();
 }
 
@@ -342,10 +222,7 @@ void ConversationExtension::save()
     QJsonObject root;
     root.insert(QStringLiteral("baseUrl"), m_baseUrlCache);
     root.insert(QStringLiteral("model"), m_modelCache);
-    root.insert(QStringLiteral("backupModel"), m_backupModelCache);
-    root.insert(QStringLiteral("backupBaseUrl"), m_backupBaseUrlCache);
     root.insert(customEnabledKey(), m_customEnabled);
-    root.insert(fallbackEnabledKey(), m_fallbackEnabled);
     root.insert(QStringLiteral("messages"), m_history);
     QDir().mkpath(QFileInfo(storagePath()).absolutePath());
     QSaveFile out(storagePath());
@@ -471,7 +348,6 @@ bool ConversationExtension::sendMessage(const QString &text)
 
     m_streamingText.clear();
     m_busy = true;
-    m_fallbackTried = false;     // 新一轮对话：允许再次尝试备用通道
     emit busyChanged();
     emit streamingChanged();
 
@@ -525,12 +401,6 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
     emit busyChanged();
     emit streamingChanged();
 
-    // 本轮对话结束：切回主通道（下轮优先用 plan 额度，用尽再落回备用）
-    if (m_fallbackActive) {
-        m_fallbackActive = false;
-        applyConfigToClient();
-    }
-
     // 情绪联动：按回复内容触发宠物动画
     if (m_moodTrigger) {
         const QString mood = detectMood(fullText);
@@ -544,25 +414,6 @@ void ConversationExtension::onFailed(int requestId, const QString &message)
     if (requestId != m_activeRequest)
         return;
     m_activeRequest = 0;
-
-    // 主通道额度用尽 → 尝试切备用通道重发（仅一次，避免循环）。
-    // T-212：备用通道需用户手动开启；未开启时不做切换，改为给出明确的中文提示，
-    // 告诉用户"额度用尽"以及"备用通道未开启"，而不是把上游的原始错误直接抛给用户。
-    if (!m_fallbackTried && isQuotaError(message)) {
-        if (applyFallbackConfig())
-            return;
-        m_streamingText.clear();
-        m_busy = false;
-        m_lastError = m_fallbackEnabled
-                ? QStringLiteral("当前接口额度已用尽，且备用通道配置不完整（地址/模型/密钥需齐全）")
-                : QStringLiteral("当前接口额度已用尽。可在设置里开启备用通道，额度用尽时自动切换");
-        emit busyChanged();
-        emit streamingChanged();
-        emit errorChanged();
-        if (m_moodTrigger)
-            m_moodTrigger(QStringLiteral("confused"));
-        return;
-    }
 
     m_streamingText.clear();
     m_busy = false;

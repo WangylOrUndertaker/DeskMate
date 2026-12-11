@@ -473,32 +473,54 @@ ApplicationWindow {
                                 onClicked: if (conversation) conversation.importCustomConfig(llmPathField.text)
                             }
                         }
+                        // D-34：地址/模型/密钥都可直接编辑，改完自动保存并立即生效，
+                        // 重启后继续沿用（不需要再点"保存"才生效）。
                         PetField {
+                            id: llmBaseUrlField
                             objectName: "llmBaseUrlField"
                             Layout.fillWidth: true
-                            enabled: false
-                            placeholderText: "接口地址（由导入的配置文件提供）"
+                            placeholderText: "接口地址，例如 https://ark.cn-beijing.volces.com/api/v3"
                             text: conversation ? conversation.apiBaseUrl : ""
+                            onEditingFinished: if (conversation) conversation.saveApiConfig(
+                                                    text, llmModelField.text, llmApiKeyField.text)
                         }
                         PetField {
+                            id: llmModelField
                             objectName: "llmModelField"
                             Layout.fillWidth: true
-                            enabled: false
-                            placeholderText: "模型名称（由导入的配置文件提供）"
+                            placeholderText: "模型名称，例如 glm-5-3-flash-260828"
                             text: conversation ? conversation.apiModel : ""
+                            onEditingFinished: if (conversation) conversation.saveApiConfig(
+                                                    llmBaseUrlField.text, text, llmApiKeyField.text)
+                        }
+                        PetField {
+                            id: llmApiKeyField
+                            objectName: "llmApiKeyField"
+                            Layout.fillWidth: true
+                            echoMode: TextInput.Password
+                            // 密钥不显示明文，也不回填：留空 = 保持已保存的密钥不变
+                            placeholderText: conversation && conversation.apiKeySet
+                                           ? "密钥已保存（留空则保持不变）" : "接口密钥"
+                            onEditingFinished: if (conversation && text.length > 0) {
+                                conversation.saveApiConfig(llmBaseUrlField.text, llmModelField.text, text)
+                                text = ""
+                            }
                         }
                         PetPrimaryButton {
                             objectName: "llmSaveButton"
-                            text: "保存"
+                            text: "立即保存"
                             Layout.fillWidth: true
-                            enabled: conversation !== null && conversation.customDirty
-                            onClicked: if (conversation) conversation.saveApiConfig(conversation.apiBaseUrl, conversation.apiModel, "")
+                            enabled: conversation !== null
+                            onClicked: if (conversation) {
+                                conversation.saveApiConfig(llmBaseUrlField.text, llmModelField.text, llmApiKeyField.text)
+                                llmApiKeyField.text = ""
+                            }
                         }
                         Text {
                             objectName: "llmCustomReadyHint"
                             Layout.fillWidth: true
                             visible: conversation !== null && !conversation.customReady
-                            text: "还没有可用的自定义配置：请先导入配置文件并保存。"
+                            text: "还没有可用的自定义配置：地址、模型、密钥三项都填好才会生效（改完自动保存）。"
                             color: theme.hintWarnText
                             font.pixelSize: theme.fontHint
                             wrapMode: TextEdit.WordWrap
@@ -518,116 +540,7 @@ ApplicationWindow {
                 }
             }
 
-            // ================= 卡片 4：备用通道 =================
-            Rectangle {
-                Layout.fillWidth: true
-                color: theme.cardBg
-                radius: theme.radiusLarge
-                border.width: 1
-                border.color: theme.cardBorder
-                implicitHeight: fbCol.implicitHeight + theme.cardPadding * 2
-
-                ColumnLayout {
-                    id: fbCol
-                    anchors.fill: parent
-                    anchors.margins: theme.cardPadding
-                    spacing: theme.spaceSm
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: "备用通道"
-                        font.pixelSize: theme.fontSection
-                        font.bold: true
-                        color: theme.textPrimary
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        text: "额度用尽时自动切换，按量计费"
-                        font.pixelSize: theme.fontHint
-                        color: theme.textSecondary
-                    }
-                    PetSwitch {
-                        id: llmFallbackSwitch
-                        objectName: "llmFallbackSwitch"
-                        Layout.fillWidth: true
-                        text: "启用备用通道"
-                        font.bold: true
-                        // T-223：只有"启用自定义接口且配置完整"时才允许碰这个开关。
-                        // 走免费通道时不存在"额度用尽"，切到别人家计费接口就是替用户花钱，
-                        // 因此默认是禁用状态（而不是"默认打开、让用户自己去关"）。
-                        enabled: conversation !== null && conversation.fallbackAvailable
-                        opacity: enabled ? 1.0 : 0.45
-                        checked: conversation ? conversation.fallbackEnabled : false
-                        onToggled: if (conversation) conversation.setFallbackEnabled(checked)
-                    }
-                    Rectangle {
-                        Layout.fillWidth: true
-                        // 提示分两种：① 免费通道下不可用 ② 自定义接口已启用但备用开关没开
-                        visible: conversation !== null
-                                 && (!conversation.fallbackAvailable || !conversation.fallbackEnabled)
-                        implicitHeight: fbLockedHint.implicitHeight + 14
-                        radius: theme.radiusSmall
-                        color: theme.hintWarnBg
-                        Text {
-                            id: fbLockedHint
-                            objectName: "llmFallbackLockedHint"
-                            anchors.fill: parent
-                            anchors.margins: 7
-                            verticalAlignment: Text.AlignVCenter
-                            wrapMode: Text.WordWrap
-                            text: conversation !== null && !conversation.fallbackAvailable
-                                  ? "当前走内置免费通道，用不着备用通道，开关已锁定。备用通道只在自定义接口额度用尽时才生效（按量计费）；要用请先启用上方的自定义接口。"
-                                  : "未开启：额度用尽时会直接提示，不会自动切换（备用通道按量计费，需你主动开启）。"
-                            font.pixelSize: theme.fontHint
-                            color: theme.hintWarnText
-                        }
-                    }
-                    ColumnLayout {
-                        id: llmFallbackArea
-                        objectName: "llmFallbackArea"
-                        Layout.fillWidth: true
-                        spacing: theme.spaceSm
-                        enabled: conversation !== null && conversation.fallbackAvailable
-                                 && conversation.fallbackEnabled
-                        opacity: enabled ? 1.0 : 0.45
-                        PetField {
-                            objectName: "llmFallbackBaseUrlField"
-                            Layout.fillWidth: true
-                            placeholderText: "备用接口地址，如 https://ark.cn-beijing.volces.com/api/v3"
-                            text: conversation ? conversation.fallbackBaseUrl : ""
-                            onEditingFinished: if (conversation) conversation.saveFallbackConfig(text, llmFallbackModelField.text, "")
-                        }
-                        PetField {
-                            objectName: "llmFallbackModelField"
-                            Layout.fillWidth: true
-                            placeholderText: "备用模型名称（以服务商提供的接入点为准）"
-                            text: conversation ? conversation.fallbackModel : ""
-                            onEditingFinished: if (conversation) conversation.saveFallbackConfig(llmFallbackBaseUrlField.text, text, "")
-                        }
-                        PetField {
-                            objectName: "llmFallbackKeyField"
-                            Layout.fillWidth: true
-                            placeholderText: "备用 API Key（留空保持不变）"
-                            echoMode: TextInput.Password
-                            onEditingFinished: if (conversation && text.length > 0) {
-                                conversation.saveFallbackConfig(llmFallbackBaseUrlField.text, llmFallbackModelField.text, text)
-                                text = ""
-                            }
-                        }
-                        Text {
-                            objectName: "llmFallbackReadyHint"
-                            Layout.fillWidth: true
-                            visible: conversation !== null && !conversation.fallbackReady
-                            text: "备用配置还不完整：地址、模型、密钥三项都填好，开启后才会生效。"
-                            font.pixelSize: theme.fontHint
-                            color: theme.hintWarnText
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-                }
-            }
-
-            // ================= 卡片 5：飞书接入（REQ-232）=================
+            // ================= 卡片 4：飞书接入（REQ-232 / D-33）=================
             // 用户诉求："能在灵宠上连上飞书，然后自己去问数据"。
             // 这里只做连接与状态展示，不提供任何工时口径——口径由用户在对话里交代。
             Rectangle {
@@ -680,23 +593,65 @@ ApplicationWindow {
                         }
                     }
 
-                    // 员工号：考勤查询需要。做成设置项（D-30 决策 2）。
+                    // 应用凭证（D-33）：灵宠自己发起 OAuth，用户填一次即可长期有效。
+                    // 凭证存进 Windows 凭据管理器，不进代码、不进配置文件。
                     // 注意 PetField 就是 TextField，属性名是 placeholderText（没有 label/placeholder）
                     Text {
                         Layout.fillWidth: true
-                        text: "员工号（考勤查询用）"
+                        text: "飞书应用凭证（在企业自建应用的「凭证与基础信息」里）"
                         font.pixelSize: theme.fontHint
                         color: theme.textSecondary
+                        wrapMode: Text.WordWrap
                     }
                     PetField {
-                        objectName: "feishuEmployeeField"
+                        id: feishuAppIdField
+                        objectName: "feishuAppIdField"
                         Layout.fillWidth: true
-                        placeholderText: "例如 C2503003"
-                        text: feishu !== null ? feishu.employeeNo : ""
-                        onEditingFinished: {
-                            if (feishu !== null)
-                                feishu.employeeNo = text
+                        placeholderText: "App ID（cli_ 开头）"
+                        text: feishu !== null ? feishu.appId : ""
+                    }
+                    PetField {
+                        id: feishuAppSecretField
+                        objectName: "feishuAppSecretField"
+                        Layout.fillWidth: true
+                        echoMode: TextInput.Password
+                        placeholderText: "App Secret（只会存进本机凭据管理器）"
+                    }
+                    // 这一步必须让用户看见：飞书要求回调地址事先登记，否则授权页直接报
+                    // 20029 redirect_uri 请求不合法。地址端口固定，所以可以提前展示。
+                    Text {
+                        objectName: "feishuRedirectHint"
+                        Layout.fillWidth: true
+                        visible: feishu !== null
+                        text: feishu !== null
+                              ? ("授权前请先在飞书开放平台 → 你的应用 → 安全设置 → 重定向 URL 里，\n"
+                                 + "添加这一条：" + feishu.redirectUriHint)
+                              : ""
+                        font.pixelSize: theme.fontHint
+                        color: theme.hintWarnText
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                    }
+
+                    PetSecondaryButton {
+                        objectName: "feishuSaveAppButton"
+                        Layout.fillWidth: true
+                        text: "保存凭证"
+                        enabled: feishu !== null && feishuAppIdField.text.length > 0
+                                 && feishuAppSecretField.text.length > 0
+                        onClicked: if (feishu !== null) {
+                            feishu.saveAppCredentials(feishuAppIdField.text, feishuAppSecretField.text)
+                            feishuAppSecretField.text = ""
                         }
+                    }
+                    Text {
+                        objectName: "feishuAppReadyText"
+                        Layout.fillWidth: true
+                        visible: feishu !== null && !feishu.appCredentialsReady
+                        text: "还没保存凭证：保存后才能发起飞书授权。"
+                        font.pixelSize: theme.fontHint
+                        color: theme.hintWarnText
+                        wrapMode: Text.WordWrap
                     }
 
                     RowLayout {
@@ -704,10 +659,17 @@ ApplicationWindow {
                         spacing: theme.spaceMd
                         PetPrimaryButton {
                             objectName: "feishuConnectButton"
-                            text: feishu !== null && feishu.connected ? "重新连接" : "连接飞书"
+                            // 未授权 → 发起授权（开浏览器）；已授权 → 重新探测连接
+                            text: feishu !== null && feishu.connected ? "重新检查连接"
+                                  : (feishu !== null && feishu.appCredentialsReady ? "连接飞书（去授权）"
+                                                                                 : "连接飞书")
                             Layout.fillWidth: true
-                            enabled: feishu !== null && !feishu.connecting
-                            onClicked: if (feishu !== null) feishu.connectFeishu()
+                            enabled: feishu !== null && !feishu.connecting && !feishu.authorizing
+                                     && feishu.appCredentialsReady
+                            onClicked: if (feishu !== null) {
+                                if (feishu.connected) feishu.connectFeishu()
+                                else feishu.startAuthorization()
+                            }
                         }
                         PetSecondaryButton {
                             objectName: "feishuDisconnectButton"

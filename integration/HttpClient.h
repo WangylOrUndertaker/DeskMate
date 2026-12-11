@@ -16,7 +16,9 @@ public:
     explicit HttpClient(QObject *parent = nullptr);
     ~HttpClient() override = default;
 
-    std::optional<QByteArray> get(const QString &url, int timeoutMs = 10000) override;
+    std::optional<QByteArray> get(const QString &url,
+                                  const QMap<QString, QString> &headers = {},
+                                  int timeoutMs = 10000) override;
     std::optional<QByteArray> post(const QString &url,
                                    const QByteArray &body,
                                    const QMap<QString, QString> &headers = {},

@@ -108,10 +108,12 @@ void PetApplication::setupExtensions()
     // 连接器不依赖 LLM，因此独立于对话扩展注册——没配 AI 接口也能连接与查询，
     // 只是答案要自己看原始数据。顺序上先注册飞书，再让对话扩展拿到它（见下）。
     {
-        auto connector = std::make_unique<FeishuConnector>();
-        // 连接器由 PetApplication 独占（不是扩展），扩展只持引用；
-        // 这样命令通道与对话入口都能访问同一实例。
-        m_feishuConnector = connector.release();
+        // 连接器（含 OAuth 后端）由组合根创建后注入。内核不 include integration/，
+        // 因此这里只按 FeishuConnector*（已在前置声明中声明）接收，不涉及后端细节。
+        m_feishuConnector = m_injectedConnector;
+        m_injectedConnector = nullptr;
+        if (!m_feishuConnector)
+            m_feishuConnector = new FeishuConnector(this);
         m_feishuConnector->setParent(this);
 
         auto feishu = std::make_unique<FeishuExtension>(m_feishuConnector, m_credentialStore);
@@ -339,9 +341,6 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
             reply["streamingText"] = m_conversation->streamingText();
             reply["lastError"] = m_conversation->lastError();
             reply["messageCount"] = m_conversation->messagesJson().size();
-            reply["fallbackActive"] = m_conversation->fallbackUsed();
-            reply["fallbackModel"] = m_conversation->fallbackModel();
-            reply["fallbackBaseUrl"] = m_conversation->fallbackBaseUrl();
             reply["usingDefault"] = m_conversation->usingDefault();
             reply["customEnabled"] = m_conversation->customEnabled();
             reply["customReady"] = m_conversation->customReady();
@@ -393,22 +392,6 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
-    // conv-fallback-switch <0|1>：备用通道开关（T-212；默认关闭 = 额度用尽只报错不切换）
-    if (cmd == QStringLiteral("conv-fallback-switch")) {
-        QJsonObject reply;
-        reply["cmd"] = cmd;
-        if (m_conversation) {
-            m_conversation->setFallbackEnabled(arg.trimmed() != QStringLiteral("0"));
-            reply["ok"] = true;
-            reply["fallbackEnabled"] = m_conversation->fallbackEnabled();
-            reply["fallbackReady"] = m_conversation->fallbackReady();
-        } else {
-            reply["ok"] = false;
-        }
-        writeJsonReply(client, reply);
-        return;
-    }
-
     // conv-save：保存已导入的自定义配置（等价于设置页的"保存"按钮；自动化验证用）
     if (cmd == QStringLiteral("conv-save")) {
         QJsonObject reply;
@@ -418,24 +401,6 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
             reply["ok"] = true;
             reply["customDirty"] = m_conversation->customDirty();
             reply["customReady"] = m_conversation->customReady();
-        } else {
-            reply["ok"] = false;
-        }
-        writeJsonReply(client, reply);
-        return;
-    }
-
-    // conv-fallback <baseUrl> | <model> | <key>：写入备用通道配置（自动化配置用）
-    if (cmd == QStringLiteral("conv-fallback")) {
-        QJsonObject reply;
-        reply["cmd"] = cmd;
-        if (m_conversation) {
-            const QStringList parts = arg.split(QStringLiteral("|"));
-            const QString baseUrl = parts.value(0).trimmed();
-            const QString model = parts.value(1).trimmed();
-            const QString key = parts.value(2).trimmed();
-            m_conversation->saveFallbackConfig(baseUrl, model, key);
-            reply["ok"] = true;
         } else {
             reply["ok"] = false;
         }
@@ -456,8 +421,11 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
             reply["backend"] = m_feishuConnector->backendId();
             reply["backendName"] = m_feishuConnector->backendDisplayName();
             reply["backendAvailable"] = m_feishuConnector->backendAvailable();
-            reply["lastError"] = m_feishuConnector->lastError();
-            reply["employeeNo"] = m_feishu->employeeNo();
+            reply["lastError"] = m_feishu->lastError();   // 扩展会优先返回授权失败原因
+            reply["appId"] = m_feishu->appId();
+            reply["appCredentialsReady"] = m_feishu->appCredentialsReady();
+            reply["authorizedUser"] = m_feishu->authorizedUser();
+            reply["authorizing"] = m_feishu->isAuthorizing();
             QJsonArray caps;
             for (const QVariant &v : m_feishu->capabilityList()) {
                 const QVariantMap m = v.toMap();
@@ -470,6 +438,47 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
             reply["capabilities"] = caps;
         } else {
             reply["present"] = false;
+        }
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    // feishu-set-app <appId>|<appSecret>：写入飞书应用凭证（存凭据管理器）
+    if (cmd == QStringLiteral("feishu-set-app")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_feishu) {
+            const int sep = arg.indexOf(QStringLiteral("|"));
+            const QString id = sep < 0 ? arg.trimmed() : arg.left(sep).trimmed();
+            const QString sec = sep < 0 ? QString() : arg.mid(sep + 1).trimmed();
+            m_feishu->saveAppCredentials(id, sec);
+            reply["ok"] = true;
+            reply["appCredentialsReady"] = m_feishu->appCredentialsReady();
+        } else {
+            reply["ok"] = false;
+        }
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    // feishu-auth-url：发起授权并返回授权链接（不自动开浏览器，便于自动化/无桌面环境取链接）
+    if (cmd == QStringLiteral("feishu-auth-url")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_feishu) {
+            QString url;
+            QMetaObject::Connection c = QObject::connect(
+                m_feishu, &FeishuExtension::authUrlReady,
+                [&url](const QString &u) { url = u; });
+            const bool started = m_feishu->startAuthorization();
+            QObject::disconnect(c);
+            reply["ok"] = started;
+            reply["authUrl"] = url;
+            reply["authorizing"] = m_feishu->isAuthorizing();
+            if (!started)
+                reply["error"] = m_feishu->lastError();
+        } else {
+            reply["ok"] = false;
         }
         writeJsonReply(client, reply);
         return;

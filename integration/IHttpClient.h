@@ -17,7 +17,10 @@ public:
     virtual ~IHttpClient() = default;
 
     // GET；失败返回 std::nullopt，错误信息见 lastError()
-    virtual std::optional<QByteArray> get(const QString &url, int timeoutMs = 10000) = 0;
+    // headers 用于需要鉴权的接口（飞书 OpenAPI 全都要 Authorization: Bearer ...）。
+    virtual std::optional<QByteArray> get(const QString &url,
+                                          const QMap<QString, QString> &headers = {},
+                                          int timeoutMs = 10000) = 0;
 
     // POST（JSON 或表单，由 headers 决定 Content-Type）
     virtual std::optional<QByteArray> post(const QString &url,

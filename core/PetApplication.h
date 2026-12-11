@@ -61,6 +61,10 @@ public:
     TodoExtension *todo() const { return m_todo; }
     ConversationExtension *conversation() const { return m_conversation; }
     FeishuExtension *feishu() const { return m_feishu; }
+    // 飞书连接器由组合根（app 层）创建并注入：内核不认识 OAuth/后端这些集成细节，
+    // 只把它当 IConnector 使用（R1 内核不依赖集成层）。
+    // 所有权转交给 PetApplication（setParent），组合根不要再 delete。
+    void setFeishuConnector(FeishuConnector *connector) { m_injectedConnector = connector; }
     ILlmClient *llmClient() const { return m_llm; }
 
     // 注入 LLM 客户端与凭据存储（组合根 main.cpp 调用）。扩展只依赖抽象接口，
@@ -97,6 +101,7 @@ private:
     // 连接器单独保存，是因为命令通道要直接查连接器状态（哪些能力真能调）。
     FeishuConnector *m_feishuConnector = nullptr;
     FeishuExtension *m_feishu = nullptr;
+    FeishuConnector *m_injectedConnector = nullptr;   // 组合根注入，所有权随后转交
     ILlmClient *m_llm = nullptr;
     ICredentialStore *m_credentialStore = nullptr;
     std::function<std::optional<QString>(const QString &)> m_credentialProbe;
