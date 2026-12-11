@@ -12,12 +12,16 @@
   4. 提交门禁启用状态 —— core.hooksPath 必须指向 tools/dev/hooks（铁律 18）。
   5. 任务可追溯性 —— 已评审/开发中/已交付任务的来源列必须能追溯到真实存在的
      D-xx 指令登记或 REQ-xxx 需求单（铁律 8 + 铁律 2）。D-20 流程违规的直接整改。
+  6. 文档事实一致性 —— 散文里写的"可核对数字"（任务数、C++ 文件数、交付条目数、
+     阅读文档项数）与右键菜单项，必须与代码/台账实况一致（D-27）。实现委托给
+     check-doc-facts.py，这里只做调用与结果汇总，保持单一实现。
 
 用法：python tools/dev/check-doc-sync.py [项目根目录]
 退出码：0 = 通过；1 = 有失同步项。
 """
 import os
 import re
+import subprocess
 import sys
 
 # 这些目录是构建产物 / 版本控制内部目录，不属于"项目结构"，不要求出现在 README 目录树
@@ -272,6 +276,36 @@ def check_task_traceability(root, errors):
 
 
 
+def check_doc_facts(root, errors):
+    """[6] 文档事实一致性：把散文里的数字交给 check-doc-facts.py 校验（D-27）。
+
+    单独成脚本而不是写在这里，是因为它需要"实扫代码 / 解析 PetMenu.qml"，
+    与本文的"文档互链校验"是两类职责；这里只负责调用，避免两处各写一份口径。
+    """
+    print("[6] 文档事实一致性（数字与菜单项，D-27）")
+    script = os.path.join(root, "tools", "dev", "check-doc-facts.py")
+    if not os.path.isfile(script):
+        fail(errors, "tools/dev/check-doc-facts.py 不存在——文档事实校验脚本丢失")
+        return
+    try:
+        r = subprocess.run([sys.executable, script, root],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+    except OSError as e:
+        fail(errors, f"无法执行 check-doc-facts.py：{e}")
+        return
+    if r.returncode == 0:
+        print("  ✅ 任务数 / 代码规模 / 交付条目 / 右键菜单 / 阅读项数 均与实况一致")
+        return
+    if r.returncode == 2:
+        fail(errors, "check-doc-facts.py 无法执行（缺少事实源文件，详见其输出）")
+        return
+    # returncode == 1：逐条转述具体不一致项，避免用户还要再跑一次才知道错在哪
+    for line in (r.stdout or "").split("\n"):
+        line = line.strip()
+        if line.startswith("- "):
+            fail(errors, f"文档事实不符：{line[2:]}")
+
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     root = os.path.normpath(root)
@@ -282,13 +316,14 @@ def main():
     check_doc_map_links(root, errors)
     check_hook_enabled(root, errors)
     check_task_traceability(root, errors)
+    check_doc_facts(root, errors)
     print()
     if errors:
         print(f"❌ 发现 {len(errors)} 处文档失同步：")
         for e in errors:
             print(f"   - {e}")
         return 1
-    print("✅ 关联文档同步检查通过：断言编号、目录树、文档地图链接、门禁状态、任务可追溯性均一致")
+    print("✅ 关联文档同步检查通过：断言编号、目录树、文档地图链接、门禁状态、任务可追溯性、文档事实均一致")
     return 0
 
 

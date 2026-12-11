@@ -123,7 +123,8 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `tools/dev/new-task.ps1` | 需求单 + TASKS 条目 + 分支 | `-Id <T-###> -Title <标题> [选项]` |
 | `tools/dev/check-deps.py` | 分层依赖规则检查 | `python tools\dev\check-deps.py` |
 | `tools/dev/check-no-console.py` | **验证不弹控制台**（T-217）：PE 头 `Subsystem` 静态判据 + 运行时 `conhost.exe` 子进程判据，并对 `cmd.exe` 做负向验证确认判据有效 | `python tools\dev\check-no-console.py` |
-| `tools/dev/check-doc-sync.py` | 关联文档同步检查（断言编号一致性 / 目录树完整性 / 文档地图链接有效性 / 提交门禁启用） | `python tools\dev\check-doc-sync.py` |
+| `tools/dev/check-doc-sync.py` | 关联文档同步检查（断言编号一致性 / 目录树完整性 / 文档地图链接有效性 / 提交门禁启用 / 任务可追溯性 / 文档事实一致性，共 6 项） | `python tools\dev\check-doc-sync.py` |
+| `tools/dev/check-doc-facts.py` | **文档事实校验**（D-27）：散文里的"可核对数字"（任务数/状态分布、C++ 文件数、交付条目数与 ✅/🤖 计数、阅读文档项数）与右键菜单项，逐项比对 `TASKS.md` / `DELIVERY.md` / `PetMenu.qml` / `AI_WORK_GUIDE.md` 实况，不一致即 FAIL。由 `check-doc-sync.py` 第 [6] 项调用 | `python tools\dev\check-doc-facts.py` |
 | `tools/dev/gen-html-docs.py` | 从 DELIVERY / TASKS / ROADMAP 生成根目录 `功能介绍.html` 与 `需求路线图.html`（D-16）；`--check` 只比对不写入 | `python tools\dev\gen-html-docs.py [--check]` |
 | `tools/dev/hooks/pre-commit` | **提交门禁**（铁律 18）：每次 commit 自动跑 check-deps + check-doc-sync + HTML 文档一致性 + 禁止入库文件 + 三项环境检查（无控制台 T-217 / 单实例 T-220 / 兜底还原 T-219），不通过则拒绝提交 | 自动执行；启用 `git config core.hooksPath tools/dev/hooks` |
 | `tools/dev/github_sync.py` | Git Data API 同步远端 | `GH_TOKEN=... python tools\dev\github_sync.py . -b main -m "..."` |

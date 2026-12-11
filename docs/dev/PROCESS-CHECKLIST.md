@@ -42,7 +42,7 @@
 | 2 评审 | DIRECTIVES.md 登记了吗？复杂任务有 Plan 吗？ | 补齐后再建分支 |
 | 4 开发 | 新增的层/接口写进 ARCHITECTURE.md 了吗？新增脚本写进 WORKFLOW.md 了吗？ | 补齐后再自测 |
 | 5 自测 | selftest 日志能证明 E1~E18 全 PASS 吗？新增断言写进 TESTING.md 了吗？**门禁文档（WORKFLOW/本清单）里的断言编号同步了吗？** | 补齐后再测试 |
-| 7 提交 | DELIVERY.md 有对应条目吗？TASKS 状态改了吗？README 当前状态更新了吗？**新增目录进 README 目录树了吗？** | 补齐后再同步（提交门禁会自动拦截文档失同步） |
+| 7 提交 | DELIVERY.md 有对应条目吗？TASKS 状态改了吗？README 当前状态更新了吗？**新增目录进 README 目录树了吗？** **散文里的数字（任务数/C++ 文件数/交付条目数/阅读项数）改了吗？** | 补齐后再同步（提交门禁会自动拦截文档失同步；数字类由 `check-doc-facts.py` 校验） |
 
 ---
 
