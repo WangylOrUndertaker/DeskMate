@@ -153,6 +153,19 @@ python tools\test\e2e_test.py --only I4,I5     # 只跑跨进程持久化类
 退出码：0=全部 PASS；1=有 FAIL（产品缺陷）；2=有 SKIP（SendInput 被拒，非产品缺陷）。
 已在沙箱内完成的替代验证：B1/B2/C4/C3/G3 的进程内断言（`--selftest` E1~E5）。
 
+### 2026-12-11（T-228：台账数字订正 + 阶段 3 分支脚本缺陷修复）
+
+| 项 | 内容 |
+|---|---|
+| 缘起 | 用户要求核查 T-226 是否严格按 `WORKFLOW.md` 七阶段执行。结果：**未严格执行**，查出 4 项问题 |
+| ① 阶段 3 违规（根因是工具缺陷） | T-226 未建特性分支、直提 main。实测确认 `tools/dev/branch.ps1` 旧版**必然崩溃**：开头 `$ErrorActionPreference='Stop'` 把 git 写到 stderr 的正常提示（`Switched to branch 'main'`）当成 `NativeCommandError` 并中止脚本（崩在 `branch.ps1:26`）。**流程文档承诺的阶段 3 在本机对任何 AI 都是死路**。已新增 `Invoke-Git` 包装（临时降 `$ErrorActionPreference`、改用 `$LASTEXITCODE` 判成败），实测 `-Action New` 成功建出 `feature/T-998-tmp-probe` 并正确切换 |
+| ② 台账残留错数字 | T-226 中途误改的 `55/42`、`57/48` 只从 README/总纲改回，台账 6 处仍留错值，现已全部订正：`TASKS.md` T-226 描述、`DIRECTIVES.md` D-27 落地②/④与状态行、`REQ-226` 验收③/风险行/优先级段。**事实基准**：交付条目实为 **58 行 = 49 纯 ✅ + 9 🤖**（58=49+9 自洽，原值本来正确，未变更）；任务实为 **58 条 / 44 已交付** |
+| ③ e2e 未说明 | 本轮纯文档 + 工具脚本，无交互、无 C++ 改动，e2e **不适用**（此前属"漏跑且未说明"，现明确记录） |
+| ④ Debug 未重建 | DoD 要求 Release + Debug 双配置，`build-debug` 曾停在 12-10；本轮按 DoD 重建 |
+| 执行点（铁律 18） | `check-doc-facts.py` 新增第 **[6] 台账叙述中的数字**：禁止 `TASKS.md` / `DIRECTIVES.md` / `REQ-226` 残留已订正的错误串，命中时打印**文件:行号 + 正确值**。原 5 项只覆盖"权威声明处"，覆盖不到过程记录，正是这次漏改的成因 |
+| 验证 | `check-doc-facts.py` 六项全过（exit=0）；**负向验证三组**：TASKS 改回 `55/42` → 报 `TASKS.md:79`、DIRECTIVES 改回 `55 / 42` → 报 `:381`、REQ-226 改回"57 行/48 行" → 报 `:36`，三组均 exit=1、还原后 exit=0 |
+| 流程示范 | 本任务自身走完整七阶段，含**上次跳过的阶段 3**：`feature/T-228-ledger-number-fix` 分支开发 → `--no-ff` 合并 → 远端同步，作为修复的真实回归用例 |
+
 ### 2026-12-11（T-226：文档事实漂移修正 + 数字校验脚本）
 
 | 项 | 内容 |
