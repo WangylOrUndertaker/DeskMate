@@ -1,10 +1,10 @@
-# 自测：构建 + 运行 --selftest + 断言 E1~E18 与退出码
+# 自测：构建 + 运行 --selftest + 断言 E1~E19 与退出码
 #
 # ── 分级（2026-12-10 用户提出，按实测数据设计）──────────────────────────
 # 用户原话："修改了什么内容，就测什么地方……一天可以测一次全部功能，不要每次都全测"。
 #
 # 实测各环节耗时（本机，Release）：
-#   --selftest 本体           14.2s   ← E1~E18，改代码就必须跑
+#   --selftest 本体           14.5s   ← E1~E19，改代码就必须跑
 #   check-selftest-restore    23.0s   ← 强杀重启两次验证兜底还原
 #   check-no-console           6.2s   ← 启动子进程看 PE 头 + conhost
 #   check-single-instance      5.7s   ← 起两个实例
@@ -63,7 +63,7 @@ if ($Only.Count -gt 0) {
     }
     if ($wantEs.Count -eq 0) { throw "-Only 没有解析出任何有效编号" }
     foreach ($e in $wantEs) {
-        if ($e -lt 1 -or $e -gt 18) { throw "断言编号越界：E$e（有效范围 E1~E18）" }
+        if ($e -lt 1 -or $e -gt 19) { throw "断言编号越界：E$e（有效范围 E1~E19）" }
     }
 }
 
@@ -105,10 +105,10 @@ foreach ($s in 1..5) {
     if (-not ($out -match "STEP$s")) { Write-Host "❌ 缺少 STEP$s" -ForegroundColor Red; $failed = $true }
 }
 
-# 断言范围：默认 E1~E18（完整模式），-Quick -Only 时只查指定编号。
+# 断言范围：默认 E1~E19（完整模式），-Quick -Only 时只查指定编号。
 # ⚠ 这一行逐项遍历的形式被 tools/dev/check-doc-sync.py 用于「断言编号一致性」检查
 #    （铁律 17）——它要求这里能解析出最终编号。改动这行结构必须同步 check-doc-sync.py。
-$checkEs = if ($wantEs.Count -gt 0) { $wantEs } else { foreach ($e in 1..18) { $e } }
+$checkEs = if ($wantEs.Count -gt 0) { $wantEs } else { foreach ($e in 1..19) { $e } }
 foreach ($e in $checkEs) {
     $line = $out | Where-Object { $_ -match "E$e\b" }
     $joined = $line -join ''
@@ -166,11 +166,11 @@ python (Join-Path $PSScriptRoot 'gen-html-docs.py') --check
 if ($LASTEXITCODE -ne 0) { throw "HTML 文档过期，执行：python tools/dev/gen-html-docs.py" }
 
 if ($Quick) {
-    $scope = if ($wantEs.Count -gt 0) { "E" + ($wantEs -join ",E") } else { "E1~E18" }
+    $scope = if ($wantEs.Count -gt 0) { "E" + ($wantEs -join ",E") } else { "E1~E19" }
     $heavy = if ($SkipHeavy) { "，已跳过皮肤/尺寸切换（-SkipHeavy）" } else { "" }
     Write-Host "✅ 快速自测通过：$scope 全 PASS，退出码 0，文档同步（已跳过 3 项环境检查$heavy，提交前请跑完整模式）" -ForegroundColor Green
 } else {
-    Write-Host "✅ 自测通过：STEP1~5 + E1~E18 全 PASS，退出码 0，无控制台窗口，单实例有效，用户设置可兜底还原，文档同步，HTML 文档最新，提交门禁启用" -ForegroundColor Green
+    Write-Host "✅ 自测通过：STEP1~5 + E1~E19 全 PASS，退出码 0，无控制台窗口，单实例有效，用户设置可兜底还原，文档同步，HTML 文档最新，提交门禁启用" -ForegroundColor Green
 }
 
 # 自测通过标记（T-229）：提交门禁 [阶段 5] 要求"改了产品代码必须有自测证据"。

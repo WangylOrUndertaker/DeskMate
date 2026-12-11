@@ -446,3 +446,23 @@
 | 关联 | `docs/dev/requirements/REQ-201-feishu-connector.md`（新）、`docs/dev/TASKS.md`（T-201/T-230/T-231）、`docs/todo/待您处理.md`、`工时统计规则.md`（外部资产） |
 
 ---
+
+### D-31 权限信息核实 + 工时算法先落地（2026-12-11 用户提供权限清单）
+
+| 项 | 内容 |
+|----|------|
+| 原始指令 | 用户转述一份飞书权限说明，核心："工时统计需要的权限只有一个核心 scope `attendance:task:readonly` + `offline_access`……你当前用的是自建应用 `cli_aa21c10e64f99ccc`，后台已开通 221 个权限码……你参考下这个呢，**不需要重复申请了**，另外其他权限也有，一起申请就行" |
+| 分类 | **B 缺陷修正（认知层）** + **产品功能推进**（不等阻塞项，先做可做部分） |
+| 核实结论 | **用户的 221 项属"用户身份权限"页签，与"应用身份权限"是两个独立页签，互不覆盖**。同一条命令只换身份：`--as user` → ✅ 返回 4 天真实打卡；`--as bot` → ❌ 99991672 `app_scope_not_applied`（缺 `attendance:task:readonly`）。反向交叉验证坐实"两套独立"：`im +chat-list` 用 `--as bot` ✅ 成功，用 `--as user` ❌ `missing_scope: im:chat:read`——**同一权限码一边有一边没有**，排除"配置延迟"解释 |
+| 关键纠正① | `lark-cli auth check --scope attendance:task:readonly` 返回 `granted`，**但它只检查当前 token（用户身份）**，不能用于判断应用身份是否已开通。判据只能用 `--as bot` 实际调用结果。已在 REQ-201 §6.1 写成表格 |
+| 关键纠正② | 用户给的 `lark-cli auth login --scope ...` 命令是**给 CLI 自己用的**，无法给灵宠（C++ 进程）用。C++ 自行实现 Device Flow 需 `client_secret`：实测 `POST https://accounts.feishu.cn/oauth/v1/device_authorization` 不带 secret 返回 `401 invalid_client / code 20140`；且 lark-cli 的 secret 存于 keychain（`{source:keychain,id:...}`），无法被外部进程复用。**故走用户身份路径时，设置页必须提供 App Secret 输入框** |
+| 落地①：工时算法（T-230） | 不等权限，先做唯一零外部依赖的部分：`core/WorkHoursCalculator`（纯算法、零 IO、不依赖网络与 token）。**实测命中黄金样本全部五项**：工作日 145.92 / 周末 5.59 / 天数 16 / 合计 151.51 / 周均 47.35 / 差额 −2.71。样本取自真实历史快照 `attendance_nov4.json`（2026-11-01~11-24，24 天），精简为 `tools/test/data/e19-attendance-2026-11.json`（2.9KB） |
+| 数据时点教训 | 初版用同一天（11/24）但更晚的快照 `attendance_nov5.json` 算出 153.80/17 天，与基准差 1 天 7.88h。**不是算法错，是快照时点不同**（nov5 是 20:08 拉的，多了一天完整打卡）。跨 9 份快照逐一跑，只有 nov4（14:22）精确复现基准——印证口径文档 §6.1"必须用当下最新拉取数据，不得用历史缓存"的必要性，也说明**样本必须锁定到具体快照文件**，否则断言不稳定 |
+| 落地②：E19 断言 | 三段：① 黄金样本五项数值；② 午休三边界（09–18→7.75h、07–11:30→4.50h、08–12:30→3.75h）；③ 单边卡不计入（返回失败 + `workdayCount==0` + 进 `incomplete` 清单）。**负向验证两组均精确 FAIL**：午休改固定扣 1.25h → `sample=0 lunch=0`，周均 46.57（期望 47.35）；周末计入工作日天数 → `天数=18(期望16)`，周均 42.09 差额 15.89 |
+| 落地③：断言范围同步 | E19 使断言范围 18→19，`selftest.ps1` 硬校验（越界直接 throw）+ `check-doc-sync.py` 五处文档（README/WORKFLOW/AI_WORK_GUIDE/PROCESS-CHECKLIST/TESTING）全部同步，均由门禁自动抓出后补齐 |
+| 未做（有意） | 不改用户身份方案主线（仍首选应用身份，只差后台申请）；不实现 OAuth Device Flow（等用户定 A/B）；不写 `FeishuConnector` 网络层（无权限无法端到端验证，写了也是假 PASS） |
+| 验证 | 完整自测 E1~E19 全 PASS、退出码 0；`check-doc-sync` / `check-doc-facts` / `gen-html-docs --check` / `check-deps` 四项 exit 0 |
+| 状态 | ✅ 2026-12-11 交付（工时算法部分）；权限路径待用户选 A（补申请）或 B（用用户身份） |
+| 关联 | `core/WorkHoursCalculator.h/.cpp`（新）、`tools/test/data/e19-attendance-2026-11.json`（新）、`app/main.cpp`（E19）、`tools/dev/selftest.ps1`、`docs/test/TESTING.md`、`docs/dev/requirements/REQ-201-feishu-connector.md`（§6.1 新增）、`docs/todo/待您处理.md` |
+
+---
