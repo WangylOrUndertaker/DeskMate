@@ -428,3 +428,21 @@
 | 关联 | `docs/dev/requirements/REQ-229-gate-hardening.md`（新）、`tools/dev/check-gate.py`（新）、`tools/dev/hooks/pre-commit`、`tools/dev/selftest.ps1`、`docs/dev/WORKFLOW.md`、`docs/dev/TASKS.md`、`docs/test/DELIVERY.md` |
 
 ---
+
+### D-30 飞书连接器与工时查询（2026-12-11 用户指定方向）
+
+| 项 | 内容 |
+|----|------|
+| 原始指令 | "A 飞书 那你先做这个事情吧，我觉得你需要向指定plan和需求，然后再执行。其中一个功能是，我们需要在灵宠上面可以自定义访问飞书内容，比如我需要查询工时等。" |
+| 分类 | **A 功能**：飞书接入从"被动消息提醒"扩展为"主动数据查询"；首个落地场景为工时/考勤统计。**C 流程**：用户明确要求"先出 plan 和需求，再执行"，即阶段 1/2 必须先于编码完成并可见 |
+| 关键技术核实（均为实测，非推测） | ① **飞书无 C++ SDK**（官方仅 Python/Go/Java/Node）；② 长连接是**未公开文档的 protobuf 私有帧**（`/callback/ws/endpoint` 换一次性 wss、`PbFrame` 编解码、3 秒 ACK、分片重组、心跳参数由服务端下发），多份开源实现均靠对照 Go SDK 逆向——**故 T-202 消息提醒本期不做**；③ 考勤接口 `POST /open-apis/attendance/v1/user_tasks/query` **实测可用**（`lark-cli --as user` 返回真实打卡数据）；④ **应用身份实测缺 scope**（code 99991672 `app_scope_not_applied`），用户身份 scope 齐全；⑤ `Qt5WebSockets` 已安装；⑥ `HttpClient`/`ICredentialStore`/`IConnector` 已存在可复用；⑦ `OpenAiLlmClient` **当前不发 `tools` 字段**，自然语言调工具需扩展 |
+| 重要发现（资产） | 用户此前已做过工时统计，`F:\workbuddyCache\2026-10-29-14-51-39\工时统计规则.md` 含完整口径（午休固定 11:45–13:00 扣 1.25h、只扣交集；周均 = 总工时÷工作日天数×5；差额 = 9.3×工作日天数−总工时）**且带 §7 校验样本与标准答案**（145.92h / 5.59h / 151.51h / 周均 47.35h / 差额 −2.71h）。该样本直接作为自动化验收基准，避免"算出来但算错了" |
+| 用户决策（当日确认） | ① 身份路径：**应用身份**（`tenant_access_token`）——免除 OAuth/重定向/扫码/refresh 全套；**代价**是须先在飞书后台申请 `attendance:task:readonly` 并发布；② 员工号：**做成设置项**（默认预填 `C2503003`）；③ 交互入口：**只做对话入口**，不加右键菜单兜底 |
+| 因决策 ③ 的方案调整 | 免费通道大概率不支持 function calling，若只依赖它则该功能在主通道不可用 → 对话入口内部**双路径并联**：优先模型 `tool_call`，未命中时走**本地意图规则兜底**（识别"工时/打卡/还差多少小时"等关键词）。两条路径共用同一查询与计算实现，验收标准第 8 条改为"本地兜底必须生效" |
+| Plan（阶段 1/2 产出） | 需求单 `docs/dev/requirements/REQ-201-feishu-connector.md`（含评审记录与替代方案对比）。五部件开发顺序：① `core/WorkHoursCalculator`（纯算法、零 IO，先做——口径有标准答案能立刻验证）→ ② `integration/FeishuAuth`（App ID+Secret 换 tenant token，到期前重取）→ ③ `integration/FeishuConnector`（实现 `IConnector`，区间 ≤30 天校验、按天缓存）→ ④ `features/feishu/FeishuExtension`（装配 + 气泡呈现）→ ⑤ `OpenAiLlmClient` 加 `tools` + 本地意图兜底 |
+| 新增断言计划 | **E19** 工时计算（§7 五项数值 + 午休三边界 + 单边打卡不计入）；**E20** 连接器（状态切换 / token 重取 / 无权限错误分类）；**E21** 工具调用（mock tool_call 命中 + 无 tool_call 时本地兜底生效） |
+| 台账不一致（需订正） | D-19 记录"飞书凭证已存入凭据管理器"，**实测凭据管理器只有 `SpiritPet/llm.apiKey`，无飞书凭证**。实现时首次写入，并在本条与 `待您处理.md` 更正该描述 |
+| 状态 | 🔄 阶段 1/2 完成，**等用户完成飞书后台权限申请后进入阶段 3 开发** |
+| 关联 | `docs/dev/requirements/REQ-201-feishu-connector.md`（新）、`docs/dev/TASKS.md`（T-201/T-230/T-231）、`docs/todo/待您处理.md`、`工时统计规则.md`（外部资产） |
+
+---
