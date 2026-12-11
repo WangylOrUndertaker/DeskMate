@@ -9,6 +9,9 @@
 #include <QDebug>
 #include <QJsonObject>
 #include <QJsonDocument>
+#include <QJsonArray>
+#include <QTimeZone>
+#include "core/WorkHoursCalculator.h"
 #include <QLocalSocket>
 #include <QDeadlineTimer>
 #include <QEventLoop>
@@ -1297,6 +1300,113 @@ int main(int argc, char *argv[])
                 qInfo() << "[SpiritPet][e2e] E18 子窗口可拖动 设置页/对话页 =" << (e18a && e18b)
                         << ((e18a && e18b) ? "PASS" : "FAIL")
                         << QString("(settings=%1 chat=%2)").arg(e18a).arg(e18b);
+            }
+
+            // E19 工时计算（REQ-201 验收 1~3 / T-230）：口径必须与团队定义 100% 一致。
+            // 用真实历史考勤快照（2026-11-01~11-24，24 天）走真实计算路径，
+            // 断言五项数值误差 < 0.01。样本文件：tools/test/data/e19-attendance-2026-11.json
+            // 期望值来源：工时统计规则.md §7 校验示例（不是自己算的目标答案）。
+            {
+                using SpiritPet::WorkHoursCalculator;
+
+                bool e19Sample = false;
+                bool e19Lunch = false;
+                bool e19Partial = false;
+                QString e19Detail;
+
+                // ① 黄金样本：五项数值
+                // 路径随运行环境变化（build-ninja/bin/ vs 安装目录），逐级向上找，最多 4 层。
+                QByteArray sampleRaw;
+                QString sampleUsed;
+                {
+                    const QString rel = QStringLiteral("tools/test/data/e19-attendance-2026-11.json");
+                    QString base = QCoreApplication::applicationDirPath();
+                    for (int up = 0; up < 5 && sampleRaw.isEmpty(); ++up) {
+                        const QString cand = base + QStringLiteral("/") + rel;
+                        QFile f(cand);
+                        if (f.open(QIODevice::ReadOnly)) {
+                            sampleRaw = f.readAll();
+                            sampleUsed = cand;
+                        }
+                        const int slash = base.lastIndexOf(QLatin1Char('/'));
+                        if (slash <= 0)
+                            break;
+                        base = base.left(slash);
+                    }
+                    if (sampleRaw.isEmpty())
+                        qWarning() << "[SpiritPet][e2e] E19 样本文件未找到（已从"
+                                   << QCoreApplication::applicationDirPath() << "向上找 5 层）";
+                    else
+                        qInfo() << "[SpiritPet][e2e] E19 样本来源:" << sampleUsed;
+                }
+
+                const QJsonArray sampleArr = QJsonDocument::fromJson(sampleRaw).array();
+                WorkHoursCalculator::Summary sum;
+                QString calcErr;
+                const bool parsed = WorkHoursCalculator::fromUserTaskResults(sampleArr, &sum, &calcErr);
+                if (parsed) {
+                    const double wd = sum.workdayHours;
+                    const double we = sum.weekendHours;
+                    const double tot = sum.totalHours();
+                    const double wj = sum.weeklyAverage();
+                    const double gap = sum.gap();
+                    e19Sample = qAbs(wd - 145.92) < 0.01
+                                && qAbs(we - 5.59) < 0.01
+                                && sum.workdayCount == 16
+                                && qAbs(tot - 151.51) < 0.01
+                                && qAbs(wj - 47.35) < 0.01
+                                && qAbs(gap - (-2.71)) < 0.01;
+                    e19Detail = QString("工作日=%1(期望145.92) 周末=%2(5.59) 天数=%3(16) 合计=%4(151.51) 周均=%5(47.35) 差额=%6(-2.71)")
+                                     .arg(wd, 0, 'f', 2).arg(we, 0, 'f', 2).arg(sum.workdayCount)
+                                     .arg(tot, 0, 'f', 2).arg(wj, 0, 'f', 2).arg(gap, 0, 'f', 2);
+                } else {
+                    e19Detail = QStringLiteral("样本计算失败：") + calcErr;
+                }
+
+                // ② 午休三边界（口径 2.1 原文的三个例子，直接验证交集扣除）
+                //    09:00–18:00 → 扣 1.25h（净 7.75h）
+                //    07:00–11:30 → 扣 0h（净 4.50h）
+                //    08:00–12:30 → 扣 0.75h（净 3.75h）
+                const QDate d0(2026, 11, 2);   // 周一
+                auto tsAt = [&d0](int h, int m) -> qint64 {
+                    const QDateTime dt(d0, QTime(h, m), QTimeZone(8 * 3600));
+                    return dt.toSecsSinceEpoch();
+                };
+                const double n1 = WorkHoursCalculator::segmentNetHours(tsAt(9, 0), tsAt(18, 0));
+                const double n2 = WorkHoursCalculator::segmentNetHours(tsAt(7, 0), tsAt(11, 30));
+                const double n3 = WorkHoursCalculator::segmentNetHours(tsAt(8, 0), tsAt(12, 30));
+                e19Lunch = qAbs(n1 - 7.75) < 0.01 && qAbs(n2 - 4.50) < 0.01 && qAbs(n3 - 3.75) < 0.01;
+
+                // ③ 单边打卡不计入（口径 6.3）
+                {
+                    QJsonArray one;
+                    QJsonObject day;
+                    day.insert(QStringLiteral("day"), QStringLiteral("20261103"));
+                    QJsonArray segs;
+                    QJsonObject seg;
+                    QJsonObject inRec;
+                    inRec.insert(QStringLiteral("check_time"), QString::number(tsAt(9, 0)));
+                    QJsonObject outRec;   // 下班卡为空
+                    outRec.insert(QStringLiteral("check_time"), QString());
+                    seg.insert(QStringLiteral("check_in_record"), inRec);
+                    seg.insert(QStringLiteral("check_out_record"), outRec);
+                    segs.append(seg);
+                    day.insert(QStringLiteral("records"), segs);
+                    one.append(day);
+
+                    WorkHoursCalculator::Summary s2;
+                    QString e2;
+                    // 只有单边卡 → 没有完整工作日，必须返回 false（不能算出个假数字）
+                    const bool ok2 = WorkHoursCalculator::fromUserTaskResults(one, &s2, &e2);
+                    e19Partial = (!ok2) && s2.workdayCount == 0 && !s2.incomplete.isEmpty();
+                }
+
+                const bool e19 = e19Sample && e19Lunch && e19Partial;
+                qInfo() << "[SpiritPet][e2e] E19 工时计算 黄金样本/午休三边界/单边卡不计入 ="
+                        << e19 << (e19 ? "PASS" : "FAIL")
+                        << QString("(sample=%1 lunch=%2 partial=%3)").arg(e19Sample).arg(e19Lunch).arg(e19Partial);
+                qInfo() << "[SpiritPet][e2e] E19 detail:" << e19Detail
+                        << QString("| 午休 09-18=%1 07-11:30=%2 08-12:30=%3").arg(n1, 0, 'f', 2).arg(n2, 0, 'f', 2).arg(n3, 0, 'f', 2);
             }
 
             // ---- 退出前还原用户设置（selftest 期间被 STEP2/3 与 E11 改动）----

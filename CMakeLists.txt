@@ -31,6 +31,7 @@ set(PET_SOURCES
     core/SettingsStore.cpp
     core/CapabilityBus.cpp
     core/ExtensionManager.cpp
+    core/WorkHoursCalculator.cpp
     platform/SystemIntegrationWin.cpp
     platform/FullscreenDetector.cpp
     platform/AutoStart.cpp
@@ -58,6 +59,7 @@ set(PET_HEADERS
     core/SettingsStore.h
     core/CapabilityBus.h
     core/ExtensionManager.h
+    core/WorkHoursCalculator.h
     platform/SystemIntegrationWin.h
     platform/FullscreenDetector.h
     platform/AutoStart.h
