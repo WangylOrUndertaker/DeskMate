@@ -21,17 +21,34 @@ $branch = "$Type/$Id-$Slug"
 $dirty = git status --porcelain
 if ($dirty) { throw "工作区有未提交改动，请先提交或 stash：`n$dirty" }
 
+# T-228 修复：git 把正常提示（"Switched to branch"/"Already on 'main'"）写到 stderr，
+# 而本脚本开头设了 $ErrorActionPreference='Stop'，PowerShell 会把 stderr 输出当成
+# NativeCommandError 直接终止脚本 —— 结果是 stage 3（建分支）永远跑不完，
+# 上一轮 T-226 因此被迫"跳过阶段 3"直接提交到 main（违反 WORKFLOW 第 20 行）。
+# 处置：git 调用期间临时降为 'Continue'，改用 $LASTEXITCODE 判成败（本来就该这样判）。
+function Invoke-Git {
+    param([string[]]$Arguments)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & git @Arguments 2>&1 | ForEach-Object { Write-Host "  $_" -ForegroundColor DarkGray }
+        return $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+
 switch ($Action) {
     'New' {
-        git checkout main 2>$null
-        if ($LASTEXITCODE -ne 0) { throw "无法切换到 main（仓库尚未有提交？）" }
-        git checkout -b $branch
+        if ((Invoke-Git @('checkout', 'main')) -ne 0) { throw "无法切换到 main（仓库尚未有提交？）" }
+        if ((Invoke-Git @('checkout', '-b', $branch)) -ne 0) { throw "创建分支失败：$branch" }
         Write-Host "✅ 已创建并切换到分支：$branch" -ForegroundColor Green
     }
     'Merge' {
-        git checkout main
-        git merge --no-ff $branch -m "$($Type)($Id): merge $Slug"
-        if ($LASTEXITCODE -ne 0) { throw "合并失败，请解决冲突后重试" }
+        if ((Invoke-Git @('checkout', 'main')) -ne 0) { throw "无法切换到 main" }
+        if ((Invoke-Git @('merge', '--no-ff', $branch, '-m', "$($Type)($Id): merge $Slug")) -ne 0) {
+            throw "合并失败，请解决冲突后重试"
+        }
         Write-Host "✅ 已合并 $branch -> main" -ForegroundColor Green
         Write-Host "下一步：python tools\dev\github_sync.py . -m ""$($Type)($Id): <描述>""" -ForegroundColor Cyan
     }
