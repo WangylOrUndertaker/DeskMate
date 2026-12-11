@@ -11,23 +11,24 @@ namespace SpiritPet {
 
 // 飞书后端抽象（REQ-232 §7 风险 1 的处置）。
 //
-// 为什么要有这层：灵宠跟飞书打交道有两条完全不同的路——
-//   ① 借本机 lark-cli 的授权（用户零操作，但依赖 CLI 存在）
-//   ② 灵宠自己走 OAuth（不依赖 CLI，但要用户填 App Secret 并扫码）
-// 上层（FeishuConnector / FeishuExtension / 对话入口）只认本接口，不关心是哪条路。
-// 将来要独立分发时，新增一个 DirectOAuthBackend 即可，上层一行不用改。
+// 为什么要有这层：灵宠跟飞书打交道的方式可能有多条，且选哪条取决于用户环境。
+//   · 生产实现：FeishuOAuthBackend——灵宠自己走 OAuth 授权码流程，不依赖任何外部 CLI。
+//     （D-33 的结论：早期曾借用本机 lark-cli，但那是 WorkBuddy 装的，
+//      灵宠要独立分发给别人，别人机器上没有它，因此该方案已被推翻删除。）
+//   · 测试实现：E19 里的 FakeBackend——精确构造四种连接状态，断言才稳定。
+// 上层（FeishuConnector / FeishuExtension / 对话入口）只认本接口，不关心具体实现。
 class IFeishuBackend
 {
 public:
     virtual ~IFeishuBackend() = default;
 
-    // 后端标识，用于设置页如实展示"当前通过什么方式连接"：如 "lark-cli" / "oauth"
+    // 后端标识，用于设置页如实展示"当前通过什么方式连接"：如 "oauth"
     virtual QString id() const = 0;
 
     // 面向用户的说明（一句话，中文）
     virtual QString displayName() const = 0;
 
-    // 后端当前是否可用（如 CLI 是否存在于 PATH）。不可用时 connect() 应立即给出明确原因，
+    // 后端当前是否可用（如凭证是否已填写）。不可用时 connect() 应立即给出明确原因，
     // 而不是让用户等到超时。
     virtual bool available() const = 0;
     virtual QString unavailableReason() const = 0;
@@ -47,8 +48,8 @@ public:
                       QJsonValue *result,
                       QString *errorOut) = 0;
 
-    // 未授权时给用户的授权指引（一条可复制执行的命令或一个链接）。
-    // 空字符串表示该后端无法用一条命令解决（需要去后台操作）。
+    // 未授权时给用户的授权指引（一句可操作的中文，如"去设置页点连接飞书"）。
+    // 空字符串表示该后端无法给出指引。
     virtual QString authHint(const QStringList &missingScopes) = 0;
 };
 

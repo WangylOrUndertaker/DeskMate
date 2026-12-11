@@ -354,10 +354,11 @@ Window {
             text: {
                 if (!conversation)
                     return ""
+                // D-33：备用通道已删除，busy 时不再有"已切换备用通道"这一分支。
+                // 原先这里读 conversation.fallbackUsed，属性删掉后成了 undefined，
+                // 属漏改：QML 会报 "Unable to assign [undefined]"，且提示永远停在"思考中"。
                 if (conversation.busy)
-                    return conversation.fallbackUsed
-                            ? "⏳ 主通道额度已用尽，已切换备用通道，正在思考…"
-                            : "⏳ 已发送，灵宠正在思考…"
+                    return "⏳ 已发送，灵宠正在思考…"
                 if (conversation.lastError.length > 0)
                     return "⚠ " + conversation.lastError
                 return ""

@@ -46,6 +46,30 @@ def snap():
     return d.get("skin"), d.get("petSize"), d.get("updatedAt")
 
 
+def kill_leftovers():
+    """清掉残留的 SpiritPet 实例，返回被清掉的数量。
+
+    为什么必须做（T-232 门禁实测踩到）：灵宠是**单实例**程序。若本脚本启动前
+    已有一个实例在跑（例如上一项检查/上一次自测尚未退干净），新进程会在启动时
+    发现管道被占而**立即自行退出**，于是 selftest 根本没开始跑 → state.json 永远
+    不变 → 本脚本报"用户设置未被测试改动（无法验证还原机制）"。
+    这个报错把"环境里有残留进程"伪装成"产品还原机制坏了"，是误诊。
+    前置清理后，本脚本测的就只剩它自己要测的东西。
+    """
+    n = 0
+    try:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq SpiritPet.exe"],
+                             capture_output=True, text=True, errors="replace")
+        if "SpiritPet.exe" in (out.stdout or ""):
+            subprocess.run(["taskkill", "/F", "/IM", "SpiritPet.exe"],
+                           capture_output=True)
+            n = (out.stdout or "").count("SpiritPet.exe")
+            time.sleep(1.0)   # 等文件句柄/管道释放
+    except Exception:
+        pass
+    return n
+
+
 def main():
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     exe = find_exe(root)
@@ -55,6 +79,10 @@ def main():
     if not os.path.exists(STATE):
         print("未找到 %s，跳过（无用户设置可测）" % STATE)
         return 0
+
+    killed = kill_leftovers()
+    if killed:
+        print("  已清理 %d 个残留 SpiritPet 实例（否则新进程会被单实例机制挤掉）" % killed)
 
     with open(STATE, "rb") as f:
         original_bytes = f.read()
@@ -81,8 +109,19 @@ def main():
                 break
         waited = 30.0 - max(0.0, deadline - time.time())
         if mid == original:
-            print("  ⚠ 等了 %.1fs，自测仍未改动用户设置（selftest 可能没跑到 E11，"
-                  "或本次没有可改的设置项）" % 30.0)
+            # 关键：把"进程是不是还活着"作为证据打出来。
+            # 进程已死 = 被单实例机制挤掉 / 启动即崩，属于**环境或启动问题**；
+            # 进程活着但设置没变 = selftest 没走到改设置那一步，才是**测试覆盖问题**。
+            # 两者都不是"还原机制坏了"，不区分就只能瞎猜（T-232 就踩过这个坑）。
+            still = p.poll() is None
+            print("  ⚠ 等了 %.1fs，自测仍未改动用户设置" % 30.0)
+            if still:
+                print("     进程仍存活 → selftest 没跑到改设置那一步（测试覆盖问题，"
+                      "不是还原机制坏了）")
+            else:
+                print("     进程已退出（exit=%s）→ 自测根本没跑起来。"
+                      "最常见原因：已有一个 SpiritPet 实例占着单实例管道，"
+                      "新进程启动即退（环境问题，不是产品缺陷）" % p.poll())
         p.kill()
         p.wait(timeout=10)
         time.sleep(1.0)
