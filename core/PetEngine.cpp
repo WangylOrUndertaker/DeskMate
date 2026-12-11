@@ -1,6 +1,7 @@
 #include "PetEngine.h"
 
 #include "platform/AutoStart.h"
+#include "platform/WindowDragHelper.h"
 #include "CapabilityBus.h"
 #include "ExtensionManager.h"
 #include "SettingsStore.h"
@@ -22,8 +23,9 @@
 
 namespace SpiritPet {
 
-// 大小档位循环顺序（需求单 9.2）
-static const char *kSizeCycle[] = { "small", "medium", "large" };
+// T-236：大小档位（small/medium/large）已按用户要求删除，尺寸固定为唯一值。
+// 保留 petSize 字段的读写只为兼容旧配置文件（读到 "medium"/"large" 也按固定尺寸显示），
+// 不再有任何切换入口。
 
 PetEngine::PetEngine(CapabilityBus *bus,
                      ExtensionManager *extensions,
@@ -181,24 +183,6 @@ void PetEngine::simulateClickInteraction()
         m_settings->incrementInteractionCount();
 }
 
-void PetEngine::cyclePetSize()
-{
-    if (!m_settings || !m_model)
-        return;
-
-    const QString current = m_settings->petSize();
-    int nextIndex = 1;   // 默认回到 medium
-    for (int i = 0; i < 3; ++i) {
-        if (current == QLatin1String(kSizeCycle[i])) {
-            nextIndex = (i + 1) % 3;
-            break;
-        }
-    }
-
-    const QString next = QString::fromLatin1(kSizeCycle[nextIndex]);
-    m_settings->setPetSize(next);   // settingsChanged 会同步到模型
-}
-
 void PetEngine::setClickThrough(bool on)
 {
     if (m_clickThrough == on)
@@ -326,25 +310,15 @@ void PetEngine::setCursorPositionProvider(std::function<QPoint()> provider)
 
 QPoint PetEngine::clampToScreen(const QPoint &pos) const
 {
-    // 找到目标位置所在的屏幕；位置已在所有屏幕之外时，退回主屏
-    QScreen *screen = QGuiApplication::screenAt(pos);
-    if (!screen)
-        screen = QGuiApplication::primaryScreen();
-    if (!screen)
+    // 委托给 WindowDragHelper 这一份实现（T-908）。
+    //
+    // 为什么不再各写一套：原先 PetEngine 和 WindowDragHelper 各有一份 clampToScreen，
+    // 连"至少保留多少像素"的常量都不一样（80 / 60），且两份都只保证"左上角附近可见"，
+    // 于是宠物能被拖成屏幕边缘的一条缝——用户两次报"宠物找不到了"。
+    // 现在只有一份实现，语义统一为「整窗完整在屏幕内」。
+    if (!m_window)
         return pos;
-    const QRect avail = screen->availableGeometry();
-    int x = pos.x();
-    int y = pos.y();
-    // 左/上：不能让窗口左上角跑到屏幕外
-    x = qMax(x, avail.left());
-    y = qMax(y, avail.top());
-    // 右/下：至少保留 kMinVisiblePx 可见
-    x = qMin(x, avail.right() - kMinVisiblePx + 1);
-    y = qMin(y, avail.bottom() - kMinVisiblePx + 1);
-    // 屏幕本身比窗口还小的极端情况：保证不出现 min < max 导致反转
-    if (x < avail.left()) x = avail.left();
-    if (y < avail.top()) y = avail.top();
-    return QPoint(x, y);
+    return SpiritPet::WindowDragHelper::clampToScreen(pos, m_window->size());
 }
 
 void PetEngine::beginDrag()
@@ -380,6 +354,23 @@ void PetEngine::endDrag()
             m_state->onDragFinished();
     }
     m_dragging = false;
+}
+
+void PetEngine::resetPositionToCenter()
+{
+    if (!m_window)
+        return;
+    QScreen *screen = QGuiApplication::primaryScreen();
+    if (!screen)
+        return;
+    const QRect avail = screen->availableGeometry();
+    const QSize win = m_window->size();
+    // 居中摆放后再过一遍 clamp：万一窗口比屏幕还大，clamp 会保证左上角可见。
+    const QPoint centered(avail.left() + (avail.width() - win.width()) / 2,
+                          avail.top() + (avail.height() - win.height()) / 2);
+    m_window->setPosition(SpiritPet::WindowDragHelper::clampToScreen(centered, win));
+    if (m_settings)
+        m_settings->setPetPosition(QPointF(m_window->position()));
 }
 
 bool PetEngine::notify(const QString &title, const QString &body)

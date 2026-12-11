@@ -21,9 +21,21 @@ struct LlmConfig {
 };
 
 // 一条对话消息（与 OpenAI 的 role 约定一致：system / user / assistant）
+//
+// T-240（用户 2026-12-11："调用的模型如何支持图片，我需要在对话框支持图片。
+// 我发送的内容也需要支持图片"）：新增 imagePaths。
+// 为什么用本地路径而不是 base64 存进消息结构：
+//   ① 图片可能有几 MB，塞进每轮上下文会让请求体暴涨、也会撑大对话历史文件；
+//   ② 只有**真正要发出去的那一刻**才需要 base64，读文件属于 IO，放在集成层做更合适；
+//   ③ 用户的历史记录里保留路径即可，界面按路径直接渲染缩略图。
+// 注意：只有**用户**消息会带图片（模型不会返回图片，本项目未接入图片生成）。
 struct ChatMessage {
     QString role;
     QString content;
+    // 本条消息附带的本地图片绝对路径（只对 user 消息有意义；空 = 纯文本）
+    QStringList imagePaths;
+
+    bool hasImages() const { return !imagePaths.isEmpty(); }
 };
 
 // 集成层接口：大模型对话客户端（OpenAI 兼容接口，事实标准；换厂商只改配置）。

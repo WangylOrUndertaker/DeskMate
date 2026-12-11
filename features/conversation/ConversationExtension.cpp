@@ -9,6 +9,10 @@
 #include <QJsonDocument>
 #include <QUuid>
 
+// T-240：纯 Win32 文件对话框（见 pickImageFile 的注释，绕开 Qt5Widgets 依赖）
+#include <windows.h>
+#include <commdlg.h>
+
 namespace SpiritPet {
 
 ConversationExtension::ConversationExtension(ILlmClient *llm, ICredentialStore *creds, QObject *parent)
@@ -126,56 +130,16 @@ void ConversationExtension::setCustomEnabled(bool enabled)
     applyConfigToClient();
 }
 
-// 从文件导入自定义接口配置。只读取、不启用：导入后配置停在"待保存"状态，
-// 用户点"保存"才写入，再打开开关才会真正使用。
-bool ConversationExtension::importCustomConfig(const QString &path)
-{
-    m_importError.clear();
-    const QString trimmed = path.trimmed();
-    if (trimmed.isEmpty()) {
-        m_importError = QStringLiteral("没有选择文件");
-        emit importResult();
-        return false;
-    }
-    QFile f(trimmed);
-    if (!f.open(QIODevice::ReadOnly)) {
-        m_importError = QStringLiteral("文件打不开，请确认它还存在、并且没有被其他程序占用");
-        emit importResult();
-        return false;
-    }
-    QJsonParseError err{};
-    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &err);
-    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
-        m_importError = QStringLiteral("文件内容不是有效的配置（需要 JSON 格式）");
-        emit importResult();
-        return false;
-    }
-    const QJsonObject root = doc.object();
-    const QString baseUrl = root.value(QStringLiteral("baseUrl")).toString().trimmed();
-    const QString model = root.value(QStringLiteral("model")).toString().trimmed();
-    const QString apiKey = root.value(QStringLiteral("apiKey")).toString().trimmed();
-    if (baseUrl.isEmpty() || model.isEmpty() || apiKey.isEmpty()) {
-        m_importError = QStringLiteral("配置不完整：接口地址、模型名称、API Key 三项都必须有");
-        emit importResult();
-        return false;
-    }
-    m_baseUrlCache = baseUrl;
-    m_modelCache = model;
-    m_apiKeySet = true;
-    m_customDirty = true;
-    m_pendingApiKey = apiKey;
-    emit configChanged();
-    emit importResult();
-    return true;
-}
+// T-237（用户 2026-12-11）："拖入密钥这个功能砍掉，只需要手动输入就行"。
+// importCustomConfig() 已删除。原先支持"拖 JSON 文件 / 粘贴路径"导入三项配置，
+// 但用户只要手动输入，这条路径属于多余界面与代码，留着还会让人以为有第三种配置方式。
+
 
 void ConversationExtension::saveApiConfig(const QString &baseUrl, const QString &model, const QString &apiKey)
 {
-    // 密钥来源优先级：本次传入的 > 导入所得尚未保存的 > 保持凭据管理器里的原值。
-    // 导入流程不经过输入框，如果这里直接清掉待保存的密钥，"导入后点保存"就会丢掉密钥。
-    QString keyToStore = apiKey.trimmed();
-    if (keyToStore.isEmpty() && m_customDirty)
-        keyToStore = m_pendingApiKey;
+    // T-237：导入流程已删除，密钥只有"手动输入"一个来源。
+    // 传入空表示"保持凭据管理器里的原值不变"（设置页的密钥框留空即此语义）。
+    const QString keyToStore = apiKey.trimmed();
     if (m_creds && !keyToStore.isEmpty())
         m_creds->set(apiKeyCredKey(), keyToStore);
     // baseUrl / model 存在扩展自己的设置节点里（不侵入 SettingsStore 的接口面；
@@ -184,8 +148,6 @@ void ConversationExtension::saveApiConfig(const QString &baseUrl, const QString 
     // （曾出现设置页保存后 baseUrl/model 在内存中变空、界面显示走默认通道的回归）。
     m_baseUrlCache = baseUrl.trimmed();
     m_modelCache = model.trimmed();
-    m_customDirty = false;
-    m_pendingApiKey.clear();
     save();
     applyConfigToClient();
 }
@@ -268,9 +230,58 @@ QVariantList ConversationExtension::messages() const
         QVariantMap item;
         item.insert(QStringLiteral("role"), o.value(QStringLiteral("role")).toString());
         item.insert(QStringLiteral("content"), o.value(QStringLiteral("content")).toString());
+        // T-240：把图片路径交给 QML 渲染缩略图。
+        // QML 侧用 file:// 前缀交给 Image 直接读本地文件，不需要额外接口。
+        QStringList imgs;
+        const QJsonArray arr = o.value(QStringLiteral("images")).toArray();
+        for (const QJsonValue &iv : arr) {
+            const QString p = iv.toString();
+            if (!p.isEmpty())
+                imgs.append(p);
+        }
+        item.insert(QStringLiteral("images"), imgs);
         list.append(item);
     }
     return list;
+}
+
+bool ConversationExtension::supportsImages() const
+{
+    // T-240：免费通道实测不支持图片输入（服务端明确返回
+    // "This model does not support image input"），所以按通道判定。
+    // 自定义通道不做进一步探测：不同厂商的多模态能力差异大，且探测一次要多花一次请求；
+    // 这里只保证"免费通道一定说不支持"，自定义通道交给服务端如实报错。
+    return !usingDefault();
+}
+
+QString ConversationExtension::pickImageFile()
+{
+    // 用 **纯 Win32** 的 GetOpenFileName 弹原生对话框，零新增依赖。
+    //
+    // 选型经过（T-240，含一次我自己造成的误判，记录在此以免后人重复）：
+    //   · Qt.labs.platform：需要 windeployqt 额外部署，开发目录里没有 →
+    //     运行时 "module is not installed"，整个对话面板打不开（自测 E14/E18 抓到）。
+    //   · QtQuick.Dialogs：14MB，且 depends QtQuick.PrivateWidgets → 要 Qt5Widgets +
+    //     QtQuick.Controls 1.x 一整套。这条"代价高"的判断是**AI 自己在 REQ-210 风险表里
+    //     写的评估，不是用户决定**，不要当成产品约束引用。
+    //   · C++ QFileDialog：只多 Qt5Widgets.dll 5.5MB（安装包 14.4MB → 约 20MB，不是"翻倍"）。
+    //     我一度把 QML 方案的 14MB 误按到它头上并称"安装包翻倍"，是错的。
+    //   · Win32 GetOpenFileName（本实现）：0 新增体积。Windows 上 QFileDialog 默认
+    //     也是调这个系统原生对话框，外观完全一致，故没有理由为同一样东西多带一个 DLL。
+    wchar_t buf[MAX_PATH] = {0};
+    OPENFILENAMEW ofn;
+    ZeroMemory(&ofn, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = nullptr;
+    ofn.lpstrFilter = L"图片 (*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp)\0*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp\0所有文件 (*.*)\0*.*\0\0";
+    ofn.lpstrFile = buf;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrTitle = L"选择要发送的图片";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
+
+    if (!GetOpenFileNameW(&ofn))
+        return QString();   // 用户取消
+    return QString::fromWCharArray(buf);
 }
 
 // ---- 对话 ----
@@ -283,9 +294,59 @@ void ConversationExtension::openPanel()
 
 bool ConversationExtension::sendMessage(const QString &text)
 {
+    return sendMessageWithImages(text, QStringList());
+}
+
+// T-240：带图片发送。
+//
+// 关键设计取舍——**发图前先判断通道能力，不要等模型报错**：
+// 实测内置免费通道（text.pollinations.ai）对图片输入返回
+//   {"error":{"message":"This model does not support image input"}}
+// 如果放任请求发出去，用户会看到一句英文报错、且已经消耗一次往返。
+// 所以这里在发送前拦截，给出明确中文原因和可操作建议（换成支持图片的接口）。
+// 这不是"假装支持"，而是如实告知能力边界——产品不能承诺做不到的事。
+bool ConversationExtension::sendMessageWithImages(const QString &text, const QStringList &imagePaths)
+{
     const QString trimmed = text.trimmed();
-    if (trimmed.isEmpty() || m_busy)
+    if (trimmed.isEmpty() && imagePaths.isEmpty())
         return false;
+    if (m_busy)
+        return false;
+
+    // 顺序有讲究（T-240 真机验证发现）：**先判通道能力，再判文件本身**。
+    // 反过来时，免费通道下若图片路径有问题，用户看到的是"图片不存在"，
+    // 而他真正需要知道的是"这个通道根本不支持图片"——先修哪一头完全不同。
+    // 免费通道实测返回 "This model does not support image input"。
+    if (!imagePaths.isEmpty() && usingDefault()) {
+        m_lastError = QStringLiteral(
+            "当前用的是内置免费通道，它不支持图片输入。"
+            "要发图片请在设置里改成支持图片的接口（例如你自己的多模态模型地址）。");
+        emit errorChanged();
+        return false;
+    }
+
+    // 只保留真实存在且体积合理的图片，避免发出一堆读不到/超大的路径
+    QStringList validImages;
+    for (const QString &p : imagePaths) {
+        QFileInfo fi(p);
+        if (!fi.exists() || !fi.isFile()) {
+            // T-240 真机验证发现的问题：原先"读不到就跳过"，结果用户以为发了图，
+            // 实际模型只收到文字——这种"静默降级"比直接报错更糟。
+            // 现在明确拒绝并说是哪张路径有问题。
+            m_lastError = QStringLiteral("图片不存在或无法读取：%1").arg(p);
+            emit errorChanged();
+            return false;
+        }
+        if (fi.size() > kMaxImageBytes) {
+            m_lastError = QStringLiteral("图片太大（%1 MB），请选择 %2 MB 以内的图片")
+                              .arg(fi.size() / 1024 / 1024)
+                              .arg(kMaxImageBytes / 1024 / 1024);
+            emit errorChanged();
+            return false;
+        }
+        validImages.append(fi.absoluteFilePath());
+    }
+
     if (!m_enabled || !m_llm || !m_llm->isConfigured()) {
         m_lastError = QStringLiteral("尚未配置 AI 接口：请在设置里填写接口地址、密钥与模型名");
         emit errorChanged();
@@ -295,7 +356,9 @@ bool ConversationExtension::sendMessage(const QString &text)
     m_lastError.clear();
     emit errorChanged();
 
-    appendMessage(QStringLiteral("user"), trimmed);
+    // 只有图片没有文字时给一句占位文本：多数模型要求 content 非空
+    const QString userText = trimmed.isEmpty() ? QStringLiteral("看看这张图片") : trimmed;
+    appendMessage(QStringLiteral("user"), userText, validImages);
     save();
 
     // 上下文：system 提示 + 最近 kContextMessages 条历史
@@ -342,7 +405,18 @@ bool ConversationExtension::sendMessage(const QString &text)
         ChatMessage m;
         m.role = o.value(QStringLiteral("role")).toString();
         m.content = o.value(QStringLiteral("content")).toString();
-        if ((m.role == QLatin1String("user") || m.role == QLatin1String("assistant")) && !m.content.isEmpty())
+        // T-240：历史里的图片也要带上，否则用户"接着刚才那张图再问"时模型看不见图。
+        // 只带 user 消息的图；assistant 不会产图。
+        if (m.role == QLatin1String("user")) {
+            const QJsonArray imgs = o.value(QStringLiteral("images")).toArray();
+            for (const QJsonValue &v : imgs) {
+                const QString p = v.toString();
+                if (!p.isEmpty())
+                    m.imagePaths.append(p);
+            }
+        }
+        if ((m.role == QLatin1String("user") || m.role == QLatin1String("assistant"))
+            && (!m.content.isEmpty() || m.hasImages()))
             context.append(m);
     }
 
@@ -442,9 +516,23 @@ void ConversationExtension::truncateHistoryForTest(int length)
 
 void ConversationExtension::appendMessage(const QString &role, const QString &content)
 {
+    appendMessage(role, content, QStringList());
+}
+
+void ConversationExtension::appendMessage(const QString &role, const QString &content,
+                                          const QStringList &imagePaths)
+{
     QJsonObject o;
     o.insert(QStringLiteral("role"), role);
     o.insert(QStringLiteral("content"), content);
+    if (!imagePaths.isEmpty()) {
+        // 只存路径不存 base64：图片可能几 MB，存进来会让对话历史文件膨胀、
+        // 且每次请求都重新序列化。渲染时按路径直接读缩略图。
+        QJsonArray arr;
+        for (const QString &p : imagePaths)
+            arr.append(p);
+        o.insert(QStringLiteral("images"), arr);
+    }
     m_history.append(o);
     while (m_history.size() > kMaxMessages)
         m_history.removeAt(0);

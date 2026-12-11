@@ -181,8 +181,18 @@ $stampDir = Join-Path $root 'build-ninja'
 if (-not $Quick -and (Test-Path $stampDir)) {
     $headSha = (git -C $root rev-parse --short HEAD) 2>$null
     $stamp = Join-Path $stampDir '.selftest-passed'
-    "完整自测通过  $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  HEAD=$headSha" |
-        Set-Content $stamp -Encoding UTF8
-    Write-Host "已写入自测通过标记：$stamp（HEAD=$headSha）" -ForegroundColor DarkGray
+    # T-238：标记里额外记录三项**慢检查**的结论。
+    # 背景（用户 2026-12-11）："代码提交比较慢，提交前需要保证任务准确了，
+    # 不需要在提交过程中再去校验问题，需要在校验前完成"。
+    # 实测三项慢检合计约 45s（兜底还原 34s + 无控制台 6.3s + 单实例 5.6s），
+    # 而它们在上面**刚刚跑过**。让 pre-commit 再跑一遍纯属重复劳动。
+    # 现在改为：慢检结论写进标记，pre-commit 只读标记做秒级复核。
+    # 关键点：标记含 HEAD，且门禁会比对——改了代码却没重跑自测，标记会失效。
+    $stampLines = @(
+        "完整自测通过  $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  HEAD=$headSha",
+        "restore=ok console=ok single=ok"
+    )
+    $stampLines | Set-Content $stamp -Encoding UTF8
+    Write-Host "已写入自测通过标记（含三项环境检查结论）：$stamp（HEAD=$headSha）" -ForegroundColor DarkGray
 }
 if (Test-Path $logFile) { Remove-Item $logFile -Force -Confirm:$false }

@@ -10,19 +10,14 @@ Window {
     // petEngine / petModel / petSettings 来自 C++ context property，此处不再声明
     // （声明 property var xxx: null 会覆盖 context 注入，导致子组件拿到 null！）
 
-    // ---- 尺寸模型（T-905 修复文字遮挡）----
+    // ---- 尺寸模型（T-905 修复文字遮挡 / T-236 固定为单一尺寸）----
     // 窗口 = 宠物区（正方形）+ 气泡区（固定预留高度）。
-    // 旧版窗口 = 宠物区本身，气泡锚在 verticalCenter+40 之外，被透明窗口边缘裁切：
-    //   任务/提醒气泡底边贴窗口下沿；引导气泡宽 250 > 窗口宽，左右文字被切。
-    // 现在气泡有自己的预留区，完整落在窗口内；宠物区尺寸不变，观感不受影响。
-    readonly property real petSize: {
-        if (!petModel) return 160;
-        switch (petModel.sizeId) {
-        case "small":  return 130;
-        case "large":  return 200;
-        default:       return 160;
-        }
-    }
+    // 旧版气泡锚在宠物区之外，被透明窗口边缘裁切；现在气泡有自己的预留区。
+    //
+    // T-236（用户 2026-12-11）："设置页面大小切换这个功能砍掉，我们需要的尺寸就是
+    // 最小的尺寸，再小一点"。故删除三档切换，固定一个尺寸；
+    // 数值取原来的 "small"(130) 再缩小到 110 —— 这是用户明确要求的"再小一点"。
+    readonly property real petSize: 110
     // 气泡区：按最高的气泡（引导气泡 ≈ 160）预留，其余气泡垂直居中于此区
     readonly property real bubbleAreaHeight: 170
     // 气泡最大宽度：留 8px 两侧内边距，防止贴边裁切

@@ -400,11 +400,13 @@ int main(int argc, char *argv[])
                 backupJson = QJsonDocument::fromJson(bf.readAll()).object();
                 bf.close();
             }
-            const bool backupValid = backupJson.contains(QStringLiteral("skin"))
-                                     && backupJson.contains(QStringLiteral("petSize"));
+            // T-236：petSize 不再是可变项（尺寸切换已删除），备份里有没有它都不影响还原正确性；
+            // 但历史配置文件里可能仍有该字段，故这里只要求 skin 必须存在（皮肤仍是可变项）。
+            const bool backupValid = backupJson.contains(QStringLiteral("skin"));
+            // 基线干净：只要没被测试皮肤污染即可。原先还比对 petSize != "large"，
+            // 但尺寸已固定、该字段不再被写入，继续断言它只会让条件恒真，等于没有断言。
             const bool baseClean = !restoredLeftover
-                                   || (settings->skin() != QLatin1String("grayblue")
-                                       && settings->petSize() != QLatin1String("large"));
+                                   || settings->skin() != QLatin1String("grayblue");
             const bool e17 = backupExists && backupValid && baseClean;
             qInfo() << "[SpiritPet][e2e] E17 自测兜底还原 备份存在/格式合法/基线干净 ="
                     << e17 << (e17 ? "PASS" : "FAIL")
@@ -434,10 +436,14 @@ int main(int argc, char *argv[])
                     << " model.skinId =" << petModel->skinId();
         });
         QTimer::singleShot(1600, [&]() {
-            qInfo() << "[SpiritPet][selftest] STEP3: setPetSize(large), current size =" << settings->petSize();
+            // T-236：尺寸切换已删除，STEP3 从"设成 large 看值变了"改为
+            // "确认尺寸不可被外部改动"——这仍然是一条有意义的断言：
+            // 若将来有人把三档加回来，setPetSize 会重新生效，这里就会失败。
+            qInfo() << "[SpiritPet][selftest] STEP3: 尺寸固定性检查，current size =" << settings->petSize();
             settings->setPetSize(QStringLiteral("large"));
-            qInfo() << "[SpiritPet][selftest] STEP3 result: size =" << settings->petSize()
-                    << " model.sizeId =" << petModel->sizeId();
+            const bool sizeStillFixed = petModel->sizeId() == QStringLiteral("small");
+            qInfo() << "[SpiritPet][selftest] STEP3 result: 设 large 后 model.sizeId =" << petModel->sizeId()
+                    << "（尺寸已固定，期望仍为 small）固定性 =" << sizeStillFixed;
         });
         QTimer::singleShot(2000, [&app, petEngine, petModel, settings, &settingsWindow, qmlWindow,
                                    statePath, stateBackup, autoStartBefore, backupPath, &chatWindow,
@@ -756,24 +762,36 @@ int main(int argc, char *argv[])
                     // ④ 位置已持久化（与 B3/B4 一致）
                     const bool e10d = settings->hasPetPosition();
 
-                    // ⑤ 拖出屏幕边界（T-907）：把光标拖到屏幕外很远的地方，窗口必须仍在屏幕内。
-                    //    这是"程序在运行但看不到宠物"的照妖镜——保存位置越界 / 分辨率变化都会触发。
+                    // ⑤ 拖出屏幕边界（T-907 → T-908）：把光标拖到屏幕外很远的地方，窗口必须
+                    //    **整窗完整留在屏幕可用区内**。
+                    //    这是"程序在运行但看不到宠物"的照妖镜。旧断言用的是
+                    //    `x <= avail.right() - kMinVisiblePx + 1`，即"只留 80px 可见也算通过"——
+                    //    断言本身把缺陷当成了正确行为，所以用户两次报"宠物找不到了"而测试全绿。
+                    //    现在判据改为整窗在屏内：右下角不得越界。
                     qmlWindow->setPosition(start);
                     // 向右下拖出屏幕：目标 = 屏幕右下角再往外 3000px
                     const QPoint farTarget(avail.right() + 3000, avail.bottom() + 3000);
                     const QPoint after5 = dragBy(farTarget.x() - 1000, farTarget.y() - 1000, 5, false);
-                    const bool e10e = avail.contains(after5)
-                                      && after5.x() <= avail.right() - SpiritPet::PetEngine::kMinVisiblePx + 1
-                                      && after5.y() <= avail.bottom() - SpiritPet::PetEngine::kMinVisiblePx + 1;
+                    const QSize winSize = qmlWindow->size();
+                    const QRect winRect5(after5, winSize);
+                    // 整窗必须被屏幕可用区包含（允许 1px 容差，防浮点/边框误差）
+                    const bool e10e = avail.adjusted(-1, -1, 1, 1).contains(winRect5);
 
-                    e10Detail = QStringLiteral("start=(%1,%2) after1=(%3,%4) after2=(%5,%6) after3=(%7,%8) err=%9/%10/%11 persisted=%12 clamp=(%13,%14)")
+                    // ⑥ 负向：把窗口强行摆到屏幕外（模拟旧版本已保存的越界位置），
+                    //    再走一次 clamp，必须被拉回屏内。这是"用户升级后宠物能自己回来"的保证。
+                    qmlWindow->setPosition(QPoint(avail.right() + 200, avail.bottom() + 200));
+                    const QPoint recovered =
+                        SpiritPet::WindowDragHelper::clampToScreen(qmlWindow->position(), winSize);
+                    const bool e10f = avail.adjusted(-1, -1, 1, 1).contains(QRect(recovered, winSize));
+                    e10Detail = QStringLiteral("start=(%1,%2) after1=(%3,%4) after2=(%5,%6) after3=(%7,%8) err=%9/%10/%11 persisted=%12 clamp=(%13,%14) size=%15x%16 越界恢复=%17")
                                     .arg(start.x()).arg(start.y()).arg(after1.x()).arg(after1.y())
                                     .arg(after2.x()).arg(after2.y()).arg(after3.x()).arg(after3.y())
-                                    .arg(err1).arg(err2).arg(err3).arg(e10d).arg(after5.x()).arg(after5.y());
+                                    .arg(err1).arg(err2).arg(err3).arg(e10d).arg(after5.x()).arg(after5.y())
+                                    .arg(winSize.width()).arg(winSize.height()).arg(e10f);
                     // 恢复：清除注入、还原窗口位置
                     petEngine->setCursorPositionProvider(nullptr);
                     qmlWindow->setPosition(start);
-                    e10c = e10c && e10d && e10e;
+                    e10c = e10c && e10d && e10e && e10f;
                 }
                 const bool e10 = e10a && e10b && e10c;
                 qInfo() << "[SpiritPet][e2e] E10 拖拽跟手 正向/反向/抗窗口漂移+持久化+屏幕边界 =" << e10
@@ -835,8 +853,8 @@ int main(int argc, char *argv[])
                     }
                     e11a = flipped == toggles.size();
 
-                    // ---- 皮肤 / 尺寸切换（T-223：降级为"按需测试"）----
-                    // 用户判定：大中小与皮肤切换已多轮验证稳定，不需要每次跑；出问题再单独验。
+                    // ---- 皮肤切换 + 尺寸固定（T-223 按需测试；T-236 尺寸切换已删除）----
+                    // 用户判定：皮肤切换已多轮验证稳定，不需要每次跑；出问题再单独验。
                     // 因此这一段只在全量模式下执行，--skip-heavy 时整段跳过（对应 e11b/e11c/e11d
                     // 视为跳过而非通过——日志里如实标注 skipped，不用"true"糊过去）。
                     bool skinSizeSkipped = false;
@@ -855,30 +873,37 @@ int main(int argc, char *argv[])
                             return child;
                         };
                         const QStringList skinRing = { QStringLiteral("orange"), QStringLiteral("grayblue"), QStringLiteral("pink") };
-                        const QStringList sizeRing = { QStringLiteral("small"), QStringLiteral("medium"), QStringLiteral("large") };
                         const QString skinBefore = settings->skin();
-                        const QString sizeBefore = settings->petSize();
                         const int skinIdx = (skinRing.indexOf(skinBefore) + 1) % skinRing.size();
-                        const int sizeIdx = (sizeRing.indexOf(sizeBefore) + 1) % sizeRing.size();
                         const QString targetSkin = skinRing.at(skinIdx);
-                        const QString targetSize = sizeRing.at(sizeIdx);
                         // 色块的点击接收者是其内部 MouseArea（delegate 的子项），经 itemAt 拿到
                         // Rectangle 后再向下找 MouseArea
                         QQuickItem *skinDel = repeaterItem(QStringLiteral("skinRepeater"), skinIdx);
                         QQuickItem *skinTarget = skinDel ? skinDel->findChild<QQuickItem *>(QStringLiteral("skinSwatchMouseArea")) : nullptr;
                         const bool skinClicked = clickItem(skinTarget);
                         app.processEvents(QEventLoop::AllEvents, 50);
-                        QQuickItem *sizeDel = repeaterItem(QStringLiteral("sizeRepeater"), sizeIdx);
-                        const bool sizeClicked = clickItem(sizeDel);
-                        app.processEvents(QEventLoop::AllEvents, 50);
-                        e11b = skinClicked && sizeClicked
-                               && settings->skin() == targetSkin && settings->petSize() == targetSize
-                               && petModel->skinId() == targetSkin && petModel->sizeId() == targetSize;
 
-                        // ③ 持久化：state.json 中已写入新值
+                        // T-236：尺寸切换 UI 已删除（用户："大小切换砍掉，固定最小的尺寸，再小一点"）。
+                        // 因此这里不能再去点 sizeRepeater——它已不存在，点了必然是 nullptr → FAIL。
+                        // 改为断言"尺寸确实不可切换且固定为单一值"，防的是"以后又悄悄加回切换入口"：
+                        //   ① 设置页里不再有 sizeRepeater 控件；
+                        //   ② 模型 sizeId 恒定；
+                        //   ③ PetEngine 不再导出 cyclePetSize 这个可调用入口。
+                        const bool noSizeControl = panel->findChild<QQuickItem *>(QStringLiteral("sizeRepeater")) == nullptr;
+                        const bool sizeFixed = petModel->sizeId() == QStringLiteral("small");
+                        const bool noCycleApi = petEngine->metaObject()->indexOfMethod("cyclePetSize()") < 0;
+                        e11b = skinClicked && settings->skin() == targetSkin
+                               && petModel->skinId() == targetSkin
+                               && noSizeControl && sizeFixed && noCycleApi;
+                        qInfo() << "[SpiritPet][e2e] E11 子项 皮肤切换/尺寸固定 ="
+                                << (skinClicked && settings->skin() == targetSkin && petModel->skinId() == targetSkin)
+                                << "| 无尺寸控件 =" << noSizeControl
+                                << "| sizeId 固定 =" << sizeFixed
+                                << "| 无 cyclePetSize =" << noCycleApi;
+
+                        // ③ 持久化：state.json 中已写入新皮肤（尺寸不再是可变项，只校验皮肤）
                         const QJsonObject disk = readStateJson();
-                        e11c = disk.value(QStringLiteral("skin")).toString() == targetSkin
-                               && disk.value(QStringLiteral("petSize")).toString() == targetSize;
+                        e11c = disk.value(QStringLiteral("skin")).toString() == targetSkin;
 
                         // ④ 恢复默认：皮肤/尺寸回到默认值、磁盘无残留；自启回到用户原始值。
                         //    说明：不断言注册表——PetEngine::applyAutoStart 有过渡期迁移逻辑
@@ -913,15 +938,16 @@ int main(int argc, char *argv[])
                         if (settings->skin() != QLatin1String("orange")) {
                             settings->resetAll();
                             app.processEvents(QEventLoop::AllEvents, 100);
-                            directResetOk = settings->skin() == QLatin1String("orange")
-                                            && settings->petSize() == QLatin1String("medium");
+                            // T-236：尺寸已固定为单一值，resetAll 后不再校验 petSize
+                            // （原断言要求回到 "medium"，那是已删除的三档概念）。
+                            directResetOk = settings->skin() == QLatin1String("orange");
                             qInfo() << "[SpiritPet][e2e] E11 合成点击未生效，直接调 resetAll 结果 ="
                                     << directResetOk << "（true=产品正常，仅点击手法失效）";
                         }
+                        // T-236：不再断言 petSize 回到 "medium"——尺寸切换已删除，
+                        // 磁盘上不应再出现 petSize 这个语义（用户已无切换概念）。
                         e11d = settings->skin() == QLatin1String("orange")
-                               && settings->petSize() == QLatin1String("medium")
-                               && !after.contains(QStringLiteral("skin"))
-                               && !after.contains(QStringLiteral("petSize"));
+                               && !after.contains(QStringLiteral("skin"));
                         e11d = e11d || directResetOk;
                     }
 

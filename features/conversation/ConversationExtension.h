@@ -44,8 +44,8 @@ class ConversationExtension : public QObject, public IFeature
     Q_PROPERTY(QString defaultModel READ defaultModel CONSTANT)            // 内置默认通道的模型名（设置页展示用）
     Q_PROPERTY(bool customEnabled READ customEnabled NOTIFY configChanged)  // 用户是否已在设置里开启自定义接口
     Q_PROPERTY(bool customReady READ customReady NOTIFY configChanged)     // 自定义配置是否完整（地址+模型+密钥）
-    Q_PROPERTY(QString importError READ importError NOTIFY importResult)   // 最近一次导入失败的中文原因（成功时为空）
-    Q_PROPERTY(bool customDirty READ customDirty NOTIFY configChanged)     // 导入后尚未写入的配置（"保存"按钮据此显示）
+    // T-237：importError / customDirty 已删除——拖放导入功能按用户要求砍掉，
+    // 只剩手动输入（输入即保存，"待保存"这个中间态不再存在）。
 
 public:
     // 内置默认通道（T-209）：免密钥的公共 AI 服务，开箱即用。
@@ -87,6 +87,17 @@ public:
     // ---- QML 可调用 ----
     // 发送一条用户消息并请求回复；返回 false 表示未配置/正在忙/内容为空
     Q_INVOKABLE bool sendMessage(const QString &text);
+    // T-240：带图片发送（用户 2026-12-11："我发送的内容也需要支持图片"）。
+    // imagePaths 为本地绝对路径；内部会过滤不存在的文件与超大图片，
+    // 并在免费通道下明确拒绝（该通道实测不支持图片输入）。
+    Q_INVOKABLE bool sendMessageWithImages(const QString &text, const QStringList &imagePaths);
+    // 当前通道是否支持图片输入（QML 据此决定"加图片"按钮是否可用，避免点了才被拒）
+    Q_INVOKABLE bool supportsImages() const;
+    // 弹系统原生对话框选一张图片，返回本地绝对路径；用户取消返回空字符串。
+    // 为什么放在 C++：QML 的两个文件对话框方案都有硬伤——Qt.labs.platform 需要
+    // windeployqt 额外部署（开发目录没有，运行时直接模块缺失、整个面板打不开），
+    // QtQuick.Dialogs 会拉进 Qt5Widgets 让安装包翻倍。C++ 侧用 QFileDialog 无此问题。
+    Q_INVOKABLE QString pickImageFile();
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void clearHistory();
 
@@ -94,9 +105,7 @@ public:
     Q_INVOKABLE void saveApiConfig(const QString &baseUrl, const QString &model, const QString &apiKey);
     // 自定义接口开关（T-210）：默认关闭 = 始终走内置免费通道；打开后若自定义配置完整则改走自定义接口
     Q_INVOKABLE void setCustomEnabled(bool enabled);
-    // 从配置文件导入自定义接口（T-211）：文件格式 {"baseUrl":"...","model":"...","apiKey":"..."}。
-    // 只读取不启用——导入后仍需用户保存并打开开关才生效。返回 false = 文件读不了或内容不完整。
-    Q_INVOKABLE bool importCustomConfig(const QString &path);
+    // T-237：importCustomConfig() 已删除（用户："拖入密钥这个功能砍掉，只需要手动输入就行"）。
     // 清除已保存的密钥
     Q_INVOKABLE void clearApiKey();
 
@@ -113,8 +122,6 @@ public:
     bool usingDefault() const { return m_usingDefault; }
     bool customEnabled() const { return m_customEnabled; }
     bool customReady() const { return !m_baseUrlCache.isEmpty() && !m_modelCache.isEmpty() && m_apiKeySet; }
-    QString importError() const { return m_importError; }
-    bool customDirty() const { return m_customDirty; }
 
     // 持久化文件路径（供 selftest 断言）
     static QString storagePath();
@@ -133,7 +140,6 @@ signals:
     void streamingChanged();
     void errorChanged();
     void configChanged();
-    void importResult();       // 导入自定义配置结束（成功或失败；失败原因见 importError）
     void messagesChanged();
     // 请求用户打开对话卡片（点击宠物时；由 main.cpp 创建/显示 ChatPanel 窗口）
     void panelRequested();
@@ -154,6 +160,8 @@ private:
     void setCustomEnabledRaw(bool enabled);   // 只改状态并持久化，不触碰界面相关标志
     void refreshApiKeyFlag();                 // 从凭据管理器刷新 m_apiKeySet
     void appendMessage(const QString &role, const QString &content);
+    // 带图片的消息（图片只存路径，base64 只在真正发请求时才生成）
+    void appendMessage(const QString &role, const QString &content, const QStringList &imagePaths);
     QString detectMood(const QString &reply) const;
 
     ILlmClient *m_llm = nullptr;
@@ -161,7 +169,7 @@ private:
     MoodTrigger m_moodTrigger;
     FeishuBridge m_feishuBridge;   // 飞书查询桥（未注入时飞书意图识别不生效）
 
-    QJsonArray m_history;         // [{role, content}]，只保留最近 kMaxMessages 条
+    QJsonArray m_history;         // [{role, content, images?}]，只保留最近 kMaxMessages 条
     QString m_baseUrlCache;       // 本扩展私有的接口配置（随对话历史一起持久化）
     QString m_modelCache;
     QString m_streamingText;      // 正在生成的回复（逐字增长）
@@ -174,12 +182,12 @@ private:
     bool m_apiKeySet = false;
     bool m_usingDefault = false;     // 当前是否走内置默认（免费）通道
     bool m_customEnabled = false;    // 用户是否主动开启了自定义接口（默认 false = 走免费通道）
-    bool m_customDirty = false;      // 导入了配置但还没点"保存"
-    QString m_importError;           // 最近一次导入失败的原因（中文，直接显示给用户）
-    QString m_pendingApiKey;         // 导入所得、尚未保存的密钥（只在内存里，点"保存"才进凭据管理器）
     QList<ChatMessage> m_lastContext;   // 最近一次发送的上下文（调试/诊断用）
 
     static constexpr int kMaxMessages = 50;
+    // 单张图片上限（T-240）。10MB 足够覆盖截图/照片，同时避免把请求体撑到离谱，
+    // 也防止误选一个巨大文件把内存吃满（base64 后体积约 ×1.37）。
+    static constexpr qint64 kMaxImageBytes = 10 * 1024 * 1024;
     static QString apiKeyCredKey() { return QStringLiteral("llm.apiKey"); }
 };
 

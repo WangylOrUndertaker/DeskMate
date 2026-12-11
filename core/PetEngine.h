@@ -87,12 +87,17 @@ public:
     // ---- QML 可调用方法 ----
     Q_INVOKABLE void simulateClickInteraction(); // 点击互动（QML 按下左键时转发）
     Q_INVOKABLE void triggerConfusedOverlay();   // 触发"困惑"叠加态（扩展经情绪回调调用，如 AI 回复出错）
-    Q_INVOKABLE void cyclePetSize();            // 循环切换大小档位
+    // T-236：cyclePetSize() 已删除。用户要求"大小切换砍掉，固定最小的尺寸再小一点"。
     // 鼠标穿透（仅供 selftest/E2E 验证窗口样式与通知抑制路径，不再暴露给右键菜单——T-910：
     // 穿透后鼠标点不到宠物，没有任何解除入口，用户会"再也选不中宠物"）
     Q_INVOKABLE void setClickThrough(bool on);
     Q_INVOKABLE void openSettings();            // 打开设置面板
     Q_INVOKABLE void requestQuit();             // 退出宠物
+    // 把宠物挪回主屏中央并持久化（T-908 "找回宠物"）。
+    // 为什么必须有：窗口一旦跑到屏幕外（旧版本保存过越界位置、拔掉副屏、改分辨率），
+    // 用户连右键菜单都点不到，只能去改配置文件——那等于没有自救手段。
+    // 现在设置页里有按钮可调，命令通道也有 reset-position 供排查。
+    Q_INVOKABLE void resetPositionToCenter();
     Q_INVOKABLE void dismissReminder();         // 收起当前提醒气泡（用户点击"知道了"）
 
     // ---- 拖拽（T-906）----
@@ -107,9 +112,6 @@ public:
     Q_INVOKABLE void moveDrag();                // 鼠标移动：按屏幕坐标差移动窗口
     Q_INVOKABLE void endDrag();                 // 鼠标松开：持久化位置
     bool isDragging() const { return m_dragging; }
-    // 屏幕边界约束（T-907）：窗口左上角所在屏幕上至少保留这么多像素可见。
-    // public 是为了让 selftest E10 能用同一常量做断言。
-    static constexpr int kMinVisiblePx = 80;
     // 注入光标位置提供器（selftest 用；传空恢复默认 QCursor::pos）
     void setCursorPositionProvider(std::function<QPoint()> provider);
 
@@ -196,9 +198,10 @@ private:
     QPoint m_dragPressWindow;     // 按下时窗口屏幕坐标
     std::function<QPoint()> m_cursorProvider;   // 为空时用 QCursor::pos()
 
-    // 屏幕边界约束（T-907）：保证窗口左上角所在屏幕上至少能看到 kMinVisiblePx 像素，
-    // 防止宠物被拖出屏幕 / 分辨率变化后保存在屏幕外而"消失"。
-    // 不要求完全在屏内——那会让多显示器边缘拖动卡住。
+    // 屏幕边界约束（T-907 → T-908）：把窗口位置约束到**整窗完整落在屏幕可用区内**。
+    // 旧版只保证"左上角附近有 kMinVisiblePx 可见"，宠物会被拖成屏幕边缘的一条缝，
+    // 用户两次报"宠物找不到了"。用户要求"一定不能超过屏幕范围"，故改为整窗约束。
+    // 实现只有一份，在 platform/WindowDragHelper::clampToScreen（原先两处各写一套且常量不同）。
     QPoint clampToScreen(const QPoint &pos) const;
 };
 

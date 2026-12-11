@@ -47,13 +47,19 @@ public:
     static QPoint computePosition(const QPoint &pressWindow, const QPoint &pressCursor,
                                   const QPoint &currentCursor);
 
-    // 保证窗口至少有 kMinVisiblePx 留在屏幕内，避免"拖出去就找不回来"。
+    // 把窗口位置约束到「完整落在屏幕可用区内」。
+    //
+    // 历史（T-907 → T-908）：旧版只保证窗口左上角附近有 kMinVisiblePx 可见，
+    // 本意是"别让多屏边缘拖动卡住"。实际后果是用户把宠物拖到屏幕右下角后，
+    // 窗口大部分跑到屏外，只剩几十像素的一条边——**用户就找不到宠物了**
+    // （2026-12-11 用户第二次报"宠物又找不到了"，保存位置 x=1828 而屏幕只到 1919）。
+    // 用户要求很明确："宠物一定不能超过屏幕范围"，所以这里改为**整窗完整在屏内**。
+    // 多屏相邻时窗口贴着当前屏边缘可以继续往相邻屏拖（screenAt 会切到那块屏），
+    // 因此不会再出现"卡住拖不过去"的问题。
     static QPoint clampToScreen(const QPoint &pos, const QSize &windowSize);
 
     // 视为拖拽的最小位移（像素）：低于此值算点击，避免点关闭按钮时窗口抖动
     static constexpr int kDragThresholdPx = 3;
-    // 拖出屏幕后至少保留的可见宽度/高度
-    static constexpr int kMinVisiblePx = 60;
 
 private:
     QPoint cursorPos() const;

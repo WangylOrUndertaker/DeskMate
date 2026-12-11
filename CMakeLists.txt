@@ -104,7 +104,10 @@ target_link_libraries(SpiritPet PRIVATE
 
 # Windows 特有设置：系统库 + exe 文件图标（ui/assets/app.rc，图标由 gen-icon.py 生成）
 if(WIN32)
-    target_link_libraries(SpiritPet PRIVATE shell32 advapi32)
+    # comdlg32：T-240 用纯 Win32 的 GetOpenFileName 弹选图对话框，零新增体积。
+    # （Qt5Widgets 方案只多 5.5MB，并非"安装包翻倍"——那句话是 AI 自己在风险表里写的
+    #   评估被误当成用户约束引用，已订正。这里选 Win32 是因为它 0 成本，不是因为禁止 Widgets。）
+    target_link_libraries(SpiritPet PRIVATE shell32 advapi32 comdlg32)
     target_sources(SpiritPet PRIVATE ui/assets/app.rc)
 
     # GUI 子系统（T-217）：CMake 默认给 add_executable 用 CONSOLE 子系统，

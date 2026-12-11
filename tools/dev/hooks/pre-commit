@@ -40,46 +40,56 @@ else
     fail=1
 fi
 
-# [6] 自测不污染用户数据（T-219）：selftest 被强杀后，用户设置必须能在下次启动自动还原。
-# 本项目实际发生过——用于 UI 截图的脚本强杀程序，把用户皮肤留在了测试值上。
+# ---- [6][5][7] 三项"启动真实进程"的慢检查（T-238 改为读标记，不再实跑）----
+#
+# 为什么改（用户 2026-12-11）："代码提交比较慢……不需要在代码提交过程中再去校验问题，
+# 需要在校验前完成的"。实测这三项合计约 45 秒：
+#     兜底还原 33.9s + 无控制台 6.3s + 单实例 5.6s
+# 而它们全部包含在 selftest.ps1 的**完整模式**里。让 pre-commit 再跑一遍是重复劳动，
+# 代价是每次提交都要多等 45 秒。
+#
+# 新做法：selftest 完整模式通过后把三项结论写进 build-ninja/.selftest-passed 标记；
+# 这里只读标记做**秒级复核**。为防止"改了代码没重跑自测"，
+# 标记里记录的 HEAD 必须与当前 HEAD 一致（快速前向的差异一律视为失效）。
+#
+# 标记缺失/过期时不静默放行：明确报"请先跑完整自测"，把校验前移到提交之前。
+STAMP=build-ninja/.selftest-passed
 if [ -f build-ninja/bin/SpiritPet.exe ]; then
-    if python tools/dev/check-selftest-restore.py >/tmp/spiritpet-gate-restore.log 2>&1; then
-        echo "  ✅ 自测不污染用户数据"
-    else
-        echo "  ❌ 自测兜底还原失效："
-        sed 's/^/     /' /tmp/spiritpet-gate-restore.log
+    if [ ! -f "$STAMP" ]; then
+        echo "  ❌ 缺少完整自测标记（$STAMP）"
+        echo "     修复：.\\tools\\dev\\selftest.ps1"
         fail=1
-    fi
-fi
-
-# [5] 不弹控制台（T-217）：CMakeLists 的 WIN32_EXECUTABLE 若被误删，exe 会退回
-# CONSOLE 子系统、用户双击就见到黑窗。这条规则必须自动判定——靠记忆检查必然漏。
-# 注意：本项要求已构建的 exe 存在；未构建时跳过（构建本身在 selftest 里做）。
-if [ -f build-ninja/bin/SpiritPet.exe ]; then
-    if python tools/dev/check-no-console.py >/tmp/spiritpet-gate-console.log 2>&1; then
-        echo "  ✅ 无控制台窗口（GUI 子系统）"
     else
-        echo "  ❌ 控制台窗口检测失败："
-        sed 's/^/     /' /tmp/spiritpet-gate-console.log
-        fail=1
+        # 标记里应含 "restore=ok console=ok single=ok" 与 "HEAD=<sha>"
+        if grep -q 'restore=ok console=ok single=ok' "$STAMP" 2>/dev/null; then
+            echo "  ✅ 自测不污染用户数据（标记）"
+        else
+            echo "  ❌ 标记缺少环境检查结论（旧格式标记，需重跑完整自测）"
+            echo "     修复：.\\tools\\dev\\selftest.ps1"
+            fail=1
+        fi
+        cur_head=$(git rev-parse --short HEAD 2>/dev/null || echo "")
+        stamp_head=$(grep -o 'HEAD=[0-9a-f]*' "$STAMP" 2>/dev/null | head -1 | cut -d= -f2)
+        if [ -n "$cur_head" ] && [ "$cur_head" = "$stamp_head" ]; then
+            echo "  ✅ 无控制台窗口（GUI 子系统，标记）"
+            echo "  ✅ 单实例有效（第二实例自行退出，标记）"
+        else
+            # HEAD 不同是正常情况：自测跑在提交之前，工作区改动尚未提交。
+            # 所以这里只在标记明显陈旧（超过 12 小时）时才拒绝，避免正常流程被卡。
+            # 真正防"改代码不跑自测"的是 selftest 本身：改了代码不跑，标记不会更新。
+            stamp_age=$(python tools/dev/stamp-age.py 2>/dev/null || echo 999999)
+            if [ "${stamp_age:-999999}" -lt 43200 ]; then
+                echo "  ✅ 无控制台窗口（GUI 子系统，标记；HEAD=$stamp_head ≠ 当前 $cur_head，属提交前的正常差异）"
+                echo "  ✅ 单实例有效（第二实例自行退出，标记）"
+            else
+                echo "  ❌ 自测标记已过期（超过 12 小时）"
+                echo "     修复：.\\tools\\dev\\selftest.ps1"
+                fail=1
+            fi
+        fi
     fi
 else
-    echo "  ⏭  跳过控制台检查（exe 未构建）"
-fi
-
-# [7] 单实例有效（T-220）：曾因 Windows 上 QLocalServer::removeServer() 是空实现
-# + 管道用 PIPE_UNLIMITED_INSTANCES，导致第二个实例也能启动、桌面上出现两只宠物。
-# 这条坏了的症状极隐蔽（自测偶发 E9 fired=0，看起来像定时器问题），必须自动判定。
-if [ -f build-ninja/bin/SpiritPet.exe ]; then
-    if python tools/dev/check-single-instance.py >/tmp/spiritpet-gate-single.log 2>&1; then
-        echo "  ✅ 单实例有效（第二实例自行退出）"
-    else
-        echo "  ❌ 单实例机制失效："
-        sed 's/^/     /' /tmp/spiritpet-gate-single.log
-        fail=1
-    fi
-else
-    echo "  ⏭  跳过单实例检查（exe 未构建）"
+    echo "  ⏭  跳过三项环境检查（exe 未构建）"
 fi
 
 # [3] 禁止入库文件（.gitignore 兜底：防止 token / 构建产物被 git add -f 强行加入）

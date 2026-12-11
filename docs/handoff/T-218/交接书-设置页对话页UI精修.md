@@ -6,6 +6,20 @@
 > **上一轮**（T-215/T-216，宠物图片化 + 设置页卡片化）已完成并合入，本文是**第二轮**：
 > 用户对上一轮结果仍不满意，原话是"设置页面和聊天页面感觉还是很奇怪，比如又标题栏，按钮很丑，你需要有设计感一点"。
 
+> ## ⚠️ 结构已变更（D-35 / D-36，2026-12-12 更新）
+>
+> 本文最初写于 2026-12-10。**之后两轮改动删掉了设置页的整块内容，动手前务必看这一节**，否则会照着已不存在的控件做设计：
+>
+> | 已删除 | 说明 | 依据 |
+> |---|---|---|
+> | **宠物尺寸切换（一整块）** | `sizeRepeater` 及三档按钮全部删除。尺寸已固定为单一值（`Main.qml` 的 `petSize = 110`，比原"小"还小）。**不要再设计"小/中/大"三个按钮** | D-36 ① |
+> | **拖入配置文件导入（一整块）** | `llmDropArea` / `llmDropHint` / `llmImportTitle` / `llmImportStatus` / `llmPathField` / `llmImportButton` 全部删除。地址/模型/密钥改由三个**可编辑输入框**直接填写 + `onEditingFinished` 自动落盘 | D-36 ② |
+> | **备用通道卡片（一整块）** | `llmFallbackSwitch` 及整张卡片删除。现在只有「内置免费通道」和「自定义接口」两条 | D-34 |
+>
+> **新增**：对话页有图片输入区（待发缩略图预览 + 移除按钮 + 气泡内缩略图），`objectName` 分别为 `chatPendingImages` / `chatPickImage`。设计对话页时请把它一起考虑。
+>
+> 本文档其余部分（视觉规范、色板、间距、组件清单、禁忌）**仍然有效**。
+
 ---
 
 ## 〇 一句话说清要做什么
@@ -133,7 +147,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 | `buttonClose` | Button | 关闭设置页 |
 | `skinRepeater` | Repeater | 皮肤色块列表（E11 经 `itemAt(index)` 取 delegate） |
 | `skinSwatchMouseArea` | MouseArea | 色块点击接收者（**必须在每个 delegate 内部**） |
-| `sizeRepeater` | Repeater | 尺寸按钮列表 |
 | `toggleHideOnFullscreen` | PetSwitch | 全屏自动隐藏 |
 | `toggleTaskNotification` | PetSwitch | 任务完成通知 |
 | `toggleAutoStart` | PetSwitch | 开机自启 |
@@ -141,18 +154,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 | `llmCustomSwitch` | PetSwitch | **使用自定义接口** 总开关 |
 | `llmCustomLockedHint` | Text | 未开启提示 |
 | `llmCustomArea` | ColumnLayout | 自定义区域容器（**靠 `enabled` 整体置灰**） |
-| `llmImportTitle` | Text | 导入说明 |
-| `llmDropArea` | DropArea | 拖放导入 |
-| `llmDropHint` | Text | 拖放提示文字 |
-| `llmImportStatus` | Text | 导入结果 / 错误 |
-| `llmPathField` | PetField | 路径粘贴框 |
-| `llmImportButton` | Button | 导入按钮 |
-| `llmBaseUrlField` | PetField | 只读：接口地址 |
-| `llmModelField` | PetField | 只读：模型名 |
-| `llmSaveButton` | Button | 保存 |
+| `llmBaseUrlField` | PetField | **可编辑**：接口地址 |
+| `llmModelField` | PetField | **可编辑**：模型名 |
+| `llmKeyField` | PetField | **可编辑**：密钥（`echoMode: Password`，留空=保持原值） |
+| `llmSaveButton` | Button | 立即保存 |
 | `llmCustomReadyHint` | Text | 配置不完整提示 |
 | `llmUseDefaultButton` | Button | 恢复内置免费通道 |
-| `llmFallbackSwitch` | PetSwitch | **启用备用通道** 开关 |
 | `llmFallbackLockedHint` | Text | 备用未开启提示 |
 | `llmFallbackArea` | ColumnLayout | 备用区域容器（靠 `enabled` 置灰） |
 | `llmFallbackBaseUrlField` | PetField | 备用接口地址 |

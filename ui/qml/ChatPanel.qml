@@ -2,6 +2,14 @@ import QtQuick 2.15
 import QtQuick.Window 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
+// T-240：选图片走 C++ 侧的原生对话框（QFileDialog::getOpenFileName）。
+//
+// 为什么不用 QML 的文件对话框：
+//   · Qt.labs.platform 需要 windeployqt 额外部署，**开发目录里没有** →
+//     运行时直接报 "module Qt.labs.platform is not installed"，
+//     整个 ChatPanel 加载失败、对话面板打不开（自测 E14/E18 真 FAIL 抓到的）。
+//   · QtQuick.Dialogs 的 FileDialog 会拉进 Qt5Widgets，安装包翻倍（项目此前已因此弃用）。
+// C++ 侧只在用户点按钮时才弹原生对话框，不增加任何打包依赖。
 
 // AI 对话卡片（D-19 / T-206）：点击宠物弹出的侧边对话窗口。
 // 视图层：只展示 conversation 扩展的状态并转发输入，全部逻辑在 C++（ConversationExtension）。
@@ -29,6 +37,38 @@ Window {
 
     // Esc 关闭
     Shortcut { sequence: "Esc"; onActivated: chatPanel.close() }
+
+    // 选图片（T-240）：调 C++ 弹系统原生对话框，返回所选路径。
+    // 返回空字符串表示用户取消。最多 4 张——再多请求体和上下文都会失控。
+    function pickImage() {
+        if (!conversation)
+            return
+        if (chatPendingImages.pendingImages.length >= 4) {
+            return
+        }
+        var p = conversation.pickImageFile()
+        if (!p || p.length === 0)
+            return
+        var arr = chatPendingImages.pendingImages.slice()
+        arr.push(p)
+        chatPendingImages.pendingImages = arr
+    }
+
+    // 发送当前输入（文字 + 待发图片）。抽出来是因为 Enter / Shift+Enter / 发送按钮
+    // 三处都要走同一逻辑，复制粘贴必然产生不一致。
+    function sendCurrent() {
+        if (!conversation)
+            return false
+        var imgs = chatPendingImages.pendingImages
+        var ok
+        if (imgs.length > 0)
+            ok = conversation.sendMessageWithImages(chatInput.text, imgs)
+        else
+            ok = conversation.sendMessage(chatInput.text)
+        if (ok)
+            chatPendingImages.pendingImages = []
+        return ok
+    }
 
     // ---- 无边框窗口的窗口级交互（T-218）----
     // 去掉系统标题栏后，窗口默认既拖不动也缩不了，必须自己补。
@@ -239,10 +279,16 @@ Window {
                                 anchors.top: parent.top
                                 anchors.right: msgRoot.mine ? parent.right : undefined
                                 anchors.left: msgRoot.mine ? undefined : parent.left
-                                // 宽度由文字自然宽度决定，超过列表 80% 则换行
-                                width: Math.min(bubbleText.implicitWidth + 28, messageColumn.width * 0.80)
-                                // 高度取 Text 的实际排版高度（含换行后的多行）
+                                // T-240：有图片时气泡宽度不再由文字决定，否则一张图配一句短话
+                                // 会把图挤得很窄。固定上限宽度，图片按比例缩放。
+                                readonly property bool hasImages: modelData.images
+                                                                  && modelData.images.length > 0
+                                width: hasImages
+                                       ? Math.min(messageColumn.width * 0.80, 280)
+                                       : Math.min(bubbleText.implicitWidth + 28, messageColumn.width * 0.80)
+                                // 高度 = 文字实际排版高度 + 图片区高度
                                 height: bubbleText.paintedHeight + 20
+                                        + (hasImages ? (imagesCol.implicitHeight + 8) : 0)
                                 radius: 10
                                 color: msgRoot.mine ? theme.brandOrange : "#F3F4F6"
 
@@ -256,6 +302,52 @@ Window {
                                     wrapMode: TextEdit.Wrap
                                     font.pixelSize: theme.fontBody
                                     color: msgRoot.mine ? "#FFFFFF" : theme.textPrimary
+                                }
+
+                                // 消息附带的图片缩略图（T-240）。点一下用系统查看器打开原图。
+                                Column {
+                                    id: imagesCol
+                                    x: 14
+                                    y: bubbleText.paintedHeight + 14
+                                    width: parent.width - 28
+                                    spacing: 6
+
+                                    Repeater {
+                                        model: bubble.hasImages ? modelData.images : []
+                                        delegate: Item {
+                                            width: imagesCol.width
+                                            // 按 4:3 估算高度，避免加载前高度为 0 导致排版跳动
+                                            height: thumb.status === Image.Error
+                                                    ? 34 : imagesCol.width * 0.75
+
+                                            Image {
+                                                id: thumb
+                                                anchors.fill: parent
+                                                source: "file:///" + String(modelData).replace(/\\/g, "/")
+                                                fillMode: Image.PreserveAspectFit
+                                                asynchronous: true
+                                                cache: false
+                                                visible: status !== Image.Error
+                                            }
+
+                                            // 图片文件已不在（用户删了原图、换机器、或清过临时目录）：
+                                            // 显示一个说明占位，而不是留一块空白 + 一直刷
+                                            // "QML Image: Cannot open" 警告。历史记录本身不删——
+                                            // 它就是当时发生过的事实，只是素材没了。
+                                            Rectangle {
+                                                anchors.fill: parent
+                                                visible: thumb.status === Image.Error
+                                                radius: 6
+                                                color: msgRoot.mine ? "#FFFFFF22" : "#E5E7EB"
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: "图片已不在本地"
+                                                    font.pixelSize: 11
+                                                    color: msgRoot.mine ? "#FFFFFFCC" : theme.textSecondary
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -368,11 +460,92 @@ Window {
             wrapMode: TextEdit.Wrap
         }
 
+        // ---- 待发送的图片预览（T-240）----
+        // 用户选好图后先在这里显示缩略图，确认无误再随消息一起发出。
+        Flow {
+            // id 必须显式写：objectName 只供 C++ 的 findChild 查找，**不会**在 QML
+            // 作用域里生成可引用的名字。上一版只写了 objectName，于是本文件里所有
+            // chatPendingImages.xxx 全部报 "ReferenceError: chatPendingImages is not defined"，
+            // 选图/发送/移除三个动作全部静默失效——而面板本身能打开，看不出坏在哪。
+            id: chatPendingImages
+            objectName: "chatPendingImages"
+            Layout.fillWidth: true
+            spacing: 6
+            visible: chatPendingImages.pendingImages.length > 0
+
+            property var pendingImages: []
+
+            Repeater {
+                // 用 id 显式限定，不靠隐式作用域查找。Positioner 内的 Repeater 对父项
+                // 自定义属性的隐式解析会失配（实测报 "pendingImages is not defined"），
+                // 而 visible 那行用同样的名字却能解析——这种一半能解析一半不能的情况
+                // 正是隐式查找不可靠的证据，一律改成显式路径。
+                model: chatPendingImages.pendingImages
+                delegate: Rectangle {
+                    width: 56
+                    height: 56
+                    radius: theme.radiusSmall
+                    color: "#EEF0F3"
+                    border.width: 1
+                    border.color: theme.divider
+
+                    Image {
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        source: "file:///" + modelData.replace(/\\/g, "/")
+                        fillMode: Image.PreserveAspectCrop
+                        clip: true
+                        asynchronous: true
+                    }
+                    // 移除按钮：选了不想要的图要能撤掉
+                    Rectangle {
+                        width: 16
+                        height: 16
+                        radius: 8
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.rightMargin: -4
+                        anchors.topMargin: -4
+                        color: theme.error
+                        Text {
+                            anchors.centerIn: parent
+                            text: "×"
+                            color: "#FFFFFF"
+                            font.pixelSize: 12
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                const arr = chatPendingImages.pendingImages.slice()
+                                arr.splice(index, 1)
+                                chatPendingImages.pendingImages = arr
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // ---- 输入区 ----
         RowLayout {
             objectName: "chatInputRow"
             Layout.fillWidth: true
             spacing: 8
+
+            // 选图片按钮（T-240）。免费通道不支持图片输入，故按 supportsImages() 置灰，
+            // 并在提示里说明原因——不让人点了才被拒。
+            Button {
+                objectName: "chatPickImage"
+                Layout.alignment: Qt.AlignBottom
+                text: "图片"
+                enabled: conversation !== null && conversation.supportsImages()
+                ToolTip.visible: hovered
+                ToolTip.text: conversation && conversation.supportsImages()
+                              ? "选一张图片一起发送"
+                              : "当前通道不支持图片输入，请先在设置里换成支持图片的接口"
+                onClicked: pickImage()
+            }
 
             // 多行输入框：高度随内容增长（最多约 5 行），超出后内部滚动
             ScrollView {
@@ -407,8 +580,10 @@ Window {
                             event.accepted = true
                             return
                         }
-                        if (text.length > 0 && conversation && conversation.sendMessage(text))
+                        if ((text.length > 0 || chatPendingImages.pendingImages.length > 0)
+                                && conversation && sendCurrent()) {
                             text = ""
+                        }
                         event.accepted = true
                     }
                     Keys.onEnterPressed: {
@@ -417,8 +592,10 @@ Window {
                             event.accepted = true
                             return
                         }
-                        if (text.length > 0 && conversation && conversation.sendMessage(text))
+                        if ((text.length > 0 || chatPendingImages.pendingImages.length > 0)
+                                && conversation && sendCurrent()) {
                             text = ""
+                        }
                         event.accepted = true
                     }
                 }
@@ -431,9 +608,10 @@ Window {
                     objectName: "chatSend"
                     text: "发送"
                     enabled: conversation && conversation.configured && !conversation.busy
-                           && chatInput.text.length > 0
+                           && (chatInput.text.length > 0
+                               || chatPendingImages.pendingImages.length > 0)
                     onClicked: {
-                        if (conversation.sendMessage(chatInput.text))
+                        if (sendCurrent())
                             chatInput.text = ""
                     }
                 }

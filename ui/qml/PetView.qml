@@ -7,25 +7,20 @@ import QtQuick 2.15
 // 播放：本文件自带帧时钟（frameTimer + frameIndex），不依赖 QtQuick.Multimedia，
 //       按"当前应显示的状态"选表、推进帧、裁剪当前帧。
 //
-// 接口契约（与改造前完全一致，C++ 侧无感知）：
+// 接口契约（与改造前一致，C++ 侧无感知）：
 //   petEngine.currentAnimation      8 个基础动画之一
 //   petEngine.overlayAnimation      ""/dragged/confused/celebrate/happy
 //   petEngine.overlayRetriggerCount 同一叠加态再次触发计数，变化必须重播
-//   petModel.sizeId                 small/medium/large -> 0.7/1.0/1.3
+//   petModel.sizeId                 T-236 起尺寸固定为单一档，sizeId 恒为 "small"
 //   petModel.skinId                 orange/grayblue/pink
 //   petModel.bodyColor 等           毛色（图片素材已按三套皮肤烘焙，仅兜底读取）
 Item {
     id: root
 
     // ---- 对外只读属性（沿用旧 PetView 的名字，供 Main/其它视图按需绑定）----
-    readonly property real sizeScale: {
-        if (!petModel) return 1.0;
-        switch (petModel.sizeId) {
-        case "small":  return 0.7;
-        case "large":  return 1.3;
-        default:       return 1.0;
-        }
-    }
+    // T-236：尺寸档位删除后缩放恒为 1.0（宠物区像素由 Main.qml 的 petSize 决定，
+    // 原来 small=0.7 的额外缩小会让宠物在 110px 的框里更小，与"再小一点"矛盾）。
+    readonly property real sizeScale: 1.0
     readonly property string baseAnim: petEngine ? petEngine.currentAnimation : "breathing"
     readonly property string overlayAnim: petEngine ? petEngine.overlayAnimation : ""
     // 同一叠加态再次触发的计数（T-908）：变化时重播叠加动画，否则"再点一次没反应"
