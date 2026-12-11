@@ -106,6 +106,17 @@ void FeishuOAuthBackend::setAppCredentials(const QString &appId, const QString &
         m_creds->set(QLatin1String(kAppSecretKey), sec);
 }
 
+void FeishuOAuthBackend::clearAppCredentials()
+{
+    if (!m_creds)
+        return;
+    // 顺序有讲究：先断开已授权状态，再删 App 凭证。
+    // 反过来的话，中途异常会留下"token 还在、App 已没"的半截状态。
+    signOut();
+    m_creds->remove(QLatin1String(kAppIdKey));
+    m_creds->remove(QLatin1String(kAppSecretKey));
+}
+
 QString FeishuOAuthBackend::appId() const
 {
     if (!m_creds)

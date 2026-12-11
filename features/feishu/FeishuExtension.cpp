@@ -123,6 +123,20 @@ void FeishuExtension::saveAppCredentials(const QString &appId, const QString &ap
     emit stateChanged();
 }
 
+void FeishuExtension::clearAppCredentials()
+{
+    auto *b = backend();
+    if (!b) {
+        emit authorizationFinished(false, QStringLiteral("飞书后端未就绪"));
+        return;
+    }
+    b->clearAppCredentials();
+    m_lastAuthError.clear();
+    emit appCredentialsChanged();
+    refreshStateText();
+    emit stateChanged();
+}
+
 bool FeishuExtension::appCredentialsReady() const
 {
     auto *b = backend();

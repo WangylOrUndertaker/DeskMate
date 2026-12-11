@@ -54,6 +54,11 @@ public:
 
     // ---- App 凭证（设置页填写，存凭据管理器）----
     void setAppCredentials(const QString &appId, const QString &appSecret);
+    // 清空 App 凭证与已授权 token。
+    // 为什么需要：用户换飞书应用、或想彻底断开飞书时，必须有个"清干净"的入口。
+    // 只覆盖不清空的话，旧 App ID 会一直留在凭据管理器里，设置页永远显示"已配置"，
+    // 用户看不到"我现在连的是哪个应用"这件事已经变了。
+    void clearAppCredentials();
     QString appId() const;
     bool hasAppCredentials() const;
 
