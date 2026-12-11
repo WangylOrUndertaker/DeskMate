@@ -31,7 +31,6 @@ set(PET_SOURCES
     core/SettingsStore.cpp
     core/CapabilityBus.cpp
     core/ExtensionManager.cpp
-    core/WorkHoursCalculator.cpp
     platform/SystemIntegrationWin.cpp
     platform/FullscreenDetector.cpp
     platform/AutoStart.cpp
@@ -42,6 +41,9 @@ set(PET_SOURCES
     integration/MockConnector.cpp
     integration/WindowsCredentialStore.cpp
     integration/OpenAiLlmClient.cpp
+    integration/FeishuCapabilities.cpp
+    integration/LarkCliBackend.cpp
+    integration/FeishuConnector.cpp
     features/pet/PetModel.cpp
     features/pet/PetAnimationController.cpp
     features/workbuddy/WorkBuddyLinkExtension.cpp
@@ -50,6 +52,7 @@ set(PET_SOURCES
     features/workbuddy/IpcClient.cpp
     features/todo/TodoExtension.cpp
     features/conversation/ConversationExtension.cpp
+    features/feishu/FeishuExtension.cpp
 )
 
 set(PET_HEADERS
@@ -59,7 +62,6 @@ set(PET_HEADERS
     core/SettingsStore.h
     core/CapabilityBus.h
     core/ExtensionManager.h
-    core/WorkHoursCalculator.h
     platform/SystemIntegrationWin.h
     platform/FullscreenDetector.h
     platform/AutoStart.h
@@ -78,6 +80,10 @@ set(PET_HEADERS
     integration/WindowsCredentialStore.h
     integration/ILlmClient.h
     integration/OpenAiLlmClient.h
+    integration/IFeishuBackend.h
+    integration/FeishuCapabilities.h
+    integration/LarkCliBackend.h
+    integration/FeishuConnector.h
     features/pet/PetModel.h
     features/pet/PetAnimationController.h
     features/workbuddy/WorkBuddyLinkExtension.h
@@ -86,6 +92,7 @@ set(PET_HEADERS
     features/workbuddy/IpcClient.h
     features/todo/TodoExtension.h
     features/conversation/ConversationExtension.h
+    features/feishu/FeishuExtension.h
 )
 
 # 可执行文件名 = 仓库名 Spirit-Pet（去掉连字符，Windows exe 命名惯例）

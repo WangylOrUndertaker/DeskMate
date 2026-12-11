@@ -627,6 +627,141 @@ ApplicationWindow {
                 }
             }
 
+            // ================= 卡片 5：飞书接入（REQ-232）=================
+            // 用户诉求："能在灵宠上连上飞书，然后自己去问数据"。
+            // 这里只做连接与状态展示，不提供任何工时口径——口径由用户在对话里交代。
+            Rectangle {
+                Layout.fillWidth: true
+                color: theme.cardBg
+                radius: theme.radiusLarge
+                border.width: 1
+                border.color: theme.cardBorder
+                implicitHeight: fsCol.implicitHeight + theme.cardPadding * 2
+
+                ColumnLayout {
+                    id: fsCol
+                    anchors.fill: parent
+                    anchors.margins: theme.cardPadding
+                    spacing: theme.spaceSm
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: "飞书接入"
+                        font.pixelSize: theme.fontSection
+                        font.bold: true
+                        color: theme.textPrimary
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: feishu !== null ? ("当前方式：" + feishu.backendName)
+                                              : "飞书连接不可用"
+                        font.pixelSize: theme.fontHint
+                        color: theme.textSecondary
+                        wrapMode: Text.WordWrap
+                    }
+
+                    // 状态灯 + 状态文字
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: theme.spaceSm
+                        Rectangle {
+                            width: 8; height: 8; radius: 4
+                            color: feishu === null ? theme.textSecondary
+                                   : (feishu.connected ? theme.accent
+                                      : (feishu.connecting ? theme.hintWarnText
+                                                           : theme.textSecondary))
+                        }
+                        Text {
+                            objectName: "feishuStateText"
+                            Layout.fillWidth: true
+                            text: feishu !== null ? feishu.stateText : "不可用"
+                            font.pixelSize: theme.fontBody
+                            color: theme.textPrimary
+                        }
+                    }
+
+                    // 员工号：考勤查询需要。做成设置项（D-30 决策 2）。
+                    // 注意 PetField 就是 TextField，属性名是 placeholderText（没有 label/placeholder）
+                    Text {
+                        Layout.fillWidth: true
+                        text: "员工号（考勤查询用）"
+                        font.pixelSize: theme.fontHint
+                        color: theme.textSecondary
+                    }
+                    PetField {
+                        objectName: "feishuEmployeeField"
+                        Layout.fillWidth: true
+                        placeholderText: "例如 C2503003"
+                        text: feishu !== null ? feishu.employeeNo : ""
+                        onEditingFinished: {
+                            if (feishu !== null)
+                                feishu.employeeNo = text
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: theme.spaceMd
+                        PetPrimaryButton {
+                            objectName: "feishuConnectButton"
+                            text: feishu !== null && feishu.connected ? "重新连接" : "连接飞书"
+                            Layout.fillWidth: true
+                            enabled: feishu !== null && !feishu.connecting
+                            onClicked: if (feishu !== null) feishu.connectFeishu()
+                        }
+                        PetSecondaryButton {
+                            objectName: "feishuDisconnectButton"
+                            text: "断开"
+                            Layout.fillWidth: true
+                            enabled: feishu !== null && (feishu.connected || feishu.connecting)
+                            onClicked: if (feishu !== null) feishu.disconnectFeishu()
+                        }
+                    }
+
+                    // 失败原因：必须可见。飞书这边最常见的失败就是"缺权限"，
+                    // 直接把原因和授权指引摆在界面上，用户才能自己解决。
+                    Text {
+                        objectName: "feishuErrorText"
+                        Layout.fillWidth: true
+                        visible: text.length > 0
+                        text: feishu !== null ? feishu.lastError : ""
+                        font.pixelSize: theme.fontHint
+                        color: theme.hintWarnText
+                        wrapMode: Text.WordWrap
+                    }
+
+                    // 能力清单：告诉用户"连上之后能查什么、哪项还差授权"
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 4
+                        text: "可查询的内容"
+                        font.pixelSize: theme.fontHint
+                        font.bold: true
+                        color: theme.textSecondary
+                    }
+                    Repeater {
+                        objectName: "feishuCapabilityRepeater"
+                        model: feishu !== null ? feishu.capabilityList : []
+                        delegate: Text {
+                            Layout.fillWidth: true
+                            text: "· " + modelData.name + "——" + modelData.description
+                            font.pixelSize: theme.fontHint
+                            color: theme.textSecondary
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 2
+                        text: "连上之后，在对话里直接问就行，例如「查我这周的打卡」。"
+                        font.pixelSize: theme.fontHint
+                        color: theme.textSecondary
+                        wrapMode: Text.WordWrap
+                    }
+                }
+            }
+
             Item { Layout.fillWidth: true; Layout.preferredHeight: 4 }
         }
     }

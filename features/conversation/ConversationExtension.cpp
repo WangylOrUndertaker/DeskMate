@@ -427,6 +427,37 @@ bool ConversationExtension::sendMessage(const QString &text)
     sys.role = QStringLiteral("system");
     sys.content = QStringLiteral("你是灵宠，一只住在用户桌面上的办公助手。回答简洁、友好，用中文。");
     context.append(sys);
+
+    // 飞书查询（REQ-232）：这句话若在问飞书数据，先取数，把**原始数据**作为
+    // 额外上下文交给模型组织答案。产品不提供任何工时口径——用户没交代算法时，
+    // 模型必须先问，不得自行假设（写进提示，避免它套用通用规则算错还显得很确定）。
+    if (m_feishuBridge) {
+        QString dataText;
+        QString feishuErr;
+        const QString cap = m_feishuBridge(trimmed, &dataText, &feishuErr);
+        if (!cap.isEmpty()) {
+            ChatMessage ctxMsg;
+            ctxMsg.role = QStringLiteral("system");
+            if (feishuErr.isEmpty()) {
+                ctxMsg.content = QStringLiteral(
+                    "以下是刚从飞书取回的真实数据（能力：%1），请据此回答用户。\n"
+                    "注意：数据只有原始打卡/记录，不含任何计算结果。\n"
+                    "如果用户问工时、加班时长这类需要计算的指标，而用户没有说明计算规则"
+                    "（例如午休扣多久、周均怎么算），你必须先问清规则再算，"
+                    "绝不能自行假设一套规则并给出看起来很确定的数字。\n"
+                    "数据：%2").arg(cap, dataText);
+            } else {
+                // 取数失败（未连接 / 缺权限）：把可操作的原因交给模型转述，
+                // 而不是让模型编一个"没有数据"的答案。
+                ctxMsg.content = QStringLiteral(
+                    "用户想查询飞书数据（能力：%1），但取数失败，原因如下：\n%2\n"
+                    "请如实告诉用户这个原因，并给出其中的修复方式（连接或授权），"
+                    "不要编造数据，也不要说\"没有数据\"。").arg(cap, feishuErr);
+            }
+            context.append(ctxMsg);
+        }
+    }
+
     const int maxContext = 20;
     const int start = qMax(0, m_history.size() - maxContext);
     for (int i = start; i < m_history.size(); ++i) {

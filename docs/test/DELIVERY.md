@@ -129,7 +129,7 @@
 | J6 | 备用通道（需手动开启；额度用尽自动切换） | T-206 / T-212 | 备用通道**默认关闭**：未开启时主通道额度用尽**不会**自动切换到计费接口，而是给出明确中文提示（"额度已用尽，可在设置里开启备用通道"），避免在用户不知情下产生扣费。开启后（设置页"启用备用通道"开关 + 地址/模型/密钥齐全）才在额度用尽时自动切到备用通道重发本轮对话，成功后下轮自动切回主通道。密钥存凭据管理器 `SpiritPet/llm.apiKey.backup`。未开启时备用区整体置灰并提示"未开启…" | `--selftest` E16：关→`canUseFallback()` 必须为 false；开→开关置位；还原。负向验证：删掉 `canUseFallback()` 里的开关判断 → `offDisables=0` FAIL。`conv-status` 的 `fallbackActive`/`fallbackEnabled`/`fallbackReady` | ✅ 通过（E16，含负向验证） |
 | J8 | 右键菜单与对话窗口控件（T-213 / T-214） | T-213 / T-214 | **右键菜单**：打开对话 / 打开设置 / 退出灵宠（去掉"切换大小"，设置页已有）。**单击宠物不再弹对话卡片**（避免误触），改为右键菜单打开。**对话窗口**提供三个常驻按钮：清空（两段式确认，4 秒内再点生效）、最小化、关闭 | `--selftest` E14：① 合成点击宠物 → `panelRequestCount` 不变（点击不弹）；② 走菜单等价入口 → 面板打开且气泡渲染不层叠。负向验证：恢复点击即弹 → `clickIgnored=0` FAIL | ✅ 通过（E14，含负向验证） |
 | J9 | 单实例（重复启动不产生第二只宠物） | T-220 | 已有实例在跑时，再次启动**不会出现第二只宠物**：新进程发激活消息给旧实例后自行退出（退出码 0），旧实例窗口被提到前面 | `python tools/dev/check-single-instance.py`：起两个实例 → 第二个 8s 内自行退出、首实例存活、可见窗口数不变。负向验证：`tryLock()` 改回「先 `removeServer` 再 `listen`」→ 8s 仍未退出，精确 FAIL | ✅ 通过（正负向双验） |
-| J10 | 测试分级（按改动选择验证范围） | T-221 | 日常改动不必等全套 52s：`selftest.ps1 -Quick` 只跑行为断言（~22s）；完整模式仍覆盖 E1~E18 + 三项环境检查；`plan-tests.py` 按 git 改动自动推导该跑哪些断言 | `.\tools\dev\selftest.ps1 -Quick` 实测 21.8s 通过；`.\tools\dev\selftest.ps1` 完整模式仍全绿；`python tools/dev/plan-tests.py` 输出与改动相符 | ✅ 通过 |
+| J10 | 测试分级（按改动选择验证范围） | T-221 | 日常改动不必等全套 52s：`selftest.ps1 -Quick` 只跑行为断言（~22s）；完整模式仍覆盖 E1~E20 + 三项环境检查；`plan-tests.py` 按 git 改动自动推导该跑哪些断言 | `.\tools\dev\selftest.ps1 -Quick` 实测 21.8s 通过；`.\tools\dev\selftest.ps1` 完整模式仍全绿；`python tools/dev/plan-tests.py` 输出与改动相符 | ✅ 通过 |
 | J11 | 设置页 / 对话页可拖动 | T-222 | 两个无系统标题栏的窗口，**按住页头/标题行可以拖动整个窗口**，跟手不抖，拖不出屏幕（至少留 60px 可见）。缺陷背景：T-218 用 QML `startSystemMove()` 补拖动，而 Qt 在 Windows 把它实现为 `PostMessage(WM_SYSCOMMAND, SC_DRAGMOVE)`，依赖窗口有非客户区；`FramelessWindowHint` 是 `WS_POPUP` → **返回 true 但窗口不动**，静默失败两轮才被用户实测发现 | `--selftest` E18：注入假光标（与 E10 同手法）走真实 `begin/moveStep/end`，断言 ① 起手 `isDragging=false` ② 光标位移 (80,60) → 窗口位移 (80,60) ③ 松手复位 ④ 位移 1px 不移动；设置页与对话页各一遍。负向：删掉 `m_window->setPosition(...)` → `delta=(0,0)` 精确 FAIL | ✅ 通过（正负向双验） |
 | J12 | 免费通道下备用通道开关禁用 | T-223 | 默认走内置免费通道时，「启用备用通道」开关呈**禁用态**且无法被强开。备用通道只在**自定义接口额度用尽**时才生效（按量计费）；免费通道下不存在"额度用尽"这一前提，允许开启等于替用户开计费通道。提示文案区分「免费通道下锁定」与「已启用自定义接口但备用开关没开」 | `--selftest` E16 扩展：`fallbackAvailable()==false` 时 `setFallbackEnabled(true)` 必须被拒（`rejected=1`），`canUseFallback()` 仍为 false；启用自定义接口后能正常打开（`canOpen=1`）。负向：去掉 `fallbackAvailable` 准入 → `rejected=0` 精确 FAIL | ✅ 通过（正负向双验） |
 | J13 | 皮肤/尺寸切换按需测试 | T-224 | 大中小与皮肤切换已稳定，日常不重复跑。`--skip-heavy` / `-SkipHeavy` 跳过 E11 的皮肤/尺寸切换段，**日志如实标注"已跳过"**（不假装通过）；断言代码完整保留，全量模式照跑 | `.\tools\dev\selftest.ps1 -SkipHeavy` 日志出现 `[皮肤/尺寸段已跳过 --skip-heavy]`；不加该参数时该段照常执行并 PASS | ✅ 通过 |
@@ -153,7 +153,33 @@ python tools\test\e2e_test.py --only I4,I5     # 只跑跨进程持久化类
 退出码：0=全部 PASS；1=有 FAIL（产品缺陷）；2=有 SKIP（SendInput 被拒，非产品缺陷）。
 已在沙箱内完成的替代验证：B1/B2/C4/C3/G3 的进程内断言（`--selftest` E1~E5）。
 
-### 2026-12-11（T-230：工时计算核心算法落地——不依赖飞书权限先做完的部分）
+### 2026-12-11（**T-232/233/234：飞书连接与通用查询——D-32 方向纠偏后重做**）
+
+| 项 | 内容 |
+|---|---|
+| 缘起 | 用户 D-32 明确纠正方向："我不是让你算工时，我是需要你支持连接飞书……工时什么规则你跟不要关……工时规则你也不需要保留"。**产品职责重定为"连得上 + 查得到 + 说得清"，不含任何口径**。同时用户拒绝重复授权："别让我在管理员那里重复重复授权了，之前授权规则就行"；查询范围要求"一次做通用飞书查询" |
+| 认证方案（免用户操作） | 不自建 OAuth、不要求 App Secret、不要求去后台申请权限，**直接借本机 `lark-cli` 已有登录态**。用户在设置页点一下「连接飞书」或对话里说"连一下飞书"即可。代价：lark-cli 由 WorkBuddy 安装、不随灵宠分发 → 用 `IFeishuBackend` 接口隔离，后端可替换（自建 token / 别的 CLI 只加实现） |
+| 分层落位 | `interfaces/IConnector`（已有）← `integration/FeishuConnector` ← `integration/LarkCliBackend`（实现 `IFeishuBackend`）← `features/feishu/FeishuExtension`（IFeature）→ 由 `PetApplication` 组合根装配。`check-deps.py` exit 0，无跨层反向依赖 |
+| 状态机 | `Disconnected → Connecting → Connected / Error`。**`connect()` 做真实探测**（实际调一次 `lark-cli auth status`）而非读本地标志；探测失败进 `Error` 并保留可读原因。`query()` 在非 `Connected` 状态**直接拒绝**，返回"尚未连接飞书，请先在设置里连接，或对我说\"连一下飞书\""——**不允许返回空数据冒充"没数据"** |
+| 能力表（数据驱动） | `FeishuCapability{id, displayName, description, scopes, keywords, requiresRange, readOnly}`，非 if 链。本期 3 项：`attendance`（考勤/打卡/上下班/出勤/加班）、`todo`（待办）、`calendar`（日程）。未知 capability 返回明确中文错误而非空结果。加能力 = 加一行表项 + 后端一个分支 |
+| 对话入口（不用 function calling） | `FeishuBridge`（`std::function`，由 `PetApplication` 注入到 `ConversationExtension`，**避免 feature 直接依赖 integration**）。链路：用户输入 → `matchFeishuIntent` 本地关键词匹配（最长命中优先）→ 真实查询 → 结果作为系统消息注入对话上下文 → 模型组织人话。选本地匹配的理由：内置免费通道不支持 `tools` 字段，本地匹配零依赖、可单测、不依赖模型能力 |
+| 产品不给口径（写进提示词） | 对话中若用户问工时但未交代规则，系统消息要求模型**必须先问清规则再算，绝不能自行假设一套规则并给出看起来很确定的数字**。理由：算错比查不到更糟——用户会当成真的 |
+| 踩坑①：可执行文件定位（四次误判） | ① npm 目录下 `lark-cli` 是**无扩展名 sh 脚本**（shebang），QProcess 直接拉起静默无输出；② 自套 `cmd.exe /c` 补引号 → `The filename, directory name, or volume label syntax is incorrect`；③ `.cmd` 内部调裸 `node`，而灵宠进程 PATH 里没有 node（BuildKit 版 node 在 `~/.workbuddy/binaries/node/versions/`）；④ **最终用 `node_modules/@larksuite/cli/bin/lark-cli.exe`（50MB 原生 exe）成功**——线索来自 lark-cli 自己的日志里 `cmdline=...\bin\lark-cli.exe`。`resolveLarkCli()` 按"原生 exe → node+run.js → .cmd"优先级回退 |
+| 踩坑②：Windows 引号吞字符 | JSON 参数直接进命令行会被引号转义搞坏（尤其中文与嵌套引号）。改走 `@file`：写入 `QTemporaryDir` 下的 JSON 文件，命令行传 `@path`。实测 31/77 字节内容完整 |
+| 踩坑③：**受限环境识别（关键）** | 在 WorkBuddy 代理进程内**任何子进程都无法启动**：连 `cmd.exe /c echo hi` 都是 `exit=5` 且 stdout/stderr 全空。排查时先后误判为"路径含空格/用了 .cmd/HOME 未设置/GUI 子系统/JSON 内容错"，逐个做最小实验证伪后才定性。**修复**：`stdoutBytes.isEmpty() && stderrBytes.isEmpty() && exitCode != 0` → 明确提示"当前环境似乎禁止程序启动子进程（例如安全沙箱限制），请在正常桌面环境运行灵宠"，**不误报成"lark-cli 版本不匹配"** |
+| 权限错误分类 | `99991672` / `missing_scope` → 中文"缺少飞书权限：X" + `authHint()` 返回一行可复制的 `lark-cli auth login --scope "..."`。不把权限错误说成网络错误 |
+| 删除旧方向代码 | `core/WorkHoursCalculator.h/.cpp`（硬编码午休 11:45–13:00、周均÷天数×5、差额 9.3×天数）、`tools/test/data/e19-attendance-2026-11.json`、`app/main.cpp` 里 E19 工时断言（106 行）、`CMakeLists.txt` 条目。**断言范围保持 E1~E20 不变**（旧 E19 编号让给新 E19） |
+| 设置页入口 | 新增第 5 张卡片「飞书接入」：后端名、状态点 + 状态文字、员工号输入框（`placeholderText`）、连接/断开按钮、错误行、能力表项列表。控件名 `feishuCard` / `feishuEmployeeField` / `feishuConnectButton` / `feishuDisconnectButton` / `feishuErrorText` / `feishuCapabilityRepeater` |
+| 断言 E19（连接器六项） | ① 状态机完整（断开→连接中→已连接→断开）；② **未连接时 `query()` 必须被拒**；③ 能力表可枚举且 3 项齐全；④ 未知 capability 报错且错误文案包含 id；⑤ 权限错误（99991672）分类为权限而非网络；⑥ 后端失败进 `Error` 且 `lastError` 可读。用 `FakeBackend` 注入，不依赖真实网络 |
+| 断言 E20（对话入口） | 意图命中：`查一下我上周的打卡` → `attendance`；`帮我看看待办` → `todo`；`明天有什么会` → `calendar`；`今天天气怎么样` → 空（不误触发）。未连接时对话返回引导语而非报错 |
+| 负向验证 | ① 去掉 `FeishuConnector::query()` 的 `Connected` 判断 → E19 子项 ② FAIL；② 去掉 `matchFeishuIntent` 的"无命中返回空"（改成默认返回 `attendance`）→ E20 的"天气"用例 FAIL。两处均精确复现，证明断言有效 |
+| 验证 | `--selftest` **E1~E20 全 PASS、退出码 0**；`check-deps.py` / `check-doc-sync.py` / `check-doc-facts.py` 三项 exit 0；`grep -ri "WorkHoursCalculator\|1.25h\|9.3"` 在 `core/ integration/ features/ app/ ui/` 零命中 |
+| **未做（环境所限，如实记录）** | **无法在代理沙箱内端到端验证真实飞书查询**（子进程全被拦截）。已由用户在正常桌面会话验证——见 `docs/todo/待您处理.md` 第一节。代码按正常桌面环境编写，沙箱内的失败会被正确识别并提示，不会伪装成成功 |
+| 文件 | `integration/IFeishuBackend.h`（新）、`integration/FeishuCapabilities.h/.cpp`（新）、`integration/LarkCliBackend.h/.cpp`（新）、`integration/FeishuConnector.h/.cpp`（新）、`features/feishu/FeishuExtension.h/.cpp`（新）、`core/PetApplication.h/.cpp`、`features/conversation/ConversationExtension.h/.cpp`、`app/main.cpp`、`ui/qml/SettingsPanel.qml`、`CMakeLists.txt`、`tools/dev/selftest.ps1`、`docs/test/TESTING.md`、删除 `core/WorkHoursCalculator.h/.cpp` + `tools/test/data/e19-attendance-2026-11.json` |
+
+### 2026-12-11（T-230：工时计算核心算法 — **❌ 已撤销，见上方 T-232 条**）
+
+> **本条保留作历史记录，功能已按 D-32 全部删除。** 下面描述的代码与断言在原地已不存在。
 
 | 项 | 内容 |
 |---|---|

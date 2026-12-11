@@ -20,6 +20,8 @@ class PetModel;
 class SingleInstanceGuard;
 class TodoExtension;
 class ConversationExtension;
+class FeishuConnector;
+class FeishuExtension;
 class IScheduler;
 class ILlmClient;
 class ICredentialStore;
@@ -58,6 +60,7 @@ public:
     SettingsStore *settings() const { return m_settings; }
     TodoExtension *todo() const { return m_todo; }
     ConversationExtension *conversation() const { return m_conversation; }
+    FeishuExtension *feishu() const { return m_feishu; }
     ILlmClient *llmClient() const { return m_llm; }
 
     // 注入 LLM 客户端与凭据存储（组合根 main.cpp 调用）。扩展只依赖抽象接口，
@@ -90,6 +93,10 @@ private:
     IScheduler *m_scheduler = nullptr;
     TodoExtension *m_todo = nullptr;
     ConversationExtension *m_conversation = nullptr;
+    // 飞书（REQ-232）：连接器由组合根创建并注入，扩展只持有引用。
+    // 连接器单独保存，是因为命令通道要直接查连接器状态（哪些能力真能调）。
+    FeishuConnector *m_feishuConnector = nullptr;
+    FeishuExtension *m_feishu = nullptr;
     ILlmClient *m_llm = nullptr;
     ICredentialStore *m_credentialStore = nullptr;
     std::function<std::optional<QString>(const QString &)> m_credentialProbe;
