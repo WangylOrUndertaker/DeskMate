@@ -16,6 +16,8 @@
 #include "features/workbuddy/WorkBuddyLinkExtension.h"
 #include "features/todo/TodoExtension.h"
 #include "features/conversation/ConversationExtension.h"
+#include "features/feishu/FeishuExtension.h"
+#include "integration/FeishuConnector.h"
 
 namespace SpiritPet {
 
@@ -100,6 +102,36 @@ void PetApplication::setupExtensions()
             }
         });
         m_extensions->registerExtension(std::move(conv));
+    }
+
+    // 飞书连接（REQ-232）：用户要的是"能在灵宠上连上飞书，然后自己去问"。
+    // 连接器不依赖 LLM，因此独立于对话扩展注册——没配 AI 接口也能连接与查询，
+    // 只是答案要自己看原始数据。顺序上先注册飞书，再让对话扩展拿到它（见下）。
+    {
+        auto connector = std::make_unique<FeishuConnector>();
+        // 连接器由 PetApplication 独占（不是扩展），扩展只持引用；
+        // 这样命令通道与对话入口都能访问同一实例。
+        m_feishuConnector = connector.release();
+        m_feishuConnector->setParent(this);
+
+        auto feishu = std::make_unique<FeishuExtension>(m_feishuConnector, m_credentialStore);
+        m_feishu = feishu.get();
+        m_extensions->registerExtension(std::move(feishu));
+    }
+
+    // 对话里问飞书数据：把查询能力交给对话扩展（std::function 注入，
+    // 避免 ConversationExtension 直接依赖飞书扩展，符合"扩展之间不硬绑定"）。
+    if (m_conversation && m_feishu) {
+        FeishuExtension *f = m_feishu;
+        m_conversation->setFeishuBridge(
+            [f](const QString &text, QString *dataOut, QString *errorOut) -> QString {
+                const QString cap = FeishuExtension::matchIntent(text);
+                if (cap.isEmpty())
+                    return QString();
+                if (!f->runIntent(cap, text, dataOut, errorOut))
+                    return cap;   // 命中了能力但执行失败：调用方据 errorOut 组织提示
+                return cap;
+            });
     }
 }
 
@@ -404,6 +436,91 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
             const QString key = parts.value(2).trimmed();
             m_conversation->saveFallbackConfig(baseUrl, model, key);
             reply["ok"] = true;
+        } else {
+            reply["ok"] = false;
+        }
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    // ---- 飞书连接命令（REQ-232）----
+    // feishu-status：连接状态 + 后端 + 能力清单（自动化断言与用户排查都用它）
+    if (cmd == QStringLiteral("feishu-status")) {
+        QJsonObject reply;
+        reply["ok"] = m_feishu != nullptr;
+        reply["cmd"] = cmd;
+        if (m_feishu && m_feishuConnector) {
+            reply["present"] = true;
+            reply["state"] = static_cast<int>(m_feishuConnector->state());
+            reply["stateText"] = m_feishu->stateText();
+            reply["backend"] = m_feishuConnector->backendId();
+            reply["backendName"] = m_feishuConnector->backendDisplayName();
+            reply["backendAvailable"] = m_feishuConnector->backendAvailable();
+            reply["lastError"] = m_feishuConnector->lastError();
+            reply["employeeNo"] = m_feishu->employeeNo();
+            QJsonArray caps;
+            for (const QVariant &v : m_feishu->capabilityList()) {
+                const QVariantMap m = v.toMap();
+                QJsonObject o;
+                o["id"] = m.value(QStringLiteral("id")).toString();
+                o["name"] = m.value(QStringLiteral("name")).toString();
+                o["scopes"] = m.value(QStringLiteral("scopes")).toString();
+                caps.append(o);
+            }
+            reply["capabilities"] = caps;
+        } else {
+            reply["present"] = false;
+        }
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    // feishu-connect：发起连接（真实探测，可能较慢）
+    if (cmd == QStringLiteral("feishu-connect")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_feishu) {
+            m_feishu->connectFeishu();
+            reply["ok"] = true;
+            reply["state"] = m_feishuConnector ? static_cast<int>(m_feishuConnector->state()) : -1;
+            reply["stateText"] = m_feishu->stateText();
+            reply["lastError"] = m_feishu->lastError();
+        } else {
+            reply["ok"] = false;
+        }
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    // feishu-disconnect：断开
+    if (cmd == QStringLiteral("feishu-disconnect")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_feishu) {
+            m_feishu->disconnectFeishu();
+            reply["ok"] = true;
+            reply["state"] = m_feishuConnector ? static_cast<int>(m_feishuConnector->state()) : -1;
+            reply["stateText"] = m_feishu->stateText();
+        } else {
+            reply["ok"] = false;
+        }
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    // feishu-query <capability> [from] [to]：查询一个能力（不依赖真实授权也可验证拒绝路径）
+    if (cmd == QStringLiteral("feishu-query")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_feishu) {
+            const QStringList parts = arg.split(QStringLiteral("|"));
+            const QVariantMap r = m_feishu->queryCapability(parts.value(0).trimmed(),
+                                                            parts.value(1).trimmed(),
+                                                            parts.value(2).trimmed());
+            reply["ok"] = r.value(QStringLiteral("ok")).toBool();
+            reply["error"] = r.value(QStringLiteral("error")).toString();
+            reply["hint"] = r.value(QStringLiteral("hint")).toString();
+            reply["data"] = r.value(QStringLiteral("data")).toString();
         } else {
             reply["ok"] = false;
         }

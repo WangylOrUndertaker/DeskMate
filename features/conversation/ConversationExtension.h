@@ -66,6 +66,15 @@ public:
     // 情绪触发回调（组合根用 PetEngine::simulateClickInteraction / triggerConfused 等填充）
     using MoodTrigger = std::function<void(const QString &mood)>;
 
+    // 飞书查询桥（REQ-232）：组合根注入，把"查飞书数据"这件事委托出去。
+    // 参数：用户原话 → 成功则写 dataOut（原始数据 JSON 文本）；失败写 errorOut。
+    // 返回命中的能力 id；空字符串表示这句话不是在问飞书（正常走普通聊天）。
+    // 用 std::function 而不是直接持有 FeishuExtension：两个扩展之间不硬绑定，
+    // 删掉飞书扩展时对话功能照常工作（只是不再识别飞书意图）。
+    using FeishuBridge = std::function<QString(const QString &userText,
+                                               QString *dataOut,
+                                               QString *errorOut)>;
+
     ConversationExtension(ILlmClient *llm, ICredentialStore *creds, QObject *parent = nullptr);
     ~ConversationExtension() override;
 
@@ -78,6 +87,9 @@ public:
 
     // 注入情绪触发器（组合根调用；PetEngine 不可直接被扩展依赖）
     void setMoodTrigger(MoodTrigger trigger);
+
+    // 注入飞书查询桥（组合根调用；REQ-232）
+    void setFeishuBridge(FeishuBridge bridge) { m_feishuBridge = std::move(bridge); }
 
     // ---- QML 可调用 ----
     // 发送一条用户消息并请求回复；返回 false 表示未配置/正在忙/内容为空
@@ -175,6 +187,7 @@ private:
     ILlmClient *m_llm = nullptr;
     ICredentialStore *m_creds = nullptr;
     MoodTrigger m_moodTrigger;
+    FeishuBridge m_feishuBridge;   // 飞书查询桥（未注入时飞书意图识别不生效）
 
     QJsonArray m_history;         // [{role, content}]，只保留最近 kMaxMessages 条
     QString m_baseUrlCache;       // 本扩展私有的接口配置（随对话历史一起持久化）

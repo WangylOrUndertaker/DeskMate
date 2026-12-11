@@ -1,0 +1,138 @@
+#include "integration/FeishuConnector.h"
+#include "integration/LarkCliBackend.h"
+#include "integration/FeishuCapabilities.h"
+
+namespace SpiritPet {
+
+FeishuConnector::FeishuConnector(QObject *parent)
+    : QObject(parent)
+    , m_backend(std::make_unique<LarkCliBackend>())
+{
+}
+
+FeishuConnector::FeishuConnector(std::unique_ptr<IFeishuBackend> backend, QObject *parent)
+    : QObject(parent)
+    , m_backend(backend ? std::move(backend) : std::make_unique<LarkCliBackend>())
+{
+}
+
+FeishuConnector::~FeishuConnector() = default;
+
+void FeishuConnector::setState(ConnectorState s, const QString &err)
+{
+    const bool stateDiff = (m_state != s);
+    const bool errDiff = (m_lastError != err);
+    m_state = s;
+    m_lastError = err;
+    if (stateDiff)
+        emit stateChanged(m_state);
+    if (errDiff)
+        emit errorChanged();
+}
+
+void FeishuConnector::connect()
+{
+    // 先置 Connecting 再探测：探测是同步阻塞的（子进程 ~1.3s），
+    // 若不在探测前置状态，用户点按钮后会看到"未连接"卡住一会儿再跳变。
+    setState(ConnectorState::Connecting, QString());
+
+    if (!m_backend) {
+        setState(ConnectorState::Error, QStringLiteral("飞书后端未初始化"));
+        return;
+    }
+    if (!m_backend->available()) {
+        setState(ConnectorState::Error, m_backend->unavailableReason());
+        return;
+    }
+
+    QString err;
+    if (!m_backend->probe(&err)) {
+        // 探测失败：保留后端给的中文原因（已含"缺哪个权限"等可操作信息）
+        setState(ConnectorState::Error,
+                 err.isEmpty() ? QStringLiteral("连接飞书失败，原因未知") : err);
+        return;
+    }
+    setState(ConnectorState::Connected, QString());
+}
+
+void FeishuConnector::disconnect()
+{
+    // 契约要求：调用后 state() 必须为 Disconnected（同步）
+    setState(ConnectorState::Disconnected, QString());
+}
+
+QStringList FeishuConnector::capabilities() const
+{
+    QStringList ids;
+    for (const FeishuCapability &c : feishuCapabilities())
+        ids << c.id;
+    return ids;
+}
+
+bool FeishuConnector::query(const QString &capability,
+                            const QJsonObject &params,
+                            QJsonValue *data,
+                            QString *errorOut)
+{
+    // 未连接必须拒绝。理由：空结果是合法业务状态（那天没打卡），
+    // 若用空结果表示"没连上"，用户无法区分"没数据"与"没连通"。
+    if (m_state != ConnectorState::Connected) {
+        const QString msg = QStringLiteral("尚未连接飞书，请先在设置里连接，或对我说\"连一下飞书\"");
+        m_lastError = msg;
+        emit errorChanged();
+        if (errorOut)
+            *errorOut = msg;
+        return false;
+    }
+    if (!findFeishuCapability(capability)) {
+        const QString msg = QStringLiteral("不支持的能力：%1").arg(capability);
+        m_lastError = msg;
+        emit errorChanged();
+        if (errorOut)
+            *errorOut = msg;
+        return false;
+    }
+
+    QString err;
+    if (!m_backend->call(capability, params, data, &err)) {
+        m_lastError = err.isEmpty() ? QStringLiteral("飞书查询失败") : err;
+        emit errorChanged();
+        if (errorOut)
+            *errorOut = m_lastError;
+        return false;
+    }
+
+    // 查询成功：清空上次错误，避免界面残留红色提示
+    if (!m_lastError.isEmpty()) {
+        m_lastError.clear();
+        emit errorChanged();
+    }
+    return true;
+}
+
+QString FeishuConnector::backendId() const
+{
+    return m_backend ? m_backend->id() : QString();
+}
+
+QString FeishuConnector::backendDisplayName() const
+{
+    return m_backend ? m_backend->displayName() : QString();
+}
+
+bool FeishuConnector::backendAvailable() const
+{
+    return m_backend && m_backend->available();
+}
+
+QString FeishuConnector::authHint(const QStringList &missingScopes) const
+{
+    return m_backend ? m_backend->authHint(missingScopes) : QString();
+}
+
+void FeishuConnector::forceStateForTest(ConnectorState s, const QString &err)
+{
+    setState(s, err);
+}
+
+} // namespace SpiritPet

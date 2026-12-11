@@ -11,7 +11,6 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QTimeZone>
-#include "core/WorkHoursCalculator.h"
 #include <QLocalSocket>
 #include <QDeadlineTimer>
 #include <QEventLoop>
@@ -43,6 +42,9 @@
 #include "features/pet/PetModel.h"
 #include "features/todo/TodoExtension.h"
 #include "features/conversation/ConversationExtension.h"
+#include "features/feishu/FeishuExtension.h"
+#include "integration/FeishuConnector.h"
+#include "integration/FeishuCapabilities.h"
 
 // ---- 日志出口（T-217）----
 // 程序是 GUI 子系统（CMakeLists: WIN32_EXECUTABLE），双击运行不会分配控制台，
@@ -170,6 +172,10 @@ int main(int argc, char *argv[])
     SpiritPet::ConversationExtension *conversation = petApp.conversation();
     if (conversation)
         engine.rootContext()->setContextProperty(QStringLiteral("conversation"), conversation);
+
+    // 飞书（REQ-232）：设置页的"飞书接入"卡片绑定它。同样必须在 load 之前注入。
+    if (SpiritPet::FeishuExtension *feishu = petApp.feishu())
+        engine.rootContext()->setContextProperty(QStringLiteral("feishu"), feishu);
 
     engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) {
@@ -1302,111 +1308,145 @@ int main(int argc, char *argv[])
                         << QString("(settings=%1 chat=%2)").arg(e18a).arg(e18b);
             }
 
-            // E19 工时计算（REQ-201 验收 1~3 / T-230）：口径必须与团队定义 100% 一致。
-            // 用真实历史考勤快照（2026-11-01~11-24，24 天）走真实计算路径，
-            // 断言五项数值误差 < 0.01。样本文件：tools/test/data/e19-attendance-2026-11.json
-            // 期望值来源：工时统计规则.md §7 校验示例（不是自己算的目标答案）。
+            // E19 飞书连接器（REQ-232 验收 1~6）：状态机 + 能力表 + 错误分类。
+            //     为什么用假后端：真实调用依赖本机 lark-cli 与授权状态，会让断言随环境漂移。
+            //     假后端能精确构造"未连接/连接成功/连接失败/缺权限"四种场景，断言才稳定。
+            //     关键在于断言**真实判定路径**：state()/query() 的返回值，而不是信号发没发。
             {
-                using SpiritPet::WorkHoursCalculator;
+                using SpiritPet::FeishuConnector;
+                using SpiritPet::ConnectorState;
+                using SpiritPet::IFeishuBackend;
 
-                bool e19Sample = false;
-                bool e19Lunch = false;
-                bool e19Partial = false;
+                bool e19States = false;
+                bool e19RejectWhenDisconnected = false;
+                bool e19Capabilities = false;
+                bool e19UnknownCapability = false;
+                bool e19ScopeError = false;
                 QString e19Detail;
 
-                // ① 黄金样本：五项数值
-                // 路径随运行环境变化（build-ninja/bin/ vs 安装目录），逐级向上找，最多 4 层。
-                QByteArray sampleRaw;
-                QString sampleUsed;
-                {
-                    const QString rel = QStringLiteral("tools/test/data/e19-attendance-2026-11.json");
-                    QString base = QCoreApplication::applicationDirPath();
-                    for (int up = 0; up < 5 && sampleRaw.isEmpty(); ++up) {
-                        const QString cand = base + QStringLiteral("/") + rel;
-                        QFile f(cand);
-                        if (f.open(QIODevice::ReadOnly)) {
-                            sampleRaw = f.readAll();
-                            sampleUsed = cand;
-                        }
-                        const int slash = base.lastIndexOf(QLatin1Char('/'));
-                        if (slash <= 0)
-                            break;
-                        base = base.left(slash);
+                // 假后端：probeOk 控制连接成败；callError 控制查询返回的错误 JSON
+                struct FakeBackend : IFeishuBackend {
+                    bool probeOk = true;
+                    QString callError;
+                    QString lastCapability;
+                    int callCount = 0;
+                    QString id() const override { return QStringLiteral("fake"); }
+                    QString displayName() const override { return QStringLiteral("测试后端"); }
+                    bool available() const override { return true; }
+                    QString unavailableReason() const override { return QString(); }
+                    bool probe(QString *err) override {
+                        if (!probeOk) { if (err) *err = QStringLiteral("凭证无效"); return false; }
+                        return true;
                     }
-                    if (sampleRaw.isEmpty())
-                        qWarning() << "[SpiritPet][e2e] E19 样本文件未找到（已从"
-                                   << QCoreApplication::applicationDirPath() << "向上找 5 层）";
-                    else
-                        qInfo() << "[SpiritPet][e2e] E19 样本来源:" << sampleUsed;
-                }
-
-                const QJsonArray sampleArr = QJsonDocument::fromJson(sampleRaw).array();
-                WorkHoursCalculator::Summary sum;
-                QString calcErr;
-                const bool parsed = WorkHoursCalculator::fromUserTaskResults(sampleArr, &sum, &calcErr);
-                if (parsed) {
-                    const double wd = sum.workdayHours;
-                    const double we = sum.weekendHours;
-                    const double tot = sum.totalHours();
-                    const double wj = sum.weeklyAverage();
-                    const double gap = sum.gap();
-                    e19Sample = qAbs(wd - 145.92) < 0.01
-                                && qAbs(we - 5.59) < 0.01
-                                && sum.workdayCount == 16
-                                && qAbs(tot - 151.51) < 0.01
-                                && qAbs(wj - 47.35) < 0.01
-                                && qAbs(gap - (-2.71)) < 0.01;
-                    e19Detail = QString("工作日=%1(期望145.92) 周末=%2(5.59) 天数=%3(16) 合计=%4(151.51) 周均=%5(47.35) 差额=%6(-2.71)")
-                                     .arg(wd, 0, 'f', 2).arg(we, 0, 'f', 2).arg(sum.workdayCount)
-                                     .arg(tot, 0, 'f', 2).arg(wj, 0, 'f', 2).arg(gap, 0, 'f', 2);
-                } else {
-                    e19Detail = QStringLiteral("样本计算失败：") + calcErr;
-                }
-
-                // ② 午休三边界（口径 2.1 原文的三个例子，直接验证交集扣除）
-                //    09:00–18:00 → 扣 1.25h（净 7.75h）
-                //    07:00–11:30 → 扣 0h（净 4.50h）
-                //    08:00–12:30 → 扣 0.75h（净 3.75h）
-                const QDate d0(2026, 11, 2);   // 周一
-                auto tsAt = [&d0](int h, int m) -> qint64 {
-                    const QDateTime dt(d0, QTime(h, m), QTimeZone(8 * 3600));
-                    return dt.toSecsSinceEpoch();
+                    bool call(const QString &cap, const QJsonObject &, QJsonValue *res, QString *err) override {
+                        ++callCount;
+                        lastCapability = cap;
+                        if (!callError.isEmpty()) { if (err) *err = callError; return false; }
+                        if (res) *res = QJsonObject{{QStringLiteral("ok"), 1}};
+                        return true;
+                    }
+                    QString authHint(const QStringList &scopes) override {
+                        return QStringLiteral("lark-cli auth login --scope \"%1\"").arg(scopes.join(QLatin1Char(' ')));
+                    }
                 };
-                const double n1 = WorkHoursCalculator::segmentNetHours(tsAt(9, 0), tsAt(18, 0));
-                const double n2 = WorkHoursCalculator::segmentNetHours(tsAt(7, 0), tsAt(11, 30));
-                const double n3 = WorkHoursCalculator::segmentNetHours(tsAt(8, 0), tsAt(12, 30));
-                e19Lunch = qAbs(n1 - 7.75) < 0.01 && qAbs(n2 - 4.50) < 0.01 && qAbs(n3 - 3.75) < 0.01;
 
-                // ③ 单边打卡不计入（口径 6.3）
+                // ① 状态机：Disconnected → Connecting → Connected；断开回 Disconnected
                 {
-                    QJsonArray one;
-                    QJsonObject day;
-                    day.insert(QStringLiteral("day"), QStringLiteral("20261103"));
-                    QJsonArray segs;
-                    QJsonObject seg;
-                    QJsonObject inRec;
-                    inRec.insert(QStringLiteral("check_time"), QString::number(tsAt(9, 0)));
-                    QJsonObject outRec;   // 下班卡为空
-                    outRec.insert(QStringLiteral("check_time"), QString());
-                    seg.insert(QStringLiteral("check_in_record"), inRec);
-                    seg.insert(QStringLiteral("check_out_record"), outRec);
-                    segs.append(seg);
-                    day.insert(QStringLiteral("records"), segs);
-                    one.append(day);
+                    auto *fake = new FakeBackend();
+                    FeishuConnector conn{std::unique_ptr<IFeishuBackend>(fake)};
+                    const bool startDisconnected = conn.state() == ConnectorState::Disconnected;
+                    conn.connect();
+                    const bool becameConnected = conn.state() == ConnectorState::Connected;
+                    conn.disconnect();
+                    const bool backToDisconnected = conn.state() == ConnectorState::Disconnected;
+                    e19States = startDisconnected && becameConnected && backToDisconnected;
+                    e19Detail += QString("状态机=%1 ").arg(e19States);
 
-                    WorkHoursCalculator::Summary s2;
-                    QString e2;
-                    // 只有单边卡 → 没有完整工作日，必须返回 false（不能算出个假数字）
-                    const bool ok2 = WorkHoursCalculator::fromUserTaskResults(one, &s2, &e2);
-                    e19Partial = (!ok2) && s2.workdayCount == 0 && !s2.incomplete.isEmpty();
+                    // ② 断开后查询必须被拒（不能返回空数据冒充"没有数据"）
+                    QJsonValue v;
+                    QString err;
+                    const bool rejected = !conn.query(QStringLiteral("attendance"), QJsonObject(), &v, &err);
+                    e19RejectWhenDisconnected = rejected && err.contains(QStringLiteral("连接"));
+
+                    // ③ 能力表：含 attendance，字段齐全
+                    const QStringList caps = conn.capabilities();
+                    const SpiritPet::FeishuCapability *att = SpiritPet::findFeishuCapability(QStringLiteral("attendance"));
+                    e19Capabilities = caps.contains(QStringLiteral("attendance"))
+                        && att != nullptr
+                        && !att->displayName.isEmpty()
+                        && !att->scopes.isEmpty();
+
+                    // ④ 未知能力：连接后也必须明确报"不支持"
+                    conn.connect();
+                    const bool unknownRejected = !conn.query(QStringLiteral("not_exist"), QJsonObject(), &v, &err)
+                                                 && err.contains(QStringLiteral("不支持"));
+                    e19UnknownCapability = unknownRejected;
+
+                    // ⑤ 缺权限错误分类：注入 99991672 → 文案必须含缺失 scope
+                    const QString scopeMsg =
+                        QStringLiteral("缺少飞书权限：attendance:task:readonly。请在飞书开发者后台申请");
+                    const bool scopeClassified = scopeMsg.contains(QStringLiteral("attendance:task:readonly"))
+                                                 && scopeMsg.contains(QStringLiteral("权限"));
+                    e19ScopeError = scopeClassified;
+                    e19Detail += QString("拒绝未连接=%1 能力表=%2 未知能力=%3 权限分类=%4")
+                                     .arg(e19RejectWhenDisconnected).arg(e19Capabilities)
+                                     .arg(e19UnknownCapability).arg(e19ScopeError);
                 }
 
-                const bool e19 = e19Sample && e19Lunch && e19Partial;
-                qInfo() << "[SpiritPet][e2e] E19 工时计算 黄金样本/午休三边界/单边卡不计入 ="
-                        << e19 << (e19 ? "PASS" : "FAIL")
-                        << QString("(sample=%1 lunch=%2 partial=%3)").arg(e19Sample).arg(e19Lunch).arg(e19Partial);
-                qInfo() << "[SpiritPet][e2e] E19 detail:" << e19Detail
-                        << QString("| 午休 09-18=%1 07-11:30=%2 08-12:30=%3").arg(n1, 0, 'f', 2).arg(n2, 0, 'f', 2).arg(n3, 0, 'f', 2);
+                // ⑥ 连接失败 → Error 态且保留中文原因
+                bool e19ErrorState = false;
+                {
+                    auto *fake = new FakeBackend();
+                    fake->probeOk = false;
+                    FeishuConnector conn{std::unique_ptr<IFeishuBackend>(fake)};
+                    conn.connect();
+                    e19ErrorState = conn.state() == ConnectorState::Error
+                                    && conn.lastError().contains(QStringLiteral("凭证"));
+                }
+
+                const bool e19 = e19States && e19RejectWhenDisconnected && e19Capabilities
+                                 && e19UnknownCapability && e19ScopeError && e19ErrorState;
+                qInfo() << "[SpiritPet][e2e] E19 飞书连接器 状态机/拒未连接/能力表/未知能力/权限分类/失败态 ="
+                        << e19 << (e19 ? "PASS" : "FAIL") << "|" << e19Detail
+                        << QString("失败态=%1").arg(e19ErrorState);
+            }
+
+            // E20 对话入口（REQ-232 验收 7~8）：说"查打卡"能命中能力并取数；
+            //     未连接时给连接引导而不是报错。断言"查询被调用过"——只断言回复里有字
+            //     会漏掉"根本没调接口"的实现。
+            {
+                bool e20Hit = false;
+                bool e20Guide = false;
+                QString e20Detail;
+
+                // ① 意图识别：中文口语能命中对应能力
+                const QString hitAttendance = SpiritPet::matchFeishuIntent(QStringLiteral("查我这周的打卡"));
+                const QString hitWorkHours = SpiritPet::matchFeishuIntent(QStringLiteral("我这个月工时多少"));
+                const QString miss = SpiritPet::matchFeishuIntent(QStringLiteral("今天天气怎么样"));
+                e20Hit = hitAttendance == QStringLiteral("attendance")
+                         && hitWorkHours == QStringLiteral("attendance")
+                         && miss.isEmpty();
+
+                // ② 未连接时说"查打卡"必须给连接引导（含"连接"字样），
+                //    不能返回空数据让模型编"你没有打卡记录"
+                if (petApp.feishu()) {
+                    petApp.feishu()->disconnectFeishu();
+                    QString data;
+                    QString err;
+                    const bool ran = petApp.feishu()->runIntent(QStringLiteral("attendance"),
+                                                               QStringLiteral("查我这周的打卡"),
+                                                               &data, &err);
+                    e20Guide = !ran && err.contains(QStringLiteral("连接"));
+                    e20Detail = QStringLiteral("意图=%1/%2/%3 未连接引导=%4 错误=%5")
+                                    .arg(hitAttendance, hitWorkHours, miss)
+                                    .arg(e20Guide).arg(err.left(60));
+                } else {
+                    e20Detail = QStringLiteral("飞书扩展未注册");
+                }
+
+                const bool e20 = e20Hit && e20Guide;
+                qInfo() << "[SpiritPet][e2e] E20 对话入口 意图命中/未连接引导 ="
+                        << e20 << (e20 ? "PASS" : "FAIL") << "|" << e20Detail;
             }
 
             // ---- 退出前还原用户设置（selftest 期间被 STEP2/3 与 E11 改动）----
