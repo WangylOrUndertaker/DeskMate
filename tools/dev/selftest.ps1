@@ -172,4 +172,17 @@ if ($Quick) {
 } else {
     Write-Host "✅ 自测通过：STEP1~5 + E1~E18 全 PASS，退出码 0，无控制台窗口，单实例有效，用户设置可兜底还原，文档同步，HTML 文档最新，提交门禁启用" -ForegroundColor Green
 }
+
+# 自测通过标记（T-229）：提交门禁 [阶段 5] 要求"改了产品代码必须有自测证据"。
+# 只有**完整模式**才写标记——-Quick 跳过三项环境检查，不足以作为提交依据
+# （WORKFLOW §2.4 明确"-Quick 通过时会提示提交前请跑完整模式"）。
+# 标记记录 HEAD 与时间，便于门禁判断它是否针对当前代码。
+$stampDir = Join-Path $root 'build-ninja'
+if (-not $Quick -and (Test-Path $stampDir)) {
+    $headSha = (git -C $root rev-parse --short HEAD) 2>$null
+    $stamp = Join-Path $stampDir '.selftest-passed'
+    "完整自测通过  $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  HEAD=$headSha" |
+        Set-Content $stamp -Encoding UTF8
+    Write-Host "已写入自测通过标记：$stamp（HEAD=$headSha）" -ForegroundColor DarkGray
+}
 if (Test-Path $logFile) { Remove-Item $logFile -Force -Confirm:$false }

@@ -95,6 +95,42 @@ if [ -n "$staged" ]; then
     fi
 fi
 
+# 以下三项为 T-229 加固：把 WORKFLOW 里"只写在文档、物理上可绕过"的规则变成强限制。
+# 背景（均有实测依据）：
+#   - 门禁原本读**工作区**而非**暂存区**，构造"暂存错值 + 工作区正确"可静默放行；
+#   - 门禁完全不检查分支，在 main 上直提被视为合法（正是 T-226 跳过阶段 3 的成因）；
+#   - 门禁不检查自测是否跑过，改了 C++ 不跑 selftest 也能提交。
+if [ -f tools/dev/check-gate.py ]; then
+    # [8] 阶段 3：必须在特性分支上提交（合并提交与显式留痕的直提放行）
+    if python tools/dev/check-gate.py branch >/tmp/spiritpet-gate-branch.log 2>&1; then
+        grep -E '✅' /tmp/spiritpet-gate-branch.log | sed 's/^ */  /' | head -2
+    else
+        echo "  ❌ 分支约束未满足（阶段 3）："
+        sed 's/^/     /' /tmp/spiritpet-gate-branch.log
+        fail=1
+    fi
+
+    # [9] 暂存区文档校验：提交的内容（而非工作区）必须通过文档事实/同步校验
+    if python tools/dev/check-gate.py staged-docs >/tmp/spiritpet-gate-staged.log 2>&1; then
+        grep -E '✅' /tmp/spiritpet-gate-staged.log | sed 's/^ */  /' | head -2
+    else
+        echo "  ❌ 暂存区文档校验未通过："
+        sed 's/^/     /' /tmp/spiritpet-gate-staged.log
+        fail=1
+    fi
+
+    # [10] 阶段 5：改动产品代码必须有完整自测通过的证据
+    if python tools/dev/check-gate.py selftest >/tmp/spiritpet-gate-selftest.log 2>&1; then
+        grep -E '✅' /tmp/spiritpet-gate-selftest.log | sed 's/^ */  /' | head -2
+    else
+        echo "  ❌ 缺少自测证据（阶段 5）："
+        sed 's/^/     /' /tmp/spiritpet-gate-selftest.log
+        fail=1
+    fi
+else
+    echo "  ⚠  未找到 tools/dev/check-gate.py，跳过分支/暂存区/自测三项加固检查"
+fi
+
 if [ "$fail" -ne 0 ]; then
     echo ""
     echo "提交被拒绝。修复以上问题后重新提交。"

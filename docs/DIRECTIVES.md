@@ -404,3 +404,26 @@
 | 关联 | `docs/dev/requirements/REQ-228-ledger-number-fix.md`（新）、`tools/dev/branch.ps1`、`tools/dev/check-doc-facts.py`、`docs/dev/TASKS.md`、`docs/DIRECTIVES.md`、`docs/dev/requirements/REQ-226-doc-fact-drift.md`、`docs/test/DELIVERY.md`、`docs/todo/待您处理.md` |
 
 ---
+
+### D-29 流程门禁加固：把可绕过的规则变成强限制（2026-12-11）
+
+| 项 | 内容 |
+|----|------|
+| 原始指令 | 「我制定规则，你不一定完全按照我说的做，所以之前的 AI 添加了流程的门禁，你看下你是不是每次都按照门禁执行，如果不是，就完善门禁功能，做到强限制，如果按照门禁执行，那就不用修改」 |
+| 分类 | **D 流程改进**（把文档规则物理化）+ **B 缺陷修复**（门禁校验对象错误） |
+| 核查方法 | 不靠读 `pre-commit` 推断，而是**构造绕过场景实测**。三个缺口全部是实测出来的——尤其"读工作区不读暂存区"，代码表面看不出来 |
+| 缺口①：校验对象错 | `check-doc-sync.py` / `check-doc-facts.py` 用 `open(path)` 读**磁盘工作区**，而 `git commit` 写入的是 **index**。实测：README 改「99 项」→ `git add` → 工作区还原为「58 项」→ `pre-commit` 报 "✅ 关联文档同步"、exit 0 放行，**但提交进仓库的是 99 项**。这是一条完全静默的绕过通道，比没有门禁更具欺骗性 |
+| 缺口②：不查分支 | 实测在 `main` 上直提，门禁 7 项全过。**这才是 T-226 能"跳过阶段 3"的结构性原因**——`WORKFLOW` 第 20 行写了"不得跳过"，但物理上没有任何东西阻止。规则只存在于文档里 |
+| 缺口③：不查自测 | 实测改动 `core/PetEngine.cpp` 后零自测，门禁照样放行。E1~E18 是行为正确性的唯一自动化证据，却无提交时约束 |
+| 覆盖面盘点 | 七阶段中门禁原本只守住阶段 4（check-deps）与阶段 7（文档/HTML/禁入文件），共 3 项；阶段 1/2/3/5/6 全无物理约束 |
+| 落地①：新脚本 | 新增 `tools/dev/check-gate.py`，三项独立检查：`branch`（阶段 3）/ `staged-docs`（校验对象修正）/ `selftest`（阶段 5）。每项可单独跑，失败必给可复制修复命令 |
+| 落地②：暂存区校验 | 用 `git checkout-index -a --prefix=<tmp>/` 把 **index 完整导出**到临时目录后再跑 `check-doc-sync`/`check-doc-facts`——与 commit 实际写入内容一致，且完全不碰工作区。**初版用"手工复制部分文件造影子树"，产生 23 条假错误（缺文件所致），已改为上述方式** |
+| 落地③：自测标记 | `selftest.ps1` **完整模式**通过后写 `build-ninja\.selftest-passed`（含时间与 HEAD）；`-Quick` 不写（它跳过三项环境检查，`WORKFLOW §2.4` 明确不足以作提交依据） |
+| 落地④：接入门禁 | `pre-commit` 新增 [8][9][10] 三项调用，与原有 7 项并列；`check-gate.py` 缺失时降级为警告而非静默通过 |
+| 放行与豁免（防止门禁过严反被 `--no-verify` 绕过） | ① main 上存在 `MERGE_HEAD` 时放行合并提交（否则 `branch.ps1 -Action Merge` 直接失效）；② 直提 main 可用提交信息 `[direct-main]` 或 `SPIRITPET_ALLOW_MAIN_COMMIT=1` 豁免，**但必须留痕**以便事后审计；③ 纯文档改动不要求自测 |
+| 为什么不做阶段 1/2/6 的自动判定 | 这三项是"内容质量判断"，脚本无法可靠判定。硬做只能检查文件存在性，会诱导用补空 REQ 的方式通过——把规则变成形式主义，比不做更坏。已明确写入 `REQ-229` §5 范围外并说明理由 |
+| 验证（正反向各实测） | **反向**：main 直提 → 拒绝并输出 `checkout -b` 修复命令（历史首次）；暂存区 99 项 + 工作区 58 项 → 拒绝，精确报「README.md 声明 99 项，DELIVERY 实际 58 行」；改 `core/PetEngine.cpp` 无标记 → 拒绝并提示跑 selftest。**正向**：干净状态 → "✅ 无需额外校验"放行；纯文档提交 → 放行；`branch.ps1 -Action Merge` → 合并提交被放行（以本任务合作为回归） |
+| 状态 | ✅ 2026-12-11 交付 |
+| 关联 | `docs/dev/requirements/REQ-229-gate-hardening.md`（新）、`tools/dev/check-gate.py`（新）、`tools/dev/hooks/pre-commit`、`tools/dev/selftest.ps1`、`docs/dev/WORKFLOW.md`、`docs/dev/TASKS.md`、`docs/test/DELIVERY.md` |
+
+---
