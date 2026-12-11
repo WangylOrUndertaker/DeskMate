@@ -69,7 +69,7 @@
 |---|---|
 | 版本 | **v0.3.0**（`CMakeLists.txt` 的 `project(VERSION)` 是唯一事实源，改版本只改这里） |
 | 安装包 | `dist\SpiritPet-Setup-0.3.0.exe`（约 13.8 MB） |
-| 任务表 | 72 个任务：57 已交付 / 6 提出 / 1 已评审 / 1 方案待评估 / 5 搁置 / 2 已撤销 |
+| 任务表 | 73 个任务：58 已交付 / 6 提出 / 1 已评审 / 1 方案待评估 / 5 搁置 / 2 已撤销 |
 | 交付清单 | 59 项功能条目：49 项完全自动化通过；10 项标注 🤖（4 项已有进程内断言、另需真实输入注入复核；5 项仅 E2E 可验；1 项为飞书真实查询，需正常桌面会话），待沙箱外执行 |
 | 自动化断言 | **E1~E20**，全 PASS、退出码 0 |
 | 分支 | `main`（已同步远端，最新提交 `1144e63`） |
@@ -221,13 +221,16 @@ git commit -m "feat(T-###): 描述"
 
 被门禁拒绝时**按提示补齐，禁止 `--no-verify`**。hooksPath 不在版本库里，clone/重装后需重新启用——跑一次 `selftest.ps1` 会自动修复。
 
-### 6.2 同步 GitHub
+### 6.2 同步 GitHub（**仅按用户指令，D-38**）
+
+> **默认不推送。** 一环任务常有多次修订，全量同步一次 4~5 分钟，反复推会把时间耗在上传上。
+> 用户说"推 GitHub / 同步远端"时才执行下面的命令；本地 `git commit` 已足够留痕。
 
 ```powershell
 .\tools\dev\sync-github.ps1 -Message "「单行中文说明」"
 ```
 
-- 令牌从 `%USERPROFILE%\.workbuddy\spiritpet-gh-token` 读取（**仓库之外，绝不入库**）；用户已授权 AI 自行同步。
+- 令牌从 `%USERPROFILE%\.workbuddy\spiritpet-gh-token` 读取（**仓库之外，绝不入库**）；用户已授权 AI 在**被要求时**自行同步。
 - 走 GitHub Git Data API（本机 git 协议被网络策略阻断，`git push` 不可用）。
 - **脚本内置门禁**：同步前强制跑 check-deps + check-doc-sync + HTML 一致性，任一失败即中止。`-SkipGate` 只用于自举。
 - **`-Message` 不能含英文双引号**（PS 5.1 会丢引号）→ 用「」，且写成单行。
@@ -412,7 +415,7 @@ python tools\dev\gen-html-docs.py
 .\tools\dev\build-installer.ps1                # 构建 + 打包 → dist\
 .\tools\dev\build-installer.ps1 -SkipBuild     # 只改了 .iss 时
 
-# 同步远端
+# 同步远端（**仅在用户明确要求推送时才跑**，D-38）
 .\tools\dev\sync-github.ps1 -Message "「单行中文」"
 ```
 

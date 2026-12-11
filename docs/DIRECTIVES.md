@@ -580,3 +580,18 @@
 | 关联 | `integration/OpenAiLlmClient.{h,cpp}`（三段超时 + 停表）、`integration/FeishuCapabilities.{h,cpp}`（isFeishuStatusQuery）、`features/feishu/FeishuExtension.{h,cpp}`（restoreSessionOnStartup / describeStatus / checkConnection / 时间戳）、`features/conversation/ConversationExtension.{h,cpp}`（连通性自检 + status 分支）、`core/PetApplication.cpp`（启动恢复 + conv-check-model/conn-check-state/feishu-check）、`ui/qml/SettingsPanel.qml`、`app/main.cpp`（E21）、`tools/test/verify_conn_state.py`（新）、`tools/test/verify_feishu_chat_reply.py`（新） |
 
 ---
+
+### D-38 推送 GitHub 改为「仅按用户指令」（2026-12-12 用户指令）
+
+| 项 | 内容 |
+|----|------|
+| 原始指令 | 用户：**"代码推送到 github，这个以后根据我指令进行，不需要每次都提交到 github。原因是：你提交然后修改然后提交，反复了好多次，很占有时间，另外提交 github 这个操作很耗时"** |
+| 分类 | 流程（**放宽一条既有铁律**，不是新增功能） |
+| 原规则的问题 | 铁律 7 原文是「任务完成必同步 GitHub，每次任务收尾（含文档改动）必须推送」。这是一条**无条件、每轮必做**的要求。而本机 `git push` 被阻断，推送只能走 Git Data API **全量上传 190 个文件，实测 4~5 分钟**。一轮任务里文档、代码、断言往往要改几遍，于是形成"改→推→再改→再推"，累计十几分钟纯等待，且远端每周产生多条只差几行的提交。<br>**这不是"AI 偷懒"的问题，是规则本身没有成本意识**：写规则时只想到"远端要最新"，没算过一次同步的真实耗时，也没考虑一轮内的多次修订。 |
+| 新规则 | **默认不推送**。任务收尾以本地 `git commit` 为终点；只有用户明确说"推一下 / 提交到 GitHub / 同步远端"时才执行 `sync-github.ps1`。<br>保留全部既有保障：① 推送仍**必须**走 `sync-github.ps1`（禁止裸 `github_sync.py` 绕过门禁，D-20）；② 脚本内的"同步前强制跑门禁"不变——按需推送**不等于**放松质量；③ 本地提交门禁（pre-commit / commit-msg）完全不受影响，每次 commit 仍然全量校验。 |
+| 影响面（已全部改到位） | 这是**铁律变更**，涉及 7 个文件，改漏会触发 `check-doc-sync` 的文档事实不一致：<br>`docs/dev/AI_WORK_GUIDE.md`（铁律 7 正文 + 铁律-执行点表第 7 行 + 第七章标题与开头 + 第 5 步提交清单）、<br>`docs/dev/WORKFLOW.md`（阶段表第 7 行 + 分支示例 + 脚本表 + DoD 清单末项）、<br>`docs/dev/PROCESS-CHECKLIST.md`（用户参与表）、<br>`docs/handoff/AI-接手总纲.md`（6.2 节 + 附录 A 命令块）、<br>`README.md`（四条硬规矩）、<br>`tools/dev/sync-github.ps1`（头部注释）。 |
+| 判定依据（写清"哪些算指令"） | 算：**"推 GitHub" / "推一下" / "同步远端" / "提交到 GitHub"**。<br>不算：任务完成、自测通过、文档更新、我说"本轮完成"——**这些都不构成推送理由**，不得自行推断"用户应该想要远端也有"。 |
+| 评估（AI 视角，非用户要求） | 唯一风险是远端可能落后于本地，若换机器接手会看到旧代码。缓解方式：① 接手总纲与 AI_WORK_GUIDE 都写明"本地可能有未推送的提交，接手前先比对"；② 用户随时一句"推"即可补齐；③ 本地 git 历史完整，不丢失。**这条评估是我写的判断，不代表用户已认可**——若用户认为远端必须始终最新，这条规则应改回。 |
+| 关联 | `docs/dev/AI_WORK_GUIDE.md`、`docs/dev/WORKFLOW.md`、`docs/dev/PROCESS-CHECKLIST.md`、`docs/handoff/AI-接手总纲.md`、`README.md`、`tools/dev/sync-github.ps1` |
+
+---
