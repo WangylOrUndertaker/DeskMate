@@ -7,8 +7,9 @@ namespace SpiritPet {
 FeishuConnector::FeishuConnector(QObject *parent)
     : QObject(parent)
 {
-    // 默认后端由配置注入（见 setDefaultBackend）；没有注入时保持空，
-    // connect() 会明确报"后端未初始化"，而不是偷偷去借外部 CLI。
+    // D-33：这里**故意不创建默认后端**。真实后端需要 ICredentialStore 与 IHttpClient，
+    // 二者由 app 层装配并注入（见 main.cpp）。没有注入时 m_backend 为空，
+    // connect() 会明确报"飞书后端未初始化"——而不是偷偷去借外部 CLI 把问题藏起来。
 }
 
 FeishuConnector::FeishuConnector(std::unique_ptr<IFeishuBackend> backend, QObject *parent)

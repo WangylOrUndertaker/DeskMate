@@ -1337,7 +1337,7 @@ int main(int argc, char *argv[])
             }
 
             // E19 飞书连接器（REQ-232 验收 1~6）：状态机 + 能力表 + 错误分类。
-            //     为什么用假后端：真实调用依赖本机 lark-cli 与授权状态，会让断言随环境漂移。
+            //     为什么用假后端：真实调用依赖飞书应用凭证与用户授权状态，会让断言随环境漂移。
             //     假后端能精确构造"未连接/连接成功/连接失败/缺权限"四种场景，断言才稳定。
             //     关键在于断言**真实判定路径**：state()/query() 的返回值，而不是信号发没发。
             {
@@ -1374,7 +1374,9 @@ int main(int argc, char *argv[])
                         return true;
                     }
                     QString authHint(const QStringList &scopes) override {
-                        return QStringLiteral("lark-cli auth login --scope \"%1\"").arg(scopes.join(QLatin1Char(' ')));
+                        // 与真实后端保持同一语义：告诉用户"去设置页开通权限"，
+                        // 而不是给出命令行（D-33 之后灵宠不依赖任何外部 CLI）。
+                        return QStringLiteral("请在飞书开放平台开通权限：%1").arg(scopes.join(QStringLiteral("、")));
                     }
                 };
 
