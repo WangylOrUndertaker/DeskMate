@@ -461,6 +461,22 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
+    // feishu-clear-app：清空 App 凭证与授权（用户换飞书应用 / 彻底断开时用）
+    if (cmd == QStringLiteral("feishu-clear-app")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_feishu) {
+            m_feishu->clearAppCredentials();
+            reply["ok"] = true;
+            reply["appCredentialsReady"] = m_feishu->appCredentialsReady();
+            reply["appId"] = m_feishu->appId();
+        } else {
+            reply["ok"] = false;
+        }
+        writeJsonReply(client, reply);
+        return;
+    }
+
     // feishu-auth-url：发起授权并返回授权链接（不自动开浏览器，便于自动化/无桌面环境取链接）
     if (cmd == QStringLiteral("feishu-auth-url")) {
         QJsonObject reply;

@@ -61,6 +61,8 @@ public:
     QString appId() const;
     void setAppId(const QString &id);
     Q_INVOKABLE void saveAppCredentials(const QString &appId, const QString &appSecret);
+    // 清空飞书 App 凭证与已授权 token（用户换应用或彻底断开时用）。
+    Q_INVOKABLE void clearAppCredentials();
     bool appCredentialsReady() const;
 
     // ---- 授权 ----

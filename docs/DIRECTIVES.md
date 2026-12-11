@@ -526,3 +526,19 @@
 | 关联 | `features/conversation/ConversationExtension.h/.cpp`、`ui/qml/SettingsPanel.qml`、`app/main.cpp`（E11/E16）、`core/PetApplication.cpp`（命令通道）、`~/.workbuddy/pet-conversation.json`（清理旧字段） |
 
 ---
+
+### D-35 验证必须驱动真实程序，且验证脚本自己也要被验证（2026-12-11）
+
+| 项 | 内容 |
+|----|------|
+| 背景 | 用户 D-33 第 2 点批评："你先做还是没有验证功能就直接提交了，这是大忌，如果你有不确定的可以问我，不要用不了"。本轮把"验证"这件事本身做成可执行的东西，而不是再写一遍"我验过了"。 |
+| 判据（可机械执行） | **自测通过 ≠ 真能用。** 自测证明内部逻辑对，不证明真实链路通。凡涉及外部服务 / 持久化 / 跨进程的功能，交付前必须有一步是"启动真实程序 → 走真实链路 → 看真实返回"，失败要能看到失败在哪一环。 |
+| 落地①：持久化真验 | `tools/test/verify_persist.py`：保存配置 → 杀进程 → 重启 → 读回。实测地址/模型/密钥三项全部原样回来，脚本结束写回用户原值。**光看代码里有 `save()` 不算验证**——本项目真实发生过"文件对、内存缓存旧"的回归。 |
+| 落地②：飞书链路真验 | `tools/test/verify_feishu_chain.py`：13 项逐环断言（凭证写入 / 授权链接的 `client_id` + 固定端口 + state 随机 / 伪造 state 被拒 / 假 code 的错误文案可操作 / 未授权查询被拒且引导指向设置页而非命令行），全 PASS。 |
+| 落地③：验证中发现的产品缺口 | 写脚本清理假凭证时才暴露：**原先只能覆盖不能清空 App 凭证**。用户换飞书应用时旧 App ID 永远留在凭据管理器里，设置页一直显示"已配置"。补 `feishu-clear-app` + `FeishuOAuthBackend::clearAppCredentials()`（先 signOut 再删凭证，避免"token 在、App 没了"的半截状态）。 |
+| 落地④：验证脚本自身的两个错误（同样要记） | ① 断言把飞书参数名写成 `app_id`，实际是 `client_id` → 误报"缺 App ID"，而 URL 一直是对的。**教训：断言前先看真实返回，别照记忆写参数名。** ② 脚本文档写"结束会清除假凭证"，代码根本没实现 → 假 App ID 真的留在了用户机器上。**教训：脚本声称的清理动作必须真写代码，否则那句注释就是在骗自己。** |
+| 落地⑤：检查脚本误诊的修法 | 门禁 `check-selftest-restore.py` 报 FAIL「用户设置未被测试改动」，单跑 2 秒就 PASS。真因：前面单实例检查留下的实例占着单实例管道 → `--selftest` 新进程启动即退 → 自测根本没跑。修法：前置 `taskkill` 清残留，并在"设置没变"时补**进程存活证据**（已退=环境问题 / 活着但没改=覆盖问题），不再把环境问题伪装成产品缺陷。 |
+| 验证 | E1~E20 全 PASS；`verify_persist.py` PASS；`verify_feishu_chain.py` 13/13 PASS 且假凭证已清除（`appCredentialsReady=False`）；`check-doc-facts` 抓到我漏改的任务数 64→65 并已订正 |
+| 关联 | `tools/test/verify_persist.py`（新）、`tools/test/verify_feishu_chain.py`（新）、`tools/dev/check-selftest-restore.py`、`integration/FeishuOAuthBackend.*`、`features/feishu/FeishuExtension.*`、`core/PetApplication.cpp` |
+
+---
