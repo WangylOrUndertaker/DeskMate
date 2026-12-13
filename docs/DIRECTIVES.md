@@ -613,3 +613,17 @@
 | 关联 | `README.md`、`docs/handoff/AI-接手总纲.md`、`docs/dev/PROCESS-CHECKLIST.md`、`docs/dev/WORKFLOW.md`、`docs/dev/AI_WORK_GUIDE.md`、`tools/dev/check-doc-facts.py`、`docs/dev/TASKS.md`（T-245） |
 
 ---
+
+### D-40 自测看门狗起点错了：报出的原因和真实原因无关（2026-12-12，本轮自查）
+
+| 项 | 内容 |
+|----|------|
+| 发现场景 | 跑 T-245 的完整自测，日志里出现 `STEP6 FAILED: still running after requestQuit`，而脚本最终仍判"全 PASS、退出码 0"。**同一份日志里结论自相矛盾**——要么断言被跳过，要么这句警告是假的。 |
+| 根因 | 兜底看门狗 `QTimer::singleShot(14000, ...)` 与自测主体（`singleShot(2000, ...)`）**并排注册在同一个单次连接里**，于是它从**程序启动**那一刻开始计时，而不是从 `requestQuit()` 被调用时开始。<br>自测主体本身要等 2s 才起跑，再串行跑完 E1~E21（E13 的 SSE mock 一项最坏等 5.2s），实测总时长已超过 14s → **看门狗抢在 STEP5 之前触发**。<br>它做的两件事都有害：① 打出"still running after requestQuit"——那时 `requestQuit()` 根本还没被调用过，这句结论是假的；② 调用 `app.quit()` 在断言序列中途结束事件循环，把还没跑到的断言整体跳过。 |
+| 为什么没被抓住 | `selftest.ps1` 只断言"STEP1~5 都出现、E1~E21 都 PASS"，**不检查日志里有没有 FAILED 警告**。而看门狗那次 quit 恰好落在 E13 与 E14 之间，后面的断言仍跑完了，于是"全 PASS"与"FAILED"同时成立。**这是本项目记过的第 N 次同类问题：检查脚本自身出错**（AI_WORK_GUIDE 6.4）。 |
+| 修法 | ① 看门狗移进自测主体，**紧贴 `requestQuit()` 之前注册**，计时起点变成"退出请求发出之后"；② 延时从 14s 降到 **8s**——它的语义本是"退出卡住了"，8s 足够判定，不必迁就前面的断言耗时；③ 文案改为 `requestQuit() 后 8s 仍未退出`，不再借用"still running"这种会被误读成"自测没跑完"的措辞。 |
+| 验证 | 重跑完整自测：E1~E21 全 PASS、**日志中不再出现 STEP6 FAILED**、退出码 0。 |
+| 教训 | 与 D-35/D-36/D-37 记的是同一类：**判据正确但测量对象/起点写错，报出的原因就和真实原因无关**。看门狗的职责是"退出卡住"，那就必须从"发出退出请求"起算，而不是从"程序启动"起算。凡是带超时的兜底，都要问一句"它到底在等什么、从哪一刻开始等"。 |
+| 关联 | `app/main.cpp`（自测主体尾部 STEP5/STEP6）、`tools/dev/selftest.ps1` |
+
+---
