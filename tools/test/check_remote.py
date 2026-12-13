@@ -1,31 +1,184 @@
-"""核对远端 main 的关键改动是否真的上传成功。
+"""核对远端 main 与本地工作区/本地 main 的差异。
 
-为什么需要：本环境 `git push` 走不通，同步走 Git Data API 全量上传。
-只看脚本打印"已同步"不够——要读回真实文件内容确认关键标记存在/不存在。
+两种模式，回答两个不同的问题：
+
+    ① 内容模式（默认）：**远端 main 的每一个文件，与本地工作区是否一字不差？**
+       判据是 blob sha 相等（`git hash-object` 本地 / Git Trees API 远端）。
+       这是唯一能回答"我所有改动真的都上去了吗"的判据——因为本项目推送
+       不走 `git push`，而是 Git Data API **全量覆盖**，远端提交历史与本地
+       完全不同（历史根都不一样），所以 `git log` / `git status` 全都答不了。
+
+    ② 标记模式（`--markers`）：过去那 11 条硬编码检查（petSize=110、
+       已删 sizeRepeater 等）。**保留它**是因为那些是"实现特征"而非文件内容，
+       文件整体比对通过也不代表某个具体改法没被改回去。
+
+为什么两种都要（D-49 的延伸）：
+    "本地脚本打印 ✅ 已同步" 是**被验对象自己说的话**（D-35）。
+    远端到底有没有，只有从远端读回来才算数。
+
+用法：
+    python tools/test/check_remote.py             # 全量内容比对
+    python tools/test/check_remote.py --markers   # 11 条实现特征
+    python tools/test/check_remote.py --json
+退出码：0 一致；1 有差异；2 无法获取远端。
 """
 import base64
 import json
+import os
+import subprocess
+import sys
 import urllib.parse
 import urllib.request
 
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 REPO = "WangylOrUndertaker/Spirit-Pet"
+BRANCH = "main"
+
+# 不上传到远端的路径（与 github_sync.py 的收集规则一致）
+EXCLUDE_PREFIX = ("build-ninja/", "dist/", ".git/", "__pycache__/")
+EXCLUDE_NAME = (".DS_Store",)
+
+
+def git(*args):
+    p = subprocess.run(["git"] + list(args), cwd=ROOT, capture_output=True,
+                       text=True, encoding="utf-8", errors="replace")
+    return p.returncode, (p.stdout or "").strip()
+
+
+def token():
+    path = os.path.join(os.environ.get("USERPROFILE", ""), ".workbuddy", "spiritpet-gh-token")
+    if not os.path.isfile(path):
+        return ""
+    with open(path, "r", encoding="utf-8") as f:
+        return f.read().strip()
+
+
+def api(url):
+    headers = {"User-Agent": "spiritpet-check", "Accept": "application/vnd.github+json"}
+    tok = token()
+    if tok:
+        headers["Authorization"] = "Bearer %s" % tok
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.load(r)
 
 
 def fetch(path):
+    """取单个文件的文本内容（标记模式用）。"""
     url = ("https://api.github.com/repos/" + REPO + "/contents/"
-           + urllib.parse.quote(path) + "?ref=main")
+           + urllib.parse.quote(path) + "?ref=" + BRANCH)
     req = urllib.request.Request(url, headers={"User-Agent": "spiritpet-check"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return base64.b64decode(json.load(r)["content"]).decode("utf-8", "replace")
 
 
-def main():
+def local_blobs():
+    """{相对路径: blob sha}，取工作区实际内容（含未跟踪文件）。
+
+    两个必须显式指定的开关，各自修一个真实的假差异（2026-12-13 实测）：
+
+    ① `-c core.quotepath=false`
+       本仓库 `core.quotepath` 未设（默认 true），`git ls-files` 会把中文路径
+       输出成 `"docs/todo/\\345\\276\\205...md"` 这种**带引号的八进制转义形式**。
+       它与远端返回的 UTF-8 路径永远匹配不上 → 报 7 个"只在远端有"，
+       而实际那 7 个文件两边都在、内容也一致。**这是路径编码问题，不是内容问题。**
+
+    ② `hash-object --no-filters`
+       本机 `core.autocrlf=true` → 不带 `--no-filters` 时 `git hash-object` 会先
+       把 CRLF 归一化成 LF 再算哈希（即"入库后的样子"）。
+       但 `github_sync.py` 上传的是 `open(full, "rb")` 读到的**磁盘原始字节**，
+       这里含 CRLF → 远端 blob 记录的是原始字节的哈希。
+       两者口径不同 → 报 83 个"内容不同"，而实际一个字都没差。
+       **判据必须与被比对的那一方用同一把尺子**：远端存原始字节，
+       本地就得算原始字节。
+
+    修之前我先怀疑过网络与仓库损坏，实际是这个函数自己写错了。
+    与 T-258 同源：**名字对、语义错** —— 函数叫 `local_blobs()`，取值却是
+    "按 git 入库口径算出来的 blob"，与远端"按上传口径算出来的 blob"不是一回事。
+    """
+    code, out = git("-c", "core.quotepath=false", "ls-files",
+                    "--cached", "--others", "--exclude-standard")
+    if code != 0:
+        return {}
+    result = {}
+    for rel in out.splitlines():
+        rel = rel.strip()
+        if not rel:
+            continue
+        if rel.startswith(EXCLUDE_PREFIX) or os.path.basename(rel) in EXCLUDE_NAME:
+            continue
+        if not os.path.isfile(os.path.join(ROOT, rel)):
+            continue
+        c, sha = git("hash-object", "--no-filters", "--", rel)
+        if c == 0 and sha:
+            result[rel.replace("\\", "/")] = sha
+    return result
+
+
+def remote_blobs():
+    tree = api("https://api.github.com/repos/%s/git/trees/%s?recursive=1" % (REPO, BRANCH))
+    if "tree" not in tree:
+        raise RuntimeError("返回里没有 tree：%s" % json.dumps(tree)[:200])
+    if tree.get("truncated"):
+        raise RuntimeError("tree 被截断（文件过多），本脚本需改为分批比对")
+    result = {}
+    for item in tree["tree"]:
+        if item.get("type") != "blob":
+            continue
+        rel = item["path"]
+        if rel.startswith(EXCLUDE_PREFIX):
+            continue
+        result[rel] = item["sha"]
+    return result
+
+
+def run_content_check(as_json):
+    try:
+        remote = remote_blobs()
+    except Exception as exc:
+        print("❌ 无法获取远端 tree：%s" % exc)
+        return 2
+    local = local_blobs()
+
+    only_local = sorted(set(local) - set(remote))
+    only_remote = sorted(set(remote) - set(local))
+    differs = sorted(k for k in (set(local) & set(remote)) if local[k] != remote[k])
+
+    if as_json:
+        print(json.dumps({"only_local": only_local, "only_remote": only_remote,
+                          "content_differs": differs}, ensure_ascii=False, indent=2))
+        return 0 if not (only_local or only_remote or differs) else 1
+
+    print("[远端内容核对] %s@%s —— 按 blob sha 比，与提交历史无关" % (REPO, BRANCH))
+    print("  本地 %d 个文件 / 远端 %d 个文件" % (len(local), len(remote)))
+    print()
+    if not (only_local or only_remote or differs):
+        print("✅ 内容完全一致：远端每个文件都与本地工作区一字不差")
+        return 0
+
+    for title, items, mark in (("只在本地有（远端缺）", only_local, "+"),
+                               ("只在远端有（本地缺）", only_remote, "-"),
+                               ("两边都有但内容不同", differs, "~")):
+        if not items:
+            continue
+        print("⚠️  %s：%d 个" % (title, len(items)))
+        for p in items[:40]:
+            print("   %s %s" % (mark, p))
+        if len(items) > 40:
+            print("   ... 另有 %d 个" % (len(items) - 40))
+        print()
+
+    print("处理：.\\tools\\dev\\sync-github.ps1 会把**当前工作区**全量覆盖到远端。")
+    return 1
+
+
+def run_marker_check():
+    """11 条实现特征（原有能力，保留）。"""
     checks = []
 
     m = fetch("ui/qml/Main.qml")
     line = [l for l in m.splitlines() if "petSize:" in l]
-    checks.append(("Main.qml petSize 固定为 110",
-                   bool(line) and "110" in line[0]))
+    checks.append(("Main.qml petSize 固定为 110", bool(line) and "110" in line[0]))
 
     c = fetch("ui/qml/ChatPanel.qml")
     checks.append(("ChatPanel 有 id: chatPendingImages", "id: chatPendingImages" in c))
@@ -55,9 +208,15 @@ def main():
         print(("  PASS  " if passed else "  FAIL  ") + name)
         ok += 1 if passed else 0
     print()
-    print("%d/%d 项远端内容符合预期" % (ok, len(checks)))
+    print("%d/%d 项远端实现特征符合预期" % (ok, len(checks)))
     return 0 if ok == len(checks) else 1
 
 
+def main():
+    if "--markers" in sys.argv:
+        return run_marker_check()
+    return run_content_check("--json" in sys.argv)
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())
