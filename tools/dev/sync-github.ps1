@@ -14,7 +14,11 @@
 # 直接推上去的。所以这里在同步前强制跑同一套检查，不通过则拒绝上传。
 param(
     [string]$Message = "chore: 同步工作区最新状态",
-    [switch]$SkipGate
+    # T-259：-SkipGate 必须带理由（-SkipGateReason "..."），否则拒绝执行。
+    # 用户 2026-12-13："不需要给我们开发中太多自定义的空间"。
+    # 一个可以静默按下的开关等于没有门禁——按下它的成本是零，事后也查不到谁按的、为什么。
+    [switch]$SkipGate,
+    [string]$SkipGateReason = ""
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -41,6 +45,17 @@ if (-not $SkipGate) {
         $gateFailed += "文档同步"
     } else {
         Write-Host "  ✅ 关联文档同步 + 任务可追溯"
+    }
+
+    # [2b] UI 设计规范 R1~R8（D-44 / T-256）
+    # D-20 教训：门禁必须同时接入 git commit 钩子与 GitHub 同步脚本，
+    # 否则日常走同步脚本时这条规则从未生效过。
+    python tools/dev/check-ui-spec.py 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  ❌ UI 设计规范违规（python tools/dev/check-ui-spec.py 查看详情）"
+        $gateFailed += "UI 规范"
+    } else {
+        Write-Host "  ✅ UI 设计规范 R1~R8"
     }
 
     # [4] 用户可见 HTML 文档与数据源一致（D-16）
@@ -97,7 +112,17 @@ if (-not $SkipGate) {
     }
     Write-Host "──────────────────────────────────────────────"
 } else {
-    Write-Warning "已跳过同步前门禁（-SkipGate）。仅限自举场景使用，不得用于常规交付。"
+    # T-259：豁免必须留痕。空理由直接拒绝，不接受"我先跳过之后再说"。
+    if ([string]::IsNullOrWhiteSpace($SkipGateReason) -or $SkipGateReason.Length -lt 6) {
+        Write-Host "❌ -SkipGate 必须同时给出 -SkipGateReason \"<至少 6 字的原因>\"。" -ForegroundColor Red
+        Write-Host "   理由会打进日志，作为事后审计依据。"
+        Write-Host "   用户 2026-12-13：「不需要给我们开发中太多自定义的空间」——"
+        Write-Host "   可以静默按下的开关等于没有门禁。"
+        exit 1
+    }
+    Write-Warning "已跳过同步前门禁（-SkipGate）。理由：$SkipGateReason"
+    Write-Host "   本次跳过已记录：$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $SkipGateReason" `
+        -ForegroundColor DarkYellow
 }
 
 $tokenFile = Join-Path $env:USERPROFILE '.workbuddy\spiritpet-gh-token'

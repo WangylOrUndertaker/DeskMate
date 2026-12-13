@@ -160,6 +160,12 @@ if ($hooksPath -ne 'tools/dev/hooks') {
 python (Join-Path $PSScriptRoot 'check-doc-sync.py') $root
 if ($LASTEXITCODE -ne 0) { throw "关联文档失同步，见上方 check-doc-sync 输出" }
 
+# UI 设计规范 R1~R8（D-44 / T-256）：静态扫描 QML，约 0.1s。
+# 与文档检查同理——很便宜，-Quick 也跑。改 QML 不跑这条，界面会静默偏离规范
+#（QML 是运行时加载，构建成功不代表合规）。
+python (Join-Path $PSScriptRoot 'check-ui-spec.py') $root
+if ($LASTEXITCODE -ne 0) { throw "UI 设计规范违规，见上方 check-ui-spec 输出" }
+
 # 用户可见文档（D-16）：功能介绍.html / 需求路线图.html 由数据源生成，数据源变了就必须重新生成。
 # --check 只比对不写入，过期则报错并给出重新生成的命令。
 python (Join-Path $PSScriptRoot 'gen-html-docs.py') --check
@@ -168,9 +174,9 @@ if ($LASTEXITCODE -ne 0) { throw "HTML 文档过期，执行：python tools/dev/
 if ($Quick) {
     $scope = if ($wantEs.Count -gt 0) { "E" + ($wantEs -join ",E") } else { "E1~E23" }
     $heavy = if ($SkipHeavy) { "，已跳过皮肤/尺寸切换（-SkipHeavy）" } else { "" }
-    Write-Host "✅ 快速自测通过：$scope 全 PASS，退出码 0，文档同步（已跳过 3 项环境检查$heavy，提交前请跑完整模式）" -ForegroundColor Green
+    Write-Host "✅ 快速自测通过：$scope 全 PASS，退出码 0，文档同步、UI 规范（已跳过 3 项环境检查$heavy，提交前请跑完整模式）" -ForegroundColor Green
 } else {
-    Write-Host "✅ 自测通过：STEP1~5 + E1~E23 全 PASS，退出码 0，无控制台窗口，单实例有效，用户设置可兜底还原，文档同步，HTML 文档最新，提交门禁启用" -ForegroundColor Green
+    Write-Host "✅ 自测通过：STEP1~5 + E1~E23 全 PASS，退出码 0，无控制台窗口，单实例有效，用户设置可兜底还原，文档同步，UI 规范，HTML 文档最新，提交门禁启用" -ForegroundColor Green
 }
 
 # 自测通过标记（T-229）：提交门禁 [阶段 5] 要求"改了产品代码必须有自测证据"。
@@ -179,7 +185,6 @@ if ($Quick) {
 # 标记记录 HEAD 与时间，便于门禁判断它是否针对当前代码。
 $stampDir = Join-Path $root 'build-ninja'
 if (-not $Quick -and (Test-Path $stampDir)) {
-    $headSha = (git -C $root rev-parse --short HEAD) 2>$null
     $stamp = Join-Path $stampDir '.selftest-passed'
     # T-238：标记里额外记录三项**慢检查**的结论。
     # 背景（用户 2026-12-11）："代码提交比较慢，提交前需要保证任务准确了，
@@ -188,11 +193,19 @@ if (-not $Quick -and (Test-Path $stampDir)) {
     # 而它们在上面**刚刚跑过**。让 pre-commit 再跑一遍纯属重复劳动。
     # 现在改为：慢检结论写进标记，pre-commit 只读标记做秒级复核。
     # 关键点：标记含 HEAD，且门禁会比对——改了代码却没重跑自测，标记会失效。
+    # 关键点（T-258 修正）：标记记录的是**产品代码内容指纹**，不是 HEAD。
+    # 原实现只记 HEAD，并要求"标记 HEAD == 当前 HEAD"，但自测必然跑在提交**之前**，
+    # 此时 HEAD 还是上一个提交——这条判据在正常流程里永不成立，于是门禁只好退让成
+    # "HEAD 不同就宽限 12 小时"，实际退化为「12 小时内跑过一次自测」，
+    # 与你要提交的代码毫无关系（**名字对、语义错**，与 D-43 同类）。
+    # 内容指纹与提交时机、HEAD 先后完全无关：改一个字节就变，没改就相同。
+    $digest = (python (Join-Path $PSScriptRoot 'check-gate.py') digest) 2>$null
+    if (-not $digest) { $digest = 'unknown' }
     $stampLines = @(
-        "完整自测通过  $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  HEAD=$headSha",
+        "完整自测通过  $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  digest=$digest",
         "restore=ok console=ok single=ok"
     )
     $stampLines | Set-Content $stamp -Encoding UTF8
-    Write-Host "已写入自测通过标记（含三项环境检查结论）：$stamp（HEAD=$headSha）" -ForegroundColor DarkGray
+    Write-Host "已写入自测通过标记（含内容指纹与环境检查结论）：$stamp（digest=$digest）" -ForegroundColor DarkGray
 }
 if (Test-Path $logFile) { Remove-Item $logFile -Force -Confirm:$false }

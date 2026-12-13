@@ -71,7 +71,7 @@ Item {
             Repeater {
                 model: onboarding.steps.length
                 Rectangle {
-                    width: 8; height: 8; radius: 4
+                    width: 8; height: 8; radius: width / 2
                     color: index === onboarding.step ? theme.accent : theme.borderCard
                     // 当前步的圆点用橙色 + 略放大，弱视也能分辨（规范 §2.4 不只靠颜色）
                     scale: index === onboarding.step ? 1.15 : 1.0

@@ -17,6 +17,12 @@ import QtQuick 2.15
 Item {
     id: root
 
+    // T-256（R1）：宠物兜底色收进令牌，不在视图里写字面量。
+    // 原来这四处是 `petModel ? petModel.bodyColor : theme.petFallbackBody` 的形式，
+    // 被规范 §10.1 记为「R1 的合法例外」——但"合法例外清单"是本项目已经栽过的坑
+    // （例外会随人换、随时间腐化）。改成令牌后 R1 可以零例外地硬判。
+    ThemeTokens { id: theme }
+
     // ---- 对外只读属性（沿用旧 PetView 的名字，供 Main/其它视图按需绑定）----
     // T-236：尺寸档位删除后缩放恒为 1.0（宠物区像素由 Main.qml 的 petSize 决定，
     // 原来 small=0.7 的额外缩小会让宠物在 110px 的框里更小，与"再小一点"矛盾）。
@@ -27,10 +33,10 @@ Item {
     readonly property int retrigger: petEngine ? petEngine.overlayRetriggerCount : 0
 
     // 毛色仍读 C++（保持接口语义）；实际颜色已烘焙进三套素材，这里仅在皮肤缺失时兜底
-    readonly property color bodyColor: petModel ? petModel.bodyColor : "#EF9648"
-    readonly property color bellyColor: petModel ? petModel.bellyColor : "#FFF4E4"
-    readonly property color accentColor: petModel ? petModel.accentColor : "#F27992"
-    readonly property color scarfColor: petModel ? petModel.scarfColor : "#E64340"
+    readonly property color bodyColor: petModel ? petModel.bodyColor : theme.petFallbackBody
+    readonly property color bellyColor: petModel ? petModel.bellyColor : theme.petFallbackBelly
+    readonly property color accentColor: petModel ? petModel.accentColor : theme.petFallbackAccent
+    readonly property color scarfColor: petModel ? petModel.scarfColor : theme.petFallbackScarf
 
     // ---- 状态定义：state -> [帧数, 每帧毫秒, 是否一次性(播放一次后挂最后帧/回基础)] ----
     // 帧参数必须与 ui/assets/pet/tools/generate_pet_assets.py 的 STATES 完全一致。

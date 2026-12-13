@@ -109,6 +109,11 @@ Window {
         anchors.fill: petArea
         acceptedButtons: Qt.LeftButton | Qt.RightButton
 
+        // T-256（R4）：可拖拽元素必须有光标提示。
+        // 这里不用手型：手型表达"可点击跳转"，而宠物是"可拖动的实体"，
+        // 四个方向箭头才对应"能拖"。与设置页页头拖动区（settingsTitleDrag）保持同一语义。
+        cursorShape: Qt.SizeAllCursor
+
         onPressed: function(mouse) {
             if (mouse.button === Qt.RightButton) {
                 contextMenu.popup()

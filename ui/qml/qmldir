@@ -12,3 +12,6 @@ PetSwitch 1.0 PetSwitch.qml
 PetField 1.0 PetField.qml
 PetPrimaryButton 1.0 PetPrimaryButton.qml
 PetSecondaryButton 1.0 PetSecondaryButton.qml
+PetIconButton 1.0 PetIconButton.qml
+PetTextButton 1.0 PetTextButton.qml
+PetHintIcon 1.0 PetHintIcon.qml

@@ -31,6 +31,20 @@ else
     fail=1
 fi
 
+# [2b] UI 设计规范 R1~R8（D-44 / T-256）
+# 为什么必须有这一项：规范 v1.0 落地时靠一次性人工改造把硬编码清零
+# （27→0 / 7→0 / 5→0），但没有任何东西守着不回退。用户 2026-12-13：
+# "以后这种门禁不需要我来说，对于我说的规则，你自动做了就行"。
+# 判据是静态可判的（色值/字号/圆角字面量、原生 Button、缺光标、禁用模块），
+# 因此不该归入"靠自觉"。
+if python tools/dev/check-ui-spec.py >/tmp/spiritpet-gate-ui.log 2>&1; then
+    grep -E '✅' /tmp/spiritpet-gate-ui.log | tail -2 | sed 's/^ */  /'
+else
+    echo "  ❌ UI 设计规范违规（R1~R8）："
+    grep -E '❌|   - ' /tmp/spiritpet-gate-ui.log | sed 's/^ */     /' | head -12
+    fail=1
+fi
+
 # [4] 用户可见 HTML 文档与数据源一致（D-16）：数据源变了但没重新生成则拒绝提交
 if python tools/dev/gen-html-docs.py --check >/tmp/spiritpet-gate-html.log 2>&1; then
     echo "  ✅ HTML 文档最新"
@@ -60,7 +74,7 @@ if [ -f build-ninja/bin/SpiritPet.exe ]; then
         echo "     修复：.\\tools\\dev\\selftest.ps1"
         fail=1
     else
-        # 标记里应含 "restore=ok console=ok single=ok" 与 "HEAD=<sha>"
+        # 标记里应含 "restore=ok console=ok single=ok" 与 "digest=<sha1>"
         if grep -q 'restore=ok console=ok single=ok' "$STAMP" 2>/dev/null; then
             echo "  ✅ 自测不污染用户数据（标记）"
         else
@@ -68,24 +82,25 @@ if [ -f build-ninja/bin/SpiritPet.exe ]; then
             echo "     修复：.\\tools\\dev\\selftest.ps1"
             fail=1
         fi
-        cur_head=$(git rev-parse --short HEAD 2>/dev/null || echo "")
-        stamp_head=$(grep -o 'HEAD=[0-9a-f]*' "$STAMP" 2>/dev/null | head -1 | cut -d= -f2)
-        if [ -n "$cur_head" ] && [ "$cur_head" = "$stamp_head" ]; then
-            echo "  ✅ 无控制台窗口（GUI 子系统，标记）"
-            echo "  ✅ 单实例有效（第二实例自行退出，标记）"
+        # T-258：三项环境检查的可信度**绑定到内容指纹**，不再按"HEAD 相同 / 未满 12 小时"放行。
+        # 原实现的判据是"标记 HEAD == 当前 HEAD，否则只要标记未超 12 小时就放行"。
+        # 但自测必然跑在提交**之前**，HEAD 必然不同 → 那条路永远走宽限，等于
+        # 「最近 12 小时内跑过自测」就够，与你要提交的代码无关。
+        # 现在改为比对内容指纹：自测跑过的产品代码 vs 暂存区要提交的产品代码。
+        # 完全一致才认账；改一个字节就不认。
+        stamp_digest=$(grep -o 'digest=[0-9a-f]*' "$STAMP" 2>/dev/null | head -1 | cut -d= -f2)
+        cur_digest=$(python tools/dev/check-gate.py digest 2>/dev/null | tr -d '\r\n ')
+        if [ -z "$stamp_digest" ]; then
+            echo "  ❌ 标记是旧格式（无内容指纹），无法判断它对应哪份代码"
+            echo "     修复：.\\tools\\dev\\selftest.ps1"
+            fail=1
+        elif [ "$stamp_digest" = "$cur_digest" ]; then
+            echo "  ✅ 无控制台窗口 + 单实例有效（标记；内容指纹与当前代码一致）"
         else
-            # HEAD 不同是正常情况：自测跑在提交之前，工作区改动尚未提交。
-            # 所以这里只在标记明显陈旧（超过 12 小时）时才拒绝，避免正常流程被卡。
-            # 真正防"改代码不跑自测"的是 selftest 本身：改了代码不跑，标记不会更新。
-            stamp_age=$(python tools/dev/stamp-age.py 2>/dev/null || echo 999999)
-            if [ "${stamp_age:-999999}" -lt 43200 ]; then
-                echo "  ✅ 无控制台窗口（GUI 子系统，标记；HEAD=$stamp_head ≠ 当前 $cur_head，属提交前的正常差异）"
-                echo "  ✅ 单实例有效（第二实例自行退出，标记）"
-            else
-                echo "  ❌ 自测标记已过期（超过 12 小时）"
-                echo "     修复：.\\tools\\dev\\selftest.ps1"
-                fail=1
-            fi
+            echo "  ❌ 自测跑的不是当前代码（标记 ${stamp_digest%????????????}… ≠ 当前 ${cur_digest%????????????}…）"
+            echo "     自测之后又改过产品代码，或改动未一起提交。"
+            echo "     修复：.\\tools\\dev\\selftest.ps1"
+            fail=1
         fi
     fi
 else

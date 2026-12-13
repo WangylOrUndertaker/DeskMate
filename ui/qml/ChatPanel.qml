@@ -533,7 +533,7 @@ Window {
                             width: 6
                             contentItem: Rectangle {
                                 implicitWidth: 6
-                                radius: 3
+                                radius: width / 2
                                 color: chatVBarCtrl.pressed ? theme.pressOverlay : theme.hoverOverlay
                             }
                             background: Item {}
@@ -630,7 +630,7 @@ Window {
                                     Rectangle {
                                         width: 4
                                         height: 4
-                                        radius: 2
+                                        radius: width / 2
                                         color: theme.borderControl
                                     }
                                 }
@@ -778,7 +778,7 @@ Window {
                             Rectangle {
                                 width: 16
                                 height: 16
-                                radius: 8
+                                radius: width / 2
                                 anchors.right: parent.right
                                 anchors.top: parent.top
                                 anchors.rightMargin: -4

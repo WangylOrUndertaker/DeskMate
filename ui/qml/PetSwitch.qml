@@ -32,9 +32,9 @@ CheckBox {
         Behavior on color { ColorAnimation { duration: 130 } }
 
         Rectangle {
-            width: 19; height: 19; radius: 10
+            width: 19; height: 19; radius: width / 2
             color: theme.knob
-            border.color: "#00000012"
+            border.color: theme.knobBorder
             border.width: 1
             anchors.verticalCenter: parent.verticalCenter
             x: control.checked ? parent.width - width - 3 : 3

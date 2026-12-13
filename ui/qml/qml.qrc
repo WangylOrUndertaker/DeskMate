@@ -18,6 +18,8 @@
         <!-- T-250 UI 设计规范新增控件（软贴纸风） -->
         <file>PetIconButton.qml</file>
         <file>PetTextButton.qml</file>
+        <!-- T-257 设置页 hover 提示图标（减少常驻说明文字） -->
+        <file>PetHintIcon.qml</file>
         <!-- T-215 桌面宠物逐帧素材（横向 sprite sheet，512x512/帧） -->
         <file alias="pet/orange/breathing.png">../assets/pet/orange/breathing.png</file>
         <file alias="pet/orange/keyboard.png">../assets/pet/orange/keyboard.png</file>

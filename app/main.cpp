@@ -231,6 +231,17 @@ int main(int argc, char *argv[])
                 return;
             }
             settingsWindow->setTitle(QStringLiteral("灵宠设置"));
+
+            // T-257：设置页提示气泡的截图探针。
+            // 本环境注入不了真实鼠标移动（hover 无法端到端触发），而"气泡是否出界/被裁"
+            // 只能靠真机截图发现（规范 §10.4）。这里把环境变量里指定的图标名交给 QML，
+            // 由它调 probeHint() 弹出气泡——与 hover 走同一条渲染与定位路径。
+            // 不设该变量时值为空，QML 侧完全无行为，生产路径不受影响。
+            const QByteArray hintProbe = qgetenv("SPIRITPET_HINT_PROBE");
+            if (!hintProbe.isEmpty()) {
+                settingsWindow->setProperty("hintProbeName", QString::fromUtf8(hintProbe));
+                qInfo() << "[SpiritPet] 提示气泡截图探针：" << QString::fromUtf8(hintProbe);
+            }
         }
         settingsWindow->show();
         settingsWindow->raise();

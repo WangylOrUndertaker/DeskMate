@@ -28,11 +28,21 @@
 
 退出码：0 = 通过；1 = 违规（拒绝提交）；2 = 无法判定（按失败处理，宁可拦错）。
 """
+import hashlib
 import os
 import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# 产品代码的判据（与 _product_code_changed 必须一致，否则哈希集合会对不上）
+PRODUCT_EXTS = (".cpp", ".h", ".qml", ".qrc")
+PRODUCT_NAMES = ("CMakeLists.txt",)
+
+
+def _is_product(path):
+    p = path.replace("\\", "/")
+    return p.endswith(PRODUCT_EXTS) or os.path.basename(p) in PRODUCT_NAMES
 
 
 def git(*args, cwd=None):
@@ -91,7 +101,21 @@ def check_branch(msg_file=None):
 
         # 豁免一：环境变量（pre-commit 与 commit-msg 都可用）
         if os.environ.get("SPIRITPET_ALLOW_MAIN_COMMIT") == "1":
-            say_ok("main 直提已由 SPIRITPET_ALLOW_MAIN_COMMIT=1 显式豁免")
+            # T-259：豁免必须留痕。原来"设个环境变量就静默放行"，按下它的成本是零，
+            # 事后也查不到谁按的、为什么——那与没有这条规则没有区别。
+            # 用户 2026-12-13："不需要给我们开发中太多自定义的空间"。
+            reason = (os.environ.get("SPIRITPET_ALLOW_MAIN_COMMIT_REASON") or "").strip()
+            if len(reason) < 6:
+                return fail([
+                    "SPIRITPET_ALLOW_MAIN_COMMIT=1 已设置，但缺少 SPIRITPET_ALLOW_MAIN_COMMIT_REASON。",
+                    "本项目的豁免必须留痕，否则它与「没有门禁」没有区别。",
+                    "修复：同时给出理由（至少 6 字）",
+                    "    $env:SPIRITPET_ALLOW_MAIN_COMMIT=1",
+                    "    $env:SPIRITPET_ALLOW_MAIN_COMMIT_REASON=\"紧急修复安装包脚本笔误\"",
+                    "更推荐的做法：开分支（git checkout -b fix/xxx），不豁免。",
+                ])
+            print(f"     ⚠ main 直提已豁免，理由：{reason}")
+            say_ok("main 直提已由 SPIRITPET_ALLOW_MAIN_COMMIT=1 显式豁免（理由已记录）")
             return 0
 
         # 豁免二：提交信息含 [direct-main]（仅 commit-msg 钩子能判断）
@@ -175,7 +199,11 @@ def check_staged_docs():
 
         ok = True
         for script, name in (("check-doc-sync.py", "关联文档同步"),
-                             ("check-doc-facts.py", "文档事实")):
+                             ("check-doc-facts.py", "文档事实"),
+                             # T-256：UI 规范也必须在**暂存区版本**上校验。
+                             # QML 就是产品外观本身，"工作区改对了、暂存区还是旧的"
+                             # 在这里同样会静默放行——与本节开头三个缺口的性质一样。
+                             ("check-ui-spec.py", "UI 设计规范")):
             sp = os.path.join(tmp, "tools", "dev", script)
             if not os.path.isfile(sp):
                 continue
@@ -216,9 +244,112 @@ def _product_code_changed():
     if code != 0:
         return None
     files = [l.strip() for l in out.split("\n") if l.strip()]
-    pats = (".cpp", ".h", ".qml", ".qrc", "CMakeLists.txt")
-    hits = [f for f in files if f.endswith(pats)]
-    return hits
+    return [f for f in files if _is_product(f)]
+
+
+def git_bytes(*args, cwd=None):
+    """执行 git，返回 (退出码, 原始字节)。用于读文件内容，避免编码/转义干扰。"""
+    r = subprocess.run(["git", "-C", cwd or ROOT, *args], capture_output=True)
+    return r.returncode, (r.stdout or b"")
+
+
+def _git_show_index(path):
+    """取 index（暂存区）里某文件的内容，返回 bytes；取不到返回 None。"""
+    code, data = git_bytes("show", f":{path}")
+    return data if code == 0 else None
+
+
+def _git_show_rev(rev, path):
+    code, data = git_bytes("show", f"{rev}:{path}")
+    return data if code == 0 else None
+
+
+def _digest_of_paths(paths, source):
+    """按 git 自己的对象哈希汇总内容指纹。
+
+    为什么用 `git hash-object` 而不是自己 sha1 原始字节（T-258 第三次修正）：
+      本机 core.autocrlf=true，工作区是 CRLF、仓库里是 LF。手工哈希两边必然不等
+      （实测 47 个文件全被判为"内容不同"，全是 `\r` 的差别）。
+      `git hash-object` 会按**同一套规则**做换行归一化，得到的哈希与 index blob
+      完全一致（已实测：未改动文件两边相同）。这样"自测跑的内容"与"提交的内容"
+      才是在同一个口径上比较。
+
+    source: "worktree" → 从工作区取；"index" → 从暂存区取（`git rev-parse :<path>`）。
+    """
+    h = hashlib.sha1()
+    for path in sorted(paths):
+        if source == "index":
+            code, out = git("rev-parse", f":{path}")
+            blob = out.strip() if code == 0 else ""
+        else:
+            code, out = git("hash-object", "--", path)
+            blob = out.strip() if code == 0 else ""
+        if not blob:
+            continue
+        # 同时把**路径**算进去：否则"文件改名/互换"这种改动能骗过指纹。
+        h.update(path.encode("utf-8"))
+        h.update(b"\0")
+        h.update(blob.encode("ascii"))
+        h.update(b"\0")
+    return h.hexdigest()
+
+
+def _product_paths_lists():
+    """返回 (已跟踪, 未跟踪) 两组产品代码路径。
+
+    未跟踪那组不能漏：本轮新加的 PetHintIcon.qml 在 add 之前不在 `git ls-files` 里，
+    自测记录的指纹会漏掉它，`git add` 之后指纹就变了 → 门禁误报。
+    自测跑的是工作区，工作区里的新增产品文件当然属于被测代码。
+    """
+    code, out = git("ls-files")
+    if code != 0:
+        return [], []
+    tracked = [l.strip() for l in out.split("\n") if l.strip() and _is_product(l.strip())]
+    code, out = git("ls-files", "--others", "--exclude-standard")
+    untracked = ([l.strip() for l in out.split("\n") if l.strip() and _is_product(l.strip())]
+                 if code == 0 else [])
+    return tracked, untracked
+
+
+def product_digest(rev=None):
+    """产品代码的内容指纹（暂存区或某个提交）。用于判断"自测跑的是不是这份代码"。
+
+    为什么不用 HEAD 比对（T-258 的核心修正）
+    ---------------------------------------
+    原实现记录 `HEAD=<sha>`，并要求"标记的 HEAD 必须等于当前 HEAD"。但这在正常流程里
+    **永远不成立**：自测跑在提交**之前**，此时 HEAD 还是上一个提交。于是原代码只好
+    退让成"HEAD 不同就宽限 12 小时"——门禁退化为「12 小时内跑过一次自测」，
+    与你此刻要提交的代码毫无关系。这正是本项目的既有失败模式：
+    **规则看着在，实际保护为零**（与 D-43 那个"名字对、语义错"的 isConfigured() 同类）。
+
+    正确判据是内容：产品代码文件按路径排序后逐个取 git 对象哈希再汇总，
+    得到与提交时机无关的指纹。自测跑过时记录它，提交时重算一次比对——
+    **改过任何一个字节都会变**，没改就完全相同，与 HEAD 是不是最新无关。
+    """
+    if rev is not None:
+        code, out = git("ls-tree", "-r", "--name-only", rev)
+        if code != 0:
+            return None
+        paths = [l.strip() for l in out.split("\n") if l.strip() and _is_product(l.strip())]
+        h = hashlib.sha1()
+        for path in sorted(paths):
+            code, out = git("rev-parse", f"{rev}:{path}")
+            if code != 0:
+                continue
+            h.update(path.encode("utf-8"))
+            h.update(b"\0")
+            h.update(out.strip().encode("ascii"))
+            h.update(b"\0")
+        return h.hexdigest()
+
+    tracked, untracked = _product_paths_lists()
+    return _digest_of_paths(tracked + untracked, "index")
+
+
+def worktree_digest():
+    """工作区产品代码的内容指纹。selftest 通过时用它写标记。"""
+    tracked, untracked = _product_paths_lists()
+    return _digest_of_paths(tracked + untracked, "worktree")
 
 
 def check_selftest():
@@ -233,36 +364,88 @@ def check_selftest():
 
     print(f"     检测到产品代码改动 {len(hits)} 个，例如：{hits[0]}")
 
+    # 显式豁免：允许，但**必须留痕且可审计**。
+    # 原实现是"设个环境变量就静默放行"——那等于没有门禁，因为按下它的成本是零。
+    # 现在要求同时给出理由，否则拒绝。理由会打进日志，事后能查。
     if os.environ.get("SPIRITPET_SELFTEST_OK") == "1":
-        say_ok("已由 SPIRITPET_SELFTEST_OK=1 显式声明自测通过")
+        reason = (os.environ.get("SPIRITPET_SELFTEST_REASON") or "").strip()
+        if len(reason) < 6:
+            return fail([
+                "SPIRITPET_SELFTEST_OK=1 已设置，但缺少 SPIRITPET_SELFTEST_REASON。",
+                "本项目的豁免必须留痕——否则它与「没有门禁」没有区别（用户 2026-12-13：",
+                "「不需要给我们开发中太多自定义的空间」）。",
+                "修复：同时设置理由，例如",
+                "    $env:SPIRITPET_SELFTEST_OK=1",
+                "    $env:SPIRITPET_SELFTEST_REASON=\"只改了注释，无行为变化\"",
+            ])
+        print(f"     ⚠ 已显式豁免自测证据，理由：{reason}")
+        say_ok("已由 SPIRITPET_SELFTEST_OK=1 显式声明自测通过（理由已记录）")
         return 0
 
-    if os.path.isfile(SELFTEST_STAMP):
-        try:
-            with open(SELFTEST_STAMP, encoding="utf-8") as f:
-                info = f.read().strip()
-            say_ok(f"存在自测通过标记：{info}")
-            return 0
-        except OSError:
-            pass
+    if not os.path.isfile(SELFTEST_STAMP):
+        return fail([
+            "本次提交改动了产品代码，但没有自测通过的证据。",
+            "WORKFLOW 阶段 5 要求：--selftest E1~E23 全 PASS + 退出码 0。",
+            "修复：",
+            "    .\\tools\\dev\\selftest.ps1          # 完整模式（提交前必须）",
+            "      # 通过后会自动写入 build-ninja\\.selftest-passed 标记",
+        ])
 
-    return fail([
-        "本次提交改动了产品代码，但没有自测通过的证据。",
-        "WORKFLOW 阶段 5 要求：--selftest E1~E18 全 PASS + 退出码 0。",
-        "修复：",
-        "    .\\tools\\dev\\selftest.ps1          # 完整模式（提交前必须）",
-        "      # 通过后会自动写入 build-ninja\\.selftest-passed 标记",
-        "纯文档/工具改动但被判为代码时，可显式声明：",
-        "    $env:SPIRITPET_SELFTEST_OK=1",
-    ])
+    try:
+        with open(SELFTEST_STAMP, encoding="utf-8-sig", errors="replace") as f:
+            info = f.read()
+    except OSError:
+        return fail(["自测标记不可读，请重新跑 .\\tools\\dev\\selftest.ps1"])
+
+    # T-258：按**内容指纹**比对，不按 HEAD。
+    # 原实现要求标记的 HEAD == 当前 HEAD，正常流程下永不成立（自测跑在提交之前），
+    # 于是退化成"12 小时内即可"——门禁名字叫"改了代码必须有自测"，实际保护为零。
+    recorded = ""
+    for line in info.split("\n"):
+        if "digest=" in line:
+            recorded = line.split("digest=", 1)[1].strip().split()[0]
+            break
+
+    if not recorded:
+        return fail([
+            "自测标记是旧格式（没有内容指纹），无法判断它对应哪份代码。",
+            "旧格式只记 HEAD，而自测必然跑在提交之前、HEAD 必然不同——",
+            "这正是原先「宽限 12 小时」那条口子的来源（等于没门禁）。",
+            "修复：重新跑一次完整自测（会写入带 digest 的新标记）",
+            "    .\\tools\\dev\\selftest.ps1",
+        ])
+
+    current = product_digest(None)
+    if current is None:
+        return fail(["无法计算暂存区产品代码指纹。"])
+
+    if recorded != current:
+        return fail([
+            f"自测跑的不是这份代码（标记 digest={recorded[:12]}…，当前暂存区 {current[:12]}…）。",
+            "说明自测之后又改过产品代码，或改动没有一起提交。",
+            "本检查按**内容**比对，与先后顺序、HEAD 无关：改一个字节就会变。",
+            "修复：重新跑完整自测",
+            "    .\\tools\\dev\\selftest.ps1",
+        ])
+
+    first = info.strip().split("\n")[0] if info.strip() else ""
+    say_ok(f"自测覆盖的正是这份代码（内容指纹一致）：{first}")
+    return 0
 
 
 def main():
     if len(sys.argv) < 2:
-        print("用法：python tools/dev/check-gate.py {branch|staged-docs|selftest|all} [提交信息文件]")
+        print("用法：python tools/dev/check-gate.py "
+              "{branch|staged-docs|selftest|digest|all} [提交信息文件]")
         return 2
     what = sys.argv[1].lower()
     msg_file = sys.argv[2] if len(sys.argv) > 2 else None
+    if what == "digest":
+        # 供 selftest.ps1 写入标记用：输出当前**工作区**产品代码的内容指纹。
+        # 注意这里必须用工作区而不是暂存区——自测跑的是刚构建出来的那份代码，
+        # 此刻改动通常还没 git add。
+        print(worktree_digest() or "unknown")
+        return 0
     if what == "all":
         rc = 0
         for fn in (check_branch, check_staged_docs, check_selftest):

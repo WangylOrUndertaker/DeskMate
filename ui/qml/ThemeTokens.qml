@@ -73,6 +73,11 @@ QtObject {
     readonly property color trackOn: "#E8833A"
     readonly property color trackOff: "#CDD2D9"
     readonly property color knob: "#FFFFFF"
+    // T-256：滑块内描边。原本直接写在 PetSwitch 里当魔数（`#00000012`），
+    // 规范 §9.2 要求这个内描边，但"规范要求"不等于"允许 QML 里出现色值字面量"——
+    // R1 的判据是"UI 配色必须集中在一处"，不是"哪些魔数算合法"。
+    // 归到令牌后 R1 可以做成零例外的硬门禁（不再需要例外清单）。
+    readonly property color knobBorder: "#00000012"
 
     // 次级 / 危险按钮
     readonly property color btnSecondaryBg: "#FFFFFF"
@@ -229,4 +234,16 @@ QtObject {
         if (skinId === "pink") return skinBodyPink
         return skinBodyOrange
     }
+
+    // ---- 宠物兜底色（T-256）----
+    // PetView 在 petModel 为 null（C++ 侧尚未注入）时需要一个可画的颜色，
+    // 原来直接写了四个字面量。它们确实属于"内容层"（规范 §7），
+    // 但 R1 要守的是"QML 里不许散落色值字面量"这条**物理**规则——
+    // "哪些字面量算合法"的例外清单会腐化：今天 4 处，三个月后 15 处，
+    // 而且没人记得第 5 处是什么时候加的。所以一律收进令牌。
+    // 取值 = PetModel.cpp kSkins[0]（默认橘猫），改配色时两处必须同改。
+    readonly property color petFallbackBody: "#EF9648"
+    readonly property color petFallbackBelly: "#FFF4E4"
+    readonly property color petFallbackAccent: "#F27992"
+    readonly property color petFallbackScarf: "#E64340"
 }

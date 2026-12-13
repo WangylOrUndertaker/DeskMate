@@ -50,6 +50,11 @@
 17. **关联场景必须同步修改**。任何新增/删除/改名都不是孤立改动，必须同步所有"引用它"的地方。最小关联清单（按改动类型对照）：**新增目录** → README 目录树、本文第八章目录归属表；**新增/修改 selftest 断言** → TESTING.md 断言表、WORKFLOW/PROCESS-CHECKLIST 门禁中的断言编号、README 当前状态、`selftest.ps1` 范围；**新增文档** → 至少被一份主手册（README / DIRECTIVES / 本文 / PROCESS-CHECKLIST）链接引用，AI 必读的再加进 §〇 阅读顺序表；**新增脚本** → WORKFLOW 第四章脚本表；**新增命令通道协议** → TESTING.md 协议节、本文第 4 步自验表。提交前执行 `python tools/dev/check-doc-sync.py` 自动校验，不得以"我记得改过了"为准。
 18. **规则必须带执行点，否则不算落地**。本项目出现过"规则写进文档、但实际没照做"（D-15）：文档是靠记忆去读的，长任务或上下文压缩后，"去对照清单"这一步最先被跳过。因此：① 任何能自动判定的规则，必须做成脚本并接入**提交门禁**（`tools/dev/hooks/pre-commit`），让它物理上无法被跳过，而不是写进清单等人执行；② 不能自动化的规则（汇报格式、Plan 先行等判断类）要如实归入"靠自觉"一类，新增此类规则时必须说明为何无法自动化；③ **今后每新增一条铁律，必须同时给出它的执行点**（接入哪个脚本/门禁，或注明"靠自觉 + 原因"），没有执行点的铁律不予登记。执行点对照表见下表。
 19. **新增文档必须被主手册引入，否则等于没写**（D-45）。文档的价值取决于"下一个 AI 会不会读到它"。写在 `docs/` 里但没有任何主手册链接的文档，实际效果与不存在相同——T-250 产出的 `UI-DESIGN-SPEC.md`（"唯一视觉事实源"）就漏在这条上：全仓只有三处任务台账提到它，阅读顺序表里没有，于是读完 40 分钟清单的 AI 依然不知道有这份规范。判据由脚本执行：`check-doc-sync.py [7]` 要求 `docs/` 下每个 md 至少被 README / DIRECTIVES / AI_WORK_GUIDE / PROCESS-CHECKLIST 之一链接引用（`requirements/`、`handoff/` 由台账索引，豁免）。
+20. **豁免必须留痕，否则不算豁免**（D-46，2026-12-13 用户要求）。用户原话：**"就要做成硬性限制，不需要给我们开发中太多自定义的空间"**。任何"允许这一次例外"的开关（环境变量、`-Skip*` 参数、白名单条目、行内标注）都必须同时给出**可被第三方读到、可被事后审计**的理由，否则脚本直接拒绝执行：
+    - `check-ui-spec.py`：行内 `// ui-spec-allow R<n>: 理由`，写在被豁免那一行或紧邻上一行；**不接受"整段豁免"**（那等于整段免检）。
+    - `check-gate.py`：`SPIRITPET_SELFTEST_OK=1` 必须配 `SPIRITPET_SELFTEST_REASON`（≥6 字）；`SPIRITPET_ALLOW_MAIN_COMMIT` 同理。
+    - `sync-github.ps1`：`-SkipGate` 必须配 `-SkipGateReason "<≥6 字>"`。
+    **为什么这条值得成为铁律**：一个可以静默按下的开关等于没有门禁——按下的成本是零，事后也查不到谁按的、为什么。判据是"这个开关被按下时，有没有第二个人能知道原因"，不是"这个开关存不存在"。
 
 **铁律执行点对照表**（每条规则靠什么保证——"靠自觉"的是已知弱点，不是控制）：
 
@@ -70,7 +75,8 @@
 | D-27 文档事实一致（散文数字不脱节） | `check-doc-facts.py` → `check-doc-sync.py` [6] → 提交门禁 | 自动 |
 | 16 用户待办集中 | — | 靠自觉（check-doc-sync 保证文件本身存在） |
 | 18 规则必须带执行点 | `check-doc-sync.py` [4] + selftest.ps1 自动启用 hooksPath + **sync-github.ps1 同步前门禁** | 自动 |
-| **UI 视觉规范（D-44 R1~R7）** | **暂无自动执行点**——R1/R3/R6 已靠一次性改造清零（27→0 / 7→0 / 5→0），但**没有脚本守着不回退**。建议做 `check-ui-spec.py` 并入提交门禁，否则三个月后必散 | 靠自觉（**已知弱点**） |
+| **UI 视觉规范（D-44 R1~R8）** | `check-ui-spec.py` → **4 个执行点**：提交门禁 [2b] / sync-github [2b] / selftest（`-Quick` 也跑）/ `check-gate.py staged-docs`。零例外硬判（例外只能写在代码行内，见铁律 20） | 自动 |
+| **20 豁免必须留痕**（D-46） | `check-ui-spec.py` 的行内 `// ui-spec-allow`；`check-gate.py` 的 `SPIRITPET_SELFTEST_REASON` / `SPIRITPET_ALLOW_MAIN_COMMIT_REASON`；`sync-github.ps1` 的 `-SkipGateReason`——**三处都强制理由 ≥6 字，缺理由即拒绝执行** | 自动 |
 | D-16 HTML 文档实时维护 | `gen-html-docs.py --check` → 提交门禁 [4] + selftest.ps1 | 自动 |
 
 > **D-20 教训（必须记住）**：本项目日常不走 `git commit`，而用 Git Data API 直传远端。`pre-commit` 只对 `git commit` 生效——**所以在给 `sync-github.ps1` 补上"同步前门禁"之前，所有"提交门禁"对真实提交路径从未生效过**。任何新增的"靠门禁保证"的规则，都要确认它同时接入两条路径：`git commit` 钩子 **和** GitHub 同步脚本。
