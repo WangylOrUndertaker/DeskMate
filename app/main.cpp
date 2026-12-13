@@ -1499,6 +1499,10 @@ int main(int argc, char *argv[])
             {
                 bool e20Hit = false;
                 bool e20Guide = false;
+                // 还原是否真的成功。**必须参与最终判定**，不能只打进日志（T-249）：
+                // 曾经就是"日志写着无需还原、断言照样全绿"，而实际那次已经删掉了
+                // 用户真实授权——自测把"我没验"当成了"我验过了"。
+                bool e20Restored = true;
                 QString e20Detail;
 
                 // ① 意图识别：中文口语能命中对应能力
@@ -1512,6 +1516,16 @@ int main(int argc, char *argv[])
                 // ② 未连接时说"查打卡"必须给连接引导（含"连接"字样），
                 //    不能返回空数据让模型编"你没有打卡记录"
                 if (petApp.feishu()) {
+                    // 先快照真实授权，跑完原样写回（T-249）。
+                    //
+                    // 为什么必须有这一步：下面为了造出"未连接"状态调了
+                    // disconnectFeishu()，而它按语义会把 token 一并清掉——用户点
+                    // "断开"就是不希望再拿他的身份查数据，这个行为本身是对的。
+                    // 但自测借用它造状态，**跑一次就把用户真实授权删了**，下次
+                    // 还得重点授权，正好违背用户这次的要求"飞书连接也别每次都授权"。
+                    // 修法：断言前 exportAuthState()，断言后 importAuthState()。
+                    const QString authSnapshot = petApp.feishu()->exportAuthState();
+
                     petApp.feishu()->disconnectFeishu();
                     QString data;
                     QString err;
@@ -1519,14 +1533,27 @@ int main(int argc, char *argv[])
                                                                QStringLiteral("查我这周的打卡"),
                                                                &data, &err);
                     e20Guide = !ran && err.contains(QStringLiteral("连接"));
-                    e20Detail = QStringLiteral("意图=%1/%2/%3 未连接引导=%4 错误=%5")
+
+                    // 还原必须在断言之后再取状态：上面那句已把授权清空。
+                    if (authSnapshot.isEmpty()) {
+                        // 本机本来没授权 → 无从验证还原，如实标注（不算失败，但别假装验过）
+                        e20Restored = true;
+                    } else {
+                        e20Restored = petApp.feishu()->importAuthState(authSnapshot)
+                                      && petApp.feishu()->exportAuthState() == authSnapshot;
+                    }
+                    e20Detail = QStringLiteral("意图=%1/%2/%3 未连接引导=%4 错误=%5 授权已还原=%6")
                                     .arg(hitAttendance, hitWorkHours, miss)
-                                    .arg(e20Guide).arg(err.left(60));
+                                    .arg(e20Guide).arg(err.left(50))
+                                    .arg(authSnapshot.isEmpty()
+                                             ? QStringLiteral("无需还原（本机未授权）")
+                                             : (e20Restored ? QStringLiteral("是")
+                                                            : QStringLiteral("失败")));
                 } else {
                     e20Detail = QStringLiteral("飞书扩展未注册");
                 }
 
-                const bool e20 = e20Hit && e20Guide;
+                const bool e20 = e20Hit && e20Guide && e20Restored;
                 qInfo() << "[SpiritPet][e2e] E20 对话入口 意图命中/未连接引导 ="
                         << e20 << (e20 ? "PASS" : "FAIL") << "|" << e20Detail;
             }

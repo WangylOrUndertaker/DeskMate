@@ -583,6 +583,123 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
+    // feishu-auth-snapshot-selftest：验证「授权快照 → 清空 → 还原」这条链路（T-249）
+    //
+    // 为什么需要它：自测 E20 为了造"未连接"状态会调 disconnectFeishu()，而它按语义
+    // 会连 token 一起清掉（对用户点"断开"来说这是正确的）。修法是断言前快照、断言后
+    // 还原——但**如果本机当前没有授权，E20 只会打印「无需还原」，等于什么也没验**。
+    // 2026-12-13 就正好是这个情况：E20 之前已经把真实 token 删掉了，自测全绿却证明不了
+    // 还原有效。所以这条命令自己造一份假 token 来验，不依赖用户状态。
+    //
+    // 与 feishu-cred-selftest 的分工：那条验"凭据层能不能存超长值"，
+    // 这条验"授权状态能不能原样往返"。两者都会还原现场，不动真实凭证。
+    if (cmd == QStringLiteral("feishu-auth-snapshot-selftest")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_feishu) {
+            // 先记下真实状态，结束时原样写回
+            const QString realSnapshot = m_feishu->exportAuthState();
+            reply["hadRealAuth"] = !realSnapshot.isEmpty();
+
+            // 造一份假授权（含超长 token，顺带覆盖分片路径）
+            QString fakeAccess;
+            while (fakeAccess.size() < 3000)
+                fakeAccess += QStringLiteral("u-fake-test-0123456789");
+            fakeAccess = fakeAccess.left(3000);
+            const QString fakeRefresh = QStringLiteral("ur-fake-refresh-token");
+
+            QJsonObject fake;
+            fake.insert(QStringLiteral("a"), fakeAccess);
+            fake.insert(QStringLiteral("r"), fakeRefresh);
+            fake.insert(QStringLiteral("s"), QStringLiteral("contact:user.base:readonly"));
+            fake.insert(QStringLiteral("ae"), QStringLiteral("9999999999"));
+            fake.insert(QStringLiteral("re"), QStringLiteral("9999999999"));
+            const QString fakeJson =
+                QString::fromUtf8(QJsonDocument(fake).toJson(QJsonDocument::Compact));
+
+            reply["importFakeOk"] = m_feishu->importAuthState(fakeJson);
+            const QString snap = m_feishu->exportAuthState();
+            reply["snapshotLen"] = snap.size();
+
+            // 关键一段：清空后必须真的读不到，否则"还原"什么也没证明
+            m_feishu->disconnectFeishu();
+            reply["afterClearEmpty"] = m_feishu->exportAuthState().isEmpty();
+
+            // 还原，逐字段比对（不只比长度——长度相同、内容不同也算失败）
+            const bool restored = m_feishu->importAuthState(snap);
+            const QString backJson = m_feishu->exportAuthState();
+            const QJsonObject back = QJsonDocument::fromJson(backJson.toUtf8()).object();
+            reply["restoreOk"] = restored;
+            reply["accessTokenRoundTrip"] =
+                back.value(QStringLiteral("a")).toString() == fakeAccess;
+            reply["refreshTokenRoundTrip"] =
+                back.value(QStringLiteral("r")).toString() == fakeRefresh;
+            reply["scopeRoundTrip"] =
+                back.value(QStringLiteral("s")).toString()
+                == QLatin1String("contact:user.base:readonly");
+
+            // 现场还原：有真实授权就写回，本来没有就清干净（别留下测试用的假 token）
+            if (realSnapshot.isEmpty()) {
+                m_feishu->disconnectFeishu();
+                reply["cleanupOk"] = m_feishu->exportAuthState().isEmpty();
+            } else {
+                reply["cleanupOk"] = m_feishu->importAuthState(realSnapshot)
+                                     && m_feishu->exportAuthState() == realSnapshot;
+            }
+
+            reply["ok"] = reply.value("importFakeOk").toBool()
+                          && reply.value("afterClearEmpty").toBool()
+                          && reply.value("restoreOk").toBool()
+                          && reply.value("accessTokenRoundTrip").toBool()
+                          && reply.value("refreshTokenRoundTrip").toBool()
+                          && reply.value("scopeRoundTrip").toBool();
+        } else {
+            reply["ok"] = false;
+            reply["error"] = "飞书扩展未注册";
+        }
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    // feishu-inject-auth：往凭据管理器写一份**假**授权，专供"自测会不会删授权"的验证（T-249）
+    //
+    // 为什么必须能注入：验证"跑自测不删授权"需要先有授权。真实授权要人点浏览器同意，
+    // 自动化跑不出来；而 `feishu-auth-snapshot-selftest` 那条命令验完就清理，不能当前置。
+    // 这里只写假 token，配合 `feishu-inject-auth clear` 清除，别让假数据留在用户机器上。
+    if (cmd == QStringLiteral("feishu-inject-auth")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (!m_feishu) {
+            reply["ok"] = false;
+            reply["error"] = "飞书扩展未注册";
+            writeJsonReply(client, reply);
+            return;
+        }
+        if (arg.trimmed() == QLatin1String("clear")) {
+            m_feishu->disconnectFeishu();
+            reply["ok"] = m_feishu->exportAuthState().isEmpty();
+            reply["cleared"] = true;
+        } else {
+            // 3000 字符：同时覆盖"超 2560 上限必须分片"这条路径
+            QString fakeAccess;
+            while (fakeAccess.size() < 3000)
+                fakeAccess += QStringLiteral("u-injected-fake-0123456789");
+            QJsonObject fake;
+            fake.insert(QStringLiteral("a"), fakeAccess.left(3000));
+            fake.insert(QStringLiteral("r"), QStringLiteral("ur-injected-fake-refresh"));
+            fake.insert(QStringLiteral("s"), QStringLiteral("contact:user.base:readonly"));
+            fake.insert(QStringLiteral("ae"), QStringLiteral("9999999999"));
+            fake.insert(QStringLiteral("re"), QStringLiteral("9999999999"));
+            const QString json =
+                QString::fromUtf8(QJsonDocument(fake).toJson(QJsonDocument::Compact));
+            reply["ok"] = m_feishu->importAuthState(json);
+            reply["injected"] = true;
+            reply["snapshotLen"] = m_feishu->exportAuthState().size();
+        }
+        writeJsonReply(client, reply);
+        return;
+    }
+
     // feishu-set-app <appId>|<appSecret>：写入飞书应用凭证（存凭据管理器）
     if (cmd == QStringLiteral("feishu-set-app")) {
         QJsonObject reply;

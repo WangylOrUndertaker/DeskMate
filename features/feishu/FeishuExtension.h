@@ -134,6 +134,19 @@ signals:
     // 需要用户手动打开链接时（浏览器没打开成功）
     void authUrlReady(const QString &url);
 
+public:
+    // ---- 授权快照 / 还原（T-249）----
+    //
+    // 用途只有一个，但要紧：自测里 E20 需要造出"未连接"状态来验引导文案，
+    // 做法是调 disconnectFeishu()——而它按语义会连 token 一起清掉（用户点"断开"
+    // 就是不希望程序再拿他的身份查数据，这个行为是对的）。问题在于自测借用它造状态，
+    // **跑一次就把用户真实授权删了**，下次还得重新点授权。
+    //
+    // 放在本类而不是后端类上：后端指针在测试注入假后端时可能为 nullptr，
+    // 而调用方（自测）不该关心这个。快照为空串表示本来就没有授权。
+    QString exportAuthState() const;
+    bool importAuthState(const QString &snapshot);
+
 private:
     void refreshStateText();
     static bool parseDateRange(const QString &text, QString *fromIso, QString *toIso);

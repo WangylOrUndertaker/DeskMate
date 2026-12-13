@@ -86,6 +86,21 @@ public:
     // 设置页应当把它显式告诉用户，而不是让人以为已经连上了（T-248）。
     QString persistError() const { return m_persistError; }
 
+    // ---- 授权状态的"快照 / 还原"（T-249）----
+    //
+    // 为什么需要（这不是为了测试而测试）：
+    //   自测里 E20 要验"未连接时的引导文案"，做法是 disconnectFeishu() ——
+    //   而那个方法按语义会把 token 一并清掉（用户点"断开"就是不希望再拿他的身份查数据）。
+    //   于是**每跑一次自测，用户真实授权就被删了**，下次用还得重新点授权，
+    //   正好违背用户这次的要求"飞书连接也别每次都授权"。
+    //
+    // 做法：断言前把当前授权快照成一段不透明字符串，断言后原样写回。
+    // 用不透明字符串而不是暴露 Tokens 结构：调用方（自测）不需要知道里面有
+    // 几个字段，也就不可能在以后被诱使去"顺手改一下某个字段"。
+    // 无授权时返回空串；把空串写回等于保持无授权，不会凭空造出 token。
+    QString exportAuthState() const;
+    bool importAuthState(const QString &snapshot);
+
 signals:
     void authorizationFinished(bool ok, const QString &message);
     void authUrlReady(const QString &url);   // 供 UI 展示/复制链接

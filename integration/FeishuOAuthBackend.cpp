@@ -232,6 +232,53 @@ void FeishuOAuthBackend::signOut()
     }
 }
 
+// ---- 授权状态快照 / 还原（T-249）----
+
+QString FeishuOAuthBackend::exportAuthState() const
+{
+    Tokens t;
+    if (!loadTokens(&t) || t.accessToken.isEmpty())
+        return QString();          // 无授权 → 空串，还原时不会凭空造 token
+
+    // JSON 而不是自定义分隔符：token 里有 `.`/`-`/`_`，任何自造分隔符都可能撞上。
+    QJsonObject o;
+    o.insert(QStringLiteral("a"), t.accessToken);
+    o.insert(QStringLiteral("r"), t.refreshToken);
+    o.insert(QStringLiteral("s"), t.scope);
+    o.insert(QStringLiteral("ae"), QString::number(t.accessExpireAt));
+    o.insert(QStringLiteral("re"), QString::number(t.refreshExpireAt));
+    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+bool FeishuOAuthBackend::importAuthState(const QString &snapshot)
+{
+    if (!m_creds)
+        return false;
+    if (snapshot.isEmpty()) {
+        // 快照本来就是"无授权"：保持现状即可，别把别人的 token 清掉
+        return true;
+    }
+
+    const QJsonObject o = QJsonDocument::fromJson(snapshot.toUtf8()).object();
+    if (o.isEmpty())
+        return false;
+
+    Tokens t;
+    t.accessToken     = o.value(QStringLiteral("a")).toString();
+    t.refreshToken    = o.value(QStringLiteral("r")).toString();
+    t.scope           = o.value(QStringLiteral("s")).toString();
+    t.accessExpireAt  = o.value(QStringLiteral("ae")).toString().toLongLong();
+    t.refreshExpireAt = o.value(QStringLiteral("re")).toString().toLongLong();
+    if (t.accessToken.isEmpty())
+        return false;
+
+    // 走同一个 saveTokens：这样"写失败"的处理（分片、错误码、persistError）
+    // 与真实授权完全一致，不会出现"自测能存、真授权存不进"的分叉。
+    saveTokens(t);
+    loadTokens(&t);                // 让内存缓存与磁盘一致
+    return true;
+}
+
 // ---- 授权流程 ----
 
 QString FeishuOAuthBackend::redirectUriHint()
