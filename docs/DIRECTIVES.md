@@ -677,3 +677,21 @@
 | 关联 | `core/PetApplication.cpp`（setupExtensions 末尾两处 restore）、`app/main.cpp`（E11 等待逻辑）、`features/conversation/ConversationExtension.{h,cpp}`（restoreModelConnectionOnStartup）、`tools/test/verify_autoconnect.py`（新）、`tools/test/verify_startup_guard.py`（新）、`tools/test/verify_auth_snapshot.py`（新）、`tools/test/verify_selftest_keeps_auth.py`（新）、`features/feishu/FeishuExtension.{h,cpp}`（exportAuthState/importAuthState）、`integration/FeishuOAuthBackend.{h,cpp}`（同上）、`features/feishu/FeishuExtension.cpp`（restoreSessionOnStartup，未改） |
 
 ---
+
+### D-44 制定 UI 设计规范（软贴纸风），UI 视觉不再逐次凭感觉改（2026-12-13 用户要求）
+
+| 项 | 内容 |
+|----|------|
+| 触发 | 用户："我觉得需要定一个 UI 设计规范，目前窗口的 UI 总感觉怪怪的……比如窗口需要描边，现在没有边界，看起来 UI 设计很奇怪，还有一些按钮规范啊，我们尽量将规范顶的好一些，比如选择图片按钮，和发送，清空等等按钮都很丑。需要统一样式，最好有贴图风格，你先给我讨论一下，指定一个风格，不要先开发。" |
+| 关键要求 | **"你先给我讨论一下，制定一个风格，不要先开发"**——本轮只出规范，不动 QML。且"后期 UI 按我制定的规则来执行"——规范制定后是**约束**，不是建议。 |
+| 先取证再下结论 | 不凭"看着怪"就动手。全仓 grep 出七条客观病灶，把"怪"翻译成可判定的数字：<br>① **对话页 7 个 Qt 原生 `Button`**（`chatClear`/`chatMinimize`/`chatClose`/`chatPickImage`/`chatSend`/`chatCancel`/`chatJumpLatest`）＋设置页 1 个，而项目早有 `PetPrimaryButton`/`PetSecondaryButton` 却只在设置页用了 8 次。**"按钮很丑"的真因是同一界面并存两套外观（Qt 默认灰白 vs 自绘橙），不是配色不好**。<br>② 三窗口全部 `FramelessWindowHint`＋不透明底色，**`border.width` 全为 0、无 `radius`**——"没有边界"是删系统标题栏时只删没补。<br>③ 圆角同时存在 **6/8/10/12/14 五种**非语义值（另有 26/31 用于圆形色块，属合理）。<br>④ 令牌外散落字号 10/11/12/14/15 五种。<br>⑤ **全仓 27 处硬编码色值**：`ChatPanel` 7、`ReminderBubble` 8、`ProgressBubble` 6、`OnboardingBubble` 4、`SettingsPanel` 1、`PetSwitch` 1。<br>⑥ `cursorShape` 全仓 12 处，但 **10 处是窗口缩放/拖动（`SizeHor`/`SizeVer`/`SizeAll`），真正的手型 `PointingHandCursor` 只有 2 处**（对话页缩略图移除、设置页色块）——**按钮一个都没有**。<br>⑦ `activeFocus` 只用于 2 处输入框描边变色，**按钮聚焦环 0 处**。 |
+| 技术约束（先查清再定风格，否则规范会写空） | ① **`QtGraphicalEffects`（Qt 自带模糊阴影）未随安装包部署**——`build-installer.ps1` 有瘦身白名单，引入它要加模块且每帧离屏渲染，对常驻桌面窗口不划算。故规范里的"投影"定义为**2px 位移硬投影（纯 Rectangle）**，零依赖且更像贴纸。<br>② **Qt 的 `border.width` 是内描边**——2px 会吃掉内容区，故规范所有尺寸按"视觉总尺寸"标定，实现用 `implicitHeight`。<br>③ **`Window` 不支持 `radius`**——现有窗口 `color` 为不透明纯色，四角是方的。做 12px 圆角须改透明窗口＋内画圆角容器，**连带四边 4px 缩放手柄坐标、投影裁切、E11/E14 用 `mapRectToScene` 算的点击点全部要重算**。这条是"能做但风险单列"，故拆出 T-251 等用户拍板，不混进样板。<br>④ `QtQuick.Shapes` 可用（Qt 5.15 自带，无额外依赖）——图标用它画 1.5px 细线，不用 emoji（跨字体渲染会歪）、不新增 PNG（要登记 qrc 且多 DPI 会糊）。 |
+| 一个必须先说清的矛盾（不替用户掩盖） | 宠物素材（`ui/assets/pet/**`）**是纯扁平色块、零描边**（核对了 `breathing.png` 原图）。若 UI 采用厚重黑描边贴纸风，**UI 会明显比宠物"重"**，看起来像"贴纸控件贴在纸片猫上"。把这个矛盾摆给用户选，而不是自己决定后当成"设计"。 |
+| 用户三项拍板 | ① 风格强度 = **软贴纸**（1.5px 描边，颜色用比填充深 2~3 档的**同色系**而非黑色，配 2px 硬投影）；② 宠物素材 = **只在面板内加**（气泡头像/页头头像加描边），**本体与 sprite 素材不动**；③ 执行方式 = **先做一页样板验收再铺开**（避免规范写得漂亮、做出来又不是要的）。 |
+| 产出 | `docs/design/UI-DESIGN-SPEC.md`（v1.0）。含：风格定义与三条铁律、暖白底色基因（`#F5F3EF`，替换原冷灰 `#F2F3F5`——**冷灰底上的橙会显脏，这是"怪"的一部分**）、描边令牌（`borderWindow`/`borderCard`/`borderControl`/`borderOnAccent` 等）、5 级字阶、4 档圆角、4 类按钮×4 种状态矩阵、窗口规范、气泡/输入框/开关/滚动条规范、**10.1 七条可脚本检查的硬规则（R1~R7）**、P0~P6 执行优先级。 |
+| 关键决定：为什么把"可检查"写进规范 | 规范若只描述"要精致、要有呼吸感"，三个月后必然又散掉——这正是 T-215/T-216/T-218 三轮"改了还是觉得怪"的原因。故规范里每条硬规则都配一条 grep 检查命令（如 R1 `grep -n 'color: *"#' ui/qml/*.qml \| grep -v ThemeTokens` 必须为空），并建议后续做成 `check-ui-spec.py` 并入提交门禁。**规范的可执行性比规范的美观度更重要。** |
+| 遗留事项登记位置（用户明确要求"这种遗留的事项，你需要放在什么地方知道吧"） | 三处，各有分工：<br>① **`docs/dev/TASKS.md`**——任务唯一事实源，T-250（样板改造，已评审）＋T-251（窗口圆角，提出）。用项目既有状态机，能被认领规则和门禁看到。<br>② **`docs/todo/待您处理.md`**——**给用户看的**，只放"必须由用户出面/AI 做不了"的事（选风格、拍板圆角改造、验收样板）。<br>③ **`docs/DIRECTIVES.md` D-44**——决策与取证过程，供下一个接手的 AI 理解"为什么这么定"。<br>**不放在**会话记忆或记忆文件里——那对下一个 AI 不可见（这是 D-35 的教训：写在文档里才算留下来了）。 |
+| 自查：本轮我自己写错的四个数字（**已全部改正，记在此以防再犯**） | 第一版规范里我写「圆角三种 6/10/16」「硬编码 12 处」「`cursorShape` 0 次」「聚焦环 0 处」——**四条全是错的**。<br>实测：圆角 **五种**（6/8/10/12/14）、硬编码 **27 处**、`cursorShape` **12 处但真手型仅 2 处**、`activeFocus` **2 处但不是聚焦环**。<br>错因是**同一种**：我用 `grep -c` 查"有没有"，看到 0 就当"不存在"，看到非 0 就不再看内容；而 `radius: 26/31`（圆形色块）混在里面让"三种"这个结论看着成立。**"没查到"和"不存在"是两件事**——这与 D-35「自测通过 ≠ 真能用」同源，只是这次是我自己取证时偷懒。<br>**改法**：所有写进规范的数字，都必须用 `grep -o ... \| sort \| uniq -c` 逐值统计，而不是 `grep -c` 数总数。总数只回答"有没有"，分布才回答"是什么"。 |
+| 关联 | `docs/design/UI-DESIGN-SPEC.md`（新）、`docs/dev/TASKS.md`（T-250/T-251）、`docs/todo/待您处理.md`、`ui/qml/ThemeTokens.qml`（执行副本，待改）、`docs/handoff/T-218/交接书-设置页对话页UI精修.md`（视觉要求被本文取代，objectName 与踩坑清单仍有效） |
+
+---
