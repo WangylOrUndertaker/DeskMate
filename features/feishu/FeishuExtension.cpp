@@ -283,6 +283,34 @@ void FeishuExtension::disconnectFeishu()
 
 // ---- 状态 ----
 
+// ---- 授权快照 / 还原（T-249）----
+
+QString FeishuExtension::exportAuthState() const
+{
+    auto *b = backend();
+    return b ? b->exportAuthState() : QString();
+}
+
+bool FeishuExtension::importAuthState(const QString &snapshot)
+{
+    auto *b = backend();
+    if (!b)
+        return false;
+    if (!b->importAuthState(snapshot))
+        return false;
+    // 授权回来了，状态也要跟着回来：否则界面上仍是"未连接"，
+    // 直到下次重启才恢复——那等于把问题从"要重新授权"变成"要重启"。
+    if (b->hasToken()) {
+        if (m_connector)
+            m_connector->disconnect();
+        m_lastAuthError.clear();
+        emit errorChanged();
+    }
+    refreshStateText();
+    emit stateChanged();
+    return true;
+}
+
 void FeishuExtension::refreshStateText()
 {
     if (!m_connector) {
