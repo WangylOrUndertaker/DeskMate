@@ -138,6 +138,19 @@ public:
     // 模型名不存在、额度用尽——这些都只有真请求才知道，而用户正是因为
     // "看着配好了、用起来报错"才提这个需求的。
     Q_INVOKABLE void checkModelConnection();
+
+    // 启动时恢复 AI 接口连接（T-249）。
+    //
+    // 用户诉求原话："ai配置和飞书配置，如果上一次打开配置了的话，需要登陆后直接连接，
+    // 不需要我主动给你说"。也就是说：配过一次就该一直连着，不该每次开机再去点一下。
+    //
+    // 与 checkModelConnection() 的区别只在**调用时机与失败处理**：
+    //   · checkModelConnection() 是用户主动点的，失败原因必须如实显示；
+    //   · 本方法在启动时静默调用，**走内置免费通道时直接返回**——免费通道是内置的、
+    //     不是用户配的，它通不通不该在开机时替用户判断，更不能因此落一条红字。
+    //     （判据必须用 `m_usingDefault`，不能用 `isConfigured()`：后者对免费通道恒真。）
+    void restoreModelConnectionOnStartup();
+
     QString lastModelOkAt() const { return m_lastModelOkAt; }
     QString lastModelFailReason() const { return m_lastModelFailReason; }
     QString connCheckText() const;

@@ -265,6 +265,30 @@ void ConversationExtension::checkModelConnection()
     }
 }
 
+void ConversationExtension::restoreModelConnectionOnStartup()
+{
+    // 走内置免费通道时直接返回（T-249）。
+    //
+    // 为什么用 `m_usingDefault` 而不是 `m_llm->isConfigured()`（这里踩过一次）：
+    // 内置通道的 `LlmConfig.authOptional = true`，`isComplete()` 对它是**恒真**的，
+    // 于是 `isConfigured()` 对"从没配置过任何人"的首次安装用户也返回 true ——
+    // 拿它当"配过没有"的判据等于没判：保护形同虚设，启动时照样真发一次请求，
+    // 失败还会把"模型连接失败"落盘，用户开机第一眼看到红字。
+    //
+    // `m_usingDefault` 才真正回答"用户自己配过并且正在用吗"：它只在
+    // `m_customEnabled && customReady()`（地址+模型+密钥齐全且开关打开）时才是 false，
+    // 见 applyConfigToClient()。免费通道是内置的、不是用户配的，它通不通属于
+    // "用户点开设置页主动查"或"发消息时才知道"的事，不该在开机时替用户判断。
+    if (!m_llm || m_usingDefault)
+        return;
+
+    // 用户自己配了 → 真发一次最小请求确认还通不通。
+    // 走 checkModelConnection() 而不是另写一套：它已经把"配置齐 ≠ 能用"
+    // 这件事处理好了（密钥过期/地址错/模型名不存在都只有真请求才知道），
+    // 重复实现只会让两处慢慢分叉。
+    checkModelConnection();
+}
+
 void ConversationExtension::load()
 {
     m_history = QJsonArray();

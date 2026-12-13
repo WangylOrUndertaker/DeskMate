@@ -658,3 +658,20 @@
 | 关联 | `integration/FeishuOAuthBackend.cpp`（考勤参数 / saveTokens / describeApiError）、`integration/WindowsCredentialStore.{h,cpp}`（分片）、`integration/ICredentialStore.h`（lastError）、`core/PetApplication.cpp`（`feishu-cred-selftest` 命令）、`app/main.cpp`（E22）、`docs/test/TESTING.md`、`tools/test/verify_cred_chunking.py` |
 
 ---
+
+### D-43 配过就自动连，不要每次都要用户说一句（2026-12-13 用户要求）
+
+| 项 | 内容 |
+|----|------|
+| 触发 | 用户："ai 配置和飞书配置，如果上一次打开配置了的话，需要登陆后直接连接，不需要我主动给你说，飞书连接也别每次都授权"。<br>这是对 **D-37/T-243** 那轮"跨重启保持连接"的补充：当时只做了飞书，而且做的部分一直没真正生效（token 落盘失败，见 D-42）。 |
+| 拆成两条可判定的事实 | ① **配过就自动连**——启动后不需要任何命令、不需要用户说一句话，AI 与飞书都应自己恢复到"已连接"。<br>② **不用重复授权**——飞书 token 必须真的落在凭据管理器里，重启后仍在；只活在进程内存里不算。 |
+| 现状核查（不凭印象） | ① 飞书：`restoreSessionOnStartup()` 早就存在且逻辑正确（有 token 才探、静默探测、失败表现为"未连接"而非红字）。**它一直没生效的原因不在它自己**——`hasToken()` 读的是凭据管理器，而 token 从来没写进去过（D-42 的四号根因）。所以这一条**不需要改代码，只需 D-42 修好就自然成立**。<br>② AI：**确实缺**。`checkModelConnection()` 只挂在调试命令通道 `conv-check-model` 上，只有验证脚本会调；用户点开程序时从没跑过。于是"上次连接成功：X 前"永远停在脚本跑过的那一次。 |
+| 修法（只改 AI 这一侧） | 新增 `ConversationExtension::restoreModelConnectionOnStartup()`，在 `setupExtensions()` 末尾（飞书那次 `restoreSessionOnStartup()` 之后）调用——此时扩展已注册完、`m_llm` 早在 `main()` 里注入过。**关键一句是"走内置免费通道就直接返回"**：`checkModelConnection()` 在配置不全时会写入"接口配置不完整"并落盘，启动时照它执行会让一个从没配置过的用户在开机第一眼看到红字——那不是错误，是"还没开始"。<br>可以同步调用而不必挪进定时器：`checkModelConnection()` 本身是**异步**的（`m_llm->chat()` 返回 requestId，结果走信号），不阻塞窗口出现。这与飞书那次同步 probe 不同。 |
+| 自查抓到的缺陷（**这轮差点交出去**） | 第一版判据写的是 `m_llm->isConfigured()`，注释还写着"没配置过就直接返回"。**实际它拦不住任何人**：内置通道的 `LlmConfig.authOptional = true` 让 `isComplete()` 恒真，于是 `isConfigured()` 对"从没配置过任何接口"的首次安装用户也返回 true。保护形同虚设——启动时照样真发一次请求，失败还把"模型连接失败"落盘，用户开机第一眼看到红字，**恰好是这段代码想避免的那件事**。<br>正确判据是 `m_usingDefault`：它只在 `m_customEnabled && customReady()`（地址+模型+密钥齐全且开关打开）时才是 false，真正回答"用户自己配过并且正在用吗"。免费通道是内置的，它通不通该由用户主动查、或发消息时才知道，不该在开机时替他判断。<br>**为什么单元测试发现不了**：这条缺陷只在"首次安装 / 未配自定义接口"这个状态下成立，而开发机永远处在已配置状态。必须**真的把 `customEnabled` 改成 false 再重启**才看得见 |
+| 验证（通道判别，负向） | 新增 `tools/test/verify_startup_guard.py`，5/5 PASS：自定义通道启动后`lastModelOkAt` 从无到有（证明真发了请求）；免费通道启动后该字段**保持为空**（证明没发）；两条用例各自断言 `conv-status.usingDefault` 确实是 true/false，**避免用例前提不成立还误判通过**。<br>**负向验证**：把判据改回 `isConfigured()` → "免费通道不发起自检"立刻 FAIL 并打出泄漏的时间戳（`lastModelOkAt='2026-12-13T19:34:09'`），证明这条断言有牙齿，不是恒真。 |
+| 验证（真机） | 新增 `tools/test/verify_autoconnect.py`，11/11 PASS：<br>· AI 启动时 `lastModelOkAt` 被刷新（19:22:00 → 19:22:27，证明真发了请求）；<br>· 飞书启动即 `state=2 已连接`、`authorizedUser=王懿伦`；<br>· 凭据里 `accessToken` 分片 **6 块 / 合计 2649 字节**——**只超出 2560 上限 89 字节**，这就是旧代码"必然失败"的全部距离；<br>· 杀掉重启后仍已连接、用户名仍记得（不需要重新授权）；<br>· 重启后真查考勤返回 13 条记录。 |
+| 教训 | **判据要问"它在什么状态下为真"，而不是"它看起来像不像那个意思"**——`isConfigured()` 名字像"配好了没有"，实际对内置免费通道恒真，于是保护为零。名字对、语义错，比写错名字更难发现。<br>用户说的"别让我每次都说"往往被理解成"加个开关"，真正要查的是**这条链路在启动时到底有没有被触发**。飞书那半早就写了代码却没生效——因为它的前置条件（token 落盘）是坏的。**"我实现了"和"它真的在跑"之间隔着一个前置条件**，而这个前置条件常常在另一处（这次在凭据层）。 |
+| 连带修掉的测试脆弱点 | 完整模式跑自测时 E11 偶发 `toggles=0/2 skinSize=0`——而 `-Quick -Only E11` 连跑 5 次全过，说明不是产品问题。根因：E11 打开设置面板后只 `processEvents(100)` 就去合成点击，本次新增的启动自检会真发一次网络请求，叠加时 100ms 不够——**控件 findChild 拿到了、几何还没布局完**，`mapRectToScene` 的中心点落在窗口外，点击全部落空。改为等"窗口可见 + 关键控件有非零尺寸"再点（上限 2s），不再赌固定毫秒。<br>**判据没错、采样时机错**，与 D-35「自测通过 ≠ 真能用」同源：这次是反过来——产品是对的、自测是错的，而错的方式会让下一个人以为是自己改坏了 |
+| 关联 | `core/PetApplication.cpp`（setupExtensions 末尾两处 restore）、`app/main.cpp`（E11 等待逻辑）、`features/conversation/ConversationExtension.{h,cpp}`（restoreModelConnectionOnStartup）、`tools/test/verify_autoconnect.py`（新）、`tools/test/verify_startup_guard.py`（新）、`features/feishu/FeishuExtension.cpp`（restoreSessionOnStartup，未改） |
+
+---

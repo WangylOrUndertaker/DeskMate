@@ -13,6 +13,8 @@
 #include <QTimeZone>
 #include <QLocalSocket>
 #include <QDeadlineTimer>
+#include <QElapsedTimer>
+#include <QThread>
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QDir>
@@ -807,7 +809,31 @@ int main(int argc, char *argv[])
                 QString e11Detail;
                 // 设置窗口在 STEP4 已关闭；重新打开以获取控件
                 petEngine->openSettings();
-                app.processEvents(QEventLoop::AllEvents, 100);
+                // 等窗口真正可见、控件真正可点，而不是"等一个固定毫秒数"（T-249）。
+                //
+                // 原来这里只 `processEvents(100)`，看起来够——但 openSettings() 之后窗口
+                // 还要走一遍 QML 创建 + 布局 + 首次渲染，这段耗时取决于当时事件循环有多忙。
+                // 完整模式里 E11 紧跟在三项环境检查之后，而本次新增的启动自检又会真发一次
+                // 网络请求（T-249），两者叠加时 100ms 就可能不够：控件已经 findChild 得到、
+                // 但几何尚未布局完成，`mapRectToScene` 算出的中心点落在窗口外，合成点击
+                // 全部落空 → `toggles=0/2 skinSize=0`，而产品本身完全正常。
+                // 这正是 D-35 说的"自测通过 ≠ 真能用"的反面：判据没错，采样时机错了。
+                //
+                // 判据用"可见 + 关键控件有非零尺寸"，两者都满足才继续；最多等 2s。
+                {
+                    QElapsedTimer wait;
+                    wait.start();
+                    while (wait.elapsed() < 2000) {
+                        app.processEvents(QEventLoop::AllEvents, 50);
+                        QQuickWindow *w = settingsWindow;
+                        if (!w || !w->isVisible())
+                            continue;
+                        QQuickItem *probe = w->findChild<QQuickItem *>(QStringLiteral("toggleHideOnFullscreen"));
+                        if (probe && probe->width() > 0 && probe->height() > 0)
+                            break;
+                        QThread::msleep(20);
+                    }
+                }
                 QQuickWindow *panel = settingsWindow;
 
                 auto clickItem = [&](QQuickItem *item) -> bool {
