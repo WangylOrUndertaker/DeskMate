@@ -81,9 +81,15 @@ public:
     QString userOpenId() const { return m_userOpenId; }
     QString userName() const { return m_userName; }
 
+    // 上次保存 token 时的持久化失败原因（空 = 一切正常）。
+    // 非空说明「授权只在本进程内有效，重启后需要重新授权」——
+    // 设置页应当把它显式告诉用户，而不是让人以为已经连上了（T-248）。
+    QString persistError() const { return m_persistError; }
+
 signals:
     void authorizationFinished(bool ok, const QString &message);
     void authUrlReady(const QString &url);   // 供 UI 展示/复制链接
+    void persistErrorChanged();
 
 private:
     struct Tokens {
@@ -118,6 +124,7 @@ private:
 
     QString m_userOpenId;
     QString m_userName;
+    QString m_persistError;
 
     // 缓存，避免每次调用都读凭据管理器
     mutable Tokens m_tokens;

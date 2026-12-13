@@ -641,3 +641,20 @@
 | 关联 | `docs/dev/AI_WORK_GUIDE.md`（第七章 + 6.3）、`docs/dev/WORKFLOW.md`（脚本表 branch.ps1 用法）、`docs/handoff/AI-接手总纲.md`（2.1 尺寸表述）、`docs/dev/TASKS.md`（T-247） |
 
 ---
+
+### D-42 飞书考勤查询报 99992402 + token 从不落盘（2026-12-13 用户报障）
+
+| 项 | 内容 |
+|----|------|
+| 触发 | 用户附截图："为什么我连接飞书成功，但是提示这个"——对话气泡显示 `飞书返回错误：Invalid request param.（错误码 99992402）`。**设置页显示已连接，实际查询却失败**，又一次"看着成功、实际不通"。 |
+| 排查方法（先取证再改） | 不照文档猜，也不照记忆改，全部走真实返回：① 读运行中程序的 `feishu-status`，确认 `state=2 已连接` 但 `lastError` 就是 99992402；② 枚举 Windows 凭据管理器里 `SpiritPet/` 开头的条目，发现 **`accessToken`/`refreshToken` 两个条目根本不存在**，而 `appId`/`appSecret`/`scope`/两个 `*ExpireAt` 都在；③ 重启程序 → `state=0 未连接`，证明 token 只活在进程内存；④ 用真实 App 凭证打 `auth/v3/tenant_access_token/internal` 能拿到 token，说明网络与凭证都没问题；⑤ 打真实考勤接口，飞书自己吐出了根因（见下）。 |
+| 根因一：`employee_type` 用了非法值 | 代码传 `employee_type=open_id`。飞书返回的 `field_violations` 原文：<br>`{"field":"employee_type","value":"open_id","description":"employee_type is optional, options: [employee_id,employee_no]"}`<br>这个接口**只收** `employee_id` / `employee_no`。`open_id` 在本产品其他接口到处都用，唯独这里不收——所以"复用同一个 ID"这个直觉是错的。 |
+| 根因二：`user_ids` 塞了 open_id | 旧代码把 `m_userOpenId` 放进 `user_ids`。即使 `employee_type` 改对，拿 `ou_` 开头的东西当工号也查不到人。正解是传**空数组**＝查当前授权用户自己，顺带绕开"该取哪个 ID"这个结构性难题（`user_id`/`employee_no` 在 `user_info` 里都是要额外字段权限才返回的敏感字段）。 |
+| 根因三：身份选错 | 飞书文档请求头写的是 `tenant_access_token`，照抄会得到 `99991672`：应用身份要**另在后台开通** `attendance:task:readonly` 并发布版本。而用户身份在授权时 scope 里就带着这个权限，直接可用。**文档没说清"仅自建应用 + 应用身份"与"用户身份"两条路的差别，这是最容易踩的一脚。** |
+| 根因四（更严重）：超长 token 写不进凭据管理器 | Windows 凭据管理器对**单个** `CredentialBlob` 有硬上限 `CRED_MAX_CREDENTIAL_BLOB_SIZE = 2560` 字节，超过就 `CredWriteW` 失败、`GetLastError()=1783`。飞书 `user_access_token`/`refresh_token` 是 DPoP 结构的超长串，远超 2560。旧 `saveTokens()` 把 5 次 `set()` 的返回值**全部丢弃**，于是这两个键静默失败、短值（appId 20B / secret 32B / scope 781B / 时间戳 10B）全部成功——表现就是"当次会话一切正常，重启后必须重新授权"。**误判风险极高：失败发生在写入侧，日志一点痕迹都没有，很容易被当成"飞书 token 过期了"。** |
+| 修法 | ① 考勤参数改为 `employee_type=employee_no` + `user_ids: []`；② 凭据层实现**透明分片**：超 2560 字节的值按 512 字符切块存成 `<key>#<i>`，再存 `<key>#count` 记块数，读取时拼回；旧整块条目仍能读（升级不丢凭证），覆盖写会先清旧分片防残留；③ `saveTokens()` 逐项检查返回值，失败就 `qWarning` 出 key 与 errno，并把原因存进 `m_persistError` 供上层提示；④ `describeApiError()` 补 99992402，把 `field_violations` 里的字段名与合法值挖出来给人看，而不是只回一句英文。 |
+| 验证（全部真机） | ① `verify_cred_chunking.py` **11/11 PASS**：2560 可写 / 2561 报 1783 / 4000 与 8000 字节分片后读写一致 / 覆盖写不残留 / 删除干净；② 新增 `feishu-cred-selftest` 命令直接调**真实 C++ 凭据层**：2561 字符（UTF-8 3165 字节）与 8000 字符（9884 字节）均 `writeOk=True roundTrip=True`，对照旧代码这两个尺寸必然报 1783；③ 新增断言 **E22**，用捕获型 `IHttpClient` + 真实 `FeishuOAuthBackend` 断言 URL 含 `employee_type=employee_no`、`user_ids` 是空数组、body 无 `ou_` 前缀、日期为 `yyyyMMdd` 整数；④ **负向验证**：把 `employee_no` 改回 `open_id` → E22 立刻 FAIL 并打印出错 URL，改回后恢复 PASS。 |
+| 教训 | 与 D-35/D-36/D-37/D-40 同一类：**"程序说连上了"和"真的能用"是两件事**，而这次还多一层——**"能连"和"下次开机还能连"也是两件事**。判断凭据是否真的持久化，唯一可靠的办法是**重启后再读一次**，不是看当次会话的表象。另外：丢掉返回值等于丢掉唯一的失败信号，凡是返回 bool 的写入操作都不该静默。 |
+| 关联 | `integration/FeishuOAuthBackend.cpp`（考勤参数 / saveTokens / describeApiError）、`integration/WindowsCredentialStore.{h,cpp}`（分片）、`integration/ICredentialStore.h`（lastError）、`core/PetApplication.cpp`（`feishu-cred-selftest` 命令）、`app/main.cpp`（E22）、`docs/test/TESTING.md`、`tools/test/verify_cred_chunking.py` |
+
+---

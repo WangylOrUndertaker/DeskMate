@@ -1,5 +1,7 @@
 #include "integration/WindowsCredentialStore.h"
 
+#include <QByteArray>
+
 #include <qt_windows.h>
 #include <wincred.h>
 
@@ -13,6 +15,38 @@ std::wstring toWString(const QString &s)
     return std::wstring(reinterpret_cast<const wchar_t *>(s.utf16()), s.size());
 }
 
+// Windows 凭据管理器对**单个**条目的 CredentialBlob 有硬上限：
+//   CRED_MAX_CREDENTIAL_BLOB_SIZE == 5 * 512 == 2560 字节
+// 超过就 CredWriteW 失败，GetLastError() = 1783 (ERROR_INVALID_USER_BUFFER)。
+//
+// 为什么必须分片（T-248，2026-12-13 实测）：
+// 飞书的 user_access_token / refresh_token 是 DPoP 结构的超长串，实测远超 2560。
+// 旧代码直接把整串丢给 CredWriteW，于是**这两个键静默写入失败**，而同一次调用里
+// 短值（appId 20B / appSecret 32B / scope 781B / 时间戳 10B）全部成功 ——
+// 表现就是"当次会话一切正常，重启后必须重新授权"。这个组合特别容易误判成
+// "飞书 token 过期了"，因为失败发生在写入侧而不是读取侧，日志里一点痕迹都没有。
+//
+// 分片方案对调用方完全透明：值切成 N 块存成 <key>#<i>，再存一条
+// <key>#count 记块数。读取时按块拼回。旧的整块条目（若有）仍能正常读，
+// 保证升级路径不丢已存凭证。
+constexpr int kMaxBlob = 2560;
+
+// 单块大小取 2000 字节，留足余量：
+// 分片要按 **UTF-8 字节** 切，但值本身是 QString。如果按 2000 个 QChar 切，
+// 每字符最多 3 字节 UTF-8（BMP 内），理论上会到 6000 字节又超限。
+// 所以按字符切时用 512 作为保守上界（512*3 = 1536 < 2560）。
+constexpr int kChunkChars = 512;
+
+QString partKey(const QString &key, int i)
+{
+    return QStringLiteral("%1#%2").arg(key).arg(i);
+}
+
+QString countKey(const QString &key)
+{
+    return key + QStringLiteral("#count");
+}
+
 } // namespace
 
 QString WindowsCredentialStore::targetName(const QString &key)
@@ -20,42 +54,40 @@ QString WindowsCredentialStore::targetName(const QString &key)
     return QStringLiteral("SpiritPet/") + key;
 }
 
-bool WindowsCredentialStore::set(const QString &key, const QString &secret)
+// 写单个凭据条目（不分片）。成功返回 true。
+bool writeOne(const QString &target, const QByteArray &utf8, unsigned long *err)
 {
-    m_lastError = 0;
-    const std::wstring target = toWString(targetName(key));
-    const QByteArray utf8 = secret.toUtf8();
-
+    const std::wstring t = toWString(target);
     // Credential Manager 对同一目标名重复 CredWrite 会返回 ERROR_ALREADY_EXISTS，
     // 先删除再写入以保证"覆盖"语义；删除失败（本来就不存在）可忽略。
-    CredDeleteW(target.c_str(), CRED_TYPE_GENERIC, 0);
+    CredDeleteW(t.c_str(), CRED_TYPE_GENERIC, 0);
 
     CREDENTIALW cred{};
     cred.Type = CRED_TYPE_GENERIC;
-    cred.TargetName = const_cast<LPWSTR>(target.c_str());
+    cred.TargetName = const_cast<LPWSTR>(t.c_str());
     cred.CredentialBlobSize = static_cast<DWORD>(utf8.size());
     cred.CredentialBlob = reinterpret_cast<LPBYTE>(const_cast<char *>(utf8.constData()));
     cred.Persist = CRED_PERSIST_LOCAL_MACHINE;   // 重启后仍可读（验收标准 4）
     cred.UserName = const_cast<LPWSTR>(L"SpiritPet");
 
     if (!CredWriteW(&cred, 0)) {
-        m_lastError = GetLastError();
+        if (err)
+            *err = GetLastError();
         return false;
     }
     return true;
 }
 
-std::optional<QString> WindowsCredentialStore::get(const QString &key) const
+// 读单个凭据条目；不存在返回 nullopt
+std::optional<QString> readOne(const QString &target, unsigned long *err)
 {
-    m_lastError = 0;
-    const std::wstring target = toWString(targetName(key));
-
+    const std::wstring t = toWString(target);
     PCREDENTIALW raw = nullptr;
-    if (!CredReadW(target.c_str(), CRED_TYPE_GENERIC, 0, &raw)) {
-        m_lastError = GetLastError();
+    if (!CredReadW(t.c_str(), CRED_TYPE_GENERIC, 0, &raw)) {
+        if (err)
+            *err = GetLastError();
         return std::nullopt;
     }
-    // CredRead 返回的内存必须用 CredFree 释放；用 RAII 保证异常路径也不泄漏
     struct CredGuard {
         PCREDENTIALW p;
         ~CredGuard() { CredFree(p); }
@@ -67,14 +99,109 @@ std::optional<QString> WindowsCredentialStore::get(const QString &key) const
     return QString::fromUtf8(reinterpret_cast<const char *>(raw->CredentialBlob), size);
 }
 
+bool deleteOne(const QString &target)
+{
+    const std::wstring t = toWString(target);
+    if (!CredDeleteW(t.c_str(), CRED_TYPE_GENERIC, 0))
+        return GetLastError() == ERROR_NOT_FOUND;
+    return true;
+}
+
+bool WindowsCredentialStore::set(const QString &key, const QString &secret)
+{
+    m_lastError = 0;
+    const QString base = targetName(key);
+
+    // 先清掉可能存在的旧分片，避免"上次 5 块、这次 3 块"时残留第 4、5 块，
+    // 读回来会拼出一串垃圾。
+    const auto oldCount = readOne(targetName(countKey(key)), nullptr);
+    if (oldCount.has_value()) {
+        const int n = oldCount->toInt();
+        for (int i = 0; i < n; ++i)
+            deleteOne(targetName(partKey(key, i)));
+        deleteOne(targetName(countKey(key)));
+    }
+    // 旧版整块条目也一并清掉（升级后不该再有；留着会在读侧造成歧义）
+    deleteOne(base);
+
+    // 短值走原路径，保持与既有行为一致（也避免无谓地多出 #count 条目）
+    const QByteArray utf8 = secret.toUtf8();
+    if (utf8.size() <= kMaxBlob) {
+        if (!writeOne(base, utf8, &m_lastError))
+            return false;
+        return true;
+    }
+
+    // 超长值：按字符切块，逐块写入
+    const int total = secret.size();
+    const int parts = (total + kChunkChars - 1) / kChunkChars;
+    for (int i = 0; i < parts; ++i) {
+        const QString chunk = secret.mid(i * kChunkChars, kChunkChars);
+        const QByteArray chunkUtf8 = chunk.toUtf8();
+        // 兜底：极端字符组合下按字符数切仍可能超限，此时报错而不是静默截断
+        if (chunkUtf8.size() > kMaxBlob) {
+            m_lastError = ERROR_INVALID_USER_BUFFER;
+            return false;
+        }
+        if (!writeOne(targetName(partKey(key, i)), chunkUtf8, &m_lastError))
+            return false;
+    }
+    // 最后写块数。顺序有讲究：块数存在 = 这批分片完整可用。
+    // 反过来先写块数、中途失败，读取端会去拼不存在的块。
+    if (!writeOne(targetName(countKey(key)), QByteArray::number(parts), &m_lastError))
+        return false;
+    return true;
+}
+
+std::optional<QString> WindowsCredentialStore::get(const QString &key) const
+{
+    m_lastError = 0;
+
+    // 分片优先：有 #count 说明是分片存储的
+    const auto countStr = readOne(targetName(countKey(key)), nullptr);
+    if (countStr.has_value()) {
+        const int parts = countStr->toInt();
+        QString out;
+        for (int i = 0; i < parts; ++i) {
+            const auto chunk = readOne(targetName(partKey(key, i)), &m_lastError);
+            if (!chunk.has_value()) {
+                // 分片缺失 = 数据不完整。返回 nullopt 让上层当作"没有"，
+                // 而不是拼出半截 token 去请求接口（那会得到更难懂的 401）。
+                if (m_lastError == 0)
+                    m_lastError = ERROR_NOT_FOUND;
+                return std::nullopt;
+            }
+            out += *chunk;
+        }
+        return out;
+    }
+
+    // 旧版整块条目（升级前的存量数据）
+    return readOne(targetName(key), &m_lastError);
+}
+
 bool WindowsCredentialStore::remove(const QString &key)
 {
     m_lastError = 0;
-    const std::wstring target = toWString(targetName(key));
-    if (!CredDeleteW(target.c_str(), CRED_TYPE_GENERIC, 0)) {
-        m_lastError = GetLastError();
-        // 不存在视为成功（接口契约：key 不存在时返回 true）
-        return m_lastError == ERROR_NOT_FOUND;
+    const QString base = targetName(key);
+
+    bool ok = true;
+    const auto countStr = readOne(targetName(countKey(key)), nullptr);
+    if (countStr.has_value()) {
+        const int parts = countStr->toInt();
+        for (int i = 0; i < parts; ++i) {
+            if (!deleteOne(targetName(partKey(key, i))))
+                ok = false;
+        }
+        if (!deleteOne(targetName(countKey(key))))
+            ok = false;
+    }
+    // 旧版整块条目
+    if (!deleteOne(base))
+        ok = false;
+    if (!ok) {
+        m_lastError = ERROR_NOT_FOUND;
+        return false;
     }
     return true;
 }
