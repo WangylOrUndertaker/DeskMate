@@ -156,6 +156,19 @@ void PetApplication::setupExtensions()
     // 放在构造期会拖慢窗口出现；构造只装配，真正"联网确认"留到这一步。
     if (m_feishu)
         m_feishu->restoreSessionOnStartup();
+
+    // 跨重启恢复 AI 接口连接（T-249）：用户的诉求是"上一次配置了就自动连上，
+    // 不需要我每次都主动说一句"。
+    //
+    // 为什么之前没有这段：`checkModelConnection()` 只挂在调试命令通道
+    // （`conv-check-model`）上，只有验证脚本会调，用户点开程序时**从来没跑过**。
+    // 于是"上次连接成功：X 前"这个信息永远停在验证脚本跑过的那一次。
+    //
+    // 为什么可以在这里同步调用：`checkModelConnection()` 本身是**异步**的
+    // （`m_llm->chat()` 返回 requestId，结果走信号回来），不会阻塞窗口出现。
+    // 这与上面飞书那次同步 probe 不同，不必再挪到定时器里。
+    if (m_conversation)
+        m_conversation->restoreModelConnectionOnStartup();
 }
 
 void PetApplication::setLlmClient(ILlmClient *llm)
