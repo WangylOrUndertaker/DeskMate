@@ -32,7 +32,8 @@ struct LlmConfig {
 struct ChatMessage {
     QString role;
     QString content;
-    // 本条消息附带的本地图片绝对路径（只对 user 消息有意义；空 = 纯文本）
+    // 本条消息附带的本地图片绝对路径。
+    // user 消息 = 用户要发给模型的图；assistant 消息 = 模型回复里的图（T-255 起支持）。
     QStringList imagePaths;
 
     bool hasImages() const { return !imagePaths.isEmpty(); }
@@ -71,6 +72,11 @@ public:
 signals:
     // 收到一段增量文本（逐字输出）
     void deltaReceived(int requestId, const QString &text);
+    // T-255：回复中途收到一张图片（模型返回 image_url / 多模态数组形式时）。
+    // 为什么单独一个信号而不是塞进 finished：流式回复的图可能先于文字到达，
+    // 也可能有多张；单独信号能让调用方立刻落盘并渲染，不必等整条回复结束。
+    // path 是本地临时文件路径（由集成层下载后写盘），调用方负责在合适时机清理。
+    void imageReceived(int requestId, const QString &path);
     // 回复结束（完整文本一次性给出，便于持久化）
     void finished(int requestId, const QString &fullText);
     // 出错（网络/鉴权/额度/解析），message 为用户可读的中文说明

@@ -5,6 +5,8 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QTimer>
+#include <QJsonValue>
+#include <QStringList>
 
 #include "integration/ILlmClient.h"
 
@@ -75,6 +77,19 @@ private:
     QByteArray m_buffer;         // SSE 按行切分前的残留字节（跨 readyRead 拼接）
     QString m_fullText;          // 本次请求已收到的增量文本之和（finished 时一次性给出）
     bool m_sawDone = false;      // 是否收到 data: [DONE]
+
+    // T-255：本条回复已收下的图片本地路径（模型返回多模态内容时才有）。
+    // 只在内存里累积，finished 时由上层取用；临时文件由上层决定何时清理，
+    // 因为对话历史里存的是路径，过早删除会让历史里的图变成"图片已不在本地"。
+    QStringList m_replyImages;
+
+    // 解析一条 SSE data 负载里的 content：
+    // 既支持字符串形式（多数厂商），也支持数组形式（OpenAI 多模态）：
+    //   "content": "你好"
+    //   "content": [{"type":"text","text":"你好"},
+    //               {"type":"image_url","image_url":{"url":"https://..."}}]
+    // 返回提取到的文本增量；图片走 imageReceived 信号并记录到 m_replyImages。
+    QString consumeContent(const QJsonValue &content, int requestId);
 };
 
 } // namespace SpiritPet

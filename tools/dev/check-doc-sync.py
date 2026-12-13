@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """关联文档同步检查：防止"改了一处、漏了关联处"（铁律 17）。
 
-检查五类联动：
+检查七类联动：
   1. 断言编号一致性 —— selftest.ps1 的断言范围、TESTING.md 断言表、README 当前状态、
      WORKFLOW / PROCESS-CHECKLIST 门禁，对"最后一个断言编号"的描述必须一致。
      以 TESTING.md 断言表中的最大编号为事实源。
@@ -15,6 +15,10 @@
   6. 文档事实一致性 —— 散文里写的"可核对数字"（任务数、C++ 文件数、交付条目数、
      阅读文档项数）与右键菜单项，必须与代码/台账实况一致（D-27）。实现委托给
      check-doc-facts.py，这里只做调用与结果汇总，保持单一实现。
+  7. 孤儿文档（D-45）—— docs/ 下每个 md 必须至少被一份主手册（README / DIRECTIVES /
+     AI_WORK_GUIDE / PROCESS-CHECKLIST）链接引用，否则 FAIL。requirements/ 与
+     handoff/ 由台账索引，豁免。这一项是**反向**校验：第 3 项只查"地图里写的目标
+     是否存在"，查不出"新文档压根没进地图"。
 
 用法：python tools/dev/check-doc-sync.py [项目根目录]
 退出码：0 = 通过；1 = 有失同步项。
@@ -31,6 +35,18 @@ E_RANGE_RE = re.compile(r"E1~E(\d+)")
 MAX_E_IN_TESTING_RE = re.compile(r"^\|\s*E(\d+)\b", re.M)
 LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 READ_ORDER_RE = re.compile(r"^\|\s*\d+b?\s*\|\s*\[([^\]]+)\]\(([^)]+)\)", re.M)
+
+# [7] 反向校验用：doc 目录下哪些子目录由台账索引、不要求在文档地图里逐条登记
+#   requirements/ —— 需求单，由 TASKS.md 的来源列（REQ-xxx）索引
+#   handoff/      —— 交接书，由 TASKS.md / DIRECTIVES.md 按任务号索引
+DOC_INDEXED_BY_LEDGER = {"requirements", "handoff"}
+
+# 主手册 = "AI 只读这几份就知道该干什么"的那几份。新增 md 必须至少被其中一个链接引用，
+# 否则下一个接手的 AI 不会知道它存在（T-252：UI-DESIGN-SPEC.md 就漏在这条上）。
+#   DIRECTIVES.md 也在内——它是阅读顺序第 1 项，Plan 文档由对应指令条目链接，
+#   这是合法的引入方式（PLAN-D-09 / PLAN-T-232 即如此），不该算孤儿。
+MAIN_HANDBOOKS = ("README.md", "docs/DIRECTIVES.md",
+                  "docs/dev/AI_WORK_GUIDE.md", "docs/dev/PROCESS-CHECKLIST.md")
 
 
 def read(path):
@@ -306,6 +322,100 @@ def check_doc_facts(root, errors):
             fail(errors, f"文档事实不符：{line[2:]}")
 
 
+def check_doc_orphans(root, errors):
+    """[7] 反向校验：docs/ 下每个 md 必须被主手册引用（T-252，D-45）。
+
+    为什么需要这一项（真实缺口，不是假想）：
+      原来的 [3] 只做**单向**校验——"文档地图里写了的链接，目标是否存在"。
+      反过来不查：**新文档不进文档地图，谁也不会发现**。
+      活证据就是 `docs/design/UI-DESIGN-SPEC.md` 自己——它是 T-250 产出的
+      "唯一视觉事实源"，但全仓引用它的只有 TASKS / DIRECTIVES / 待您处理
+      三处**任务台账**，没有任何主手册提到它。后果很具体：AI 读完 40 分钟的
+      阅读清单，根本不知道存在这份规范，下次改 UI 又会凭感觉改——正好推翻了
+      用户定规范的初衷。
+
+    判据的取舍（为什么不是"所有文档都要进阅读顺序表"）：
+      阅读顺序表只有 10 项，而项目有 30+ 个 md。要求全部登记会把表撑爆，
+      反而失去"按顺序读"的意义。所以判据定为**"至少被一份主手册链接引用"**：
+      README 的目录树 / 文档地图、AI_WORK_GUIDE 的阅读顺序与正文、或
+      PROCESS-CHECKLIST 的正文，任一提到即算登记。台账类目录另行豁免。
+    """
+    print("[7] 孤儿文档（新增 md 必须被主手册引入，D-45）")
+    docs_dir = os.path.join(root, "docs")
+    if not os.path.isdir(docs_dir):
+        fail(errors, "docs/ 目录不存在")
+        return
+
+    # 先把三份主手册的正文读出来，拼成一个大字符串供反向匹配
+    corpus = ""
+    for rel in MAIN_HANDBOOKS:
+        path = os.path.join(root, rel)
+        if not os.path.isfile(path):
+            fail(errors, f"主手册不存在：{rel}")
+            continue
+        corpus += read(path) + "\n"
+    if not corpus:
+        fail(errors, "无法读取任何主手册，孤儿文档检查无法进行")
+        return
+
+    def referenced(rel_path_from_root):
+        """路径或文件名是否在主手册正文里出现过。
+
+        两种写法都算登记：`docs/design/UI-DESIGN-SPEC.md`（从根算）
+        与 `../design/UI-DESIGN-SPEC.md`（从 docs/dev 算）。
+        只比文件名会把 `TEMPLATE.md` 这类重名文件误判成"已登记"，故要求带目录。
+        """
+        rel = rel_path_from_root.replace(os.sep, "/")
+        base = rel.split("docs/", 1)[-1]          # design/UI-DESIGN-SPEC.md
+        name = base.rsplit("/", 1)[-1]            # UI-DESIGN-SPEC.md
+        # 带目录的相对路径（../design/x.md 以 base 结尾即可）
+        for line in corpus.split("\n"):
+            if base in line and (rel in line or base in line):
+                return True
+        # 兜底：文件名唯一（全仓只有这一个同名文件）时，提到文件名也算
+        if name and full_name_is_unique(root, name) and name in corpus:
+            return True
+        return False
+
+    orphans = []
+    checked = 0
+    for dirpath, dirnames, filenames in os.walk(docs_dir):
+        dirnames[:] = [d for d in dirnames if d not in IGNORED_DIRS]
+        rel_dir = os.path.relpath(dirpath, root).replace(os.sep, "/")
+        # 注意：requirements/ 实际在 docs/dev/requirements，所以不能只看路径首段，
+        # 要问"路径里有没有台账索引的目录"。第一版写成 sub.split("/")[0] 判断，
+        # 结果拿到的是 "dev"，豁免完全没生效，13 份需求单全被报成孤儿。
+        parts = rel_dir.split("/")
+        if any(p in DOC_INDEXED_BY_LEDGER for p in parts):
+            continue           # requirements/ handoff/ 由台账索引
+        for fn in sorted(filenames):
+            if not fn.endswith(".md"):
+                continue
+            checked += 1
+            rel = f"{rel_dir}/{fn}"
+            if not referenced(rel):
+                orphans.append(rel)
+
+    if orphans:
+        for o in orphans:
+            fail(errors, f"孤儿文档（未被主手册（README / DIRECTIVES / AI_WORK_GUIDE / PROCESS-CHECKLIST）引用）：{o}")
+        print("     修法：把它加进 AI_WORK_GUIDE §〇 阅读顺序表，或 README 目录结构/文档地图")
+    else:
+        print(f"  ✅ {checked} 份文档均已被主手册引用（requirements/ 与 handoff/ 由台账索引，已豁免）")
+
+
+def full_name_is_unique(root, name):
+    """全仓是否只有这一个同名 md。避免 TEMPLATE.md / DELIVERY.md 这类重名误判。"""
+    hits = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in IGNORED_DIRS]
+        if name in filenames:
+            hits += 1
+            if hits > 1:
+                return False
+    return hits == 1
+
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     root = os.path.normpath(root)
@@ -317,13 +427,14 @@ def main():
     check_hook_enabled(root, errors)
     check_task_traceability(root, errors)
     check_doc_facts(root, errors)
+    check_doc_orphans(root, errors)
     print()
     if errors:
         print(f"❌ 发现 {len(errors)} 处文档失同步：")
         for e in errors:
             print(f"   - {e}")
         return 1
-    print("✅ 关联文档同步检查通过：断言编号、目录树、文档地图链接、门禁状态、任务可追溯性、文档事实均一致")
+    print("✅ 关联文档同步检查通过：断言编号、目录树、文档地图链接、门禁状态、任务可追溯性、文档事实、孤儿文档均一致")
     return 0
 
 

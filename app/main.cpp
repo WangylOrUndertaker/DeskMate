@@ -1681,6 +1681,72 @@ int main(int argc, char *argv[])
                         << e22Ok << (e22Ok ? "PASS" : "FAIL") << "|" << e22Detail;
             }
 
+            // E23 消息正文转富文本的安全边界（T-254）
+            //     链接可点是个"看起来无害、实际能变成漏洞"的功能：气泡改用
+            //     StyledText 后，模型输出会经过一次 HTML 解释。若只是把原文
+            //     直接丢给富文本，模型被诱导写 <img src="file:///C:/..."> 就能
+            //     让客户端去读用户本地文件；写 file:/// 链接就能诱导用户点开。
+            //     所以真正的验点不是"链接能不能点"，而是**它不该点的东西点了没有**。
+            //
+            //     为什么放在 C++ 而不是 QML：安全边界必须能被断言覆盖。QML 里的
+            //     JS 函数 C++ 自测够不着，只能靠人肉看截图——而这类问题截图看不出来。
+            //     这也是本轮把它从 QML 迁到 ConversationExtension 的原因。
+            {
+                bool e23Ok = false;
+                QString e23Detail;
+
+                SpiritPet::ConversationExtension conv(nullptr, nullptr);
+
+                // ① 正文里的特殊字符必须被转义，不能当标签解释
+                const QString plain = conv.renderMessageBody(
+                    QStringLiteral("a<b 且 x&y 且 c>d"));
+                const bool escaped = plain.contains(QStringLiteral("&lt;"))
+                                     && plain.contains(QStringLiteral("&gt;"))
+                                     && plain.contains(QStringLiteral("&amp;"))
+                                     && !plain.contains(QStringLiteral("<b "));
+
+                // ② 换行必须变 <br>（否则段落挤成一坨；这是实测踩过的真回归）
+                const QString breaks = conv.renderMessageBody(
+                    QStringLiteral("第一行\n\n第二行"));
+                const bool hasBr = breaks.contains(QStringLiteral("<br>"));
+
+                // ③ http(s) 链接要变成可点的 <a>
+                const QString linked = conv.renderMessageBody(
+                    QStringLiteral("看这里 https://example.com/a?b=1 谢谢"));
+                const bool hasLink = linked.contains(
+                    QStringLiteral("<a href=\"https://example.com/a?b=1\""));
+                // 句末标点不能被吞进链接
+                const QString dotted = conv.renderMessageBody(
+                    QStringLiteral("见 https://example.com/x。"));
+                const bool dotOutside = dotted.contains(
+                    QStringLiteral("<a href=\"https://example.com/x\">"));
+
+                // ④ **负向：危险协议一律不许变成链接**
+                //    这条是本断言的核心。file: / javascript: / data: 命中任一即 FAIL。
+                const QString danger = conv.renderMessageBody(
+                    QStringLiteral("file:///C:/Windows/win.ini javascript:alert(1) "
+                                   "data:text/html,<script>x</script>"));
+                const bool noDangerLink = !danger.contains(QStringLiteral("<a href=\"file:"))
+                                          && !danger.contains(QStringLiteral("<a href=\"javascript:"))
+                                          && !danger.contains(QStringLiteral("<a href=\"data:"));
+
+                // ⑤ 负向：<img> 注入不能穿透成标签
+                const QString imgAttack = conv.renderMessageBody(
+                    QStringLiteral("<img src=\"file:///C:/secret.png\">"));
+                const bool imgEscaped = !imgAttack.contains(QStringLiteral("<img"));
+
+                e23Ok = escaped && hasBr && hasLink && dotOutside && noDangerLink && imgEscaped;
+                e23Detail = QStringLiteral("转义=%1 换行=%2 链接=%3 句读=%4 危险协议=%5 img注入=%6")
+                                .arg(escaped).arg(hasBr).arg(hasLink).arg(dotOutside)
+                                .arg(noDangerLink).arg(imgEscaped);
+                if (!e23Ok) {
+                    e23Detail += QStringLiteral(" | 样本: escaped=") + plain.left(60)
+                                 + QStringLiteral(" danger=") + danger.left(80);
+                }
+                qInfo() << "[SpiritPet][e2e] E23 正文安全富文本 转义/换行/链接/拒危险协议 ="
+                        << e23Ok << (e23Ok ? "PASS" : "FAIL") << "|" << e23Detail;
+            }
+
             // ---- 退出前还原用户设置（selftest 期间被 STEP2/3 与 E11 改动）----
             // 自启比较特殊：它写注册表，必须经 setAutoStart 恢复而不是只还原 JSON
             if (settings->autoStart() != autoStartBefore)

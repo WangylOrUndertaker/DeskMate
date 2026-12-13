@@ -539,7 +539,7 @@ T-250 这一轮靠截图抓到三个自测全绿却真实存在的缺陷：
 2. 所有按钮 4 种状态肉眼可辨 ✅（截图见 `docs/design/screenshots/`）
 3. 窗口有 1px 可见描边 + 12px 圆角 ✅
 4. `grep 'color: *"#' ChatPanel.qml` 为空 ✅
-5. **E1~E22 自测全 PASS**（`objectName` 一个不丢）✅
+5. **E1~E23 自测全 PASS**（`objectName` 一个不丢）✅
 6. 截图里**能看到目标界面** ✅（`T-250-chat-empty/with-messages/settings-panel.png`）
 
 ---

@@ -9,6 +9,10 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QDebug>
+#include <QDir>
+#include <QEventLoop>
+#include <QDateTime>
+#include <QUrl>
 
 namespace SpiritPet {
 
@@ -28,6 +32,62 @@ QString guessImageMime(const QString &path)
     if (suffix == QLatin1String("bmp"))
         return QStringLiteral("image/bmp");
     return QStringLiteral("image/png");
+}
+
+// T-255：把模型给的图片 URL（或 data: base64 内联）落成本地临时文件。
+// 返回空字符串表示这次没拿到图（**不抛错、不中断回复**）：
+// 图挂了就只显示文字，比整条回复失败合理得多。
+//
+// 两种形态都要处理：
+//   · https://...      —— 少数厂商返回外部链接，异步下载（这里用同步阻塞等待）
+//   · data:image/png;base64,xxxx —— 多数厂商内联返回，直接解码
+QString saveReplyImageFromUrl(const QString &url, const QString &idHint)
+{
+    QByteArray raw;
+    QString suffix = QStringLiteral("png");
+
+    if (url.startsWith(QLatin1String("data:"), Qt::CaseInsensitive)) {
+        const int comma = url.indexOf(QLatin1Char(','));
+        if (comma < 0)
+            return QString();
+        const QString header = url.left(comma);
+        raw = QByteArray::fromBase64(url.mid(comma + 1).toLatin1());
+        if (header.contains(QLatin1String("image/jpeg")) || header.contains(QLatin1String("image/jpg")))
+            suffix = QStringLiteral("jpg");
+        else if (header.contains(QLatin1String("image/webp")))
+            suffix = QStringLiteral("webp");
+        else if (header.contains(QLatin1String("image/gif")))
+            suffix = QStringLiteral("gif");
+    } else if (url.startsWith(QLatin1String("http"), Qt::CaseInsensitive)) {
+        // 只放行 http(s)：模型若返回 file:///C:/... 一律不读盘
+        QNetworkAccessManager nam;
+        QNetworkRequest req{QUrl(url)};
+        QNetworkReply *reply = nam.get(req);
+        QEventLoop loop;
+        QTimer::singleShot(8000, &loop, &QEventLoop::quit);   // 图下载不该拖住整条回复
+        QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+        loop.exec();
+        if (reply->error() == QNetworkReply::NoError)
+            raw = reply->readAll();
+        reply->deleteLater();
+    } else {
+        return QString();       // file: / javascript: 等一律拒绝
+    }
+
+    if (raw.isEmpty())
+        return QString();
+
+    QDir tmpDir(QDir::temp().filePath(QStringLiteral("SpiritPet")));
+    if (!tmpDir.exists() && !tmpDir.mkpath(QStringLiteral(".")))
+        return QString();
+    const QString path = tmpDir.filePath(
+        QStringLiteral("reply-%1-%2.%3").arg(idHint).arg(QDateTime::currentMSecsSinceEpoch()).arg(suffix));
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly))
+        return QString();
+    f.write(raw);
+    f.close();
+    return path;
 }
 } // namespace
 
@@ -92,6 +152,7 @@ void OpenAiLlmClient::resetRequestState()
     m_buffer.clear();
     m_fullText.clear();
     m_sawDone = false;
+    m_replyImages.clear();   // T-255：每次请求重置，避免上一轮的图串到这一轮
 }
 
 void OpenAiLlmClient::setEndpointOverride(const QString &url)
@@ -206,6 +267,56 @@ void OpenAiLlmClient::cancel()
     m_idleTimer->stop();
 }
 
+QString OpenAiLlmClient::consumeContent(const QJsonValue &content, int requestId)
+{
+    // T-255：兼容两种 content 形态。
+    //
+    // 背景：本方法存在之前，代码写的是 `.value("content").toString()`。
+    // 对字符串形式没问题，但模型返回**数组**形式时 toString() 得到空串——
+    // 于是整条回复变成空白，且**没有任何报错**：用户看到气泡里什么都没有，
+    // 日志里也没有异常。这类"静默丢内容"比报错难查得多。
+    //
+    // 图片处理原则：拿不到就跳过，不中断回复。图挂了只影响那一张，
+    // 文字照常拼进 m_fullText——这是"降级"和"丢内容"的区别。
+    if (content.isString())
+        return content.toString();
+
+    if (!content.isArray())
+        return QString();
+
+    QString text;
+    for (const QJsonValue &part : content.toArray()) {
+        if (!part.isObject())
+            continue;
+        const QJsonObject obj = part.toObject();
+        const QString type = obj.value(QStringLiteral("type")).toString();
+
+        if (type == QLatin1String("text") || type == QLatin1String("output_text")) {
+            text += obj.value(QStringLiteral("text")).toString();
+            continue;
+        }
+        if (type != QLatin1String("image_url") && type != QLatin1String("image"))
+            continue;
+
+        // url 有时是字符串，有时是 {"url": "..."} 对象，两种都接
+        const QJsonValue urlVal = obj.value(QStringLiteral("image_url"));
+        const QString url = urlVal.isObject()
+                                ? urlVal.toObject().value(QStringLiteral("url")).toString()
+                                : urlVal.toString();
+        if (url.isEmpty())
+            continue;
+
+        const QString path = saveReplyImageFromUrl(url, QString::number(requestId));
+        if (path.isEmpty()) {
+            qWarning() << "[Llm] 回复中的图片保存失败，已跳过（不影响文字）:" << url.left(64);
+            continue;
+        }
+        m_replyImages.append(path);
+        emit imageReceived(requestId, path);
+    }
+    return text;
+}
+
 void OpenAiLlmClient::onReadyRead()
 {
     if (!m_reply)
@@ -237,11 +348,14 @@ void OpenAiLlmClient::onReadyRead()
         const QJsonDocument doc = QJsonDocument::fromJson(payload);
         if (!doc.isObject())
             continue;
-        const QString delta = doc.object()
-                                  .value(QStringLiteral("choices")).toArray()
-                                  .at(0).toObject()
-                                  .value(QStringLiteral("delta")).toObject()
-                                  .value(QStringLiteral("content")).toString();
+        // T-255：content 可能是字符串，也可能是多模态数组。
+        // 这里不再直接 .toString()——那会让数组形式静默变成空串（详见 consumeContent）。
+        const QJsonValue contentVal = doc.object()
+                                          .value(QStringLiteral("choices")).toArray()
+                                          .at(0).toObject()
+                                          .value(QStringLiteral("delta")).toObject()
+                                          .value(QStringLiteral("content"));
+        const QString delta = consumeContent(contentVal, m_activeId);
         if (!delta.isEmpty()) {
             m_fullText += delta;
             emit deltaReceived(m_activeId, delta);

@@ -8,6 +8,14 @@
 #include <QSaveFile>
 #include <QJsonDocument>
 #include <QUuid>
+#include <QRegularExpression>
+// T-253：粘贴发图需要读剪贴板与转码图片
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QImage>
+#include <QImageWriter>
+#include <QMimeData>
+#include <QUrl>
 
 // T-240：纯 Win32 文件对话框（见 pickImageFile 的注释，绕开 Qt5Widgets 依赖）
 #include <windows.h>
@@ -79,6 +87,13 @@ void ConversationExtension::initialize()
         connect(m_llm, &ILlmClient::deltaReceived, this, &ConversationExtension::onDelta);
         connect(m_llm, &ILlmClient::finished, this, &ConversationExtension::onFinished);
         connect(m_llm, &ILlmClient::failed, this, &ConversationExtension::onFailed);
+        // T-255：模型回复里带的图片（多模态数组形式）。先攒着，finished 时随消息一起落盘——
+        // 边流式边追加消息会让气泡闪烁，且半张图配半句话的中间态没有意义。
+        connect(m_llm, &ILlmClient::imageReceived, this,
+                [this](int requestId, const QString &path) {
+                    if (requestId == m_activeRequest && !path.isEmpty())
+                        m_pendingReplyImages.append(path);
+                });
     }
 }
 
@@ -384,6 +399,103 @@ bool ConversationExtension::supportsImages() const
     return !usingDefault();
 }
 
+QString ConversationExtension::saveClipboardImage()
+{
+    // T-253：粘贴发图。用户原话："减少按钮，比如发送图片按钮完全不需要，通过粘贴就行"。
+    //
+    // 只做一件事：把剪贴板里的 QImage 落成临时 PNG，返回路径。
+    // **不做通道能力判断**——那是 sendMessageWithImages() 的职责，且必须留在发送时判，
+    // 否则用户在免费通道下粘贴、等到发送才被告知不支持，图已经进了待发列表，
+    // 体验上像"发出去失败了"。QML 侧在调用本方法前先查 supportsImages() 更好，
+    // 但真正的拦截仍由发送路径兜住（判据只有一处，不重复实现）。
+    //
+    // 走 QImage 而不是直接取 mimeData 的 url 列表：截图（QQ/微信/Snipping Tool）
+    // 放进剪贴板的是位图数据，没有文件路径；从资源管理器复制的图片才有 URL。
+    // 两种都要支持，所以先试 URL（保真、不重编码），再退回位图。
+    const QClipboard *clip = QGuiApplication::clipboard();
+    if (!clip)
+        return QString();
+
+    const QMimeData *mime = clip->mimeData();
+    if (!mime)
+        return QString();
+
+    // 路径 1：剪贴板里是文件（资源管理器 Ctrl+C 复制了一张图）
+    if (mime->hasUrls()) {
+        for (const QUrl &u : mime->urls()) {
+            if (!u.isLocalFile())
+                continue;
+            const QString local = u.toLocalFile();
+            QFileInfo fi(local);
+            if (!fi.exists() || !fi.isFile())
+                continue;
+            const QString suffix = fi.suffix().toLower();
+            static const QStringList kImageSuffix = {
+                QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"),
+                QStringLiteral("webp"), QStringLiteral("gif"), QStringLiteral("bmp")
+            };
+            if (!kImageSuffix.contains(suffix))
+                continue;
+            if (fi.size() > kMaxImageBytes) {
+                m_lastError = QStringLiteral("图片太大（%1 MB），请使用 %2 MB 以内的图片")
+                                  .arg(fi.size() / 1024 / 1024)
+                                  .arg(kMaxImageBytes / 1024 / 1024);
+                emit errorChanged();
+                return QString();
+            }
+            // 直接用原路径，不复制——省一次落盘，且用户机器上不留垃圾
+            return fi.absoluteFilePath();
+        }
+    }
+
+    // 路径 2：剪贴板里是位图（截图工具）。落成临时 PNG，由程序负责清理。
+    if (!clip->mimeData()->hasImage())
+        return QString();
+
+    const QImage img = clip->image();
+    if (img.isNull())
+        return QString();
+
+    // 超大截图先限制到合理边长再算体积：4K 截图直接转 PNG 常常 15MB+，
+    // 而多数模型对长边超过 2048 的图也会自己缩，传原图纯属浪费往返时间。
+    QImage scaled = img;
+    const int kMaxSide = 2048;
+    if (img.width() > kMaxSide || img.height() > kMaxSide)
+        scaled = img.scaled(kMaxSide, kMaxSide, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+
+    // 临时目录：与对话图片同源，便于统一清理（QDir::temp 下固定子目录）
+    QDir tmpDir(QDir::temp().filePath(QStringLiteral("SpiritPet")));
+    if (!tmpDir.exists() && !tmpDir.mkpath(QStringLiteral("."))) {
+        m_lastError = QStringLiteral("无法创建临时目录，粘贴图片失败");
+        emit errorChanged();
+        return QString();
+    }
+
+    const QString path = tmpDir.filePath(
+        QStringLiteral("paste-%1.png").arg(QDateTime::currentMSecsSinceEpoch()));
+
+    QImageWriter writer(path, "png");
+    if (!writer.write(scaled)) {
+        m_lastError = QStringLiteral("粘贴的图片保存失败：%1").arg(writer.errorString());
+        emit errorChanged();
+        return QString();
+    }
+
+    const QFileInfo out(path);
+    if (out.size() > kMaxImageBytes) {
+        QFile::remove(path);
+        m_lastError = QStringLiteral("粘贴的图片太大（%1 MB），请使用 %2 MB 以内的图片")
+                          .arg(out.size() / 1024 / 1024)
+                          .arg(kMaxImageBytes / 1024 / 1024);
+        emit errorChanged();
+        return QString();
+    }
+
+    m_lastError.clear();
+    emit errorChanged();
+    return path;
+}
+
 QString ConversationExtension::pickImageFile()
 {
     // 用 **纯 Win32** 的 GetOpenFileName 弹原生对话框，零新增依赖。
@@ -591,10 +703,11 @@ void ConversationExtension::cancel()
     m_activeRequest = 0;
     if (!m_streamingText.isEmpty()) {
         // 已生成的部分内容落为一条 assistant 消息，不丢弃
-        appendMessage(QStringLiteral("assistant"), m_streamingText);
+        appendMessage(QStringLiteral("assistant"), m_streamingText, m_pendingReplyImages);
         save();
     }
     m_streamingText.clear();
+    m_pendingReplyImages.clear();   // T-255：取消后必须清，否则图会挂到下一轮回复上
     if (m_busy) {
         m_busy = false;
         emit busyChanged();
@@ -636,7 +749,11 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
     m_activeRequest = 0;
     m_streamingText.clear();
     m_busy = false;
-    appendMessage(QStringLiteral("assistant"), fullText);
+    // T-255：把这一轮收到的图片挂到 assistant 消息上。
+    // 用成员列表而不是从 fullText 里挖——图片是流式过程中由 imageReceived 单独收下的，
+    // 落盘时机与文字无关（图可能先到）。
+    appendMessage(QStringLiteral("assistant"), fullText, m_pendingReplyImages);
+    m_pendingReplyImages.clear();
     save();
     emit busyChanged();
     emit streamingChanged();
@@ -664,6 +781,8 @@ void ConversationExtension::onFailed(int requestId, const QString &message)
     m_activeRequest = 0;
 
     m_streamingText.clear();
+    // T-255：失败时图片也不该留下——这条回复根本没成，图挂上去等于凭空多一张来源不明的图
+    m_pendingReplyImages.clear();
     m_busy = false;
     m_lastError = message;
     emit busyChanged();
@@ -686,6 +805,49 @@ void ConversationExtension::truncateHistoryForTest(int length)
         m_history.removeAt(m_history.size() - 1);
     save();
     emit messagesChanged();
+}
+
+QString ConversationExtension::renderMessageBody(const QString &raw) const
+{
+    // 见头文件里的安全契约。三个步骤的顺序不可调换：
+    //   转义 → 换行 → 链接。若先插 <a> 再转义，标签自己会被转义成文字；
+    //   若先转义再换行没问题，但换行必须在链接之前，否则 URL 里若含 \n 会被误插 <br>。
+    QString s = raw;
+
+    // 1) 转义（& 必须第一个，否则会把后面 &lt; 的 & 再转一次）
+    s.replace(QLatin1Char('&'), QLatin1String("&amp;"));
+    s.replace(QLatin1Char('<'), QLatin1String("&lt;"));
+    s.replace(QLatin1Char('>'), QLatin1String("&gt;"));
+
+    // 2) 换行 → <br>。StyledText 是富文本排版，裸 \n 会被当普通空白折叠。
+    s.replace(QLatin1String("\r\n"), QLatin1String("\n"));
+    s.replace(QLatin1Char('\n'), QLatin1String("<br>"));
+
+    // 3) 链接。只认 http(s)：模型被诱导输出 file:///C:/... 时不能变成可点链接，
+    //    否则等于给模型一个"让用户点开本地文件"的能力。
+    static const QRegularExpression urlRe(
+        QStringLiteral("\\b(https?://[^\\s<>\"'&]+)"));
+    QString out;
+    out.reserve(s.size() + 32);
+    int last = 0;
+    auto it = urlRe.globalMatch(s);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();
+        out += s.mid(last, m.capturedStart() - last);
+        QString url = m.captured(1);
+        // 句末标点不吞进链接："看这里 https://x.com。" 的句号留作正文。
+        // **必须包含中文标点**：模型用中文回答，句末是"。"而不是"."，
+        // 只剥 ASCII 会把句号粘进 href，链接直接打不开（E23 负向验证抓到的）。
+        while (!url.isEmpty()
+               && QStringLiteral(".,;:!?)]}。，；：！？、）】》\"'").contains(url.back()))
+            url.chop(1);
+        out += QStringLiteral("<a href=\"%1\">%1</a>").arg(url);
+        // 被切掉的标点原样补回
+        out += m.captured(1).mid(url.size());
+        last = m.capturedEnd();
+    }
+    out += s.mid(last);
+    return out;
 }
 
 void ConversationExtension::appendMessage(const QString &role, const QString &content)

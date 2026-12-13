@@ -54,8 +54,24 @@ Window {
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
 
+    // T-254：正文转安全富文本（链接可点）由 C++ 实现——`conversation.renderMessageBody()`。
+    // 为什么不在 QML 里写：安全边界必须能被自动断言覆盖（TESTING.md E23），
+    // 放 QML 里 C++ 自测够不着，只能靠人肉看截图——而"链接注入"恰恰看不出来。
+    // 三个步骤的顺序与各自原因见该函数的 C++ 注释。
+
     // 外壳四周留出的空隙，给硬投影用（投影画在窗口内，否则会被窗口边缘裁掉）
     readonly property int shellMargin: 5
+
+    // T-253：粘贴图片时的即时提示（例如"当前通道不支持图片输入"）。
+    // 为什么需要它：删掉"图片"按钮后，用户唯一的发图入口就是 Ctrl+V，
+    // 而免费通道不支持图片输入——若不在此刻说明，用户会反复粘贴、以为程序坏了。
+    property string pasteHint: ""
+
+    Timer {
+        id: pasteHintTimer
+        interval: 3200
+        onTriggered: chatPanel.pasteHint = ""
+    }
 
     // Esc 关闭
     Shortcut { sequence: "Esc"; onActivated: chatPanel.close() }
@@ -399,12 +415,23 @@ Window {
                                             x: 14
                                             y: 10
                                             width: parent.width - 28
-                                            text: modelData.content
-                                            textFormat: TextEdit.PlainText
+                                            // T-254：链接可点。renderMessageBody 负责转义 + 只放行 http(s)，
+                                            // 明细（为什么不用 RichText、为什么先转义）见该函数注释。
+                                            text: conversation ? conversation.renderMessageBody(modelData.content) : modelData.content
+                                            textFormat: Text.StyledText
                                             wrapMode: TextEdit.Wrap
                                             font.pixelSize: theme.fontBodySpec
                                             lineHeight: theme.lineHeightBubble
+                                            // 点链接用系统默认浏览器打开；手型光标由 linkAt 判定给出
+                                            onLinkActivated: Qt.openUrlExternally(link)
                                             color: msgRoot.mine ? theme.textOnAccent : theme.inkPrimary
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                acceptedButtons: Qt.NoButton
+                                                cursorShape: bubbleText.linkAt(mouseX, mouseY).length > 0
+                                                             ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            }
                                         }
 
                                         // 消息附带的图片缩略图（T-240）。点一下用系统查看器打开原图。
@@ -479,12 +506,18 @@ Window {
                                         x: 14
                                         y: 10
                                         width: parent.width - 28
-                                        text: (conversation ? conversation.streamingText : "") + (conversation && conversation.busy ? " ▍" : "")
-                                        textFormat: TextEdit.PlainText
+                                        // T-254：流式期间同样支持链接（复用同一 C++ 转义/放行函数）
+                                        text: conversation
+                                              ? conversation.renderMessageBody(
+                                                    conversation.streamingText
+                                                    + (conversation.busy ? " ▍" : ""))
+                                              : ""
+                                        textFormat: Text.StyledText
                                         wrapMode: TextEdit.Wrap
                                         font.pixelSize: theme.fontBodySpec
                                         lineHeight: theme.lineHeightBubble
                                         color: theme.inkPrimary
+                                        onLinkActivated: Qt.openUrlExternally(link)
                                     }
                                 }
                             }
@@ -775,6 +808,31 @@ Window {
                 // 规范 §8.4：TextArea 外面套一个圆角容器，内含输入框 + 右侧按钮，
                 // 聚焦时【整个容器】描边变橙。原来是裸 TextArea 自带边框，
                 // 聚焦时只有它自己变色，和外框脱节——看起来像"两个框"。
+
+                // T-253：粘贴图片失败/被拒时的即时提示。
+                // 没有这个的话，删掉"图片"按钮后用户无从知道"为什么粘不进来"。
+                Rectangle {
+                    objectName: "chatPasteHint"
+                    Layout.fillWidth: true
+                    visible: chatPanel.pasteHint.length > 0
+                    height: visible ? hintLabel.implicitHeight + 10 : 0
+                    radius: theme.radiusControlSpec
+                    color: theme.hintWarnBg
+                    border.width: theme.borderWidthControl
+                    border.color: theme.hintWarnBorder
+
+                    Text {
+                        id: hintLabel
+                        anchors.fill: parent
+                        anchors.margins: 5
+                        text: chatPanel.pasteHint
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        font.pixelSize: theme.fontCaptionSpec
+                        color: theme.hintWarnText
+                    }
+                }
+
                 RowLayout {
                     objectName: "chatInputRow"
                     Layout.fillWidth: true
@@ -797,22 +855,12 @@ Window {
                             anchors.margins: 4
                             spacing: 4
 
-                            // 选图片按钮（T-240）。免费通道不支持图片输入，故按 supportsImages() 置灰，
-                            // 并在提示里说明原因——不让人点了才被拒。
-                            PetSecondaryButton {
-                                objectName: "chatPickImage"
-                                Layout.alignment: Qt.AlignBottom
-                                text: "图片"
-                                implicitHeight: theme.controlHeightSm
-                                height: theme.controlHeightSm
-                                implicitWidth: 60
-                                enabled: conversation !== null && conversation.supportsImages()
-                                ToolTip.visible: hovered
-                                ToolTip.text: conversation && conversation.supportsImages()
-                                              ? "选一张图片一起发送"
-                                              : "当前通道不支持图片输入，请先在设置里换成支持图片的接口"
-                                onClicked: pickImage()
-                            }
+                            // 选图片按钮已删除（T-253，用户："发送图片按钮完全不需要，通过粘贴就行"）。
+                            // 唯一的发图入口是输入框里的 Ctrl+V，实现在 chatInput 的 Keys.onPressed。
+                            // 保留的理由说明：删掉按钮少一个控件，也少一层"点了才被拒"的挫败感；
+                            // 但免费通道不支持图片输入这件事仍需在**粘贴那一刻**告知，
+                            // 故提示文案挂在输入区下方（见 pasteHintLabel）。
+                            // C++ 的 pickImageFile() 保留未删——tools/test 里的验证脚本仍在用。
 
                             // 多行输入框：高度随内容增长（最多约 5 行），超出后内部滚动
                             ScrollView {
@@ -841,7 +889,43 @@ Window {
                                     // T-250：输入框不再自带底色和边框，由外层 inputShell 统一表达
                                     background: Item {}
 
-                                    // Enter 发送 / Shift+Enter（或 Ctrl+Enter）换行
+                                    // T-253：Ctrl+V 粘贴图片。
+                                    // 为什么在这里拦而不是靠 TextArea 默认行为：
+                                    //   默认粘贴只处理文本，剪贴板里若是位图（截图工具 / QQ / 微信
+                                    //   放进去的都是位图，没有文件路径），**什么都不发生**，
+                                    //   用户会以为程序坏了。这里先问剪贴板有没有图，有就转成待发图片，
+                                    //   没有就交回默认文本粘贴（不 accepted）。
+                                    //
+                                    // 通道能力在这里就判，不等发送：免费通道实测不支持图片输入
+                                    // （"This model does not support image input"）。若等到发送才拒，
+                                    // 图已经进了待发区，观感像"发出去失败了"。
+                                    Keys.onPressed: {
+                                        if (event.key !== Qt.Key_V || !(event.modifiers & Qt.ControlModifier))
+                                            return
+                                        if (!conversation)
+                                            return
+                                        if (!conversation.supportsImages()) {
+                                            // 不 accepted：文本粘贴照常生效，同时说明为什么没粘上图
+                                            chatPanel.pasteHint = "当前通道不支持图片输入，请先在设置里换成支持图片的接口"
+                                            pasteHintTimer.restart()
+                                            return
+                                        }
+                                        if (chatPendingImages.pendingImages.length >= 4) {
+                                            chatPanel.pasteHint = "最多只能附带 4 张图片"
+                                            pasteHintTimer.restart()
+                                            return
+                                        }
+                                        var p = conversation.saveClipboardImage()
+                                        if (p && p.length > 0) {
+                                            var arr = chatPendingImages.pendingImages.slice()
+                                            arr.push(p)
+                                            chatPendingImages.pendingImages = arr
+                                            event.accepted = true   // 别让同一张图再被粘成文本
+                                        }
+                                        // p 为空 = 剪贴板里没有图片，交回默认文本粘贴
+                                    }
+
+                                    // Enter 发送 / Shift+Enter 换行
                                     Keys.onReturnPressed: {
                                         if ((event.modifiers & Qt.ShiftModifier) || (event.modifiers & Qt.ControlModifier)) {
                                             chatInput.insert(chatInput.cursorPosition, "\n")

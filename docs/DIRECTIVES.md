@@ -695,3 +695,17 @@
 | 关联 | `docs/design/UI-DESIGN-SPEC.md`（新）、`docs/dev/TASKS.md`（T-250/T-251）、`docs/todo/待您处理.md`、`ui/qml/ThemeTokens.qml`（执行副本，待改）、`docs/handoff/T-218/交接书-设置页对话页UI精修.md`（视觉要求被本文取代，objectName 与踩坑清单仍有效） |
 
 ---
+
+### D-45 文档必须被主手册引入 + 现有规则是否都是门禁 + 对话能力四项（2026-12-13 用户要求）
+
+| 项 | 内容 |
+|----|------|
+| 触发 | 用户三问：① "每次新增功能都会增加对应的测试脚本吧？我说的是只限于功能……UI 样式调整按需增加单元测试，也可以不添加"；② "我们增加 md 文件，需要给相关手册增加引入吧，比如在 AI_WORK_GUIDE.md 需要把新增的这些规则都加进入，或者引入路径，以后 ai 只读一下这个文件，可以知道干啥事……**你可以确认下已有的规则，是否都是门禁**。我们的目的是为了避免下次问题重复出现"；③ "编辑器是否支持直接发送图片，以及 ai 回复我得内容是否能包含图片……目的是减少按钮……然后消息列表是否支持发送链接" |
+| 查证结论（第一问） | **规则存在但无门禁**。表述有两处：`AI_WORK_GUIDE` 常见坑表"新功能无自检覆盖 → 先补断言再交付"、`PROCESS-CHECKLIST` 阶段 5"新增断言写进 TESTING 了吗"。但 `check-gate.py selftest` 只判"改了 `.cpp/.h/.qml` 有没有 `.selftest-passed` 标记"——**加一个全新功能、一行新断言不写，跑一遍旧的 E1~E22 全绿，门禁照样放行**。属"靠自觉"。<br>用户明确"UI 样式调整按需增加"表示接受分级。据此确立判据：**改坏了会不会有人发现**——颜色/圆角/间距靠截图（`capture_ui.py`）；视觉里夹着交互契约（按钮行为、`objectName` 存活、面板能否加载）必须加断言；改语义必须改断言 + 加负向用例。T-250 是本判据的活证据：三个缺陷（空状态不显示、气泡被裁、`flat` 撞 FINAL）**自测全绿**，全靠截图才发现。 |
+| 查证结论（第二问）——**查出两个真缺口** | `AI_WORK_GUIDE` §一已有"铁律执行点对照表"（第 52~70 行），是诚实的：自己标了 6 条"靠自觉"（铁律 4/5/6/9/13/15）。所以"是否都是门禁"的答案是**不是，但文档没掩盖**。<br>**缺口 1**：`check-doc-sync.py [3]` 只做**单向**校验——"文档地图里写了的目标是否存在"。**反向不查**：新文档不进文档地图，无人过问。活证据是 `UI-DESIGN-SPEC.md` **自己就是漏网的那个**：全仓引用它的只有 TASKS / DIRECTIVES / 待您处理（都是任务台账，不是主手册），它没进 `AI_WORK_GUIDE` 阅读顺序表。后果：AI 读完 40 分钟清单仍不知道有这份"唯一视觉事实源"，下次改 UI 又会凭感觉改，正好推翻定规范的初衷。项目共 34 个 md，阅读顺序表只 10 项。<br>**缺口 2**：铁律 17 写"新增文档 → README 文档地图、**PROCESS-CHECKLIST 第四章文档地图**、阅读顺序"，但 `PROCESS-CHECKLIST.md` 第四章实际是"AI 接手后的标准动作"，**没有文档地图章节**；而 README 第 77 行又写"完整的文档地图只有一份：AI_WORK_GUIDE 阅读顺序"——**两处互相矛盾**。脚本没报错，因为它对该文件用"全文链接是否有效"而非"有没有该章节"：**报 PASS 但语义没覆盖**，与 D-35 同类。 |
+| 查证结论（第三问） | ① **粘贴发图：不支持**。`ChatPanel.qml` 的 TextArea 只处理 `onReturnPressed`/`onEnterPressed`，全仓 `Clipboard`/`onPaste` 零命中。但底层通路已通（`sendMessageWithImages` + base64 内联 + 单图 10MB/最多 4 张），补的是剪贴板读取。<br>② **AI 回复含图：数据层已就绪、解析没做**。`appendMessage` 三参版存在、QML `modelData.images` 渲染已实现（缩略图 + 系统查看器 + "图片已不在本地"兜底），但 assistant 侧恒走两参版本，`OpenAiLlmClient.cpp:240` 只读 `delta.content` 的**字符串**，模型返回数组形式会被 `.toString()` 拿到空串。<br>③ **链接可点：不支持**。三处 `textFormat` 全是 `PlainText`，全仓 `onLinkActivated` 零命中。改 `StyledText` 而非 `RichText`——后者会把模型输出当 HTML 渲染，可嵌 `<img src="file:///...">` 读本地文件。 |
+| 用户拍板 | ① 文档门禁两个缺口 —— **现在就补**；② 对话能力四项（粘贴发图 / AI 回复含图 / 链接可点 / 删图片按钮）—— **全做**。 |
+| 关键技术判据 | **`StyledText` 是安全那一档**：只支持 `<a>/<b>/<i>/<u>/<br>` 子集，不支持 `<img>`。而 `RichText` 是完整 HTML 子集，嵌入本地文件 URI 可读盘。<br>**删图片按钮前必须先想清**：内置免费通道**实测不支持图片输入**（`supportsImages()` 就是为此写的，服务端原话 `This model does not support image input`）。按钮现在能提前置灰/给中文提示；删按钮后必须改成"粘贴时立刻提示当前通道不能用图"，否则用户粘完图以为发成功了。 |
+| 关联 | `tools/dev/check-doc-sync.py`（新增 [7] 反向校验）、`docs/dev/AI_WORK_GUIDE.md`（阅读顺序补 UI 规范 / 修铁律 17 错误指向 / 新增铁律 19）、`docs/design/UI-DESIGN-SPEC.md`、`features/conversation/ConversationExtension.{h,cpp}`（剪贴板读图）、`ui/qml/ChatPanel.qml`（粘贴、链接、删按钮）、`integration/OpenAiLlmClient.cpp`（回复含图解析） |
+
+---

@@ -105,6 +105,10 @@ public:
     // windeployqt 额外部署（开发目录没有，运行时直接模块缺失、整个面板打不开），
     // QtQuick.Dialogs 会拉进 Qt5Widgets 让安装包翻倍。C++ 侧用 QFileDialog 无此问题。
     Q_INVOKABLE QString pickImageFile();
+    // T-253：把剪贴板里的图片落成临时文件，返回绝对路径；剪贴板没有图片时返回空。
+    // 存在意义是"减少按钮"——用户直接 Ctrl+V 粘贴截图即可，不必再点"图片"按钮走文件对话框。
+    // 内部已做体积上限校验（超 kMaxImageBytes 返回空并设置 lastError）。
+    Q_INVOKABLE QString saveClipboardImage();
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void clearHistory();
 
@@ -168,6 +172,20 @@ public:
     // 测试钩子：把历史截断到指定长度（配合 injectMessageForTest 恢复现场）
     Q_INVOKABLE void truncateHistoryForTest(int length);
 
+    // T-254：把消息正文转成"链接可点、其余照旧"的安全富文本（供 QML 的 StyledText 用）。
+    //
+    // 为什么放在 C++ 而不是 QML 的 JS 函数：
+    //   ① **可被断言覆盖**。安全边界放在 QML 里，C++ 自测够不着，只能靠人肉看——
+    //      而"链接注入"这类问题恰恰是看截图看不出来的。放这里就能写 E23 直接验。
+    //   ② 每个气泡每帧都要跑一遍正则，放在 C++ 里省掉 QML 绑定表达式的重复求值。
+    //
+    // 安全契约（E23 逐条断言）：
+    //   · 先转义 & < >，再插标签 —— 顺序反了会让正文里的 "a<b" 被当标签吞掉
+    //   · 只放行 http/https —— file: / javascript: / data: 一律不生成 <a>
+    //   · \n 必须转成 <br> —— StyledText 走富文本排版，裸 \n 会被折叠成空格，
+    //     模型回复里的段落分隔会全部消失（T-254 自查实测：176 字回复少 2 行）
+    Q_INVOKABLE QString renderMessageBody(const QString &raw) const;
+
 signals:
     void busyChanged();
     void streamingChanged();
@@ -208,6 +226,10 @@ private:
     QString m_baseUrlCache;       // 本扩展私有的接口配置（随对话历史一起持久化）
     QString m_modelCache;
     QString m_streamingText;      // 正在生成的回复（逐字增长）
+    // T-255：本轮回复中由模型返回、已落盘的图片路径。
+    // 流式过程中由 ILlmClient::imageReceived 累积，finished 时随 assistant 消息一起
+    // 写入历史并清空；取消/失败时也要清（否则会串到下一轮回复上）。
+    QStringList m_pendingReplyImages;
     QString m_lastError;
     int m_activeRequest = 0;      // 进行中的请求 id；0 表示无
     int m_panelRequestCount = 0;  // openPanel() 累计调用次数（诊断用）

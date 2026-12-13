@@ -55,9 +55,11 @@ RULES = [
     # ---- 待办 ----
     (["features/todo/"],                                         ["E9"]),
     # ---- 对话（AI 接口/流式/面板）----
-    (["features/conversation/"],                                 ["E13", "E14", "E15", "E16"]),
+    # E23 跟着对话扩展走：它验的是 renderMessageBody 的安全边界（T-254），
+    # 而该方法就住在 ConversationExtension 里
+    (["features/conversation/"],                                 ["E13", "E14", "E15", "E16", "E23"]),
     (["integration/OpenAiLlmClient", "integration/ILlmClient"],  ["E13", "E15", "E16"]),
-    (["ui/qml/ChatPanel.qml"],                                   ["E14"]),
+    (["ui/qml/ChatPanel.qml"],                                   ["E14", "E23"]),
     # ---- 集成层骨架 ----
     (["integration/Scheduler", "integration/MockConnector"],      ["E6"]),
     # ---- 凭据 ----
