@@ -160,11 +160,46 @@ void FeishuOAuthBackend::saveTokens(const Tokens &t)
 {
     if (!m_creds)
         return;
-    m_creds->set(QLatin1String(kAccessKey), t.accessToken);
-    m_creds->set(QLatin1String(kRefreshKey), t.refreshToken);
-    m_creds->set(QLatin1String(kScopeKey), t.scope);
-    m_creds->set(QLatin1String(kAccessExpKey), QString::number(t.accessExpireAt));
-    m_creds->set(QLatin1String(kRefreshExpKey), QString::number(t.refreshExpireAt));
+
+    // 每一项都必须检查返回值（T-248）。
+    //
+    // 旧写法把 5 次 set() 的返回值全丢了。后果不是"日志少一行"，而是：
+    // 凭据管理器写失败时程序毫无察觉，内存里 m_tokens 却是好的 —— 于是当次
+    // 会话一切正常（能连、能查），**重启后集体失效**，用户看到的是"又要重新
+    // 授权"，而错误日志里什么都没有。用户 2026-12-13 报的现象正是这个。
+    //
+    // 现在的口径：任一项写失败就在 stderr 明确报出 key 与 Win32 错误码，
+    // 并把 m_persistError 留给上层——设置页可以据此提示"授权只在本进程内有效"，
+    // 而不是让用户以为连上了。
+    m_persistError.clear();
+    struct Item { const char *key; QString value; };
+    const Item items[] = {
+        {kAccessKey,      t.accessToken},
+        {kRefreshKey,     t.refreshToken},
+        {kScopeKey,       t.scope},
+        {kAccessExpKey,   QString::number(t.accessExpireAt)},
+        {kRefreshExpKey,  QString::number(t.refreshExpireAt)},
+    };
+    QStringList failed;
+    unsigned long firstErr = 0;
+    for (const Item &it : items) {
+        if (!m_creds->set(QLatin1String(it.key), it.value)) {
+            if (failed.isEmpty())
+                firstErr = m_creds->lastError();   // 记第一个错误码，别被后续覆盖
+            failed.append(QLatin1String(it.key));
+            qWarning() << "[SpiritPet][feishu] 凭据写入失败:" << it.key
+                       << "errno=" << m_creds->lastError();
+        }
+    }
+    if (!failed.isEmpty()) {
+        m_persistError = QStringLiteral("飞书授权无法保存到本机凭据管理器（%1 写入失败，"
+                                        "错误码 %2）。本次运行内可以正常使用，"
+                                        "但重启灵宠后需要重新授权。")
+                .arg(failed.join(QStringLiteral("、")))
+                .arg(firstErr);
+        emit persistErrorChanged();
+    }
+
     m_tokens = t;
     m_tokensLoaded = true;
 }
@@ -191,6 +226,10 @@ void FeishuOAuthBackend::signOut()
     m_tokensLoaded = true;
     m_userOpenId.clear();
     m_userName.clear();
+    if (!m_persistError.isEmpty()) {
+        m_persistError.clear();
+        emit persistErrorChanged();
+    }
 }
 
 // ---- 授权流程 ----
@@ -556,6 +595,29 @@ QString FeishuOAuthBackend::describeApiError(const QByteArray &body)
                               "添加：%1").arg(redirectUriHint());
     case 20070:
         return QStringLiteral("飞书鉴权方式冲突，请检查 App Secret 是否填错");
+    case 99992402: {
+        // field validation failed：飞书把"哪个字段错了、合法值有哪些"放在
+        // error.field_violations 里，把可操作的信息挖出来给用户，
+        // 而不是只回一句 "field validation failed"（T-248）。
+        QString detail;
+        const QJsonObject errObj = o.value(QStringLiteral("error")).toObject();
+        const QJsonArray violations = errObj.value(QStringLiteral("field_violations")).toArray();
+        for (const QJsonValue &v : violations) {
+            const QJsonObject f = v.toObject();
+            const QString field = f.value(QStringLiteral("field")).toString();
+            const QString desc  = f.value(QStringLiteral("description")).toString();
+            if (!field.isEmpty())
+                detail += QStringLiteral("%1：%2；").arg(field, desc);
+        }
+        if (!detail.isEmpty()) {
+            detail.chop(1);   // 去掉末尾分号
+            return QStringLiteral("飞书说这次请求的字段不合法（%1）。"
+                                  "这是灵宠的接口参数写错了，请把这个提示反馈给开发者。")
+                    .arg(detail);
+        }
+        return QStringLiteral("飞书说这次请求的字段不合法（错误码 99992402）。"
+                              "通常是接口参数与服务端要求不一致，请反馈给开发者。");
+    }
     default:
         break;
     }
@@ -610,18 +672,33 @@ bool FeishuOAuthBackend::call(const QString &capability,
         const QString from = params.value(QStringLiteral("from")).toString();
         const QString to   = params.value(QStringLiteral("to")).toString();
 
-        // 考勤接口要的是 open_id；没取过就先取一次 user_info
-        if (m_userOpenId.isEmpty()) {
-            QString ierr;
-            if (!fetchUserInfo(&ierr)) {
-                if (errorOut) *errorOut = ierr;
-                return false;
-            }
-        }
-        const QString url = QStringLiteral("%1/attendance/v1/user_tasks/query?employee_type=open_id")
+        // 查本人的打卡结果。三个参数都有讲究，改动前请读完：
+        //
+        // ① employee_type 只能是 employee_id 或 employee_no（T-248 实测）。
+        //    旧代码传 open_id 报 `99992402 field validation failed`，飞书的
+        //    field_violations 原文写得很清楚：
+        //      employee_type is optional, options: [employee_id,employee_no]
+        //    open_id 虽然在本产品其他接口里到处都用，但**这个接口不收**。
+        //
+        // ② user_ids 传空数组 = 查当前授权用户自己（飞书约定）。
+        //    旧代码塞 [m_userOpenId]，即使 employee_type 改对了也会因为「open_id
+        //    不是工号」查不到人。传空数组还顺带解决了一个结构性问题：不需要
+        //    知道用户是哪个 ID，也就不依赖 user_info 里那些需要额外权限才返回
+        //    的敏感字段（user_id / employee_no 都要单独申请字段权限）。
+        //
+        // ③ 身份必须是 user_access_token（--as user 等价），不能换成
+        //    tenant_access_token。别被文档里「Authorization: tenant_access_token」
+        //    误导：实测用应用身份调会报 99991672，要求应用**另外**在后台开通
+        //    attendance:task:readonly 并按应用身份发布版本。而用户身份已经有
+        //    attendance:task:readonly（授权时就在 scope 里），直接可用。
+        //
+        // 判据来源：先按《飞书连接配置指南》用 lark-cli 跑通同一组合
+        // （employee_no + user_ids:[] + user token 返回 ok:true 与真实打卡数据），
+        // 再确认纯 HTTP 下该组合通过参数校验，才照此改。
+        const QString url = QStringLiteral("%1/attendance/v1/user_tasks/query?employee_type=employee_no")
                 .arg(QString::fromLatin1(kApiBase));
         QJsonObject body;
-        body.insert(QStringLiteral("user_ids"), QJsonArray{m_userOpenId});
+        body.insert(QStringLiteral("user_ids"), QJsonArray());   // 空 = 本人
         // 接口要 yyyyMMdd 整数
         body.insert(QStringLiteral("check_date_from"),
                     QString(from).remove(QLatin1Char('-')).toInt());

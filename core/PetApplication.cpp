@@ -18,6 +18,7 @@
 #include "features/conversation/ConversationExtension.h"
 #include "features/feishu/FeishuExtension.h"
 #include "integration/FeishuConnector.h"
+#include "integration/ICredentialStore.h"
 
 namespace SpiritPet {
 
@@ -526,6 +527,45 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["present"] = false;
         }
+        writeJsonReply(client, reply);
+        return;
+    }
+
+    // feishu-cred-selftest <字符数>：验证凭据存储的超长值分片读写（T-248）
+    //
+    // 为什么要留这个命令（而不是只在测试脚本里模拟）：
+    // 分片逻辑在 C++ 侧实现，Python 只能模拟同样的约定，不能证明**真实代码**
+    // 走通了。这个命令直接调 WindowsCredentialStore::set/get/remove，
+    // 是唯一能证明"程序自己的凭据层能存超长 token"的手段。
+    // 会写一个临时键 SpiritPet/_credSelfTest，结束后删除，不动真实凭证。
+    if (cmd == QStringLiteral("feishu-cred-selftest")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        const int n = qBound(1, arg.trimmed().toInt(), 200000);
+        // 构造含多字节字符的值，顺便验证"按字符切块后字节数仍不超限"
+        QString value;
+        while (value.size() < n)
+            value += QStringLiteral("u-测试ABC0123456789");
+        value = value.left(n);
+
+        reply["requestedChars"] = n;
+        reply["utf8Bytes"] = value.toUtf8().size();
+
+        const bool wrote = m_credentialStore->set(QStringLiteral("_credSelfTest"), value);
+        reply["writeOk"] = wrote;
+        reply["writeErrno"] = static_cast<double>(m_credentialStore->lastError());
+
+        if (wrote) {
+            const auto back = m_credentialStore->get(QStringLiteral("_credSelfTest"));
+            reply["readOk"] = back.has_value();
+            reply["roundTripEqual"] = back.has_value() && *back == value;
+            reply["readChars"] = back.has_value() ? back->size() : 0;
+            m_credentialStore->remove(QStringLiteral("_credSelfTest"));
+            const auto gone = m_credentialStore->get(QStringLiteral("_credSelfTest"));
+            reply["cleanupOk"] = !gone.has_value();
+        }
+        reply["ok"] = wrote && reply.value("roundTripEqual").toBool()
+                      && reply.value("cleanupOk").toBool();
         writeJsonReply(client, reply);
         return;
     }

@@ -22,6 +22,13 @@ public:
 
     // 删除凭据；key 不存在时返回 true
     virtual bool remove(const QString &key) = 0;
+
+    // 最近一次失败的错误码（成功后清零），0 表示无错误。
+    //
+    // 为什么放进接口（T-248）：set() 只返回 bool，调用方看得见"失败"却看不见
+    // "为什么失败"。凭据写入失败最可能的两个原因是权限策略与配额，二者的处理
+    // 方式完全不同，不给错误码就只能靠猜。默认实现返回 0，让测试替身不必实现。
+    virtual unsigned long lastError() const { return 0; }
 };
 
 } // namespace SpiritPet

@@ -20,7 +20,7 @@ public:
     bool remove(const QString &key) override;
 
     // 最近一次失败的错误码（成功后清零），供诊断使用
-    unsigned long lastError() const { return m_lastError; }
+    unsigned long lastError() const override { return m_lastError; }
 
 private:
     static QString targetName(const QString &key);

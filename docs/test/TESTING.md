@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E21） | 14.2s | **行为断言** |
+| `--selftest` 本体（E1~E22） | 14.2s | **行为断言** |
 | `check-selftest-restore` 兜底还原 | 23.0s | 环境检查 |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
@@ -99,6 +99,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E19 飞书连接器 | REQ-232 验收 1~6 / T-232 | **"连不上与没数据必须能区分"的照妖镜**。用假后端（`IFeishuBackend` 注入）构造场景，避免断言随本机授权状态漂移。断言内容：① **状态机**——初始 `Disconnected` → `connect()` 后 `Connected` → `disconnect()` 后必须回 `Disconnected`（断言 `state()` 真实返回值，不是信号发没发）；② **未连接拒查询**——`Disconnected` 下 `query()` 必须返回 false 且错误文案含"连接"（**不能返回空结果冒充"那天没打卡"**）；③ **能力表**——`capabilities()` 含 `attendance`，且该能力有显示名与所需 scope；④ **未知能力**——即使已连接，`query("not_exist")` 也必须明确报"不支持"；⑤ **权限错误分类**——飞书 `99991672`/`missing_scope` 必须转成"缺少 X 权限"并附可复制的授权命令；⑥ **连接失败态**——`probe` 失败时转 `Error` 且保留中文原因。负向验证：把 `query()` 里的状态判断删掉 → ② 变成返回 true FAIL；把 `capabilities()` 改成返回空 → ③ FAIL |
 | E20 对话入口 | REQ-232 验收 7~8 / T-234 | **"根本没调接口却像查过了"的照妖镜**。① **意图命中**——"查我这周的打卡"、"我这个月工时多少"都必须命中 `attendance`（工时本质是查打卡，产品不提供口径）；"今天天气怎么样"必须**不命中**（不能把普通聊天误判成查数据）；② **未连接引导**——断开后 `runIntent("attendance", …)` 必须返回 false 且原因含"连接"字样，让用户知道该去连而不是以为没有记录。**只断言"回复里有字"是无效的**——那样即使根本不调接口也能过。 |
 | E21 飞书状态询问 | T-243 / 用户报告 | **"模型编造自己没这个能力"的照妖镜**。用户实测：设置页显示飞书已连接，对话里问"飞书连接成功了吗"却回"我本身不支持接入飞书，你可以打开飞书 App 去打卡"。根因不是程序说错，而是**这类问法不含"考勤/待办/日历"关键词 → 意图匹配为空 → bridge 不触发 → 问题被当普通聊天丢给模型**，模型不知道灵宠有飞书能力，就按通用知识编了一句。断言三项：① **认得出**——"飞书连接成功了吗 / 连接好了吗 / 飞书能连上吗 / 飞书授权了吗"都必须识别为状态询问；② **不误判**——"今天天气怎么样 / 你好 / 帮我写个函数"不能被当成状态询问（否则每句话都去查状态）；③ **答得实**——`describeStatus()` 必须给出实质内容且指向可操作位置（设置页 / 已连接 / 授权），不能是空话。 |
+| E22 考勤请求参数 | T-248 / 用户报告 `99992402` | **"参数写错只会报一句看不懂的英文"的照妖镜**。用户实测报 `飞书返回错误：Invalid request param.（错误码 99992402）`，设置页却显示已连接。真实原因有三层，缺一层下次照样复发：<br>① **`employee_type` 用了 `open_id`**——该接口只收 `employee_id` / `employee_no`。飞书 `field_violations` 原文写得很清楚：`employee_type is optional, options: [employee_id,employee_no]`。`open_id` 在本产品其他接口到处都用，唯独这个接口不收，所以"复用同一个 ID"这个直觉是错的。<br>② **`user_ids` 塞了 `[open_id]`**——即使类型改对，拿 `ou_` 开头的东西当工号也查不到人。正解是传**空数组**＝查当前授权用户自己，顺带绕开"要取哪个 ID"这个结构性难题（`user_id`/`employee_no` 在 `user_info` 里都是需要额外字段权限才返回的敏感字段）。<br>③ **身份必须是 `user_access_token`**——文档请求头写的是 `tenant_access_token`，照抄会得到 `99991672`：应用身份要另在后台开通 `attendance:task:readonly` 并发布版本；而用户身份在授权时就已经带了这个 scope，直接可用。<br>**断言方式**：用 `IHttpClient` 捕获型替身 + 真实 `FeishuOAuthBackend`，断言 URL 含 `employee_type=employee_no`、不含 `employee_type=open_id`、body 的 `user_ids` 是空数组、body 里不出现 `ou_` 前缀、日期转成 `yyyyMMdd` 整数。**用假后端测不出来**——要验的正是"URL 与 body 怎么拼"，假后端根本走不到那段代码。负向验证：把 `employee_no` 改回 `open_id` → 三项子断言同时 FAIL。 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。

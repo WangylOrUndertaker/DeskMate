@@ -1543,6 +1543,91 @@ int main(int argc, char *argv[])
                                .arg(e21Text.left(70));
             }
 
+            // E22 考勤请求参数必须与飞书接口一致（T-248）
+            //     用户实测报 `Invalid request param.（99992402）`。根因是代码传了
+            //     `employee_type=open_id`，而该接口只收 employee_id / employee_no；
+            //     同时旧代码把 open_id 塞进 user_ids，即使类型改对也查不到人。
+            //
+            //     为什么这条断言必须用**真实后端 + 捕获型 HTTP 替身**：
+            //     要验的正是"URL 与 body 怎么拼"，假后端根本走不到那段代码。
+            //     而真实 HTTP 调用依赖用户授权与网络，只能捕获不实际发出。
+            {
+                bool e22Ok = false;
+                QString e22Detail;
+
+                struct CapturingHttp : SpiritPet::IHttpClient {
+                    QString lastUrl;
+                    QByteArray lastBody;
+                    QString lastError_;
+                    std::optional<QByteArray> get(const QString &, const QMap<QString, QString> &, int) override {
+                        // fetchUserInfo 会走这里；给一个能过的最小 user_info
+                        return QByteArray(R"({"code":0,"data":{"open_id":"ou_selftest","name":"自测"}})");
+                    }
+                    std::optional<QByteArray> post(const QString &url, const QByteArray &body,
+                                                   const QMap<QString, QString> &, int) override {
+                        lastUrl = url;
+                        lastBody = body;
+                        // 让 call() 认为成功；返回体带一个 data 字段即可
+                        return QByteArray(R"({"code":0,"data":{"user_task_results":[]}})");
+                    }
+                    QString lastError() const override { return lastError_; }
+                };
+
+                struct MemCreds : SpiritPet::ICredentialStore {
+                    QHash<QString, QString> m;
+                    bool set(const QString &k, const QString &v) override { m.insert(k, v); return true; }
+                    std::optional<QString> get(const QString &k) const override {
+                        auto it = m.constFind(k);
+                        if (it == m.constEnd()) return std::nullopt;
+                        return *it;
+                    }
+                    bool remove(const QString &k) override { m.remove(k); return true; }
+                };
+
+                CapturingHttp http;
+                MemCreds creds;
+                // 预置一个"已授权且未过期"的 token，让 call() 直接走到考勤分支
+                const qint64 future = QDateTime::currentSecsSinceEpoch() + 3600;
+                creds.m.insert(QStringLiteral("feishu.accessToken"), QStringLiteral("u-selftest-token"));
+                creds.m.insert(QStringLiteral("feishu.refreshToken"), QStringLiteral("ur-selftest"));
+                creds.m.insert(QStringLiteral("feishu.accessExpireAt"), QString::number(future));
+
+                SpiritPet::FeishuOAuthBackend backend(&creds, &http);
+                QJsonObject params;
+                params.insert(QStringLiteral("from"), QStringLiteral("2026-12-01"));
+                params.insert(QStringLiteral("to"), QStringLiteral("2026-12-07"));
+                QJsonValue result;
+                QString err;
+                const bool callOk = backend.call(QStringLiteral("attendance"), params, &result, &err);
+
+                const bool urlHasEmployeeNo =
+                    http.lastUrl.contains(QStringLiteral("employee_type=employee_no"));
+                const bool urlHasNoOpenId =
+                    !http.lastUrl.contains(QStringLiteral("employee_type=open_id"));
+
+                const QJsonObject bodyObj = QJsonDocument::fromJson(http.lastBody).object();
+                const QJsonValue idsVal = bodyObj.value(QStringLiteral("user_ids"));
+                const bool userIdsIsEmptyArray = idsVal.isArray() && idsVal.toArray().isEmpty();
+                // 负向：绝不能把 ou_ 开头的 open_id 塞进 user_ids
+                const bool noOpenIdInIds = !http.lastBody.contains("ou_selftest");
+                const bool dateFormatOk =
+                    bodyObj.value(QStringLiteral("check_date_from")).toInt() == 20261201
+                    && bodyObj.value(QStringLiteral("check_date_to")).toInt() == 20261207;
+
+                e22Ok = callOk && urlHasEmployeeNo && urlHasNoOpenId
+                        && userIdsIsEmptyArray && noOpenIdInIds && dateFormatOk;
+                e22Detail = QStringLiteral("调用=%1 类型=employee_no(%2) 无open_id(%3) 空user_ids(%4) 无ou_前缀(%5) 日期(%6)")
+                                .arg(callOk).arg(urlHasEmployeeNo).arg(urlHasNoOpenId)
+                                .arg(userIdsIsEmptyArray).arg(noOpenIdInIds).arg(dateFormatOk);
+                if (!e22Ok)
+                    e22Detail += QStringLiteral(" URL=") + http.lastUrl.right(60)
+                                 + QStringLiteral(" body=") + QString::fromUtf8(http.lastBody).left(120)
+                                 + QStringLiteral(" err=") + err;
+
+                qInfo() << "[SpiritPet][e2e] E22 考勤请求参数 员工类型/用户ID/日期格式 ="
+                        << e22Ok << (e22Ok ? "PASS" : "FAIL") << "|" << e22Detail;
+            }
+
             // ---- 退出前还原用户设置（selftest 期间被 STEP2/3 与 E11 改动）----
             // 自启比较特殊：它写注册表，必须经 setAutoStart 恢复而不是只还原 JSON
             if (settings->autoStart() != autoStartBefore)
