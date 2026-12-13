@@ -8,7 +8,7 @@
 ## 〇、接手阅读顺序（必读，按此顺序）
 
 > **这是全项目唯一的阅读顺序表。** 其他文档（README、总纲、检查清单）都指向这里，不再各写一份。
-> 表中**顺序即优先级**，共 12 项、约 40 分钟。别跳。
+> 表中**顺序即优先级**，共 13 项、约 40 分钟。别跳。
 > **一个例外**：5b `SCRIPTS.md` 是"备用"不是"必读"——先跑 `sp.py status` / `sp.py preflight`，
 > 它们给不出答案时才去看它（见 D-50：用户要求减少频繁查文档的 token 开销）。
 
@@ -23,6 +23,7 @@
 | 5 | [WORKFLOW.md](WORKFLOW.md) | 七阶段研发流程、分支策略、自测分级、脚本全表——决定怎么推进 |
 | 5b | [SCRIPTS.md](SCRIPTS.md) | **决策表**："我要做什么 → 跑哪条命令"。**只在 `python tools/dev/sp.py status` / `preflight` 给不出答案时才查**——它是备用，不是必读。脚本清单不必读文档：`python tools/dev/sp.py list` 运行时现算 |
 | 5c | [PROCESS-CHECKLIST.md](PROCESS-CHECKLIST.md) | 责任矩阵与"什么时候需要用户出面" |
+| 5d | [agent-化思路.md](agent-化思路.md) | **只在讨论 agent 化时读**（T-267/D-51，用户 2026-12-13 提出、明确"先只讨论思路"）。现成库能替哪一层、文件操作怎么做、三道权限闸。不参与日常开发流程 |
 | 6 | [DELIVERY.md](../test/DELIVERY.md) | 当前交付状态——哪些 ✅、哪些 🤖 待沙箱外执行 |
 | 7 | [TESTING.md](../test/TESTING.md) | 怎么验证（selftest 断言 / E2E 脚本 / 命令通道协议） |
 | 7b | [待您处理.md](../todo/待您处理.md) | 当前有哪些事必须用户出面（拍板 / 沙箱外测试 / 说要不要推 GitHub）——交付后要更新它 |

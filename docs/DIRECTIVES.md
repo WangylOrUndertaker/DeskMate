@@ -789,4 +789,21 @@
 | 门禁启用当天抓出 9 个真实隐患 | 5 个 `.ps1` 缺 `[CmdletBinding()]`（`branch` / `build` / `build-installer` / `new-task` / `selftest`——**都在被频繁调用，一直在静默丢弃笔误参数**）、4 个 `.py` 裸读 `sys.argv`。**没有一个是我事先想到的。** |
 | 本轮自己又踩了同一个坑（第三次） | 写 `sp.py` 的第一版时，我给四个 check 脚本都加了 `--quiet`。但它们只接受**一个可选的位置参数 = 根目录**，于是 `--quiet` 被当成路径，`check-ui-spec.py` 跑去 `F:\桌面宠物\--quiet\ui\qml` 找 QML，报"找不到 QML 目录"。<br>**危险的不是报错，是它看起来像产品缺陷**——我第一反应是去查 QML 目录是不是丢了。<br>一天之内同一形状出现三次（`-DryRun` / `--delete-merged` / `--quiet`），说明这不是马虎，是**结构问题** → 已抽成 `tools/dev/_cliargs.py` 共享守卫。 |
 | 教训 | ① **"静默忽略"的成本不在修复，在误导排查方向。**<br>② **同一个缺陷形状重复出现三次，就该改结构，不该再改那一处。**<br>③ 用户提的规则要**当场变成门禁**（第 7 条用户边界），而能不能变成门禁的唯一判据是**"它能不能被机械判定"**——"脚本该被用起来"听起来像软要求，但"有摘要""有参数守卫"是硬的。 |
-| 关联 | `tools/dev/sp.py`（新）、`tools/dev/_cliargs.py`（新）、`tools/dev/SCRIPTS.md`（新）、`tools/dev/check-scripts.py`（第二段门禁）、`tools/dev/audit-branches.py`、五个 `.ps1`、四个 check 脚本、`docs/dev/AI_WORK_GUIDE.md`（铁律 21） |
+| 关联 | `tools/dev/sp.py`（新）、`tools/dev/_cliargs.py`（新）、`tools/dev/SCRIPTS.md`（新）、`tools/dev/check-scripts.py`（第二段门禁）、`tools/dev/audit-branches.py`、五个 `.ps1`、四个 check 脚本、`docs/dev/AI_WORK_GUIDE.md`（铁律 21） |---
+
+### D-51 agent 化的两个具体问题：现成库有没有、文件操作怎么做到（2026-12-13，用户提问，只讨论）
+
+| 项 | 内容 |
+|----|------|
+| 用户原话 | **"我是想向你确认，如果 agent 化，是否有现成的第三方库可以直接用，确实自己做的化容易出很多问题，我们先讨论思路就行，比如 agent 可以直接操作本地文件，这种又是怎么做到的"** |
+| 问题的真实顾虑 | 不是"能不能做"，是**"自己写会不会出错"**。这个顾虑是对的——但错的地方和大多数人想的不一样：容易出错的不是"调模型"，是**权限和诚实**（见下）。 |
+| 第一个必须说清的事实 | **模型没有执行能力。** 它只做"文本进、文本出"。所谓"agent 操作了文件"，实际是四步：我们给出工具描述 → 模型输出"我要调用 read_file" → **我们的程序**去执行 → 结果拼回去再问它。<br>**模型始终只是在说话，碰文件的一直是我们自己的进程。**<br>推论：agent 危险不危险不取决于模型多强，**取决于我们给了哪些工具、多大权限**。只给 `read_file` 的 agent 删不掉文件，因为根本没有那个工具。 |
+| 现成库能替哪一层 | 拆成四层：① 循环控制（发→收工具调用→执行→拼回→再发）② 工具调用协议（那三个 JSON 片段）③ 状态与记忆 ④ 执行沙箱。<br>**库只能替第②层**，而那层本来只是"照文档拼 JSON"。①③④ 库替不了——①就是 agent 的定义本身，几十行代码。 |
+| 为什么本项目不建议接框架 | 主流（LangChain / LlamaIndex / OpenAI Agents SDK / Google ADK）全是 Python/TS，Semantic Kernel 是 C# 需 .NET 运行时。Qt/C++ 接入必须先打包解释器：安装包 14MB → 60MB+。<br>换来的只是"帮我们拼 JSON"——而项目已有 `integration/HttpClient`，`tools` 就是请求体多一个数组、`tool_calls` 就是响应多一个字段。<br>**是否用库取决于宿主语言，不取决于"是不是 agent"。** 若这是 Python 项目，我会直接建议用官方 SDK。 |
+| 灵宠离得有多近 | `integration/FeishuCapabilities.h` 的 `FeishuCapability{id, displayName, description, scopes, keywords, requiresRange, readOnly}` **已经是一份函数声明**，只是现在用 `matchFeishuIntent` 关键词匹配代替模型判断。翻成 `tools` JSON Schema 是机械翻译（`id`→`name`、`description`→`description`、`requiresRange`→参数+required、`readOnly`→决定要不要弹确认）。<br>**主要改动只有一处：谁来选工具**（关键词 → 模型）。 |
+| 前置未知项（必须先测） | 内部免费通道（`text.pollinations.ai`）**大概率不支持 function calling**。若真不支持，只剩降级做法：提示词里描述工具、要求模型输出 JSON。可靠性明显更低（格式可能不对、可能编造不存在的工具名、可能仍加寒暄），校验成本落在我们身上。<br>**这决定了"agent 形式能否对所有人开放"，还是只能对自定义接口开放。** |
+| 文件操作具体怎么做 | **读**：`QFile` + `QString::fromUtf8(readAll())`。**写**：`QSaveFile`（先写临时文件再原子替换，避免半截文件）。**列目录**：`QDir::entryInfoList`。<br>就这些——**难点从来不在"怎么读文件"**。 |
+| 真正的难点（三条，全是设计问题） | ① **错误必须如实回给模型**：`return "读取失败"` 会让模型猜原因然后编一个；要给 `f.errorString()` 原文。<br>② **结果要有上限**：`readAll()` 一个 500MB 日志塞进上下文会当场超限，要截断并明确告知"只给了前 N 行"。<br>③ **模型给的路径不能信**：可能给相对路径、`~`、带引号、不存在的盘符。**先规范化 → 再判白名单 → 再查存在性，顺序不能反**；白名单必须按**解引用后的真实路径**判，否则 `F:\proj\..\Windows\System32` 能绕开纯字符串前缀匹配。 |
+| 最容易忽略的缺陷 | **模型会编造成功**：<br>`模型请求 write_file` → `程序返回"磁盘空间不足"` → `模型回答"好的，我已经写进 F:\a.txt 了"`。<br>用户看到的是"已完成"，实际什么都没发生。模型不是故意撒谎，它在根据上下文续写一句合理的话。<br>**判据**：凡是 agent 声称"已经做完"的事，验证必须来自外部可观测的结果，**不是它的措辞**。具体做法：由**程序**注入结果消息（"✅ 已写入 1024 字节" / "❌ 失败：…"），界面上的成败标记读程序状态，不读模型的话。<br>这与 D-35（被验对象的日志不能当证据）、D-49（远端是否收到只能查 API）是同一条原则，只是这次的"被验对象"变成了模型。 |
+| 建议推进顺序（未实施） | ① 先测免费通道是否支持 function calling（唯一前置未知项）→ ② 只做只读工具（只读不可能造成数据损失，先看模型会不会选对工具）→ ③ 加写操作前**先把三道闸（范围/确认/审计）做齐**，顺序反了就是先给钥匙再造门。 |
+| 关联 | `docs/dev/agent-化思路.md`（完整版）、`docs/dev/TASKS.md`（T-267）、`integration/FeishuCapabilities.h` |
