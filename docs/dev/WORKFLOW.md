@@ -104,6 +104,16 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 全部脚本零第三方依赖（PowerShell + Python 标准库）；唯 `build-installer.ps1` 需要本机装有 Inno Setup 6 与 Pillow（生成图标）。
 **本文是脚本的全表**；总纲附录只列高频的几个。
 
+> **多数时候不需要读这张表。** 先跑 `python tools/dev/sp.py status`（现在在哪）
+> 和 `python tools/dev/sp.py preflight`（能不能提交），两者给不出答案时再看下表或
+> [SCRIPTS.md](SCRIPTS.md) 的决策表（D-50：用户要求减少频繁查文档的 token 开销）。
+> 脚本清单本身也不必读文档——`python tools/dev/sp.py list` 运行时现算，永不腐化。
+
+| 脚本 | 作用 | 用法 |
+|---|---|---|
+| **`sp.py`** | **单一入口**（D-50）：`list` 列全部脚本（运行时扫描，含一行摘要）/ `status` 现在在哪 / `preflight` 提交前一次性核查六项门禁 / `help <名>` 看某脚本完整说明 / `doctor` 自检扫描是否为真 | `python tools\dev\sp.py [list\|status\|preflight\|help\|doctor]` |
+| `_cliargs.py` | 共享参数守卫（T-266）：未知参数报错退出 3，不再被静默当成路径 | 供其他脚本 `import`，不单独运行 |
+
 | 脚本 | 作用 | 用法 |
 |---|---|---|
 | `build.ps1` | 设置 MSVC 环境 + cmake 构建 | `.\tools\dev\build.ps1 [-Config Release\|Debug]` |

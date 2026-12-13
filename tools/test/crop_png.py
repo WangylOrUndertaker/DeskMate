@@ -77,6 +77,14 @@ def encode(path, w, h, rgb):
 
 
 def main():
+    # 本脚本**全部是位置参数**，一个开关都不支持。所以任何 `-` 开头的参数
+    # 都是笔误——必须报错，不能当成文件名（T-266 / D-48：`--quiet` 曾被
+    # 当成根目录，报出"找不到 QML 目录"这种看起来像产品缺陷的错误）。
+    for a in sys.argv[1:]:
+        if a.startswith("-"):
+            print("❌ 本脚本不接受开关：%s" % a)
+            print("   用法：python tools/test/crop_png.py <源png> <目标png> x y w h [放大倍数]")
+            return 3
     if len(sys.argv) < 7:
         print(__doc__)
         return 1

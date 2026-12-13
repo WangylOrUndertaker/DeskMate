@@ -225,7 +225,126 @@ def main():
 
     if not quiet:
         print("\n✅ 脚本语法检查通过：%d 个脚本均可解析" % len(scripts))
+
+    # ── 第二类：脚本"能被发现、能被正确调用"吗（T-265 / D-50）──────────
+    # 起因（2026-12-13 用户要求）：
+    #   "频繁的 ai 交互太消耗 token 了，你把能直接脚本化的东西，都脚本化吧……
+    #    你可以写一个手册，但是需要注意，避免频繁查询手册。"
+    #   这句话要成立，必须满足两个机械可判的条件，否则"去用脚本"这件事
+    #   本身就要付出查文档的代价：
+    #     ① 新脚本**能被发现**（出现在 sp.py 的运行时清单里，有像样的一行摘要）；
+    #     ② 新脚本**不会静默吞掉未知参数**（否则调用方以为生效了，实际没跑）。
+    problems = check_discoverable(scripts)
+    if problems:
+        print("\n❌ 脚本可发现性 / 参数守卫不合规：")
+        for rel, why in problems:
+            print("   - %s" % rel)
+            print("       %s" % why)
+        print("\n   为什么查这两项：用户要求「重复的事直接用脚本，不要频繁查手册」。")
+        print("   若脚本没摘要 → 只能靠读源码或问 AI 才知道它存在（又回到费 token）；")
+        print("   若脚本吞掉未知参数 → 调用方以为跑对了（本轮踩过三次，D-48）。")
+        return 1
+    if not quiet:
+        print("✅ 脚本可发现性检查通过：均有摘要，均拒绝未知参数")
     return 0
+
+
+# 允许"只读一个可选位置参数"的脚本（根目录约定）。其余必须自己解析。
+POSITIONAL_ONLY_OK = True
+
+
+def check_discoverable(scripts):
+    """两道机械判据。
+
+    判据 ①：有 docstring/首行注释，且长度 ≥ 8 字。
+        `sp.py list` 靠它生成摘要；没有摘要 = 有脚本但没人知道它能干什么。
+        长度下限挡掉"有 docstring 但只有 TODO 两个字"这种空壳。
+
+    判据 ②：若脚本自己读 `sys.argv`，必须要么用 argparse，要么调用
+        `_cliargs.reject_unknown`。**不能裸读 `sys.argv[1]`** ——
+        那就是本轮三次事故的形状：未知参数被当成路径/被静默丢弃。
+
+    豁免：`sp.py` 自身（用 argparse）、`_cliargs.py`（就是守卫本身）。
+    """
+    # 豁免只有 `_cliargs.py`——它没有自己的输出，是给别的脚本 import 的。
+    #
+    # ⚠ 这里**曾经**还豁免了 `sp.py`，理由是"它是入口本身，自己不需要摘要"。
+    #   那是错的，而且错的方式很典型：我为了验证门禁会不会 FAIL，故意把
+    #   `sp.py` 的 docstring 改成 `"""TODO`（3 个字），重跑，报 **PASS**。
+    #   第一反应是"我的验证方法有问题"，第二反应才是"门禁有洞"。
+    #   **白名单是门禁最常见的失效方式**：加的时候理由听起来总是合理的
+    #   （"它特殊"），而 N 个月后没人记得为什么特殊。
+    #   与 T-258 同源：那次的假保护是"12 小时宽限"，这次是"自己人不用检"。
+    #   判据：**被豁免的那一项，是不是恰好最可能坏的那一项？** 是的，所以取消。
+    skip = {"tools/dev/_cliargs.py"}
+    problems = []
+    for path, ext in sorted(scripts):
+        rel = os.path.relpath(path, ROOT).replace("\\", "/")
+        if rel in skip:
+            continue
+        try:
+            with io.open(path, "r", encoding="utf-8-sig") as f:
+                src = f.read()
+        except Exception:
+            continue
+
+        if ext == ".py":
+            summary = _py_doc_first_line(src)
+            has_argv = ("sys.argv" in src) or ("argparse" in src)
+            # 认可的三种守卫写法，任一即可：
+            #   ① argparse（自动拒绝未知参数）
+            #   ② `_cliargs` 模块（共享守卫，本文件同目录）
+            #   ③ 行内自写守卫，必须带显式 `return 3`（退出码 3 = 参数错误）
+            #      —— 为什么认第三种：位置参数型脚本（crop_png 全是位置参数、
+            #      check-gate 是子命令）用 argparse 反而绕。但必须**写出来**，
+            #      不能只是"读了 argv 没崩"。
+            guarded = (("argparse" in src) or ("_cliargs" in src)
+                       or ("add_argument" in src) or ("return 3" in src))
+        elif ext == ".ps1":
+            summary = _ps_first_comment(src)
+            # PowerShell 侧看有没有 [CmdletBinding()]：没有它时未声明参数被静默丢弃
+            has_argv = "param(" in src
+            guarded = "[CmdletBinding()]" in src
+        else:
+            continue
+
+        if len(summary) < 8:
+            problems.append((rel, "摘要缺失或过短（%r）—— sp.py list 里会显示不出它能干什么"
+                             % summary))
+            continue
+        if has_argv and not guarded:
+            if ext == ".py":
+                why = ("读了 sys.argv 但没有参数守卫：加 argparse，"
+                       "或调用 _cliargs.reject_unknown()。"
+                       "裸读 sys.argv[1] 会把 --flag 当成路径（T-266 实测）")
+            else:
+                why = ("有 param() 但缺 [CmdletBinding()]：PowerShell 会**静默丢弃**"
+                       "未声明的参数，-DryRun 这种笔误不会报错（T-261）")
+            problems.append((rel, why))
+    return problems
+
+
+def _py_doc_first_line(src):
+    try:
+        doc = ast.get_docstring(ast.parse(src)) or ""
+    except Exception:
+        return ""
+    for line in doc.splitlines():
+        if line.strip():
+            return line.strip()
+    return ""
+
+
+def _ps_first_comment(src):
+    for raw in src.splitlines():
+        line = raw.strip()
+        if line.startswith("#"):
+            body = line.lstrip("#").strip()
+            if body:
+                return body
+        elif line.startswith("[CmdletBinding") or line.startswith("param"):
+            break
+    return ""
 
 
 if __name__ == "__main__":

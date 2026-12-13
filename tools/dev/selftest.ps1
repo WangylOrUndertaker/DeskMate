@@ -1,4 +1,4 @@
-# 自测：构建 + 运行 --selftest + 断言 E1~E23 与退出码
+﻿# 自测：构建 + 运行 --selftest + 断言 E1~E23 与退出码
 #
 # ── 分级（2026-12-10 用户提出，按实测数据设计）──────────────────────────
 # 用户原话："修改了什么内容，就测什么地方……一天可以测一次全部功能，不要每次都全测"。
@@ -30,6 +30,10 @@
 #   .\tools\dev\selftest.ps1 -Quick -SkipHeavy                 # 再跳过皮肤/尺寸切换
 #   .\tools\dev\selftest.ps1 -Quick -Only E9,E11               # 只跑这两条
 #   python tools/dev/plan-tests.py                             # 让它告诉你该跑哪几条
+[CmdletBinding()]
+# 位置有讲究：[CmdletBinding()] 必须在 param(...) 之前。写在之后时
+# PowerShell 静默忽略它（不报错、不生效），未声明的参数照样被丢弃。
+# 证据不是"门禁跑完了"，而是"未知参数被拒绝"（T-261 / D-48）。
 param(
     [ValidateSet('Release','Debug')][string]$Config = 'Release',
     # 跳过环境类检查（兜底还原 / 无控制台 / 单实例）。行为断言照跑。
@@ -166,11 +170,13 @@ if ($LASTEXITCODE -ne 0) { throw "关联文档失同步，见上方 check-doc-sy
 python (Join-Path $PSScriptRoot 'check-ui-spec.py') $root
 if ($LASTEXITCODE -ne 0) { throw "UI 设计规范违规，见上方 check-ui-spec 输出" }
 
-# 脚本语法可解析（T-260）：约 0.4s（PowerShell 解析一次批量传全部 .ps1）。
+# 脚本可解析 + 可发现 + 拒绝未知参数（T-260 / T-265）：约 0.4s。
 # 为什么自测也要跑：自测本身就是 .ps1，若某个脚本坏了，症状可能是"自测跑不起来"，
 # 那时再排查会以为是产品问题。先证明工具箱自己是好的。
+# T-265 追加两项：脚本有摘要（否则 sp.py list 里显示不出它能干什么）、
+# 读参数的有守卫（否则未知参数被静默吞掉——一天踩过三次，D-48）。
 python (Join-Path $PSScriptRoot 'check-scripts.py') --quiet
-if ($LASTEXITCODE -ne 0) { throw "有脚本无法解析，见上方 check-scripts 输出" }
+if ($LASTEXITCODE -ne 0) { throw "脚本检查未通过（语法/摘要/参数守卫），见上方 check-scripts 输出" }
 
 # 用户可见文档（D-16）：功能介绍.html / 需求路线图.html 由数据源生成，数据源变了就必须重新生成。
 # --check 只比对不写入，过期则报错并给出重新生成的命令。

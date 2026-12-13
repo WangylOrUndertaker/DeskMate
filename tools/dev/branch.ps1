@@ -1,7 +1,11 @@
-# 分支管理：创建 / 合并开发分支
+﻿# 分支管理：创建 / 合并开发分支
 # 用法：
 #   .\tools\dev\branch.ps1 -New T-205 calendar-summary [-Type feature]
 #   .\tools\dev\branch.ps1 -Merge T-205 calendar-summary
+[CmdletBinding()]
+# 位置有讲究：[CmdletBinding()] 必须在 param(...) 之前。写在之后时
+# PowerShell 静默忽略它（不报错、不生效），未声明的参数照样被丢弃。
+# 证据不是"门禁跑完了"，而是"未知参数被拒绝"（T-261 / D-48）。
 param(
     [Parameter(Mandatory=$true)][ValidateSet('New','Merge')][string]$Action,
     [Parameter(Mandatory=$true)][string]$Id,

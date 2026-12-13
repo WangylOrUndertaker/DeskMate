@@ -45,18 +45,23 @@ else
     fail=1
 fi
 
-# [2c] 脚本语法可解析（T-260）
-# 真实事故：本轮把 `-SkipGateReason \"<至少 6 字>\"` 写进 sync-github.ps1，
+# [2c] 脚本"能被解析" + "能被发现、能被正确调用"（T-260 / T-265 / D-50）
+# 真实事故一（T-260）：把 `-SkipGateReason \"<至少 6 字>\"` 写进 sync-github.ps1，
 # PowerShell 双引号字符串不支持反斜杠转义 → 字符串提前结束 → `<` 变成重定向符
 # → 整个文件 ParseException，**推 GitHub 直接失败**，而 12 项门禁全绿。
 # 为什么原先没抓到：sync-github.ps1 只在"用户说推 GitHub"时才执行，
 # 提交门禁从不解析它。**一个一年跑三次的脚本，坏了要等第三次才知道。**
 # 语法错误是 100% 可自动判定的，没有任何理由靠人工发现（D-46 同一判据）。
+#
+# 真实事故二（T-265，用户要求"能脚本化的都脚本化，但要避免频繁查手册"）：
+# 那句要求成立的前提是「脚本能被发现且能被正确调用」。若脚本没摘要，
+# 只能靠读源码或问 AI 才知道它存在；若脚本静默吞掉未知参数，调用方以为跑对了。
+# 两项都是机械可判的 → 同一条门禁里查。
 if python tools/dev/check-scripts.py --quiet >/tmp/spiritpet-gate-scripts.log 2>&1; then
-    echo "  ✅ 脚本语法可解析（.py/.ps1/.sh）"
+    echo "  ✅ 脚本可解析 + 可发现 + 拒绝未知参数"
 else
-    echo "  ❌ 有脚本无法解析："
-    sed 's/^/     /' /tmp/spiritpet-gate-scripts.log | head -14
+    echo "  ❌ 脚本检查未通过（语法 / 摘要 / 参数守卫）："
+    sed 's/^/     /' /tmp/spiritpet-gate-scripts.log | head -16
     fail=1
 fi
 

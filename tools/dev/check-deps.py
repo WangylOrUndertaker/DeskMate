@@ -16,6 +16,9 @@ import os
 import re
 import sys
 
+# 同目录工具：未知参数直接报错，不再静默当路径用（T-266 / D-48）
+import _cliargs
+
 LAYERS = ["app", "core", "platform", "interfaces", "integration", "features"]
 ALLOWED = {
     "app": set(LAYERS),
@@ -43,6 +46,9 @@ def target_layer(inc, root):
 
 
 def main():
+    bad = _cliargs.reject_unknown(sys.argv, script_name="check-deps.py")
+    if bad:
+        return bad
     root = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else ".")
     violations = []
     for dirpath, dirnames, filenames in os.walk(root):

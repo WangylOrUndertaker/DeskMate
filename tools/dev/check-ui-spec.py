@@ -38,6 +38,9 @@ import os
 import re
 import sys
 
+# 同目录工具：未知参数直接报错，不再静默当路径用（T-266 / D-48）
+import _cliargs
+
 # ---------- 规范事实源（改规范时必须同步改这里） ----------
 
 # 规范 §3 的 5 级字阶 + T-216 阶段的历史令牌（同值不同名，视作合法：
@@ -255,6 +258,9 @@ def check_button_states(path, lines, errors):
 # ---------- 主流程 ----------
 
 def main():
+    bad = _cliargs.reject_unknown(sys.argv, script_name="check-ui-spec.py")
+    if bad:
+        return bad
     root = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else ".")
     qml_dir = os.path.join(root, "ui", "qml")
     if not os.path.isdir(qml_dir):

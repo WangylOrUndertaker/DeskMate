@@ -8,7 +8,9 @@
 ## 〇、接手阅读顺序（必读，按此顺序）
 
 > **这是全项目唯一的阅读顺序表。** 其他文档（README、总纲、检查清单）都指向这里，不再各写一份。
-> 表中**顺序即优先级**，共 11 项、约 40 分钟。别跳。
+> 表中**顺序即优先级**，共 12 项、约 40 分钟。别跳。
+> **一个例外**：5b `SCRIPTS.md` 是"备用"不是"必读"——先跑 `sp.py status` / `sp.py preflight`，
+> 它们给不出答案时才去看它（见 D-50：用户要求减少频繁查文档的 token 开销）。
 
 | 顺序 | 文件 | 读什么 |
 |------|------|--------|
@@ -19,7 +21,8 @@
 | 4 | [ARCHITECTURE.md](ARCHITECTURE.md) | 分层规则与集成层接口——决定代码放哪一层 |
 | 4b | [UI-DESIGN-SPEC.md](../design/UI-DESIGN-SPEC.md) | **改任何 QML 视觉之前必读**：唯一视觉事实源（软贴纸风的三条铁律、色板/字阶/圆角/按钮四态、R1~R7 可脚本检查的硬规则）。与本文冲突时以规范为准。**不读就会凭感觉改 UI**——那正是 T-250 一轮改造前的状态 |
 | 5 | [WORKFLOW.md](WORKFLOW.md) | 七阶段研发流程、分支策略、自测分级、脚本全表——决定怎么推进 |
-| 5b | [PROCESS-CHECKLIST.md](PROCESS-CHECKLIST.md) | 责任矩阵与"什么时候需要用户出面" |
+| 5b | [SCRIPTS.md](SCRIPTS.md) | **决策表**："我要做什么 → 跑哪条命令"。**只在 `python tools/dev/sp.py status` / `preflight` 给不出答案时才查**——它是备用，不是必读。脚本清单不必读文档：`python tools/dev/sp.py list` 运行时现算 |
+| 5c | [PROCESS-CHECKLIST.md](PROCESS-CHECKLIST.md) | 责任矩阵与"什么时候需要用户出面" |
 | 6 | [DELIVERY.md](../test/DELIVERY.md) | 当前交付状态——哪些 ✅、哪些 🤖 待沙箱外执行 |
 | 7 | [TESTING.md](../test/TESTING.md) | 怎么验证（selftest 断言 / E2E 脚本 / 命令通道协议） |
 | 7b | [待您处理.md](../todo/待您处理.md) | 当前有哪些事必须用户出面（拍板 / 沙箱外测试 / 说要不要推 GitHub）——交付后要更新它 |
@@ -55,6 +58,12 @@
     - `check-gate.py`：`SPIRITPET_SELFTEST_OK=1` 必须配 `SPIRITPET_SELFTEST_REASON`（≥6 字）；`SPIRITPET_ALLOW_MAIN_COMMIT` 同理。
     - `sync-github.ps1`：`-SkipGate` 必须配 `-SkipGateReason "<≥6 字>"`。
     **为什么这条值得成为铁律**：一个可以静默按下的开关等于没有门禁——按下的成本是零，事后也查不到谁按的、为什么。判据是"这个开关被按下时，有没有第二个人能知道原因"，不是"这个开关存不存在"。
+21. **重复的事必须脚本化，脚本必须能被直接发现、直接调用**（D-50，2026-12-13 用户要求）。用户原话：**"频繁的 ai 交互太消耗 token 了，你把能直接脚本化的东西，都脚本化吧……你可以写一个手册，但是需要注意，避免频繁查询手册，我感觉这个也是个消耗。"**
+    三个要求，缺一不可：
+    - **该脚本化的不许留给人做**。判据：一件事如果步骤固定、判据机械，就不该每一次都靠 AI 现想、现拼命令。
+    - **脚本必须能被直接发现**：单一入口 `python tools/dev/sp.py`（`list` / `status` / `preflight` / `help <名>`）。清单**运行时扫描**、不落盘——落盘就是第二处要同步、迟早腐化的地方。
+    - **查手册不能成为新的开销**。这是最容易被做错的一条：写一份更全的手册解决不了它，手册越全读一遍越贵。正解是**把判断下沉到脚本**（`sp.py preflight` 一条命令回答"能不能提交"，判据在脚本里、不占上下文），文档只留一张短的决策表 `docs/dev/SCRIPTS.md`（"我要做什么 → 跑什么"）。**判据下沉到脚本 = 判据不占 token。**
+    **门禁**：`check-scripts.py` 第二段强制两条机械判据——① 每个脚本有 ≥8 字摘要（否则"有脚本但没人知道它能干什么"）；② 读 `sys.argv` / `param()` 的必须带参数守卫。**为什么这条能做成门禁**：这两项都是 100% 可静态判定的，与 D-46 同源——判断一条规则该不该做成门禁，不看它重不重要，看它能不能被机械判定。
 
 **铁律执行点对照表**（每条规则靠什么保证——"靠自觉"的是已知弱点，不是控制）：
 
@@ -78,6 +87,7 @@
 | **UI 视觉规范（D-44 R1~R8）** | `check-ui-spec.py` → **4 个执行点**：提交门禁 [2b] / sync-github [2b] / selftest（`-Quick` 也跑）/ `check-gate.py staged-docs`。零例外硬判（例外只能写在代码行内，见铁律 20） | 自动 |
 | **20 豁免必须留痕**（D-46） | `check-ui-spec.py` 的行内 `// ui-spec-allow`；`check-gate.py` 的 `SPIRITPET_SELFTEST_REASON` / `SPIRITPET_ALLOW_MAIN_COMMIT_REASON`；`sync-github.ps1` 的 `-SkipGateReason`——**三处都强制理由 ≥6 字，缺理由即拒绝执行** | 自动 |
 | **脚本语法可解析**（T-260） | `check-scripts.py` → 提交门禁 [2c] / sync-github [2c] / selftest。**判据：语法错误是 100% 可自动判定的**，包括那些极少被执行到的脚本——`sync-github.ps1` 一年只跑几次，它坏了要等推的时候才知道 | 自动 |
+| **21 脚本必须能被发现、能正确调用**（D-50） | `check-scripts.py` 第二段：① 每个脚本有 ≥8 字摘要（`sp.py list` 靠它，否则"有脚本但没人知道它能干什么"）；② 读 `sys.argv` 或 `param()` 的必须带参数守卫（argparse / `_cliargs` / 显式 `return 3` / `[CmdletBinding()]`）——否则未知参数被静默吞掉 | 自动 |
 | D-16 HTML 文档实时维护 | `gen-html-docs.py --check` → 提交门禁 [4] + selftest.ps1 | 自动 |
 
 > **D-20 教训（必须记住）**：本项目日常不走 `git commit`，而用 Git Data API 直传远端。`pre-commit` 只对 `git commit` 生效——**所以在给 `sync-github.ps1` 补上"同步前门禁"之前，所有"提交门禁"对真实提交路径从未生效过**。任何新增的"靠门禁保证"的规则，都要确认它同时接入两条路径：`git commit` 钩子 **和** GitHub 同步脚本。

@@ -18,6 +18,9 @@ import os
 import re
 import sys
 
+# 同目录工具：未知参数直接报错，不再静默忽略（T-266 / D-48）
+import _cliargs
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DELIVERY = os.path.join(ROOT, "docs", "test", "DELIVERY.md")
 TASKS = os.path.join(ROOT, "docs", "dev", "TASKS.md")
@@ -293,6 +296,12 @@ def build_roadmap_html(tasks, milestones):
 
 
 def main():
+    # 只支持 --check 一个开关；其余一律报错（T-266 / D-48）
+    bad = _cliargs.reject_unknown(sys.argv, allow_flags=("--check",),
+                                 script_name="gen-html-docs.py",
+                                 max_positional=0)
+    if bad:
+        return bad
     check_only = "--check" in sys.argv
     deliv_status = parse_delivery_status(read(DELIVERY))
     tasks = parse_tasks(read(TASKS))

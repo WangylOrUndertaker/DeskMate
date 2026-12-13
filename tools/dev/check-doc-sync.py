@@ -28,13 +28,21 @@ import re
 import subprocess
 import sys
 
+# 同目录工具：未知参数直接报错，不再静默当路径用（T-266 / D-48）
+import _cliargs
+
 # 这些目录是构建产物 / 版本控制内部目录，不属于"项目结构"，不要求出现在 README 目录树
 IGNORED_DIRS = {".git", ".workbuddy", "build-ninja", "build-debug", "build-vs", "__pycache__"}
 ASSERT_RANGE_RE = re.compile(r"foreach\s*\(\s*\$e\s+in\s+1\.\.(\d+)\s*\)")
 E_RANGE_RE = re.compile(r"E1~E(\d+)")
 MAX_E_IN_TESTING_RE = re.compile(r"^\|\s*E(\d+)\b", re.M)
 LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
-READ_ORDER_RE = re.compile(r"^\|\s*\d+b?\s*\|\s*\[([^\]]+)\]\(([^)]+)\)", re.M)
+# 阅读顺序表的行：`| 序号 | [文档](链接) | 读什么 |`
+# 序号允许 `5` / `5b` / `5c` / `4b` 这类形式（2026-12-13 修：原先只认 `\d+b?`，
+# 我加了 `5c` 那行后它被**静默跳过**——计数从 12 变 11，却不报任何错。
+# "不匹配"和"不存在"长得一样，是 D-44 的老问题：门禁的匹配范围必须宽到
+# 不可能因为格式微调就漏行，宽到"漏了"只可能是真的没写。）
+READ_ORDER_RE = re.compile(r"^\|\s*\d+[a-z]?\s*\|\s*\[([^\]]+)\]\(([^)]+)\)", re.M)
 
 # [7] 反向校验用：doc 目录下哪些子目录由台账索引、不要求在文档地图里逐条登记
 #   requirements/ —— 需求单，由 TASKS.md 的来源列（REQ-xxx）索引
@@ -417,6 +425,9 @@ def full_name_is_unique(root, name):
 
 
 def main():
+    bad = _cliargs.reject_unknown(sys.argv, script_name="check-doc-sync.py")
+    if bad:
+        return bad
     root = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     root = os.path.normpath(root)
     print(f"关联文档同步检查  项目根：{root}\n")

@@ -68,15 +68,15 @@ if (-not $SkipGate) {
         Write-Host "  ✅ UI 设计规范 R1~R8"
     }
 
-    # [2c] 脚本语法可解析（T-260）
+    # [2c] 脚本可解析 + 可发现 + 拒绝未知参数（T-260 / T-265）
     # 这一项对本脚本自己尤其重要：它只在"用户说推 GitHub"时才被执行，
     # 一旦它自己语法坏了，症状是"推送直接失败"，而提交门禁全绿。
     python tools/dev/check-scripts.py --quiet 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "  ❌ 有脚本无法解析（python tools/dev/check-scripts.py 查看详情）"
-        $gateFailed += "脚本语法"
+        Write-Host "  ❌ 脚本检查未通过（语法/摘要/参数守卫，python tools/dev/check-scripts.py 查看详情）"
+        $gateFailed += "脚本检查"
     } else {
-        Write-Host "  ✅ 脚本语法可解析"
+        Write-Host "  ✅ 脚本可解析 + 可发现 + 拒绝未知参数"
     }
 
     # [4] 用户可见 HTML 文档与数据源一致（D-16）

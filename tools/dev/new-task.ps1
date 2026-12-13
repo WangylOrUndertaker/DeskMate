@@ -1,5 +1,9 @@
-# 新建任务：需求单 + TASKS 条目 + 开发分支，一步到位
+﻿# 新建任务：需求单 + TASKS 条目 + 开发分支，一步到位
 # 用法：.\tools\dev\new-task.ps1 -Id T-205 -Title "日历摘要" [-Priority P1] [-Type 功能] [-Layer 能力] [-Source "AI 建议"] [-Slug calendar-summary]
+[CmdletBinding()]
+# 位置有讲究：[CmdletBinding()] 必须在 param(...) 之前。写在之后时
+# PowerShell 静默忽略它（不报错、不生效），未声明的参数照样被丢弃。
+# 证据不是"门禁跑完了"，而是"未知参数被拒绝"（T-261 / D-48）。
 param(
     [Parameter(Mandatory=$true)][string]$Id,
     [Parameter(Mandatory=$true)][string]$Title,

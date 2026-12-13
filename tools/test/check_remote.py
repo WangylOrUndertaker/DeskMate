@@ -31,6 +31,11 @@ import urllib.parse
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# 参数守卫在 tools/dev/ 下（同一份逻辑，四处复用）。这里显式加路径而不是
+# 复制一份过去——复制就是第二处要同步的地方，而"四处口径不一致"正是 T-266 的成因。
+sys.path.insert(0, os.path.join(ROOT, "tools", "dev"))
+import _cliargs  # noqa: E402
 REPO = "WangylOrUndertaker/Spirit-Pet"
 BRANCH = "main"
 
@@ -213,6 +218,10 @@ def run_marker_check():
 
 
 def main():
+    bad = _cliargs.reject_unknown(sys.argv, allow_flags=("--markers", "--json"),
+                                 script_name="check_remote.py", max_positional=0)
+    if bad:
+        return bad
     if "--markers" in sys.argv:
         return run_marker_check()
     return run_content_check("--json" in sys.argv)

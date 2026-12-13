@@ -28,6 +28,9 @@ import os
 import re
 import sys
 
+# 同目录工具：未知参数直接报错，不再静默当路径用（T-266 / D-48）
+import _cliargs
+
 # ---------- 通用读取与解析 ----------
 
 def read(path):
@@ -123,11 +126,15 @@ def fact_read_order(root):
     """AI_WORK_GUIDE 阅读顺序表格中"指向真实文档"的行数。
 
     只统计带链接的行：`| 8 | 本文余下部分 | ...` 这类无链接的续行不计入，
-    `5b` / `7b` 是对同一份文档的补充说明行、有链接，计入。
+    `5b` / `5c` / `7b` 是对同一份文档的补充说明行、有链接，计入。
     与 check-doc-sync.py 的 READ_ORDER_RE 保持同一口径（那边也是要求有链接）。
+
+    序号用 `\\d+[a-z]?`：2026-12-13 我加了 `5c` 行，而这里原先只认 `\\d+b?`，
+    于是那行被**静默跳过**，计数停在 11 且不报错。**漏匹配必须是不可能的**，
+    否则"表里有什么"这件事就变成靠肉眼数。
     """
     text = read(os.path.join(root, "docs", "dev", "AI_WORK_GUIDE.md"))
-    return len(re.findall(r"^\|\s*\d+b?\s*\|\s*\[[^\]]+\]\([^)]+\)", text, re.M))
+    return len(re.findall(r"^\|\s*\d+[a-z]?\s*\|\s*\[[^\]]+\]\([^)]+\)", text, re.M))
 
 
 # ---------- 各项检查 ----------
@@ -333,6 +340,9 @@ def check_ledger_prose(root, errors):
 
 
 def main():
+    bad = _cliargs.reject_unknown(sys.argv, script_name="check-doc-facts.py")
+    if bad:
+        return bad
     root = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     root = os.path.normpath(root)

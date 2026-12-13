@@ -438,6 +438,16 @@ def main():
         print("用法：python tools/dev/check-gate.py "
               "{branch|staged-docs|selftest|digest|all} [提交信息文件]")
         return 2
+    # 子命令是位置参数，不按开关解析；但多余的 argv[2] 之外一律拒绝，
+    # 否则拼错的子命令会落到"未知子命令"以外的分支里（T-266 / D-48）。
+    if sys.argv[1].startswith("-"):
+        print("❌ 第一个参数必须是子命令，不是开关：%s" % sys.argv[1])
+        print("   可用：branch / staged-docs / selftest / digest / all")
+        return 3
+    if len(sys.argv) > 3:
+        print("❌ 参数过多：%s" % " ".join(sys.argv[3:]))
+        print("   最多两个参数：<子命令> [提交信息文件]")
+        return 3
     what = sys.argv[1].lower()
     msg_file = sys.argv[2] if len(sys.argv) > 2 else None
     if what == "digest":
