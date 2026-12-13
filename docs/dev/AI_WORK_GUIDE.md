@@ -275,10 +275,12 @@ cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 - **exe 是 GUI 子系统，stdout 没有承载者**：启动任意 exe 都要带 `--log <file>` 才能取日志
 - `vcvars64.bat` 会调被沙箱拦截的 `reg.exe` → 用[第 1 步](#第-1-步环境确认5-分钟)的显式 INCLUDE/LIB 方案
 - **本环境禁止启动任何子进程**（`cmd.exe /c echo hi` 也是 exit=5、输出全空）→ 任何调外部程序的代码都无法在此端到端验证
+- **沙箱对启动方式也有区别**：Bash 里直接跑 exe 会被拦，改用 PowerShell 的 `&` 调用；`Start-Process` / `Add-Type` / `Start-Job` 同样被拦
 - **本环境无法注入真实鼠标输入**（拖记事本同样失败）→ 拖拽/点击类 e2e 必定 FAIL，属环境限制
 - **`LNK1104 无法打开 bin\SpiritPet.exe`**：验证脚本启动的程序还占着 exe → 构建前先 `Get-Process SpiritPet | Stop-Process -Force`
 - **密钥绝不入库**（GitHub 密钥扫描会 422）：运行时密钥在凭据管理器 `SpiritPet/llm.apiKey`；预置配置放仓库外 `%USERPROFILE%\.workbuddy\spiritpet-llm-bootstrap.json`
 - **文档不能写代码里没有的东西**：引用字段/命令前先 grep 确认
+- **子进程封装要区分"环境不允许"和"工具出错"**：判据是 `stdout 空 && stderr 空 && exitCode != 0` → 报"当前环境似乎禁止程序启动子进程（安全沙箱限制）"，**不要误报成版本不匹配或参数错误**。曾经的排查弯路是连续猜了五个原因（路径含空格 → `.cmd` 包装 → `HOME` 未设置 → GUI 子系统 → JSON 转义），每个都改一遍代码都没解决——**正确做法是一条最小可判定实验**（`run("cmd.exe", {"/c","echo","hi"})`），一测就知道是环境不允许
 
 ### 6.4 断言自身会错（最隐蔽的一类）
 
@@ -312,6 +314,8 @@ cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 - **本地 main 与远端 main 历史根本来就不同**，这是"本地 git 管历史 + 远端 API 全量覆盖"双轨机制的正常产物，**不是仓库损坏**，不要试图对齐历史
 - 脚本自带网络抖动重试（遇 502 后 5s 重试成功），看到一次重试不必紧张
 - **`-SkipGate` 只用于自举场景**（门禁脚本本身刚修好、检查还没法通过）。常规交付一律不带——D-20 的流程违规正是因为同步路径绕过了门禁
+- **同步后工作区可能留下 `MM` 状态**，属正常（LF/CRLF 差异）。核对远端用 `git hash-object` 比对 blob，**禁止 `reset --hard`**
+- **令牌从 `%USERPROFILE%\.workbuddy\spiritpet-gh-token` 读取**（仓库之外，绝不入库）。用户已授权 AI 在**被明确要求时**自行同步（D-38）
 
 **提交信息格式**：`<类型>(T-###): <描述>`，类型用 feat / fix / docs / refactor / test / chore。
 

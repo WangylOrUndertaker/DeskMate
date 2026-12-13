@@ -111,7 +111,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `gen-icon.py` | 按品牌色矢量绘制猫头，生成 `ui/assets/spiritpet.ico`（7 尺寸）与 `spiritpet.png` | `python tools\dev\gen-icon.py` |
 | `selftest.ps1` | 构建 + 运行 `--selftest` + 断言。日志经 `--log <file>` 落盘（exe 是 GUI 子系统，stdout 无承载）。支持分级，见下节 | `.\tools\dev\selftest.ps1 [-Quick] [-SkipHeavy] [-Only E9,E11]` |
 | `plan-tests.py` | **按改动推导该测什么**：读 git 改动 → 匹配 `RULES` 表 → 输出命中的断言与可复制命令。未命中规则的产品代码保守升级为全跑 | `python tools\dev\plan-tests.py` |
-| `branch.ps1` | 创建/合并分支。脚本要求工作区**完全干净**（含未跟踪文件） | `-Action New -Id <T-###> -Slug <slug>` / `-Action Merge ...` |
+| `branch.ps1` | 创建/合并分支。脚本要求工作区**完全干净**（含未跟踪文件） | `-Action New -Id <T-###> -Slug <slug>` / `-Action Merge -Id <T-###> -Slug <slug>`（完整示例见[二、分支策略](#二分支策略)） |
 | `new-task.ps1` | 需求单 + TASKS 条目 + 分支，一步到位 | `-Id <T-###> -Title <标题> [选项]` |
 | `check-deps.py` | 分层依赖规则检查 | `python tools\dev\check-deps.py` |
 | `check-doc-sync.py` | 关联文档同步（断言编号 / 目录树 / 文档地图链接 / 门禁启用 / 任务可追溯 / 文档事实，共 6 项） | `python tools\dev\check-doc-sync.py` |
