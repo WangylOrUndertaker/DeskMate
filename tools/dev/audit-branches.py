@@ -15,11 +15,21 @@
     交给用户决定（它的内容可能值得保留，也可能确实作废）。
 
 用法：
-    python tools/dev/audit-branches.py            # 报告，不做任何修改
-    python tools/dev/audit-branches.py --json     # 机器可读
+    python tools/dev/audit-branches.py                       # 报告，不做任何修改
+    python tools/dev/audit-branches.py --json                # 机器可读
+    python tools/dev/audit-branches.py --delete-merged       # 真删（需 --yes 才动手）
+    python tools/dev/audit-branches.py --delete-merged --yes # 确认删除
 退出码：0 全部已合并；1 存在未合并分支（需人工决定）。
+
+为什么 `--delete-merged` 默认还要 `--yes`：
+    "删分支"是不可逆的破坏性操作（`git branch -D` 不留 reflog 之外的痕迹）。
+    只给一个开关的话，误敲一次就删了。但**两个开关必须真的存在**——
+    第一版我把它们写进了文档和提示语，却没写进 argparse，
+    PowerShell 那边刚踩过一模一样的坑（T-261 / D-48）：
+    **宣传了一个不存在的开关，等于给用户一个假的刹车。**
 """
 
+import argparse
 import json
 import os
 import subprocess
@@ -59,7 +69,15 @@ def is_merged(ref):
 
 
 def main():
-    as_json = "--json" in sys.argv
+    ap = argparse.ArgumentParser(description="分支审计：找出有未合并提交的分支")
+    ap.add_argument("--json", action="store_true", help="机器可读输出")
+    ap.add_argument("--delete-merged", action="store_true",
+                    help="删除全部已完全合并的分支（还需 --yes）")
+    ap.add_argument("--yes", action="store_true",
+                    help="确认执行删除，不再二次询问")
+    args = ap.parse_args()
+    as_json = args.json
+
     code, base_sha, err = git("rev-parse", "--short", BASE)
     if code != 0:
         print("❌ 找不到 %s 分支：%s" % (BASE, err))
@@ -109,9 +127,43 @@ def main():
         print("     c) 暂不确定   → 保留，下次再判（本脚本随时可重跑）")
 
     print()
-    print("删除已合并分支（一条命令，先 dry-run 看一眼）：")
-    print("  python tools/dev/audit-branches.py --delete-merged")
+    if args.delete_merged:
+        if not args.yes:
+            print("将要删除以上 %d 个已合并分支。确认后加 --yes 再跑一次：" % len(safe))
+            print("  python tools/dev/audit-branches.py --delete-merged --yes")
+            return 0 if not unsafe else 1
+        return do_delete_merged(safe)
+
+    print("删除已合并分支（两步：先看，再确认）：")
+    print("  python tools/dev/audit-branches.py --delete-merged          # 只列出要删的")
+    print("  python tools/dev/audit-branches.py --delete-merged --yes    # 真删")
     return 0 if not unsafe else 1
+
+
+def do_delete_merged(safe):
+    """用 `git branch -d`（不是 -D）：它自己会拒绝删未合并分支，多一道保险。"""
+    current = git("rev-parse", "--abbrev-ref", "HEAD")
+    cur = current[1] if current[0] == 0 else ""
+    ok, failed = 0, []
+    for r in safe:
+        b = r["branch"]
+        if b == cur:
+            failed.append((b, "当前所在分支，跳过"))
+            continue
+        code, _, err = git("branch", "-d", b)
+        if code == 0:
+            ok += 1
+        else:
+            failed.append((b, err))
+    print("✅ 已删除 %d 个已合并分支" % ok)
+    if failed:
+        print("⚠️  %d 个未删除：" % len(failed))
+        for b, why in failed:
+            print("   - %s：%s" % (b, why[:120]))
+        return 1
+    left = local_branches()
+    print("   剩余本地分支 %d 个：%s" % (len(left), "、".join(left)))
+    return 0
 
 
 if __name__ == "__main__":
