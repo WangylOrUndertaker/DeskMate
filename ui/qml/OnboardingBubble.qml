@@ -1,12 +1,17 @@
 import QtQuick 2.15
-import QtQuick.Controls 2.15
 
 // 首启引导气泡（需求单 10.1）。
 // 三步引导：认识灵宠 -> 了解互动 -> 知道如何打开设置。
-// “开始使用”点击后调用 C++ 标记引导完成；具体状态由 petSettings.onboardingDone 决定。
+// "开始使用"点击后调用 C++ 标记引导完成；具体状态由 petSettings.onboardingDone 决定。
+//
+// T-250：按 UI 设计规范 §9.4 全部改用令牌（原来 6 处硬编码色值 + 1 个原生 Button）：
+//   · 底色 cardBg、描边 1.5px borderCard、圆角 radiusCard、2px 硬投影
+//   · 字阶归并到 14/13（原 14/12，12→13 见规范 §3）
+//   · 按钮换 PetPrimaryButton（R3：禁止原生 Button）
 Item {
     id: onboarding
 
+    ThemeTokens { id: theme }
 
     // 显隐由外部（Main.qml）依据 petSettings.onboardingDone 控制
     property int step: 0
@@ -23,11 +28,22 @@ Item {
     implicitHeight: content.implicitHeight + 28
     height: implicitHeight
 
+    // 2px 硬投影（规范 §9.4：气泡要贴纸感，但只允许硬色块）
     Rectangle {
+        anchors.fill: bubbleBody
+        anchors.leftMargin: theme.shadowOffsetSticker
+        anchors.topMargin: theme.shadowOffsetSticker
+        radius: theme.radiusCardSpec
+        color: theme.shadowSticker
+    }
+
+    Rectangle {
+        id: bubbleBody
         anchors.fill: parent
-        radius: 12
-        color: "#FFFFFF"
-        border.color: "#E5E8EB"
+        radius: theme.radiusCardSpec
+        color: theme.surfaceCard
+        border.width: theme.borderWidthCard
+        border.color: theme.borderCard
     }
 
     Column {
@@ -37,16 +53,17 @@ Item {
 
         Text {
             text: onboarding.steps[onboarding.step].title
-            font.pixelSize: 14
+            font.pixelSize: theme.fontSectionSpec
             font.bold: true
-            color: "#3B3F45"
+            color: theme.inkPrimary
         }
         Text {
             text: onboarding.steps[onboarding.step].body
-            font.pixelSize: 12
-            color: "#8A9199"
+            font.pixelSize: theme.fontBodySpec
+            color: theme.inkSecondary
             width: 200
             wrapMode: Text.Wrap
+            lineHeight: theme.lineHeightBody
         }
 
         Row {
@@ -55,13 +72,18 @@ Item {
                 model: onboarding.steps.length
                 Rectangle {
                     width: 8; height: 8; radius: 4
-                    color: index === onboarding.step ? "#E8833A" : "#E5E8EB"
+                    color: index === onboarding.step ? theme.accent : theme.borderCard
+                    // 当前步的圆点用橙色 + 略放大，弱视也能分辨（规范 §2.4 不只靠颜色）
+                    scale: index === onboarding.step ? 1.15 : 1.0
                 }
             }
         }
 
-        Button {
+        // T-250（R3）：原生 Button 换成主按钮。引导气泡里"下一步"是唯一主操作。
+        PetPrimaryButton {
             text: onboarding.step < onboarding.steps.length - 1 ? "下一步" : "开始使用"
+            implicitHeight: theme.controlHeightSm
+            height: theme.controlHeightSm
             onClicked: {
                 if (onboarding.step < onboarding.steps.length - 1) {
                     onboarding.step += 1

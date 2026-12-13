@@ -183,7 +183,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 | `chatList` | Flickable | 消息滚动区（**必须是 Flickable，不能换回 ListView**，见 4.3） |
 | `messageColumn` | Column | 消息列 |
 | `chatStreamingFooter` | Item | 流式回复临时气泡 |
-| `chatEmptyHint` | Text | 空状态提示 |
+| `chatEmptyHint` | Column | 空状态提示（T-250 起为「图标+主句+副句」，不再是单行 Text） |
 | `chatJumpLatest` | Button | 「回到最新消息」 |
 | `chatVBar` | ScrollBar | 竖向滚动条 |
 | `chatDefaultChannelHint` | Text | 免费通道提示 |

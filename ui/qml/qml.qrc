@@ -15,6 +15,9 @@
         <file>PetField.qml</file>
         <file>PetPrimaryButton.qml</file>
         <file>PetSecondaryButton.qml</file>
+        <!-- T-250 UI 设计规范新增控件（软贴纸风） -->
+        <file>PetIconButton.qml</file>
+        <file>PetTextButton.qml</file>
         <!-- T-215 桌面宠物逐帧素材（横向 sprite sheet，512x512/帧） -->
         <file alias="pet/orange/breathing.png">../assets/pet/orange/breathing.png</file>
         <file alias="pet/orange/keyboard.png">../assets/pet/orange/keyboard.png</file>

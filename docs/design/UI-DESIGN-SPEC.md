@@ -113,12 +113,32 @@
 
 ### 2.5 文字
 
-| 令牌 | 值 | 层级 |
-|---|---|---|
-| `textPrimary` | `#3A3630` | 正文、标题（**带暖调的深灰，不是纯黑**） |
-| `textSecondary` | `#7A736A` | 辅助说明 |
-| `textTertiary` | `#A8A199` | 占位符、禁用 |
-| `textOnAccent` | `#FFFFFF` | 橙底上的字 |
+| 令牌 | 值 | 层级 | 在 `#F5F3EF` 底上的对比度 |
+|---|---|---|---|
+| `textPrimary` | `#3A3630` | 正文、标题（**带暖调的深灰，不是纯黑**） | 10.83:1 ✅ |
+| `textSecondary` | `#6E675E` | 辅助说明、空状态提示 | 5.03:1 ✅ |
+| `textTertiary` | `#8C8579` | 占位符、极次要提示 | 3.30:1 ✅（大字级） |
+| `textOnAccent` | `#FFFFFF` | 橙底上的字 | — |
+
+**这三个值不是审美挑选，是按 WCAG AA 实测标定的**。初版 `#7A736A`（4.22:1）与
+`#A8A199`（2.30:1）都低于门槛，其中 tertiary 几乎读不出来——这是"占位符像水印、
+通道提示看不见"的直接原因，也是用户说"UI 看着怪"的一部分。
+
+复算方法（改色前请自己跑一遍，别信文档里的数字）：
+
+```
+python -c "
+def lin(c):
+    c=c/255.0
+    return c/12.92 if c<=0.03928 else ((c+0.055)/1.055)**2.4
+def lum(h):
+    h=h.lstrip('#'); return 0.2126*lin(int(h[0:2],16))+0.7152*lin(int(h[2:4],16))+0.0722*lin(int(h[4:6],16))
+def cr(a,b):
+    la,lb=lum(a),lum(b); hi,lo=max(la,lb),min(la,lb); return (hi+0.05)/(lo+0.05)
+print(cr('#F5F3EF','#8C8579'))"
+```
+
+门槛：正文（13px）≥ **4.5:1**；大字（≥18px 或 ≥14px 加粗）及 place­holder ≥ **3.0:1**。
 
 ---
 
@@ -268,6 +288,36 @@ Window {
 **绝对禁止**：直接使用 Qt 原生 `Button`。
 现有对话页 7 个原生 `Button` 必须全部替换（`objectName` 保留不变）。
 
+#### 8.1.1 嵌在语义提示框里的操作（次按钮变体，不是第五种）
+
+场景：`SettingsPanel` 的「检查连接」——它长在绿/黄色提示框**内部**，旁边是状态文字。
+
+这里**不能直接放标准次按钮**：次按钮是「白底 + 描边」，套进带底色的提示框里会变成
+**框套框**（截图上就是一块白方块压在绿底上，边界打架）。规则：
+
+| 属性 | 标准次按钮 | 提示框内的次按钮 |
+|---|---|---|
+| 底 | `#FFFFFF` | **`#FFFFFF` 但不透明于提示框底色之上时改为提示框底色的提亮版** |
+| 描边 | `1px borderControl` | **不要描边**（提示框自己已经有 1px 描边） |
+| 圆角 | 8 | 8（不变） |
+| 尺寸 | 36 高 | **28 高**（不与状态文字抢视觉重量） |
+
+实现方式：`PetSecondaryButton` 的 `inlineInHint: true`（默认 `false`），
+配合 `implicitHeight: theme.controlHeightSm` 使用。
+**判断标准只有一条**：放进提示框后，还能不能一眼看出"提示框是一个整体"。
+如果看起来像提示框里贴了一块白纸，就是错的。
+
+> ### ⚠️ 派生的 Button 组件里**不能重新声明基类已有的属性名**
+>
+> 实测：给 `PetSecondaryButton` 加 `property bool flat` 会报
+> `Cannot override FINAL property`（`QtQuick.Controls` 的 `Button` 把整套属性标了 FINAL），
+> **`PetSecondaryButton` 整个组件不可用** → `SettingsPanel` 与 `ChatPanel` 同时加载失败
+> → E11 / E14 / E18 连带 FAIL，而报错只在日志里，界面上只表现为"窗口没打开"。
+>
+> 所以这里的属性叫 `inlineInHint` 而不是直觉上的 `flat`。
+> **教训**：给 Qt Quick Controls 派生组件加属性前，先确认基类没有同名属性；
+> "取一个自然的英文名"和"这个基类允许我取"是两件事。
+
 ### 8.2 四种状态（每个按钮都必须有）
 
 | 状态 | 主按钮 | 次按钮 | 图标按钮 |
@@ -293,8 +343,23 @@ Window {
 | `chatMinimize` | `PetIconButton` 26px，一条横线 |
 | `chatClose` | `PetIconButton` 26px，十字。**悬停时底变 `#E5484D` 15%、图标变 `#E5484D`**（桌面应用通用约定） |
 
-**图标怎么画**：用 `QtQuick.Shapes`（Qt 5.15 自带，无额外依赖）画 1.5px 细线。
+**图标怎么画**：用若干 **1.5px 细 `Rectangle` 拼装**（横线、45° 旋转的斜线、垃圾桶的两竖一底）。
 **不要用 emoji**（"—" "✕" 是文字，跨字体渲染会歪），**不要新增 PNG**（要登记 qrc，且不同 DPI 会糊）。
+
+> ### ⚠️ `QtQuick.Shapes` 在本项目**不可用**（本规范 v1.0 初稿写错了，T-250 实测纠正）
+>
+> 初稿写"`QtQuick.Shapes` 是 Qt 5.15 自带模块，无额外打包依赖"——**这个结论只查了 Qt 安装目录，
+> 没查部署目录**。实际 `build-ninja/bin/QtQuick/` 下只有 `Controls.2` / `Layouts` /
+> `Templates.2` / `Window.2` 四个模块，**没有 `Shapes`**（按实际 import 裁剪的）。
+>
+> 用 `import QtQuick.Shapes 1.15` 的组件会在**运行时**报
+> `module "QtQuick.Shapes" is not installed`，导致该 QML 组件整个加载失败
+> （对话页打不开、E14/E18 连带 FAIL）。
+>
+> **结论：图标一律用 `Rectangle` 拼。** 在 26px 尺寸下本来就只有横竖斜三笔，
+> 视觉上与矢量细线无差别，且依赖为 0。
+> **教训**：判断"某个 Qt 模块能不能用"，必须看 `build-ninja/bin/QtQuick/` 下的实际部署，
+> 不是看 `F:\Qt\5.15.2\msvc2019_64\qml\` 下的源目录。**"文件存在"和"运行时加载得到"是两件事。**
 
 ### 8.4 对话页输入区（选图片 + 发送）
 
@@ -365,6 +430,23 @@ Window {
 
 ## 十 必须遵守的通用规则（可脚本检查）
 
+### 10.0 可用的 QML 模块（改 UI 前必核对，否则组件整个加载失败）
+
+判断标准是 **`build-ninja/bin/QtQuick/` 下实际部署了什么**，不是 Qt 安装目录里有什么。
+
+| 模块 | 可用 | 备注 |
+|---|---|---|
+| `QtQuick` / `QtQuick.Window` / `QtQuick.Layouts` | ✅ | 基础 |
+| `QtQuick.Controls`（**仅 Basic 样式**） | ✅ | 部署时删了 Imagine/Material/Universal/Fusion |
+| `QtQuick.Templates` | ✅ | Controls 的基类 |
+| **`QtQuick.Shapes`** | ❌ | **未部署**。写 `import QtQuick.Shapes 1.15` 运行时报 `module not installed`，组件整个加载失败 |
+| `QtGraphicalEffects` | ❌ | 未部署（安装包瘦身白名单）→ 模糊阴影不可用 |
+| `QtQuick.Dialogs` | ❌ | 会拉进 Qt5Widgets（+5.5MB），项目已弃用 |
+| `Qt.labs.platform` | ❌ | 开发目录没有，整个 ChatPanel 会加载失败 |
+| `QtQuick3D` | ❌ | T-215 图片化后已删 |
+
+**这条规则是血的教训**：T-250 初稿我写"Shapes 可用"，依据只是 `F:\Qt\5.15.2\msvc2019_64\qml\` 下有这个目录。实际部署目录没有，导致对话页加载失败、E14/E18 FAIL。**"文件存在"和"运行时加载得到"是两件事**——与 §0 那个"没查到 ≠ 不存在"同源。
+
 ### 10.1 硬规则
 
 | # | 规则 | 检查方法 |
@@ -380,6 +462,44 @@ Window {
 > **R1/R2/R3/R6/R7 可以做成 `tools/dev/check-ui-spec.py`**，并入提交门禁。
 > 这样规范才是"可执行的"，而不是"文档里写写"。**本规范不要求立刻做这个脚本**，
 > 但建议在样板验收通过后补上（否则三个月后又会散掉）。
+>
+> **R1 的两个合法例外**（别把这两处当违规改掉）：
+> - `PetSwitch.qml` 的 `#00000012`：§9.2 明确要求的关态轨道内描边
+> - `PetView.qml` 的 4 处：`petModel` 为 null 时的兜底色，不是 UI 配色
+>
+> **R3 的检查要排除封装层本身**：`PetPrimaryButton` / `PetSecondaryButton` 内部
+> 必然是 `Button {`，它们是封装层。正确命令：
+> `grep -rn '^\s*Button\s*{' ui/qml/ | grep -v 'PetPrimaryButton\|PetSecondaryButton'` 必须为空。
+
+### 10.3 派生 Qt Quick Controls 组件的三条硬限制（T-250 实测）
+
+这三条都是"代码看着完全正常、报错只在运行日志里、界面上只表现为窗口打不开"的类型，
+而且会让**不相关的断言连带 FAIL**（E11/E14/E18 一起红，看着像三个 bug）。
+
+| 限制 | 症状 | 正确做法 |
+|---|---|---|
+| **基类属性是 `FINAL`，不能重新声明** | `Cannot override FINAL property` → 组件不可用 → 引用它的面板全部加载失败 | 自定义属性必须换名。实测给 `PetSecondaryButton` 加 `property bool flat` 直接炸，改名 `inlineInHint` 才好 |
+| **`Button`/`AbstractButton`/`Control` 都没有 `cursorShape`** | `Cannot assign to non-existent property "cursorShape"` → 整个面板加载失败 | 在 `background` 里放 `MouseArea { acceptedButtons: Qt.NoButton; cursorShape: ... }`，只接管光标不抢点击 |
+| **`objectName` ≠ QML `id`** | `xxx is not defined` → `ReferenceError`，但**面板照样打开**，只是那处逻辑静默失效（如清空按钮的确认态、滚动条颜色） | 要用名字引用就先给 `id`。只写 `objectName` 是给 C++ `findChild` 用的 |
+
+> **判断依据**：改完 QML 后**必须跑一次自测**，不能只看"构建成功"。
+> QML 是运行时加载，构建通过不代表语法/属性名对。
+> 而且要看日志里有没有 `load failed` / `ReferenceError`——它们不会让退出码变红。
+
+### 10.4 布局类缺陷只能靠真机截图发现
+
+自测断言能证明"控件存在、几何关系成立"，**证明不了"看起来对"**。
+T-250 这一轮靠截图抓到三个自测全绿却真实存在的缺陷：
+
+| 缺陷 | 自测为何抓不到 | 根因 |
+|---|---|---|
+| 底部一条 2px 橙色横线 | E14 只断言"气泡高度 ≤ 行高且不重叠"，被裁到最后 2px 的气泡完全满足 | `contentHeight = 消息列高 + 12` 把这 12px 算进内容，`followToEnd()` 顶到底时它吃掉可视区最后 12px，把最后一条气泡裁了 |
+| 空状态提示从未显示 | 没有任何断言检查它 | 判据写成 `messageColumn.children.length === 0`，而 Column 里还有 Repeater 和流式气泡占位，`children.length` 恒 ≥ 1 |
+| 尾巴像浮着的小菱形 | 无 | 旋转方块只"放在气泡下方"，得到完整描边菱形 |
+
+**结论**：视觉改造的完成标准必须包含"截图看一眼"。
+截图脚本与裁剪工具：`tools/test/capture_ui.py`（含空状态，会备份/还原用户对话历史）、
+`tools/test/crop_png.py`（局部放大，无 PIL 依赖）。
 
 ### 10.2 软规则（需人工判断）
 
@@ -392,26 +512,35 @@ Window {
 
 ## 十一 执行方式与优先级
 
-用户 2026-12-13 选择：**先做一页样板，验收后再铺开**。
+用户 2026-12-13 先说"先做一页样板，验收后再铺开"，随后改口：**"A 贴纸风 挺好的，你就先做吧，圆角也一起做，都做了"**
+→ 即**取消样板验收环节，一次做到位**（本表状态已按实况更新）。
 
 | 阶段 | 内容 | 风险 | 状态 |
 |---|---|---|---|
-| **P0 样板** | 对话页（`ChatPanel.qml`）按本规范全量改造 | 中（7 个原生按钮替换、输入区重构） | **待做** |
-| P1 | 新增 `PetIconButton` / `PetTextButton` 两个组件 + 扩充 `ThemeTokens` | 低 | 待做 |
-| P2 | 设置页（`SettingsPanel.qml`）对齐规范 | 中（E11 依赖控件几何） | 待做 |
-| P3 | 三个气泡 + 右键菜单去硬编码 | 低 | 待做 |
-| P4 | 窗口描边（零风险） | 低 | 待做 |
-| **P5** | **窗口圆角 + 投影（结构改造，改透明窗口）** | **高**（影响缩放手柄、E11/E14 坐标） | **需用户单独拍板** |
-| P6 | `check-ui-spec.py` 门禁脚本 | 低 | 建议做 |
+| **P0 样板** | 对话页（`ChatPanel.qml`）按本规范全量改造 | 中 | ✅ **已完成**（含圆角） |
+| P1 | 新增 `PetIconButton` / `PetTextButton` + 扩充 `ThemeTokens` | 低 | ✅ **已完成** |
+| P2 | 设置页（`SettingsPanel.qml`）对齐规范 | 中 | ✅ **已完成**（含圆角外壳） |
+| P3 | 三个气泡 + 右键菜单去硬编码 | 低 | ✅ **气泡已完成**；右键菜单未动（见下） |
+| P4 | 窗口描边（零风险） | 低 | ✅ **已完成** |
+| **P5** | **窗口圆角 + 投影** | **高** | ✅ **已完成**（用户明确要求一起做） |
+| P6 | `check-ui-spec.py` 门禁脚本 | 低 | ⬜ 未做（已登记待跟进） |
 
-### 验收 P0 样板的判定标准
+### R1/R3 收敛结果（2026-12-13 实测）
 
-1. 对话页**没有任何 Qt 原生 `Button`**
-2. 所有按钮 4 种状态肉眼可辨（截图：默认/悬停/按下/禁用）
-3. 窗口有 1.5px 可见描边
-4. `grep 'color: *"#' ChatPanel.qml` 为空
-5. **E1~E22 自测全 PASS**（`objectName` 一个不丢）
-6. 截图里**能看到目标界面**（上一轮交接书曾被"桌面照里没有面板"的打回）
+| 规则 | 改造前 | 现在 | 剩余说明 |
+|---|---|---|---|
+| R1 硬编码色值 | 27 处 | **0 处**（UI 层） | `PetView.qml` 的 4 处是"皮肤缺失兜底"，非魔数；`PetSwitch.qml` 的 `#00000012` 是 §9.2 明确要求 |
+| R3 原生 `Button` | 7 处 | **0 处** | 只剩 `PetPrimaryButton`/`PetSecondaryButton` 自身的 `Button` 基类（这是封装层，正确） |
+| R6 字阶 | 5 种散落字号 | **0 处脱阶** | 15→14、12→13、10→11 已全部归并 |
+
+### 验收 P0 样板的判定标准（全部达成）
+
+1. 对话页**没有任何 Qt 原生 `Button`** ✅
+2. 所有按钮 4 种状态肉眼可辨 ✅（截图见 `docs/design/screenshots/`）
+3. 窗口有 1px 可见描边 + 12px 圆角 ✅
+4. `grep 'color: *"#' ChatPanel.qml` 为空 ✅
+5. **E1~E22 自测全 PASS**（`objectName` 一个不丢）✅
+6. 截图里**能看到目标界面** ✅（`T-250-chat-empty/with-messages/settings-panel.png`）
 
 ---
 

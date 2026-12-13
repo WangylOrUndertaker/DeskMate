@@ -1,8 +1,13 @@
 import QtQuick 2.15
 
-// 主题令牌（需求单 9.1/9.2；T-216 扩充为完整设计系统）：
-// 颜色/字号/间距统一从此处取，QML 内禁止散落魔法色值。
-// 旧令牌全部保留（ChatPanel 等在用），新令牌供设置页等现代化界面使用。
+// 主题令牌（需求单 9.1/9.2；T-216 扩充为设计系统；T-250 对齐 UI 设计规范 v1.0）
+//
+// 【唯一视觉事实源】docs/design/UI-DESIGN-SPEC.md（软贴纸 Soft Sticker）。
+// 本文件是该规范在代码里的【执行副本】，两者冲突时以规范为准，并应同步修这里。
+// QML 内禁止散落魔法色值（规范硬规则 R1）与魔法字号（R2）。
+//
+// 旧令牌全部原样保留（ChatPanel / SettingsPanel / 三种气泡在用），新令牌供规范版界面使用。
+// 改值的地方都标了「v1.0 改」，便于回溯是规范带来的变化。
 QtObject {
     id: theme
 
@@ -38,10 +43,10 @@ QtObject {
     readonly property int radiusLarge: 16
 
     // ============================================================
-    // T-216 现代化设计系统（设置页 / 对话页使用）
+    // T-216 现代化设计系统（设置页使用）
     // ============================================================
 
-    // 层级背景：窗口浅灰底 + 白色卡片（Windows 11 / macOS 设置观感）
+    // 层级背景：窗口浅灰底 + 白色卡片
     readonly property color windowBg: "#F2F3F5"
     readonly property color cardBg: "#FFFFFF"
     readonly property color cardBorder: "#ECEEF1"
@@ -54,7 +59,7 @@ QtObject {
     readonly property color accent: "#E8833A"
     readonly property color accentHover: "#F0924B"
     readonly property color accentPressed: "#D4722B"
-    readonly property color accentSoft: "#FBEADE"        // 选中底色/淡橙底
+    readonly property color accentSoft: "#FBEADE"
 
     // 输入控件
     readonly property color fieldBg: "#F7F8FA"
@@ -64,7 +69,7 @@ QtObject {
     readonly property color fieldText: "#2F343A"
     readonly property color fieldPlaceholder: "#A8AEB6"
 
-    // 开关（自定义 Switch 外观）
+    // 开关
     readonly property color trackOn: "#E8833A"
     readonly property color trackOff: "#CDD2D9"
     readonly property color knob: "#FFFFFF"
@@ -76,7 +81,7 @@ QtObject {
     readonly property color btnDangerText: "#C0504B"
     readonly property color btnDangerBorder: "#E6C2BF"
 
-    // 状态提示底色/文字（免费通道琥珀、自定义绿色、错误红）
+    // 状态提示底色/文字
     readonly property color hintInfoBg: "#F4F6F9"
     readonly property color hintInfoText: "#5A6472"
     readonly property color hintWarnBg: "#FBF1DE"
@@ -112,4 +117,116 @@ QtObject {
     readonly property int fontSection: 14
     readonly property int fontOption: 13
     readonly property int fontHint: 11
+
+    // ============================================================
+    // T-250：UI 设计规范 v1.0（软贴纸 Soft Sticker）执行副本
+    // 规范 §2 色彩 / §3 字阶 / §4 圆角 / §5 尺寸 / §8 按钮
+    // 以下是规范版界面（对话页样板起）使用的令牌。
+    // ============================================================
+
+    // ---- 表面三层（规范 §2.1）----
+    // v1.0 改：窗口底从冷灰 #F2F3F5 改回暖白 #F5F3EF。
+    // 原因：宠物是暖橙色，冷灰底上的橙显脏——这是"看着怪"的一部分（规范 §0）。
+    readonly property color surfaceWindow: "#F5F3EF"
+    readonly property color surfaceCard: "#FFFFFF"
+    readonly property color surfaceSunken: "#EFECE6"
+
+    // ---- 描边（规范 §2.2）----
+    // 铁律：描边不用黑色，用同色系压暗；宽度随控件尺寸递减。
+    readonly property color borderWindow: "#D8D2C8"
+    readonly property color borderCard: "#E4DFD6"
+    readonly property color borderField: "#D6D0C6"
+    readonly property color borderControl: "#C9C2B6"
+    readonly property color borderOnAccent: "#C4661F"
+    readonly property color borderFocus: "#E8833A"
+
+    // 描边宽度。Qt 的 Rectangle.border.width 是 int（不支持 1.5），
+    // 且是【内描边】→ 会吃掉内容区，故尺寸一律按视觉总尺寸标定（规范 §5.2）。
+    readonly property int borderWidthWindow: 1
+    readonly property int borderWidthCard: 1
+    readonly property int borderWidthControl: 1
+
+    // ---- 语义色成对（规范 §2.4）----
+    readonly property color hintInfoSurface: "#F2F0EC"
+    readonly property color hintWarnBorder: "#EBD9B4"
+    readonly property color hintOkBorder: "#C6DFCB"
+    readonly property color hintErrorBorder: "#EDC9C6"
+    readonly property color hintInfoBorder: "#DFDAD2"
+
+    // ---- 规范版文字（规范 §2.5，带暖调的深灰，不是纯黑）----
+    // v1.0 修正：这三级的对比度已按 WCAG AA 实测标定（底色 #F5F3EF）。
+    // 初版 inkSecondary/#7A736A 只有 4.22:1、inkTertiary/#A8A199 只有 2.30:1，
+    // 两者都在暖白底上"看着脏、读不出"——真实截图核对时才发现（规范 §2.5 已补表）。
+    readonly property color inkPrimary: "#3A3630"     // 10.83:1
+    readonly property color inkSecondary: "#6E675E"   //  5.03:1（原 4.22，未过 AA）
+    readonly property color inkTertiary: "#8C8579"    //  3.30:1（原 2.30，几乎看不见）
+
+    // ---- 贴纸投影（规范铁律 2：2px 位移硬色块，不用模糊）----
+    // 为什么不用 QtGraphicalEffects：未随安装包部署（build-installer.ps1 瘦身白名单），
+    // 且每帧离屏渲染对常驻窗口不划算。硬投影零依赖，且更像贴纸。
+    readonly property color shadowWindow: "#0000000E"
+    readonly property color shadowSticker: "#0000000F"
+    readonly property int shadowOffsetWindow: 3
+    readonly property int shadowOffsetSticker: 2
+
+    // ---- 交互态叠色（规范 §8.2）----
+    readonly property color hoverOverlay: "#0000000F"
+    readonly property color pressOverlay: "#0000001A"
+    readonly property color btnSecondaryHover: "#FBFAF7"
+    readonly property color btnSecondaryPressed: "#F2EFE9"
+    readonly property color btnDisabledBg: "#E8E4DC"
+    readonly property color closeHover: "#E5484D"
+    readonly property color closeHoverSoft: "#E5484D26"
+
+    // ---- 圆角（规范 §4，按层级不按心情）----
+    readonly property int radiusWindow: 12
+    readonly property int radiusCardSpec: 10
+    readonly property int radiusControlSpec: 8
+    readonly property int radiusPillSpec: 999
+
+    // ---- 间距（规范 §5.1，4 的倍数）----
+    // v1.0 改：卡片间距 14 → 20。14 与 16 肉眼看不出差别，20 才让分组感明确。
+    readonly property int cardGapSpec: 20
+
+    // ---- 控件尺寸（规范 §5.2）----
+    readonly property int controlHeightSm: 28
+    readonly property int iconBtnSize: 26
+    readonly property int iconBtnHitSize: 28
+
+    // ---- 字阶（规范 §3，只有 5 级）----
+    readonly property int fontMicro: 10
+    readonly property int fontCaptionSpec: 11
+    readonly property int fontBodySpec: 13
+    readonly property int fontSectionSpec: 14
+    readonly property int fontPageTitleSpec: 19
+
+    // 行高（规范 §3）
+    readonly property real lineHeightBody: 1.45
+    readonly property real lineHeightBubble: 1.35
+
+    // ---- 动画时长（规范 §8.2 / §10.2）----
+    readonly property int animFast: 120
+    readonly property int animNormal: 160
+
+    // ---- 皮肤色（规范 §7 / R1 例外条款）----
+    // ⚠ 这三个值**不是** UI 令牌，是宠物调色板在 QML 侧的镜像。
+    //   单一事实源是 features/pet/PetModel.cpp 的 kSkins 表：
+    //       { "orange",   "#EF9648", ... }
+    //       { "grayblue", "#9AA7B5", ... }
+    //       { "pink",     "#EFA8BC", ... }
+    //   R1（禁止硬编码色值）的本意是"UI 层不许散落魔数"，而宠物的身体色是**内容**，
+    //   规范 §7 已划定"内容层无边界、UI 层有边界"。
+    //   放在这里是为了让 SettingsPanel 的皮肤色块不再写魔数，并让这份镜像只有一处。
+    //   **改宠物配色时必须同时改 PetModel.cpp 与这里**——理想做法是由 C++ 暴露
+    //   "按 skinId 查 bodyColor" 的接口，QML 直接读，彻底消除副本（已登记待跟进）。
+    readonly property color skinBodyOrange: "#EF9648"
+    readonly property color skinBodyGrayblue: "#9AA7B5"
+    readonly property color skinBodyPink: "#EFA8BC"
+
+    // 按 skinId 取身体色。查不到时回落到橘猫（默认皮肤），与 PetModel.cpp 一致。
+    function skinBodyColor(skinId) {
+        if (skinId === "grayblue") return skinBodyGrayblue
+        if (skinId === "pink") return skinBodyPink
+        return skinBodyOrange
+    }
 }

@@ -21,101 +21,88 @@ ApplicationWindow {
     minimumWidth: 340
     minimumHeight: 480
     title: "灵宠设置"
-    color: theme.windowBg
+    // T-250：窗口本体透明，可见边界交给内层的圆角外壳（软贴纸风）。
+    // 原因：Qt 的 Window 不支持 radius，只有"透明窗口 + 内画圆角"才能做出圆角与硬投影。
+    color: "transparent"
     // T-218：去掉系统标题栏（原生标题条与自绘卡片 UI 风格割裂，用户两轮反馈）。
     // 标题改由页面内的"灵宠设置"页头承担，并提供拖动区与关闭按钮。
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
 
     ThemeTokens { id: theme }
 
-    // ---- 无边框窗口的窗口级交互（T-218）----
-    // 去掉标题栏后必须自己补"能拖、能缩"，否则用户只能靠关闭按钮重新打开。
-    //   · 拖动：页头区域按下 → startSystemMove()
-    //   · 缩放：四边各 4px 细条 → startSystemResize(edges)
-    // 为什么不用"一个全屏 MouseArea 判断是否命中边缘"：全屏 MouseArea 会盖住内部控件，
-    // 把 z 调低又收不到事件。四条细条最省事且完全不干扰内部交互。
-    MouseArea {
-        objectName: "settingsResizeLeft"
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        width: 4
-        cursorShape: Qt.SizeHorCursor
-        onPressed: settingsPanel.startSystemResize(Qt.LeftEdge)
-    }
-    MouseArea {
-        objectName: "settingsResizeRight"
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        width: 4
-        cursorShape: Qt.SizeHorCursor
-        onPressed: settingsPanel.startSystemResize(Qt.RightEdge)
-    }
-    MouseArea {
-        objectName: "settingsResizeTop"
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: 4
-        cursorShape: Qt.SizeVerCursor
-        onPressed: settingsPanel.startSystemResize(Qt.TopEdge)
-    }
-    MouseArea {
-        objectName: "settingsResizeBottom"
-        anchors.bottom: parent.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: 4
-        cursorShape: Qt.SizeVerCursor
-        onPressed: settingsPanel.startSystemResize(Qt.BottomEdge)
-    }
+    // ---- 设置页外壳（T-250，与对话页同一套软贴纸语言）----
+    // 结构：windowShell → 硬投影 + shellBody（圆角 + 1px 同色系描边 + clip）
+    // 所有原有控件都挂到 shellBody 里，视觉边界从"窗口"变成"外壳"。
+    readonly property int shellMargin: 5
 
-    // ============ 固定底部操作栏（主操作恒在可视区，自动化点击必命中）============
-    Rectangle {
-        id: footer
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: 60
-        color: theme.windowBg
+    Item {
+        id: windowShell
+        anchors.fill: parent
+        anchors.margins: settingsPanel.shellMargin
 
-        RowLayout {
+        // 硬投影：右下 3px 实心色块（QtGraphicalEffects 未部署，只能用硬投影）
+        Rectangle {
             anchors.fill: parent
-            anchors.leftMargin: theme.spaceLg
-            anchors.rightMargin: theme.spaceLg
-            spacing: theme.spaceMd
-
-            PetSecondaryButton {
-                objectName: "buttonResetAll"
-                text: "恢复默认"
-                Layout.fillWidth: true
-                onClicked: petSettings.resetAll()
-            }
-            PetPrimaryButton {
-                objectName: "buttonClose"
-                text: "关闭"
-                Layout.fillWidth: true
-                onClicked: settingsPanel.close()
-            }
+            anchors.leftMargin: theme.shadowOffsetWindow
+            anchors.topMargin: theme.shadowOffsetWindow
+            radius: theme.radiusWindow
+            color: theme.shadowWindow
         }
-    }
 
-    ScrollView {
-        id: scroller
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: footer.top
-        anchors.margins: theme.spaceLg
-        anchors.bottomMargin: theme.spaceSm
-        contentWidth: availableWidth
-        clip: true
-        ScrollBar.vertical.policy: ScrollBar.AsNeeded
+        Rectangle {
+            id: shellBody
+            anchors.fill: parent
+            radius: theme.radiusWindow
+            color: theme.surfaceWindow
+            border.width: theme.borderWidthWindow
+            border.color: theme.borderWindow
+            clip: true    // 圆角处必须裁切，否则内部方角区域会从圆角露出来
 
-        ColumnLayout {
-            width: scroller.width - 4
-            spacing: theme.cardGap
+            // ============ 固定底部操作栏（主操作恒在可视区，自动化点击必命中）============
+            Rectangle {
+                id: footer
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 60
+                color: theme.surfaceWindow
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: theme.spaceLg
+                    anchors.rightMargin: theme.spaceLg
+                    spacing: theme.spaceMd
+
+                    PetSecondaryButton {
+                        objectName: "buttonResetAll"
+                        text: "恢复默认"
+                        Layout.fillWidth: true
+                        onClicked: petSettings.resetAll()
+                    }
+                    PetPrimaryButton {
+                        objectName: "buttonClose"
+                        text: "关闭"
+                        Layout.fillWidth: true
+                        onClicked: settingsPanel.close()
+                    }
+                }
+            }
+
+            ScrollView {
+                id: scroller
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: footer.top
+                anchors.margins: theme.spaceLg
+                anchors.bottomMargin: theme.spaceSm
+                contentWidth: availableWidth
+                clip: true
+                ScrollBar.vertical.policy: ScrollBar.AsNeeded
+
+                ColumnLayout {
+                    width: scroller.width - 4
+                    spacing: theme.cardGap
 
             // ---- 页头 ----
             // T-218：无边框后这既是标题也是拖动区（原生标题栏已去掉）。
@@ -205,9 +192,9 @@ ApplicationWindow {
                             Rectangle {
                                 width: 52; height: 52
                                 radius: 26
-                                color: modelData === "orange" ? "#EF9648"
-                                     : modelData === "grayblue" ? "#9AA7B5"
-                                     : "#EFA8BC"
+                                // T-250（R1）：原来三个皮肤色是硬编码魔数，
+                                // 改由 ThemeTokens.skinBodyColor() 提供（令牌里有镜像说明）。
+                                color: theme.skinBodyColor(modelData)
                                 border.color: petSettings && petSettings.skin === modelData ? theme.accent : "transparent"
                                 border.width: 3
                                 scale: petSettings && petSettings.skin === modelData ? 1.07 : 1.0
@@ -225,9 +212,11 @@ ApplicationWindow {
                                 Text {
                                     anchors.centerIn: parent
                                     text: modelData === "orange" ? "橘" : modelData === "grayblue" ? "灰" : "粉"
-                                    font.pixelSize: 15
+                                    // T-250（R6 字阶）：原来 15px 不在 5 级字阶里（规范 §3），
+                                    // 15 与 14 的差别肉眼分不出，只会让排版失去节奏。归并到 fontSection。
+                                    font.pixelSize: theme.fontSectionSpec
                                     font.bold: true
-                                    color: "#FFFFFF"
+                                    color: theme.textOnAccent
                                 }
                                 MouseArea {
                                     // E11 经 Repeater::itemAt 拿到色块后向下找此 MouseArea
@@ -375,8 +364,15 @@ ApplicationWindow {
                                 font.pixelSize: theme.fontHint
                             }
 
-                            Button {
+                            // T-250（R3）：原 Qt 原生 Button 在暖白底上是一块系统灰方角块，
+                            // 和软贴纸语言完全不搭。换成统一的次级按钮。
+                            // 但这里它在语义提示框内部（绿/黄底），标准次按钮的白底+描边
+                            // 会变成"框套框"→ 用 inlineInHint 变体（规范 §8.1.1）。
+                            PetSecondaryButton {
                                 objectName: "llmCheckButton"
+                                inlineInHint: true
+                                implicitHeight: theme.controlHeightSm
+                                height: theme.controlHeightSm
                                 Layout.alignment: Qt.AlignLeft
                                 text: conversation && conversation.connChecking
                                       ? "检查中…" : "检查连接"
@@ -695,6 +691,53 @@ ApplicationWindow {
             }
 
             Item { Layout.fillWidth: true; Layout.preferredHeight: 4 }
+                }
+            }
+
+            // ---- 无边框窗口的缩放热区（T-218 / T-250 重算锚点）----
+            // T-250：从"贴窗口边缘"改为"贴外壳边缘"。外壳比窗口内缩 5px，
+            // 若仍贴窗口边缘，用户抓到的是透明区，手感像抓空。
+            // 注意：这四条必须放在 shellBody 内部且 z 最高，否则会被 ScrollView 盖住。
+            MouseArea {
+                objectName: "settingsResizeLeft"
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: 4
+                z: 100
+                cursorShape: Qt.SizeHorCursor
+                onPressed: settingsPanel.startSystemResize(Qt.LeftEdge)
+            }
+            MouseArea {
+                objectName: "settingsResizeRight"
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: 4
+                z: 100
+                cursorShape: Qt.SizeHorCursor
+                onPressed: settingsPanel.startSystemResize(Qt.RightEdge)
+            }
+            MouseArea {
+                objectName: "settingsResizeTop"
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 4
+                z: 100
+                cursorShape: Qt.SizeVerCursor
+                onPressed: settingsPanel.startSystemResize(Qt.TopEdge)
+            }
+            MouseArea {
+                objectName: "settingsResizeBottom"
+                anchors.bottom: parent.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 4
+                z: 100
+                cursorShape: Qt.SizeVerCursor
+                onPressed: settingsPanel.startSystemResize(Qt.BottomEdge)
+            }
         }
     }
 }
