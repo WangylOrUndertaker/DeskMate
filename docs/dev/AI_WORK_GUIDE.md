@@ -7,18 +7,21 @@
 
 ## 〇、接手阅读顺序（必读，按此顺序）
 
+> **这是全项目唯一的阅读顺序表。** 其他文档（README、总纲、检查清单）都指向这里，不再各写一份。
+> 表中**顺序即优先级**，共 10 项、约 40 分钟。别跳。
+
 | 顺序 | 文件 | 读什么 |
 |------|------|--------|
-| 0 | [AI 接手总纲](../handoff/AI-接手总纲.md) | **先读这一篇**：项目是什么、当前状态、必读清单、最容易踩的坑、用户边界、接手后第一件事做什么。它是给"下一个接手的 AI"的入口，本表其余各篇是它的展开 |
+| 0 | [AI 接手总纲](../handoff/AI-接手总纲.md) | **先读这一篇**：项目是什么、当前状态、最容易踩的坑、用户边界、接手后第一件事。它是入口，本表其余各篇是它的展开 |
 | 1 | [DIRECTIVES.md](../DIRECTIVES.md) | 用户下过的全部指令和偏好——理解"为什么是现在这个样子" |
 | 2 | [ROADMAP.md](ROADMAP.md) | 产品定位声明与优先级总览——理解"我们要去哪" |
-| 3 | [TASKS.md](TASKS.md) | 任务表——找到状态为"排期"或"开发中"的条目，那就是你的工作 |
+| 3 | [TASKS.md](TASKS.md) | 任务表——找状态为"排期"或"开发中"的条目，那就是你的工作 |
 | 4 | [ARCHITECTURE.md](ARCHITECTURE.md) | 分层规则与集成层接口——决定代码放哪一层 |
-| 5 | [WORKFLOW.md](WORKFLOW.md) | 七阶段研发流程与分支策略——决定怎么推进 |
-| 5b | [PROCESS-CHECKLIST.md](PROCESS-CHECKLIST.md) | 责任矩阵与每阶段文档产出表——每阶段末对照自检 |
+| 5 | [WORKFLOW.md](WORKFLOW.md) | 七阶段研发流程、分支策略、自测分级、脚本全表——决定怎么推进 |
+| 5b | [PROCESS-CHECKLIST.md](PROCESS-CHECKLIST.md) | 责任矩阵与"什么时候需要用户出面" |
 | 6 | [DELIVERY.md](../test/DELIVERY.md) | 当前交付状态——哪些 ✅、哪些 🤖 待沙箱外执行 |
 | 7 | [TESTING.md](../test/TESTING.md) | 怎么验证（selftest 断言 / E2E 脚本 / 命令通道协议） |
-| 7b | [待您处理.md](../todo/待您处理.md) | 当前有哪些事必须用户出面（同步 GitHub / 沙箱外测试 / 拍板）——交付后要更新它 |
+| 7b | [待您处理.md](../todo/待您处理.md) | 当前有哪些事必须用户出面（拍板 / 沙箱外测试 / 说要不要推 GitHub）——交付后要更新它 |
 | 8 | 本文余下部分 | 铁律、工作量标准、操作手册 |
 
 读完后应能回答：项目是什么、现在做到哪、下一步做什么、怎么验证、代码放哪一层、按什么流程交付。
@@ -200,7 +203,9 @@ cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 1. 皮肤标识与元数据在 `features/pet/PetModel.cpp` 的 `kSkins[]`（`id`/显示名）
 2. **颜色已烘焙进素材**：改毛色/围巾色要重出该皮肤的 8 张 sheet，不是改代码色值。运行时 QML 不再调色（`MultiEffect`/`ColorOverlay` 已移除）
 3. 新增一整套皮肤：`ui/assets/pet/<新皮肤>/` 放 8 张 sheet → `PetModel.cpp` 的 `kSkins[]` 加一行 → `qml.qrc` 登记 → `SettingsPanel.qml` 加色块（含 `objectName`，E11 靠它点击）
-4. 自验：`--snapshot` 三档尺寸各截一张，确认不裁切；`--selftest` E11 覆盖皮肤切换持久化
+4. 自验：`--snapshot` 截图确认不裁切；`--selftest` E11 覆盖皮肤切换持久化
+
+> **尺寸不可切换**（D-36）：产品固定单一尺寸（`Main.qml` 的 `petSize = 110`）。`PetModel::setSize()` 强制落回 small 而非空实现，因为旧存档里存着 medium/large，空实现会让旧值生效。
 
 ### 全量改名（标识符 / 产品名 / 可执行文件名）
 
@@ -230,31 +235,87 @@ cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 
 ---
 
+## 六、常见坑（总表）
+
+**这是全项目的坑清单。** 总纲只列最致命的几条并指向这里；TESTING.md 记录与测试相关的坑。
+每一条都是真实踩过并付了代价的——不是"可能的注意事项"。
+
+### 6.1 静默失败类（代码看着对、跑起来是零）
+
+| 坑 | 表现 | 正确做法 |
+|---|---|---|
+| **`startSystemMove()` / `startSystemResize()` 对无边框窗口无效** | 调用返回 `true`，窗口纹丝不动。Qt 在 Windows 把它实现为 `PostMessage(WM_SYSCOMMAND, SC_DRAGMOVE)`，依赖窗口有可拖动非客户区，而 `FramelessWindowHint` = `WS_POPUP` 没有 | 用 `platform/WindowDragHelper`（按 `QCursor::pos()` 算位移） |
+| **`ScrollView`/`Flickable` 偷走拖动手势** | 拖动区在滚动容器里时收不到 `onPositionChanged`，表现同样是"拖不动" | `preventStealing: true` |
+| **拖动热区只压在文字字形上** | 可用面积不到 20×90px，用户体感"拖不动" | 把标题+副标题包成 `Item`，`MouseArea` 铺满整块 |
+| **QML `objectName` ≠ `id`** | 只写 `objectName` 再按 id 引用 → `ReferenceError`，动作静默失效，**面板能正常打开，看不出坏在哪** | 要引用就必须写 `id`；`objectName` 只给 C++ `findChild` 用 |
+| **Positioner（Flow/Row/Column）内的隐式作用域查找不可靠** | 同一父属性，`visible: xxx.length` 能解析，`Repeater { model: xxx }` 却报未定义。**一半能解析一半不能，就是不可靠的证据** | 一律写显式 `id.property` |
+| **删了 C++ 属性但 QML 还在读** | 不报编译错，运行时 `Unable to assign [undefined]`，自测常常抓不到 | 删属性后**全仓 grep 属性名** |
+| **`QLatin1String("中文")` 与 QString 永不相等** | 中文比较永远 false | 中文一律 `QStringLiteral` |
+| **QML 绑定的 C++ 属性缺 `Q_PROPERTY`** | QML 侧读到 `undefined`，绑定静默失效 | 补 `Q_PROPERTY` + NOTIFY |
+| **独立窗口（根 `Window`）缺 `import QtQuick.Window`** | "Window is not a type"，组件创建失败 | 补 import |
+| **`context property` 注入晚于 `engine.load()`** | QML 加载时标识符不可见 | 注入必须在 `load()` 之前 |
+| **QML 组件内声明与 context property 同名的 `property var`** | 遮蔽注入导致 null | 不要重名 |
+| **只有 setter 没有 getter 的开关** | 死开关，改了没效果 | 新增/删除设置项时 grep 确认有读取方（T-911） |
+| **删了 C++ 属性但 QML 仍在引用（本轮再犯）** | 同"删了属性"条，`fallbackUsed` 曾让"思考中"文案永远走不到正确分支 | 同上：删属性后全仓 grep |
+
+### 6.2 数据/渲染类
+
+- **`QJsonArray` 不能直接作 ListView model**（Qt 5.15 当单个对象处理）→ 转 `QVariantList`
+- **`Rectangle` 不能自引用 `implicitWidth/Height`**（无内容恒为 0）→ 由内部 `Text` 尺寸决定
+- **delegate 行高取 `bubble.height` 不是 `implicitHeight`**（曾导致每行 8px、气泡全部层叠）
+- **`Repeater` 的 delegate 不在 QObject 父子树上** → `findChild` 找不到，用 `Repeater::itemAt()`
+- **`ChatPanel` 是独立顶层窗口** → `findChild` 遍历不到，用 `QGuiApplication::allWindows()`
+- **`Flickable` 没有 `count` 属性**（换控件后旧属性失效）→ 用 `column.children.length`
+- **Qt 5.15 的 `Image` 没有 `sourceRect`**（Qt6 才有）→ 切帧用「clip 视口 + 整张 sheet 平移」
+- **UI 数据正确 ≠ 界面正确**：涉及 UI 的交付必须断言渲染结果或截图核对
+
+### 6.3 工程/环境类
+
+- **改过 QML 必须删 `build-ninja/qrc_qml.cpp`**，否则资源不更新（T-902 未修）
+- **exe 是 GUI 子系统，stdout 没有承载者**：启动任意 exe 都要带 `--log <file>` 才能取日志
+- `vcvars64.bat` 会调被沙箱拦截的 `reg.exe` → 用[第 1 步](#第-1-步环境确认5-分钟)的显式 INCLUDE/LIB 方案
+- **本环境禁止启动任何子进程**（`cmd.exe /c echo hi` 也是 exit=5、输出全空）→ 任何调外部程序的代码都无法在此端到端验证
+- **本环境无法注入真实鼠标输入**（拖记事本同样失败）→ 拖拽/点击类 e2e 必定 FAIL，属环境限制
+- **`LNK1104 无法打开 bin\SpiritPet.exe`**：验证脚本启动的程序还占着 exe → 构建前先 `Get-Process SpiritPet | Stop-Process -Force`
+- **密钥绝不入库**（GitHub 密钥扫描会 422）：运行时密钥在凭据管理器 `SpiritPet/llm.apiKey`；预置配置放仓库外 `%USERPROFILE%\.workbuddy\spiritpet-llm-bootstrap.json`
+- **文档不能写代码里没有的东西**：引用字段/命令前先 grep 确认
+
+### 6.4 断言自身会错（最隐蔽的一类）
+
+- **断言写的是"我认为对的行为"**。E10 原断言把"超屏"写成了正确行为，缺陷一路绿灯。**改语义时必须同步改断言，并加负向用例**
+- **新增断言必须做负向验证**：故意把功能改坏，确认断言 FAIL，否则断言是假的
+- **断言对前置状态要鲁棒**：先显式归零，不要依赖"启动时恰好是什么状态"
+- **检查脚本报 FAIL 时先问"被测对象真的运行起来了吗"**：本项目单实例机制会让新进程启动即退，把环境问题伪装成产品缺陷
+- **验证脚本自身也会错**：断言参数名照记忆写错过（飞书是 `client_id` 不是 `app_id`）；文档声称的清理动作没写代码；脚本收集尾逻辑把用户真实凭证清了。**断言前先看真实返回**
+
+---
+
 ## 七、GitHub 同步（**仅按用户指令执行**，见铁律 7 / D-38）
 
 > **默认不推送。** 一轮任务里往往要改几遍，每改一遍全量上传 4~5 分钟，时间全耗在上传上。
-> 想推的时候说一句"推 GitHub"即可。没说就不用推——本地 `git commit` 已经留痕。
+> 想推的时候用户会说"推 GitHub"，没说就不用推——本地 `git commit` 已经留痕。
 
 本机网络策略阻断 git 协议（github.com:443 不通），仅 `api.github.com` 经代理可达。因此**不走 git push，用 Git Data API 同步**：
 
 ```powershell
-# 推荐：一键同步（自动读仓库外的令牌，且同步前强制跑门禁）
 .\tools\dev\sync-github.ps1 -Message "feat(T-210): 自定义接口改为手动开启"
 ```
 
-脚本做的事：**先跑门禁**（check-deps + check-doc-sync + HTML 一致性，任一失败即中止）→ 收集工作区文件（遵守 .gitignore 排除规则）→ 为每个文件创建 blob → 创建 tree → 创建 commit（父提交为当前 main）→ 更新 main 引用。
+脚本做的事：**先跑门禁**（check-deps + check-doc-sync + HTML 一致性，任一失败即中止）→ 收集工作区文件（遵守 .gitignore）→ 逐文件建 blob → 建 tree → 建 commit → 更新 main 引用。
 
-底层调用（需要自己管 token 时）：`GH_TOKEN="<token>" python tools/dev/github_sync.py .`
+**推送时的实操坑（都真实踩过）：**
 
-注意事项：
-- token 权限需要 `repo` scope；不要把 token 写进任何入库文件
-- 该脚本为全量同步（每次上传所有文件），项目变大后可改造为增量
-- 同步完成后用 API 核对文件数，或让用户在网页端确认
-- **`-SkipGate` 只用于自举场景**（例如门禁脚本本身刚修好、检查还没法通过）。常规交付一律不带该参数——D-20 的流程违规正是因为同步路径绕过了门禁
+- **`-Message` 不能含英文双引号**（PS 5.1 会给原生程序丢引号）→ 用「」，且写成单行
+- **全量上传很慢：约 185 个文件 / 4~5 分钟**。必须后台跑；**绝对不要接 `| tail` 或其他管道**——管道会缓冲，几分钟看不到输出，容易误判卡死而杀掉
+- **顺序陷阱**：脚本扫描的是**工作区磁盘文件**，不是 git 提交。同步途中又改文件，那批改动会被一并带上但提交信息还是启动时那句 → 内容与信息不一致。**先把改动提交完，再跑同步**
+- **验证远端不要用 WebFetch**：它有 15 分钟缓存，会返回旧提交，让人误判"没同步上"。用 `urllib` 直接调 `api.github.com`（带 `User-Agent`）
+- **本地 main 与远端 main 历史根本来就不同**，这是"本地 git 管历史 + 远端 API 全量覆盖"双轨机制的正常产物，**不是仓库损坏**，不要试图对齐历史
+- 脚本自带网络抖动重试（遇 502 后 5s 重试成功），看到一次重试不必紧张
+- **`-SkipGate` 只用于自举场景**（门禁脚本本身刚修好、检查还没法通过）。常规交付一律不带——D-20 的流程违规正是因为同步路径绕过了门禁
 
-**提交信息格式**（阶段 7 要求，与 WORKFLOW 一致）：`<类型>(T-###): <描述>`，类型用 feat / fix / docs / refactor / test / chore。
+**提交信息格式**：`<类型>(T-###): <描述>`，类型用 feat / fix / docs / refactor / test / chore。
 
-> PowerShell 传参坑：提交说明含英文双引号 `"` 时，PS 5.1 传给原生程序会丢失引号内容导致 argparse 报错。**用中文引号「」代替，且写成单行**（多行也会出问题）。
+---
 
 ## 八、目录分层与归属判断
 

@@ -1566,14 +1566,23 @@ int main(int argc, char *argv[])
             }
 
             qInfo() << "[SpiritPet][selftest] STEP5: calling requestQuit()";
+            // 兜底看门狗：从 **requestQuit() 真正被调用的这一刻** 开始计时，
+            // 而不是从程序启动起算。
+            //
+            // 为什么要改（D-40）：旧写法是 `QTimer::singleShot(14000, ...)`，与自测主体
+            // 并排注册在同一个单次连接里，于是它在**程序启动**时就开始跑。而自测主体
+            // 本身要等 2s 才起跑，再串行跑完 E1~E21（E13 的 SSE mock 一项最坏等 5.2s），
+            // 总耗时经常超过 14s —— 兜底抢在 STEP5 之前触发，打出
+            // "STEP6 FAILED: still running after requestQuit"。
+            // 那时 requestQuit 根本还没调用过，这句结论是**假的**，且 `app.quit()`
+            // 会在断言序列中途结束事件循环，把后面还没跑的断言整体跳过。
+            // 这正是项目记过多次的"检查自身会错"（AI_WORK_GUIDE 6.4）：
+            // 判据正确但起点选错，报出的原因与真实原因无关。
+            QTimer::singleShot(8000, [&]() {
+                qWarning() << "[SpiritPet][selftest] STEP6 FAILED: requestQuit() 后 8s 仍未退出";
+                app.quit();
+            });
             petEngine->requestQuit();
-        });
-        QTimer::singleShot(14000, [&]() {
-            // STEP6 若还在事件循环内（quit 未生效）说明退出逻辑有问题。
-            // 各断言的最坏等待之和：E5 1.5s + E6 0.4s + E9 a 1.8s + E9 b 0.7s + E13 5.2s ≈ 9.6s，
-            // 加上管道连接与 E8 等，兜底必须留足余量，否则会在正常退出前误报。
-            qWarning() << "[SpiritPet][selftest] STEP6 FAILED: still running after requestQuit";
-            app.quit();
         });
     }
 

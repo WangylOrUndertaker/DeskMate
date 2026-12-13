@@ -7,6 +7,8 @@
 
 ## 一、七阶段流程
 
+**本文档是流程的唯一事实源。** 其他文档（总纲、检查清单）只做索引，不复述。
+
 | 阶段 | 负责人 | 产出 | 门禁（不通过则回到上一阶段） |
 |---|---|---|---|
 | 1 需求 | 用户提出，AI 整理 | `docs/dev/requirements/REQ-###-<slug>.md` + TASKS.md 条目（状态：提出） | 需求单 8 个字段齐全；**验收标准必须可自动化** |
@@ -15,23 +17,13 @@
 | 4 开发 | AI | 代码 + 单元自测 + 文档更新 | 编译通过；`check-deps.py` 通过 |
 | 5 自测 | AI | `--selftest` 日志 | E1~E21 全 PASS；**退出码 0** |
 | 6 测试 | AI | `e2e_test.py` 报告 | 无 FAIL（SKIP 需说明原因） |
-| 7 提交 | AI | 合并到 main + GitHub 同步 + DELIVERY/TASKS 更新 + 关联文档同步 | 远端 commit 可查；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行 check-deps + check-doc-sync + HTML 文档一致性 + 环境检查三项：无控制台/单实例/兜底还原） |
+| 7 提交 | AI | 合并到 main + DELIVERY/TASKS 更新 + 关联文档同步 | 本地 commit 已产生；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行 check-deps + check-doc-sync + HTML 一致性 + 三项环境检查） |
 
 **门禁规则**：任一阶段不通过，回到阶段 4 修复；不得跳过任何阶段。
 
-### 责任矩阵（谁做什么，详见 [PROCESS-CHECKLIST.md](PROCESS-CHECKLIST.md)）
+**谁需要出面**见 [PROCESS-CHECKLIST · 责任矩阵](PROCESS-CHECKLIST.md#一七阶段责任矩阵)——那里是唯一事实源。
 
-| 阶段 | 需要用户出面？ | 说明 |
-|---|---|---|
-| 1 需求 | ✅ 提需求 | 一句话即可，AI 整理成需求单 |
-| 2 评审 | ⚠️ 仅当有决策分叉 | AI 给出选项，用户拍板 |
-| 3 分支 | ❌ | 全自动 |
-| 4 开发 | ❌ | 全自动，文档同步更新 |
-| 5 自测 | ❌ | 全自动 |
-| 6 测试 | ⚠️ 仅沙箱拦截时 | 用户在普通 PowerShell 跑一次 e2e |
-| 7 提交 | ✅ 本地 commit（**推送 GitHub 仅在用户指令时**，D-38） | token 在用户手里 |
-
-**文档是流程的副产物**：每个阶段必须产出对应文档（见 PROCESS-CHECKLIST 第三章），不依赖用户开口要求。
+**文档是流程的副产物**：每个阶段必须产出对应文档，不依赖用户开口要求。
 
 ---
 
@@ -86,7 +78,6 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 |------|------|------|--------|
 | L1 快速 | `.\tools\dev\selftest.ps1 -Quick` | ~22s | 每次改完代码 |
 | L1 定向 | `.\tools\dev\selftest.ps1 -Quick -Only E9,E11` | ~22s | 只看相关断言（信噪比更好） |
-| L1 最省 | `.\tools\dev\selftest.ps1 -Quick -SkipHeavy` | ~15s | 再跳过皮肤/尺寸切换段（已稳定） |
 | L2 完整 | `.\tools\dev\selftest.ps1` | ~52s | **提交前 / 每天一次** |
 | L3 全量 | L2 + `e2e_test.py` | 沙箱外 | 里程碑 / 发版 |
 
@@ -94,7 +85,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 
 **底线：不删断言。** 分级只砍"环境检查"的重复执行，行为断言（E1~E21）在任何模式下都完整执行。`-Quick` 通过时会明确提示"提交前请跑完整模式"。
 
-`-SkipHeavy` 是**唯一的例外**，且边界很窄：只跳过用户明确判定"已稳定、出问题再单独验"的皮肤/尺寸切换段（E11 的一部分）。跳过的段在日志里标注「皮肤/尺寸段已跳过」，**不当作通过**；断言代码完整保留，去掉该参数即恢复全量。不要把它扩展成"日常少测几条保险"的借口。
+> `-SkipHeavy` 参数仍保留，但**尺寸切换已从产品中删除**（D-36），它现在只跳过皮肤切换段的部分断言。日志会标注「已跳过」，**不当作通过**；断言代码完整保留，去掉该参数即恢复全量。
 
 ---
 
@@ -111,29 +102,30 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 ## 四、脚本工具链
 
 全部脚本零第三方依赖（PowerShell + Python 标准库）；唯 `build-installer.ps1` 需要本机装有 Inno Setup 6 与 Pillow（生成图标）。
+**本文是脚本的全表**；总纲附录只列高频的几个。
 
 | 脚本 | 作用 | 用法 |
 |---|---|---|
-| `tools/dev/build.ps1` | 设置 MSVC 环境 + cmake 构建 | `.\tools\dev\build.ps1 [-Config Release\|Debug]` |
-| `tools/dev/build-installer.ps1` | 一键生成安装包：构建 Release → windeployqt 部署 → 裁剪无用组件 → Inno Setup 编译，产出 `dist\SpiritPet-Setup-<版本>.exe`（T-904） | `.\tools\dev\build-installer.ps1 [-SkipBuild]` |
-| `tools/dev/gen-icon.py` | 按品牌色矢量绘制猫头，生成 `ui/assets/spiritpet.ico`（7 尺寸）与 `spiritpet.png` | `python tools\dev\gen-icon.py` |
-| `tools/dev/selftest.ps1` | 构建 + 运行 `--selftest` + 断言。**日志经 `--log <file>` 落盘读取**（T-217：exe 是 GUI 子系统，stdout 无控制台承载）。**支持分级**（T-221/T-224）：`-Quick` 跳过三项环境检查，`-SkipHeavy` 跳过已稳定的皮肤/尺寸切换段（日志标注已跳过），`-Only E9,E11` 收窄断言范围 | `.\tools\dev\selftest.ps1 [-Quick] [-SkipHeavy] [-Only E9,E11]` |
-| `tools/dev/plan-tests.py` | **按改动推导该测什么**（T-221）：读 git 改动文件 → 匹配 `RULES` 表 → 输出命中的断言编号与可直接复制的命令。未命中规则的产品代码保守升级为全跑 | `python tools\dev\plan-tests.py` |
-| `tools/dev/check-single-instance.py` | **验证单实例机制**（T-220）：启动两个实例，断言第二个 8s 内自行退出、首实例存活、窗口数不变。负向验证：改回旧写法必须 FAIL | `python tools\dev\check-single-instance.py` |
-| `tools/dev/check-selftest-restore.py` | **验证自测不污染用户数据**（T-219）：强杀 selftest 后再次启动，断言用户设置被完整还原 | `python tools\dev\check-selftest-restore.py` |
-| `tools/dev/branch.ps1` | 创建/合并分支。**T-228 修复**：旧版在 `$ErrorActionPreference='Stop'` 下会把 git 的正常 stderr 提示当成错误并中止（阶段 3 因此对所有人都是死路），现改用 `$LASTEXITCODE` 判成败 | `-Action New -Id <T-###> -Slug <slug>` / `-Action Merge -Id <T-###> -Slug <slug>` |
-| `tools/dev/new-task.ps1` | 需求单 + TASKS 条目 + 分支 | `-Id <T-###> -Title <标题> [选项]` |
-| `tools/dev/check-deps.py` | 分层依赖规则检查 | `python tools\dev\check-deps.py` |
-| `tools/dev/check-no-console.py` | **验证不弹控制台**（T-217）：PE 头 `Subsystem` 静态判据 + 运行时 `conhost.exe` 子进程判据，并对 `cmd.exe` 做负向验证确认判据有效 | `python tools\dev\check-no-console.py` |
-| `tools/dev/check-doc-sync.py` | 关联文档同步检查（断言编号一致性 / 目录树完整性 / 文档地图链接有效性 / 提交门禁启用 / 任务可追溯性 / 文档事实一致性，共 6 项） | `python tools\dev\check-doc-sync.py` |
-| `tools/dev/check-doc-facts.py` | **文档事实校验**（D-27/D-28）：散文里的"可核对数字"（任务数/状态分布、C++ 文件数、交付条目数与 ✅/🤖 计数、阅读文档项数）与右键菜单项，逐项比对 `TASKS.md` / `DELIVERY.md` / `PetMenu.qml` / `AI_WORK_GUIDE.md` 实况；第 [6] 项另查**台账叙述**（TASKS 描述列 / DIRECTIVES 落地行 / REQ 验收表）是否残留已订正的错误数字。不一致即 FAIL。由 `check-doc-sync.py` 第 [6] 项调用 | `python tools\dev\check-doc-facts.py` |
-| `tools/dev/gen-html-docs.py` | 从 DELIVERY / TASKS / ROADMAP 生成根目录 `功能介绍.html` 与 `需求路线图.html`（D-16）；`--check` 只比对不写入 | `python tools\dev\gen-html-docs.py [--check]` |
-| `tools/dev/hooks/pre-commit` | **提交门禁**（铁律 18）：每次 commit 自动跑 check-deps + check-doc-sync + HTML 文档一致性 + 禁止入库文件 + 三项环境检查（无控制台 T-217 / 单实例 T-220 / 兜底还原 T-219）+ **暂存区文档校验 / 自测证据**（T-229），不通过则拒绝提交 | 自动执行；启用 `git config core.hooksPath tools/dev/hooks` |
-| `tools/dev/hooks/commit-msg` | **分支约束门禁**（T-229）：禁止在 main 直提，`MERGE_HEAD` 存在时放行合并。**必须独立成钩子**——pre-commit 运行时提交信息尚未生成，无法识别 `[direct-main]` 豁免标记（开发时踩过：写了标记仍被拒） | 自动执行 |
-| `tools/dev/check-gate.py` | **流程门禁强限制**（T-229）：`branch` 禁止在 main 直提（`MERGE_HEAD` 时放行合并；可用提交信息 `[direct-main]` 或 `SPIRITPET_ALLOW_MAIN_COMMIT=1` 留痕豁免）；`staged-docs` 用 `git checkout-index` 导出 index 后校验**暂存区内容**（防止"工作区改对了、暂存区还是错的"）；`selftest` 要求改动产品代码时存在完整自测通过标记 | `python tools\dev\check-gate.py {branch\|staged-docs\|selftest\|all} [提交信息文件]` |
-| `tools/dev/github_sync.py` | Git Data API 同步远端 | `GH_TOKEN=... python tools\dev\github_sync.py . -b main -m "..."` |
-| `tools/dev/sync-github.ps1` | **一键同步 GitHub**（自动从仓库外读取令牌）。**仅在用户明确要求推送时执行**，默认不跑（D-38） | `.\tools\dev\sync-github.ps1 -Message "feat: ..."` |
-| `tools/test/e2e_test.py` | E2E 黑盒测试 | `python tools\test\e2e_test.py` |
+| `build.ps1` | 设置 MSVC 环境 + cmake 构建 | `.\tools\dev\build.ps1 [-Config Release\|Debug]` |
+| `build-installer.ps1` | 构建 Release → windeployqt 部署 → 裁剪无用组件 → Inno Setup 打包，产出 `dist\SpiritPet-Setup-<版本>.exe` | `.\tools\dev\build-installer.ps1 [-SkipBuild]` |
+| `gen-icon.py` | 按品牌色矢量绘制猫头，生成 `ui/assets/spiritpet.ico`（7 尺寸）与 `spiritpet.png` | `python tools\dev\gen-icon.py` |
+| `selftest.ps1` | 构建 + 运行 `--selftest` + 断言。日志经 `--log <file>` 落盘（exe 是 GUI 子系统，stdout 无承载）。支持分级，见下节 | `.\tools\dev\selftest.ps1 [-Quick] [-SkipHeavy] [-Only E9,E11]` |
+| `plan-tests.py` | **按改动推导该测什么**：读 git 改动 → 匹配 `RULES` 表 → 输出命中的断言与可复制命令。未命中规则的产品代码保守升级为全跑 | `python tools\dev\plan-tests.py` |
+| `branch.ps1` | 创建/合并分支。脚本要求工作区**完全干净**（含未跟踪文件） | `-Action New -Id <T-###> -Slug <slug>` / `-Action Merge ...` |
+| `new-task.ps1` | 需求单 + TASKS 条目 + 分支，一步到位 | `-Id <T-###> -Title <标题> [选项]` |
+| `check-deps.py` | 分层依赖规则检查 | `python tools\dev\check-deps.py` |
+| `check-doc-sync.py` | 关联文档同步（断言编号 / 目录树 / 文档地图链接 / 门禁启用 / 任务可追溯 / 文档事实，共 6 项） | `python tools\dev\check-doc-sync.py` |
+| `check-doc-facts.py` | 文档事实校验：散文里的数字与右键菜单项，逐项比对台账/代码实况。由 `check-doc-sync.py` [6] 调用 | `python tools\dev\check-doc-facts.py` |
+| `gen-html-docs.py` | 从 DELIVERY / TASKS / ROADMAP 生成根目录 `功能介绍.html` 与 `需求路线图.html`（D-16） | `python tools\dev\gen-html-docs.py [--check]` |
+| `check-no-console.py` | 验证不弹控制台：PE 头 `Subsystem` 静态判据 + `conhost.exe` 子进程判据 | `python tools\dev\check-no-console.py` |
+| `check-single-instance.py` | 验证单实例：启两个实例，断言第二个 8s 内退出、首实例存活 | `python tools\dev\check-single-instance.py` |
+| `check-selftest-restore.py` | 验证自测不污染用户数据：强杀 selftest 后再启动，断言用户设置完整还原 | `python tools\dev\check-selftest-restore.py` |
+| `hooks/pre-commit` | **提交门禁**（铁律 18）：check-deps + check-doc-sync + HTML 一致性 + 禁止入库文件 + 三项环境检查（读自测标记）+ 暂存区文档校验 / 自测证据 | 自动；启用 `git config core.hooksPath tools/dev/hooks` |
+| `hooks/commit-msg` | **分支约束门禁**：禁止在 main 直提（`MERGE_HEAD` 时放行合并）。**必须独立成钩子**——pre-commit 运行时提交信息尚未生成，无法识别 `[direct-main]` 豁免标记 | 自动 |
+| `check-gate.py` | 流程门禁强限制：`branch` 拦 main 直提、`staged-docs` 校验暂存区内容、`selftest` 要求改产品代码时存在自测通过标记 | `python tools\dev\check-gate.py {branch\|staged-docs\|selftest\|all}` |
+| `github_sync.py` | Git Data API 同步远端（底层） | `GH_TOKEN=... python tools\dev\github_sync.py . -b main -m "..."` |
+| `sync-github.ps1` | 一键同步 GitHub（自动读仓库外令牌）。**仅在用户明确要求推送时执行**（D-38） | `.\tools\dev\sync-github.ps1 -Message "feat: ..."` |
+| `tools/test/e2e_test.py` | E2E 黑盒测试（需沙箱外执行） | `python tools\test\e2e_test.py` |
 
 ---
 
