@@ -166,6 +166,12 @@ if ($LASTEXITCODE -ne 0) { throw "关联文档失同步，见上方 check-doc-sy
 python (Join-Path $PSScriptRoot 'check-ui-spec.py') $root
 if ($LASTEXITCODE -ne 0) { throw "UI 设计规范违规，见上方 check-ui-spec 输出" }
 
+# 脚本语法可解析（T-260）：约 0.4s（PowerShell 解析一次批量传全部 .ps1）。
+# 为什么自测也要跑：自测本身就是 .ps1，若某个脚本坏了，症状可能是"自测跑不起来"，
+# 那时再排查会以为是产品问题。先证明工具箱自己是好的。
+python (Join-Path $PSScriptRoot 'check-scripts.py') --quiet
+if ($LASTEXITCODE -ne 0) { throw "有脚本无法解析，见上方 check-scripts 输出" }
+
 # 用户可见文档（D-16）：功能介绍.html / 需求路线图.html 由数据源生成，数据源变了就必须重新生成。
 # --check 只比对不写入，过期则报错并给出重新生成的命令。
 python (Join-Path $PSScriptRoot 'gen-html-docs.py') --check

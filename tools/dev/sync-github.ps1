@@ -58,6 +58,17 @@ if (-not $SkipGate) {
         Write-Host "  ✅ UI 设计规范 R1~R8"
     }
 
+    # [2c] 脚本语法可解析（T-260）
+    # 这一项对本脚本自己尤其重要：它只在"用户说推 GitHub"时才被执行，
+    # 一旦它自己语法坏了，症状是"推送直接失败"，而提交门禁全绿。
+    python tools/dev/check-scripts.py --quiet 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  ❌ 有脚本无法解析（python tools/dev/check-scripts.py 查看详情）"
+        $gateFailed += "脚本语法"
+    } else {
+        Write-Host "  ✅ 脚本语法可解析"
+    }
+
     # [4] 用户可见 HTML 文档与数据源一致（D-16）
     python tools/dev/gen-html-docs.py --check 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) {
@@ -114,7 +125,11 @@ if (-not $SkipGate) {
 } else {
     # T-259：豁免必须留痕。空理由直接拒绝，不接受"我先跳过之后再说"。
     if ([string]::IsNullOrWhiteSpace($SkipGateReason) -or $SkipGateReason.Length -lt 6) {
-        Write-Host "❌ -SkipGate 必须同时给出 -SkipGateReason \"<至少 6 字的原因>\"。" -ForegroundColor Red
+        # 注意：PowerShell 双引号字符串**不能用反斜杠转义**——`\"` 会把字符串提前结束，
+        # 后面那个 `<` 就暴露成重定向操作符，整个脚本变成 ParseException（本轮踩过，
+        # 症状是 "The '<' operator is reserved"，而且只有走到这个分支才报）。
+        # 正确写法是反引号转义，或者干脆不用引号字符。
+        Write-Host '❌ -SkipGate 必须同时给出 -SkipGateReason "至少 6 字的原因"。' -ForegroundColor Red
         Write-Host "   理由会打进日志，作为事后审计依据。"
         Write-Host "   用户 2026-12-13：「不需要给我们开发中太多自定义的空间」——"
         Write-Host "   可以静默按下的开关等于没有门禁。"

@@ -77,6 +77,7 @@
 | 18 规则必须带执行点 | `check-doc-sync.py` [4] + selftest.ps1 自动启用 hooksPath + **sync-github.ps1 同步前门禁** | 自动 |
 | **UI 视觉规范（D-44 R1~R8）** | `check-ui-spec.py` → **4 个执行点**：提交门禁 [2b] / sync-github [2b] / selftest（`-Quick` 也跑）/ `check-gate.py staged-docs`。零例外硬判（例外只能写在代码行内，见铁律 20） | 自动 |
 | **20 豁免必须留痕**（D-46） | `check-ui-spec.py` 的行内 `// ui-spec-allow`；`check-gate.py` 的 `SPIRITPET_SELFTEST_REASON` / `SPIRITPET_ALLOW_MAIN_COMMIT_REASON`；`sync-github.ps1` 的 `-SkipGateReason`——**三处都强制理由 ≥6 字，缺理由即拒绝执行** | 自动 |
+| **脚本语法可解析**（T-260） | `check-scripts.py` → 提交门禁 [2c] / sync-github [2c] / selftest。**判据：语法错误是 100% 可自动判定的**，包括那些极少被执行到的脚本——`sync-github.ps1` 一年只跑几次，它坏了要等推的时候才知道 | 自动 |
 | D-16 HTML 文档实时维护 | `gen-html-docs.py --check` → 提交门禁 [4] + selftest.ps1 | 自动 |
 
 > **D-20 教训（必须记住）**：本项目日常不走 `git commit`，而用 Git Data API 直传远端。`pre-commit` 只对 `git commit` 生效——**所以在给 `sync-github.ps1` 补上"同步前门禁"之前，所有"提交门禁"对真实提交路径从未生效过**。任何新增的"靠门禁保证"的规则，都要确认它同时接入两条路径：`git commit` 钩子 **和** GitHub 同步脚本。

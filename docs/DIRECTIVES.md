@@ -730,3 +730,20 @@
 | 负向验证（五条，全做） | 门禁写完必须证明它有牙齿，否则又是"恒真断言"：<br>① 注入 `import QtQuick.Shapes` + `"#123456"` → 报 2 处错、退出码 1；<br>② 探针文件（`pixelSize: 17` / `radius: 9` / 无光标 `MouseArea` / `XMLHttpRequest` / `theme.fontBogus`）→ 报 5 处错，而同一文件里的 `radius: width / 2` **被正确放行**（证明 R6 判据没误伤）；<br>③ 行内豁免标注（行尾 + 上一行两种写法）→ 全部放行；<br>④ 删掉 `PetTextButton` 的 `activeFocus` → 报"缺少状态处理"；<br>⑤ 改一个换行符并 `git add` → `自测跑的不是这份代码（标记 digest=d41e3c41… ≠ 当前 885120ae…）` FAIL，恢复后 PASS。 |
 | 教训 | **"加了门禁"和"门禁在保护"是两件事**。本轮三个漏洞有一个共同形状：判据在它要保护的那个状态下恒真（12 小时内跑过 / 开关值为 1），于是它永远放行，而名字看起来完全正确。**审门禁时要问的不是"有没有这一项"，而是"这一项在什么情况下会 FAIL"**——如果一个条件永远不成立，那它就不是判据。<br>另：**用户说"不需要太多自定义空间"不是要更多规则，是要更少出口**。规则多一条不解决问题，出口少一个才解决。所以这轮的重点不是新增检查项，而是把三个静默出口全部改成"必须留痕"。 |
 | 关联 | `tools/dev/check-ui-spec.py`（新）、`tools/dev/check-gate.py`（指纹 + 豁免理由）、`tools/dev/hooks/pre-commit`（[2b] UI 检查 + 删 12 小时宽限）、`tools/dev/selftest.ps1`（写 digest + 跑 UI 检查）、`tools/dev/sync-github.ps1`（[2b] + `-SkipGateReason`）、`tools/dev/stamp-age.py`（标注废弃）、`ui/qml/PetHintIcon.qml`（新）、`ui/qml/SettingsPanel.qml`（7 个提示图标）、`ui/qml/ThemeTokens.qml`（新增 5 个令牌使 R1 零例外）、`tools/test/capture_hint.py`（新）、`app/main.cpp`（探针注入）、`docs/design/UI-DESIGN-SPEC.md`（§10.1.1 门禁已落地 / §10.1.2 豁免写法）、`docs/dev/AI_WORK_GUIDE.md`（新增铁律 20） |
+
+---
+
+### D-47 改了脚本却推不上去：门禁齐全，但没有任何一项验证"脚本自己能不能跑"（2026-12-13，本轮事故）
+
+| 项 | 内容 |
+|----|------|
+| 现象 | 用户第四项要求"把今天的代码推送到 GitHub"。`sync-github.ps1` 启动 1 秒即失败：<br>`At ...\sync-github.ps1:117 char:58`<br>`The '<' operator is reserved for future use.`<br>`CategoryInfo: ParserError, FullyQualifiedErrorId: RedirectionNotSupported` |
+| 根因 | 本轮新加的代码自己写坏了。为了强制"豁免必须留痕"，我写了 `Write-Host` 双引号字符串，里面用 `\"` 包住 `<至少 6 字的原因>`。<br>**PowerShell 双引号字符串里不能用反斜杠转义**——`\"` 不表示转义引号，它直接结束字符串；后面的 `<` 于是暴露在语句层，被当成重定向操作符，整个文件变成 ParseException。<br>正确写法是反引号转义，或者干脆不写引号字符。已改为用**单引号字符串**包住整条消息。 |
+| 为什么 12 项门禁一项都没拦住 | 因为**没有任何一项在验证"脚本能不能被解析"**。提交门禁检查的是分层依赖、文档同步、UI 规范、HTML 一致性、自测指纹、禁止入库文件——全是"内容对不对"，没有一项是"这行代码能不能被解释器读懂"。<br>更具体地说：`sync-github.ps1` 只在**用户说"推 GitHub"时才被执行**（D-38）。它在提交那一侧从未被打开过。**一个一年只跑三次的脚本，坏了要等第三次才知道。** |
+| 为什么这个缺口比它看起来严重 | 它的失败方式是**静默的**：提交成功、自测全绿、门禁全过，本地看到一切正常，直到用户说"推一下"才发现推不上去。而这恰好是我最不该消耗用户时间的地方——D-38 里用户已经因为推送耗时明确要求不要频繁推。 |
+| 修法 | 新增 `tools/dev/check-scripts.py`：`tools/` 与 `installer/` 下全部 `.py`（`ast.parse`）/ `.ps1`（PowerShell `Parser::ParseFile`）/ `.sh`（`bash -n`），**只解析不执行**——不 import、不跑顶层代码，所以没有副作用。<br>接入 **3 个执行点**：提交门禁 [2c]、`sync-github.ps1` [2c]、`selftest.ps1`（`-Quick` 也跑，约 0.4s）。<br>**为什么自测也要跑**：自测本身就是 `.ps1`，若某个脚本坏了，症状可能是"自测跑不起来"，那时排查方向会错到产品上。先证明工具箱自己是好的。 |
+| 实现时踩的坑（值得单记） | 第一版把路径拼进 `-Command` 字符串传参，反斜杠与引号被二次解释 → 6 个 `.ps1` 全报 `The file could not be read: path is not valid`，**看起来像所有脚本都坏了**。改用环境变量 `SP_CHECK_PATHS`（`;;` 分隔）+ PowerShell `-split` 读取，全程不经过引号解析。<br>这与本轮 T-258 的 CRLF 坑同源：**当"全部都坏"时，先怀疑工具，不要怀疑被检查的东西**。 |
+| 负向验证 | 往 `branch.ps1` 末尾追加本轮那个同样的错法 → 脚本准确定位到 `LINE 57` 并复现 `The '<' operator is reserved`；恢复后重新 PASS。**复现的正是本轮真实事故**，不是另造一个错。 |
+| 已核对的其他 `\"` 用法 | 全仓 grep：`branch.ps1:53` 用的是 PowerShell 正确写法（双写引号 `""`），`build-installer.ps1:4` 在注释里。**都不是问题**——这条记录是为了说明"我查过了"，而不是"我只修了报错那一处"。 |
+| 教训 | **"提交通过"和"能交付出去"之间，隔着一个"脚本自己会不会跑"。** 12 项门禁全绿时的心理状态是最危险的——那时我最不会怀疑工具链本身。<br>更一般的判据（与 D-46 同源）：**判断一条规则是否该做成门禁，不看它重不重要，看它能不能被机械判定**。语法错误可以被任何一个解析器百分百判定，它没有任何理由靠人工发现。而我原先的"靠自觉"清单里甚至没列出这一项——**不是漏了执行点，是漏了这类问题的存在**。 |
+| 关联 | `tools/dev/check-scripts.py`（新）、`tools/dev/sync-github.ps1`（修 117 行 + [2c]）、`tools/dev/hooks/pre-commit`（[2c]）、`tools/dev/selftest.ps1`（接入）、`docs/dev/WORKFLOW.md`（脚本表）、`docs/dev/AI_WORK_GUIDE.md`（执行点对照表） |

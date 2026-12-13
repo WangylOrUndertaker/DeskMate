@@ -124,6 +124,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `hooks/commit-msg` | **分支约束门禁**：禁止在 main 直提（`MERGE_HEAD` 时放行合并）。**必须独立成钩子**——pre-commit 运行时提交信息尚未生成，无法识别 `[direct-main]` 豁免标记 | 自动 |
 | `check-gate.py` | 流程门禁强限制：`branch` 拦 main 直提、`staged-docs` 校验暂存区内容、`selftest` 要求改产品代码时**自测覆盖的正是这份代码**（按内容指纹比对，不再按 HEAD/时效）、`digest` 输出当前工作区产品代码指纹 | `python tools\dev\check-gate.py {branch\|staged-docs\|selftest\|digest\|all}` |
 | `check-ui-spec.py` | **UI 设计规范 R1~R8**（T-256）：色值/字号/圆角字面量、原生 Button、缺光标、禁用模块、QML 网络 IO。零例外硬判（豁免只能写在代码行内 `// ui-spec-allow R<n>: 理由`） | `python tools\dev\check-ui-spec.py` |
+| `check-scripts.py` | **脚本语法可解析**（T-260）：`tools/` 与 `installer/` 下全部 `.py`（`ast.parse`）/ `.ps1`（PowerShell `Parser::ParseFile`）/ `.sh`（`bash -n`）。只解析、不执行。为什么要它：`sync-github.ps1` 只在推 GitHub 时才跑，它语法坏了要等推的时候才知道——本轮真实踩过（PowerShell 双引号字符串里 `\"` 会提前结束字符串，后续 `<` 变成重定向符 → ParseException → 推送直接失败，而 12 项门禁全绿） | `python tools\dev\check-scripts.py` |
 | `github_sync.py` | Git Data API 同步远端（底层） | `GH_TOKEN=... python tools\dev\github_sync.py . -b main -m "..."` |
 | `sync-github.ps1` | 一键同步 GitHub（自动读仓库外令牌）。**仅在用户明确要求推送时执行**（D-38） | `.\tools\dev\sync-github.ps1 -Message "feat: ..."` |
 | `tools/test/e2e_test.py` | E2E 黑盒测试（需沙箱外执行） | `python tools\test\e2e_test.py` |

@@ -45,6 +45,21 @@ else
     fail=1
 fi
 
+# [2c] 脚本语法可解析（T-260）
+# 真实事故：本轮把 `-SkipGateReason \"<至少 6 字>\"` 写进 sync-github.ps1，
+# PowerShell 双引号字符串不支持反斜杠转义 → 字符串提前结束 → `<` 变成重定向符
+# → 整个文件 ParseException，**推 GitHub 直接失败**，而 12 项门禁全绿。
+# 为什么原先没抓到：sync-github.ps1 只在"用户说推 GitHub"时才执行，
+# 提交门禁从不解析它。**一个一年跑三次的脚本，坏了要等第三次才知道。**
+# 语法错误是 100% 可自动判定的，没有任何理由靠人工发现（D-46 同一判据）。
+if python tools/dev/check-scripts.py --quiet >/tmp/spiritpet-gate-scripts.log 2>&1; then
+    echo "  ✅ 脚本语法可解析（.py/.ps1/.sh）"
+else
+    echo "  ❌ 有脚本无法解析："
+    sed 's/^/     /' /tmp/spiritpet-gate-scripts.log | head -14
+    fail=1
+fi
+
 # [4] 用户可见 HTML 文档与数据源一致（D-16）：数据源变了但没重新生成则拒绝提交
 if python tools/dev/gen-html-docs.py --check >/tmp/spiritpet-gate-html.log 2>&1; then
     echo "  ✅ HTML 文档最新"
