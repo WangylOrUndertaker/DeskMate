@@ -7,7 +7,8 @@
   3. 交付条目 —— DELIVERY.md 功能表实际行数与 ✅/🤖 计数，必须与 README / 总纲一致。
   4. 右键菜单 —— PetMenu.qml 的实际菜单项，必须与 TESTING.md T2 步骤文案一致。
   5. 台账叙述 —— TASKS 描述列 / DIRECTIVES 落地行 / REQ 验收表里，禁止残留已订正的错误数字（T-228）。
-  另附：阅读文档项数 —— README 散文里的"共 N 项"必须等于 AI_WORK_GUIDE 阅读顺序行数。
+  另附：阅读文档项数 —— README 若声明"共 N 项"，必须等于 AI_WORK_GUIDE 阅读顺序行数
+       （**不声明不罚**，避免 README 平白多一个要跟着改的副本，T-245）。
 
 为什么需要这个脚本（D-27 根因）：
   这些数字以前靠"抄上一版加一行"维护，没有任何执行点。T-225 的验收标准里
@@ -264,13 +265,22 @@ def check_menu(root, errors):
 
 
 def check_read_order(root, errors):
+    """README 若在散文里提"共 N 项"，必须等于阅读顺序表的实际行数。
+
+    **不强制 README 必须写这个数字**（T-245 放宽）。原先要求必须有
+    「把该读的文档读完（共 N 项」这句，导致 README 平白多一个要跟着改的副本——
+    而每多一个副本就多一处会不同步的地方，这与"单一事实源"的初衷相反。
+
+    现在的口径：**写了就必须对，不写不罚**。阅读顺序表（AI_WORK_GUIDE）才是
+    唯一事实源，README 只负责指过去。
+    """
     print("[5] 阅读文档项数（README 散文 ↔ AI_WORK_GUIDE 阅读顺序）")
     n = fact_read_order(root)
     print(f"  事实源：AI_WORK_GUIDE 阅读顺序 = {n} 行")
     p = os.path.join(root, "README.md")
     m = re.search(r"把该读的文档读完（共\s*(\d+)\s*项", read(p))
     if not m:
-        fail(errors, "README 未找到「把该读的文档读完（共 N 项」的表述")
+        ok(f"README 未重复声明项数（事实源 {n} 行）")
         return
     got = int(m.group(1))
     if got != n:
