@@ -298,6 +298,24 @@ void PetEngine::dismissReminder()
     onReminderCleared(QString());
 }
 
+void PetEngine::setReminderCompleteHandler(std::function<void(const QString &)> handler)
+{
+    m_reminderCompleteHandler = std::move(handler);
+}
+
+void PetEngine::completeReminder()
+{
+    // 先取 id 再收气泡：清空后 m_reminderId 就没了。
+    const QString id = m_reminderId;
+    if (!id.isEmpty() && m_reminderCompleteHandler)
+        m_reminderCompleteHandler(id);
+    // 回调里 TodoExtension::complete → remove → bus->clearReminder(id) 已经把气泡收掉了；
+    // 这里再调一次是给"没有处理器"或"处理器没找到这条待办"兜底，
+    // 保证按钮按下去一定有反应（不依赖能力层是否真的处理成功）。
+    if (!m_reminderTitle.isEmpty())
+        onReminderCleared(QString());
+}
+
 // ---- 拖拽（T-906）----
 // 用真实屏幕坐标：无论窗口当前在哪、上一帧是否追上，光标位移都是确定的，
 // 窗口位置 = 按下时窗口位置 + 光标总位移，严格跟手。
@@ -444,19 +462,29 @@ void PetEngine::layoutBubbleWindow()
     // 垂直：优先下方（尾巴朝上，指向宠物）；下方放不下就翻到上方（尾巴朝下，
     // 这时视觉上仍是"贴着宠物"，只是方向反过来——旧版同窗时做不到这件事）。
     int y = petPos.y() + petSize.height() + kBubbleGap;
+    bool abovePet = false;
     if (y + bubble.height() > avail.bottom() + 1) {
         const int above = petPos.y() - kBubbleGap - bubble.height();
         if (above >= avail.top()) {
             y = above;
+            abovePet = true;
         } else {
             // 上下都放不下（宠物几乎占满屏高）：压在可行区内，保证完整可见，
             // 宁可盖住一点宠物也不让气泡跑到屏幕外。
             y = qBound(avail.top(), y, avail.bottom() + 1 - bubble.height());
+            // 此时气泡确实在宠物上方（盖住了一部分），尾巴朝下才对着宠物
+            abovePet = true;
         }
     }
 
     // 水平夹紧：宠物贴着屏幕左右边缘时，气泡会比宠物宽，必须夹回可行区。
     x = qBound(avail.left(), x, avail.right() + 1 - bubble.width());
+
+    // T-281：把摆放结果告知 QML，让它决定尾巴朝哪边。
+    // 尾巴方向是**摆放的结果**，不是可以独立取的参数——放上方就必须朝下，
+    // 否则尾巴指着天空而气泡在宠物头顶，视觉上是断的。
+    // 由摆放的人（这里）写，QML 只读，避免两处各算一遍必然不一致。
+    m_bubbleWindow->setProperty("bubbleAbovePet", abovePet);
 
     m_bubbleWindow->setPosition(QPoint(x, y));
 }

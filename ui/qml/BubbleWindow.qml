@@ -48,6 +48,11 @@ Window {
     // 320 能在 1080p 上留足边距，也远小于任何屏幕宽度，不会撑爆。
     readonly property real bubbleMaxWidth: 320
 
+    // T-281：气泡是否摆在宠物**上方**（触底翻转时）。由 C++ 在 layoutBubbleWindow
+    // 里通过 setProperty 写入，QML 只读。默认 false = 摆在下方 = 尾巴朝上。
+    // 用属性而不是让 QML 自己算：摆放结果是 C++ 的，QML 再算一遍必然与它不一致。
+    property bool bubbleAbovePet: false
+
     // 宽度只能在这里算一次（单向：气泡 implicitWidth → 窗口 width）。
     // **不能**再让子项的 width 绑回窗口宽度——那会构成循环引用
     // （子项 implicitWidth 受自身 width 影响 → 窗口 width 又读它），
@@ -99,6 +104,10 @@ color: "transparent"
         visible: bubbleWindow.reminderVisible
         x: 0
         y: 0
+        // T-281：尾巴要指着宠物。气泡在宠物**下方**时尾巴朝上（默认），
+        // 触底翻到上方时朝下。朝向由 C++ 决定（它才知道摆放结果），
+        // QML 只负责画——铁律 4。
+        pointingUp: bubbleWindow.bubbleAbovePet === false
     }
 
     OnboardingBubble {

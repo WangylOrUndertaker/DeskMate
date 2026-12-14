@@ -930,3 +930,20 @@
 | 边界（我提、用户认可） | 只做**固定站点固定解析**的几类查询（天气/汇率/新闻等），**不做"给模型一个搜索接口让它自己造句搜全网"**。后者正是 D-56 撤掉的能力宿主的危险来源。 |
 | 为什么必须守这条 | 全网搜索的内容不可控、真假不可验。**返回一个错误答案比不返回更糟**——用户会当真。 |
 | 关联 | 功能手册的分类表、新增 `features/` 模块、`interfaces/`（若需新契约） |
+
+### D-60 提醒要能推动事情被处理，不能只是「打扰一下」（2026-12-14，用户否决现有提醒形态）
+
+| 项 | 内容 |
+|----|------|
+| 用户原话 | **「这种代办提醒的UI很难看，有没有其他什么交互。」**（附截图：Windows 传统气泡通知，标题 `SpiritPet.exe`、正文「待办提醒」） |
+| 关键澄清 | 用户看到的**不是产品自己画的气泡**。待办到点时两路并发：`bus->postReminder` 弹 `ReminderBubble.qml`（有完整设计），`m_sink->notify` 再发一条 `Shell_NotifyIconW` 系统通知。后者是 Windows 传统 balloon tip：样式由系统锁死、改不了字体圆角按钮，且从未设 `AppUserModelID` 所以标题只能显示 exe 名。**同一个事件弹两个东西，难看的那一个盖在好看的那一个上面。** |
+| 判定 | **「难看」不只是配色问题，而是「只读提示」这个形态本身没有价值**：看完只能点「知道了」，用户还得自己去列表里找到这条待办删掉。提醒的意义是推动一件事被处理；只提供「我知道了」的提醒只是打扰。 |
+| 用户选择 | 方案 **A + C 一起做**（用户原话：「可以A+C一起做」）。A = 去掉重复的系统通知；C = 气泡改成能直接处理待办的小卡片。 |
+| A 的边界 | 只删 `onDue` 里的 `m_sink->notify` 那一行。**`m_sink` 保留**——「任务完成系统通知」走 `PetEngine::notify`，那是另一条语义（后台任务收尾），不在本次范围。 |
+| C 的形态 | 竖排卡片：圆点+标题 → 正文（最多 3 行）→「稍后」（中性文字按钮，只收气泡）+「完成」（主按钮，真标掉待办）。**为何竖排**：横排时正文被按钮挤到 180px，稍长的待办标题就 elide 成「…」，用户看不到自己在被提醒什么。 |
+| 必须补的回传链路 | 架构上提醒原本只能**单向发布**（`postReminder`），没有「用户处置了这条提醒」的回传通道。新增 `TodoExtension::complete(id)` → `PetEngine::setReminderCompleteHandler`（回调注入，引擎不 include features/todo，保持架构 R5）→ `PetEngine::completeReminder()`（Q_INVOKABLE）→ QML 按钮。 |
+| 落地实况（T-281，2026-12-14） | 已完成。E27 实测 `完成[显示=1 前在=1 后删=1 气泡收=1] 稍后[显示=1 数据留=1 气泡收=1]` PASS，全量 E1~E27 全 PASS、退出码 0。真图 `docs/design/screenshots/T-280-bubble-near-pet.png`（宽 228px、gap 4px）。 |
+| 四条只能靠真图发现的教训 | ① **卡片宽度被按钮绑架**——`Column.implicitWidth` 取最宽子项，正文设了 width 后不参与计算，于是一个 320 的卡片被两个按钮压成 162。修法：用不可见测量副本量正文自然宽度（不能直接读正文 `implicitWidth`，它受自身 width 影响会成环）+ `minWidth` 兜底。<br>② **正文 `width: parent.width` 与卡片宽度互相依赖会成环**——改读结果值 `reminderBubble.width - padH*2`，单向。<br>③ **两个橙色并排分不出主次**——`PetTextButton` 固定 accent，紧邻橙色主按钮时视觉打架。给它加 `neutral`（默认 false，零影响既有调用点）。<br>④ **尾巴朝向是摆放的结果，不是独立参数**——放上方就必须朝下，否则尾巴指着天空而气泡在宠物头顶。方向由 C++ 写入 `bubbleAbovePet`，QML 只读。 |
+| 两条断言判据的教训 | ① E9 原来把 `!lastNotificationSuppressed()` 当「提醒是否触发」的主判据，而那是 `notify()` 的**副作用字段**。删掉 notify 后它永远停在上一次的值 → 恒假（实测 fired=0）。**错的是判据不是产品**：改为直接验气泡 title/body。<br>② 新增 E27 时第一版把 `remove(idB)` 写在 `inList(idB)` 之前，读到的是「刚被我删掉」的状态，且仍判 PASS。**清场与判据互相掩盖会制造永远绿的空断言**——这类错误不会让断言变红，只会让它变成装饰。 |
+| 关联 | `features/todo/TodoExtension.cpp/.h`、`core/PetEngine.cpp/.h`、`core/PetApplication.cpp`、`ui/qml/ReminderBubble.qml`、`ui/qml/BubbleWindow.qml`、`ui/qml/PetTextButton.qml`、`app/main.cpp`（E9 判据 + E27） |
+

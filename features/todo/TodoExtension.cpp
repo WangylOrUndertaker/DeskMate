@@ -183,11 +183,20 @@ void TodoExtension::onDue(const QString &id)
     m_timerIds.remove(id);
     save();
 
-    // 气泡 + 系统通知。通知经 INotificationSink 走统一抑制规则（勿扰/用户开关）
+    // 只弹**自家气泡**，不再发系统通知（T-281，用户 2026-12-14）。
+    //
+    // 改之前这里是两路并发：postReminder 弹自绘气泡，m_sink->notify 再发一条
+    // Shell_NotifyIconW 的系统通知。用户截图里"很难看"的那个就是后者——它是
+    // Windows 传统 balloon tip，样式由系统锁死（改不了字体/圆角/按钮），
+    // 且因从未设置 AppUserModelID，标题只能显示 exe 名 "SpiritPet.exe"。
+    // 同一个到点事件弹两个东西，难看的那一个还盖在好看的那一个上面。
+    //
+    // 现在只留气泡：灵宠本身就在桌面上，气泡贴着它出现，这条链路已经是"用户
+    // 看得见的通知"，再叠一条系统通知属于同一件事说两遍（用户选方案 A）。
+    // 注意 m_sink 仍保留——「任务完成系统通知」走的是 PetEngine::notify，
+    // 那是另一条语义（后台任务收尾），不在本次范围内。
     if (m_bus)
         m_bus->postReminder(it->id, QStringLiteral("待办提醒"), it->title);
-    if (m_sink)
-        m_sink->notify(QStringLiteral("待办提醒"), it->title);
 }
 
 QString TodoExtension::add(const QString &title, const QDateTime &dueAt)
@@ -228,6 +237,16 @@ bool TodoExtension::remove(const QString &id)
     if (m_bus)
         m_bus->clearReminder(id);
     return true;
+}
+
+bool TodoExtension::complete(const QString &id)
+{
+    // 与 remove 的区别只在语义与日志，不复制一份删除逻辑：
+    // 复制的代价是将来"删除时还要做别的事"两处都要改，迟早漏一处。
+    const bool ok = remove(id);
+    if (ok)
+        qInfo("TodoExtension: 待办 %s 已标记完成", qPrintable(id));
+    return ok;
 }
 
 QJsonArray TodoExtension::listJson() const

@@ -107,6 +107,16 @@ public:
     // 现在设置页里有按钮可调，命令通道也有 reset-position 供排查。
     Q_INVOKABLE void resetPositionToCenter();
     Q_INVOKABLE void dismissReminder();         // 收起当前提醒气泡（用户点击"知道了"）
+    // 把当前提醒对应的**待办标记为完成**并收起气泡（T-281）。
+    //
+    // 与 dismissReminder 的区别是语义：dismiss 只说"这条提示别挡路了"，
+    // complete 说的是"这件事我做完了"。用户点气泡上的"完成"要的是后者——
+    // 如果只 dismiss，待办仍在列表里躺着，用户会以为自己点错了。
+    //
+    // 实现上引擎不认识待办：它只把 m_reminderId（postReminder 时带的来源 id）
+    // 交给注入的回调，由能力层自己决定怎么处置。内核不 referencing features/todo，
+    // 保持架构 R5（扩展可整体删除）。
+    Q_INVOKABLE void completeReminder();
 
     // ---- 拖拽（T-906）----
     // 位移计算在 C++ 用真实屏幕坐标，与窗口位置完全解耦。
@@ -122,6 +132,13 @@ public:
     bool isDragging() const { return m_dragging; }
     // 注入光标位置提供器（selftest 用；传空恢复默认 QCursor::pos）
     void setCursorPositionProvider(std::function<QPoint()> provider);
+
+    // 注入"完成待办"的处理者（T-281）：入参是 postReminder 时带来的来源 id。
+    // 由组合根把 TodoExtension::complete 挂进来。引擎不 include features/todo，
+    // 因此这条依赖方向是 组合根 → 引擎，而不是 引擎 → 扩展（架构 R5）。
+    // 不注入时 completeReminder 退化为 dismissReminder（只收气泡不碰数据），
+    // 保证没有待办扩展时点"完成"不会崩。
+    void setReminderCompleteHandler(std::function<void(const QString &)> handler);
 
     // 退出前清理（供 main.cpp 在 aboutToQuit 时调用）：移除托盘图标并释放资源。
     // 必须在 QML 窗口销毁前调用，详见 main.cpp 中的析构顺序说明。
@@ -204,6 +221,7 @@ private:
     QPoint m_dragPressCursor;     // 按下时光标屏幕坐标
     QPoint m_dragPressWindow;     // 按下时窗口屏幕坐标
     std::function<QPoint()> m_cursorProvider;   // 为空时用 QCursor::pos()
+    std::function<void(const QString &)> m_reminderCompleteHandler;  // 为空时"完成"= 只收气泡
 
     // 屏幕边界约束（T-907 → T-908）：把窗口位置约束到**整窗完整落在屏幕可用区内**。
     // 旧版只保证"左上角附近有 kMinVisiblePx 可见"，宠物会被拖成屏幕边缘的一条缝，
