@@ -54,7 +54,7 @@ DOC_INDEXED_BY_LEDGER = {"requirements", "handoff"}
 #   DIRECTIVES.md 也在内——它是阅读顺序第 1 项，Plan 文档由对应指令条目链接，
 #   这是合法的引入方式（PLAN-D-09 / PLAN-T-232 即如此），不该算孤儿。
 MAIN_HANDBOOKS = ("README.md", "docs/DIRECTIVES.md",
-                  "docs/dev/AI_WORK_GUIDE.md", "docs/dev/PROCESS-CHECKLIST.md")
+                  "AI_WORK_GUIDE.md", "docs/dev/PROCESS-CHECKLIST.md")
 
 
 def read(path):
@@ -133,7 +133,7 @@ def check_assertion_numbers(root, errors):
          lambda t: E_RANGE_RE.search(t)),
         ("docs/dev/WORKFLOW.md", "WORKFLOW 门禁",
          lambda t: E_RANGE_RE.search(t)),
-        ("docs/dev/AI_WORK_GUIDE.md", "AI_WORK_GUIDE 自验表",
+        ("AI_WORK_GUIDE.md", "AI_WORK_GUIDE 自验表",
          lambda t: E_RANGE_RE.search(t)),
     ]
     for rel, label, finder in checks:
@@ -218,7 +218,7 @@ def check_doc_map_links(root, errors):
     targets = [
         ("README.md", "README 文档地图"),
         ("docs/dev/PROCESS-CHECKLIST.md", "PROCESS-CHECKLIST 文档地图"),
-        ("docs/dev/AI_WORK_GUIDE.md", "AI_WORK_GUIDE 阅读顺序"),
+        ("AI_WORK_GUIDE.md", "AI_WORK_GUIDE 阅读顺序"),
     ]
     for rel, label in targets:
         path = os.path.join(root, rel)
@@ -244,6 +244,27 @@ def check_doc_map_links(root, errors):
             check_links_in(text, label, base_dir, errors)
             if len(errors) == before:
                 print(f"  ✅ {label}")
+
+    # [3b] 核心文档的**全部**相对链接（2026-12-14 补）
+    # 上面只查 3 份"文档地图"，其余文档里的链接断了没人知道。
+    # 用户这次的要求是"AI 顺着这份文档能了解整个项目"——**走不通就等于没有**。
+    # 实测抓到 WORKFLOW.md 指向 `AI_WORK_GUIDE.md`（入口搬到根目录后失效），
+    # 而 [3] 完全不覆盖它：因为工作流文档不是"文档地图"。
+    CORE = ("AI_WORK_GUIDE.md", "README.md", "docs/handoff/AI-接手总纲.md",
+            "docs/dev/WORKFLOW.md", "docs/dev/PROCESS-CHECKLIST.md",
+            "docs/dev/SCRIPTS.md", "docs/dev/ARCHITECTURE.md")
+    broken = 0
+    for rel in CORE:
+        path = os.path.join(root, rel)
+        if not os.path.isfile(path):
+            continue
+        text = read(path)
+        base_dir = os.path.dirname(path)
+        before = len(errors)
+        check_links_in(text, f"{rel}（全部链接）", base_dir, errors)
+        broken += len(errors) - before
+    if broken == 0:
+        print(f"  ✅ 核心文档 {len(CORE)} 份的全部相对链接可达")
 
 
 def check_hook_enabled(root, errors):
@@ -533,6 +554,67 @@ def check_todo_lean(root, errors):
         print("  ✅ 精简（%d 行），无开发过程内容" % len(lines))
 
 
+def check_entry_doc(root, errors):
+    """[10] 入口文档的位置与"单文档可接手"程度（2026-12-14 用户要求）。
+
+    用户原话："**只需要发送这个文件**，ai 按这个文件内容去读取，就可以了解我们整个
+    项目逻辑……**把 ai 读取的入口文档从 docs 内去掉，放在 `F:\\桌面宠物` 目录下**"，
+    并明确入口是 **`AI_WORK_GUIDE.md`**（不是 AI-接手总纲——我曾认错，用户当场纠正）。
+
+    四条判据，全部直接来自这句话：
+      ① 必须存在 **仓库根目录** 的 `AI_WORK_GUIDE.md`；
+      ② `docs/dev/` 下**不能**再有同名文件——两份并存时改了一份另一份就是错的，
+         比只有一份更糟（用户明确说"从 docs 内去掉"）；
+      ③ README 必须用**可点的相对链接**指向它（人工读者顺着 README 找得到；
+         只出现文件名不算，点不动等于没有）；
+      ④ 它必须**自包含到能开工**：含项目定位、六层架构、铁律、阅读顺序表、
+         验证命令。缺了任何一项，"只发这一个文件"就不成立，接手者还得让用户补。
+
+    为什么值得做成门禁（D-52 判据"能不能机械判定"）：位置、唯一性、链接可达、
+    关键词是否出现——四条全是机械可判的。而它一旦腐化，代价是**交给别人的 AI
+    直接走错路**，用户不会每次都检查。
+    """
+    print("[10] 入口文档位置与单文档可接手性")
+    entry = "AI_WORK_GUIDE.md"
+    entry_path = os.path.join(root, entry)
+
+    if not os.path.isfile(entry_path):
+        fail(errors, f"根目录缺入口文档 {entry}（用户要求：AI 接手的入口文档放仓库根目录）")
+        return
+    body = read(entry_path)
+
+    stale = os.path.join(root, "docs", "dev", entry)
+    if os.path.isfile(stale):
+        fail(errors, f"docs/dev/{entry} 仍然存在——入口文档只能有一份（在根目录）。"
+                     f"两份并存时改了一份、另一份就是错的")
+    else:
+        print(f"  ✅ 只有一份，在仓库根目录")
+
+    readme = os.path.join(root, "README.md")
+    if os.path.isfile(readme):
+        if f"]({entry})" in read(readme) or f"](./{entry})" in read(readme):
+            print(f"  ✅ README → {entry}（相对链接可达）")
+        else:
+            fail(errors, f"README.md 没有指向根目录 {entry} 的相对链接（只写文件名不算）")
+
+    # 单文档可接手：这几样缺一样，接手者就得回来问用户
+    needed = [
+        ("产品定位", ("办公助手",)),
+        ("六层架构", ("六层", "单向依赖")),
+        ("项目铁律", ("铁律",)),
+        ("阅读顺序表", ("接手阅读顺序",)),
+        ("第一件事", ("接手后第一件事",)),
+        ("验证命令", ("selftest", "preflight")),
+    ]
+    missing = [name for name, keys in needed
+               if not any(k in body for k in keys)]
+    if missing:
+        fail(errors, f"{entry} 缺少「只发这一个文件就能接手」所需的内容："
+                     f"{'、'.join(missing)}")
+    else:
+        print(f"  ✅ {entry} 自包含：产品定位 / 六层架构 / 铁律 / 阅读顺序 / 第一件事 / 验证命令")
+
+
 def check_requirement_fields(root, errors):
     """[9] 需求单必须具备八类信息（WORKFLOW 阶段 1 门禁，2026-12-14 补）。
 
@@ -603,6 +685,7 @@ def main():
     check_doc_orphans(root, errors)
     check_todo_lean(root, errors)
     check_requirement_fields(root, errors)
+    check_entry_doc(root, errors)
     print()
     if errors:
         print(f"❌ 发现 {len(errors)} 处文档失同步：")
