@@ -138,7 +138,7 @@ def fact_read_order(root):
     于是那行被**静默跳过**，计数停在 11 且不报错。**漏匹配必须是不可能的**，
     否则"表里有什么"这件事就变成靠肉眼数。
     """
-    text = read(os.path.join(root, "docs", "dev", "AI_WORK_GUIDE.md"))
+    text = read(os.path.join(root, "AI_WORK_GUIDE.md"))
     return len(re.findall(r"^\|\s*\d+[a-z]?\s*\|\s*\[[^\]]+\]\([^)]+\)", text, re.M))
 
 
@@ -305,14 +305,24 @@ def fact_qml_files(root):
 
 
 def fact_md_files(root):
-    """docs/ 下的 .md 文件数（总纲"规模参考"里的第三个数字）。"""
-    base = os.path.join(root, "docs")
-    if not os.path.isdir(base):
-        return 0
+    """全部 Markdown 份数（docs/ 递归 + 仓库根目录一层）。
+
+    2026-12-14 改口径：原来只数 `docs/` 下的 .md。用户要求把 AI 接手的入口文档
+    `AI_WORK_GUIDE.md` 从 `docs/dev/` 移到**仓库根目录**后，只数 docs/ 就少一份，
+    而这个数字描述的是"这个项目有多少份文档"——入口文档当然算文档。
+    **口径必须跟它描述的那句话一致**：原实现是抄了"项目有几份"的措辞、
+    写的是"docs 下有几份"的代码。这类错最麻烦的地方是它**平时看起来是对的**。
+    """
     n = 0
-    for _, dirnames, files in os.walk(base):
-        dirnames[:] = [d for d in dirnames if d not in ("__pycache__",)]
-        n += sum(1 for f in files if f.endswith(".md"))
+    docs = os.path.join(root, "docs")
+    if os.path.isdir(docs):
+        for _, dirnames, files in os.walk(docs):
+            dirnames[:] = [d for d in dirnames if d not in ("__pycache__",)]
+            n += sum(1 for f in files if f.endswith(".md"))
+    # 根目录一层（不递归）：AI_WORK_GUIDE.md、README.md 在这里
+    for f in os.listdir(root):
+        if f.endswith(".md") and os.path.isfile(os.path.join(root, f)):
+            n += 1
     return n
 
 
@@ -530,7 +540,7 @@ def main():
     required = [
         "docs/dev/TASKS.md", "docs/test/DELIVERY.md", "README.md",
         "docs/handoff/AI-接手总纲.md", "docs/test/TESTING.md",
-        "docs/dev/AI_WORK_GUIDE.md", "ui/qml/PetMenu.qml",
+        "AI_WORK_GUIDE.md", "ui/qml/PetMenu.qml",
     ]
     missing = [r for r in required if not os.path.isfile(os.path.join(root, r))]
     if missing:

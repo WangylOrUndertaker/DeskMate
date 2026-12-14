@@ -1,7 +1,7 @@
 # 研发流程 WORKFLOW
 
 > 任何 AI 或新成员接手后，按本文档完成"需求 → 评审 → 分支 → 开发 → 自测 → 测试 → 提交合并"全流程。
-> 配套：[TASKS.md](TASKS.md)（任务从哪来）、[AI_WORK_GUIDE.md](AI_WORK_GUIDE.md)（编码规范与铁律）、[TESTING.md](../test/TESTING.md)（怎么验）。
+> 配套：[TASKS.md](TASKS.md)（任务从哪来）、[AI_WORK_GUIDE.md](../../AI_WORK_GUIDE.md)（入口文档：编码规范与铁律）、[TESTING.md](../test/TESTING.md)（怎么验）。
 
 ---
 
