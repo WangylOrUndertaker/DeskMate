@@ -21,6 +21,12 @@ if ($Id -notmatch '^T-\d{3}$') { throw "任务 ID 格式错误：$Id（应为 T-
 if ($Slug -notmatch '^[a-z0-9-]+$') { throw "slug 格式错误：$Slug（仅小写字母/数字/连字符）" }
 $branch = "$Type/$Id-$Slug"
 
+function Test-BranchExists([string]$name) {
+    # `git branch --list <name>` 命中时输出一行，未命中时输出空
+    $out = & git branch --list $name 2>$null
+    return [bool]($out | Where-Object { $_.Trim() })
+}
+
 # 确保工作区干净（避免分支切换带走未提交改动）
 $dirty = git status --porcelain
 if ($dirty) { throw "工作区有未提交改动，请先提交或 stash：`n$dirty" }
@@ -50,10 +56,31 @@ switch ($Action) {
     }
     'Merge' {
         if ((Invoke-Git @('checkout', 'main')) -ne 0) { throw "无法切换到 main" }
-        if ((Invoke-Git @('merge', '--no-ff', $branch, '-m', "$($Type)($Id): merge $Slug")) -ne 0) {
+        # 分支名按 `$Type/$Id-$Slug` 拼，但合并时调用者往往不写 -Type，
+        # 默认 'feature' 就会去合并 feature/T-xxx，而实际分支可能是 docs/T-xxx。
+        # 2026-12-14 实测踩到：`-Merge T-268 todo-user-notice` 报
+        # "feature/T-268-todo-user-notice - not something we can merge"。
+        # 修法：按 Id+Slug 在所有类型下找唯一匹配，不靠调用者记类型。
+        $actual = $null
+        if (-not (Test-BranchExists $branch)) {
+            $cands = @(& git branch --list "*/$Id-$Slug" 2>$null |
+                       ForEach-Object { $_.Trim().TrimStart('*').Trim() } |
+                       Where-Object { $_ })
+            if ($cands.Count -eq 1) {
+                $actual = $cands[0]
+                Write-Host "  （按 $Id-$Slug 定位到分支：$actual）" -ForegroundColor DarkGray
+            } elseif ($cands.Count -gt 1) {
+                throw "存在多个同 ID 分支，请显式指定 -Type：$($cands -join ', ')"
+            } else {
+                throw "找不到分支 $branch，也没有任何 */$Id-$Slug"
+            }
+        } else {
+            $actual = $branch
+        }
+        if ((Invoke-Git @('merge', '--no-ff', $actual, '-m', "$($Type)($Id): merge $Slug")) -ne 0) {
             throw "合并失败，请解决冲突后重试"
         }
-        Write-Host "✅ 已合并 $branch -> main" -ForegroundColor Green
+        Write-Host "✅ 已合并 $actual -> main" -ForegroundColor Green
         Write-Host "下一步：python tools\dev\github_sync.py . -m ""$($Type)($Id): <描述>""" -ForegroundColor Cyan
     }
 }
