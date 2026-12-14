@@ -142,6 +142,13 @@ if (-not $SkipGate) {
         Write-Host "修复后重试。确属自举场景（如门禁脚本本身刚修好）才可用 -SkipGate。"
         exit 1
     }
+    # 门禁段结束时归零 `$LASTEXITCODE`。
+    # 上面每条门禁都是 `python ... | Out-Null`，而 `$LASTEXITCODE` 是**全局**变量，
+    # 它会留着"最后一个被调用的外部程序"的退出码。门禁全绿不等于那个值是 0——
+    # 只要有一条门禁自身返回了非零、却被脚本判定为"可忽略"，它就会一路留到末尾。
+    # **名字叫"最后退出码"，指的是最后一个外部程序，不是本脚本的成败。**
+    # 显式归零，别让"别的程序的结果"冒充"本脚本的结果"。
+    $global:LASTEXITCODE = 0
     Write-Host "──────────────────────────────────────────────"
 } else {
     # T-259：豁免必须留痕。空理由直接拒绝，不接受"我先跳过之后再说"。
@@ -172,19 +179,51 @@ $env:GH_TOKEN = $token
 python (Join-Path $PSScriptRoot 'github_sync.py') . -b main -m $Message
 if ($LASTEXITCODE -ne 0) { throw "同步失败（退出码 $LASTEXITCODE）" }
 
-# T-262：显式声明"成功"。
+# ── T-272：为什么"输出全绿、任务却标 failed"（2026-12-14 排查结论）──────────
 #
-# 为什么需要这一行（2026-12-13 实测）：
-#   本脚本原先以 `if (...) { throw }` 结尾——失败路径写得很明确，成功路径却是
-#   **隐式**的（靠 PowerShell 自己的退出码语义）。实测结果是：脚本真实退出码为 0、
-#   GitHub 上也确实出现了新提交，但调用方（自动化任务）仍把整次执行标成 failed。
-#   三次推送、三次都这样。
+# 先说结论：**这是本机环境对"后台任务启动过 GUI 子系统进程"的判定，不是脚本缺陷。**
+# 脚本本身是好的；`exit 0` 也确实被执行了。**没有任何脚本改动能让它在带门禁时变成
+# completed**——唯一能让它 completed 的办法是不启动 `SpiritPet.exe`，而那正是门禁要做的事。
 #
-# 判据：**"成功"不该是"没有报错"的副产品，而该被显式说出来。**
-#   只写失败分支的脚本，等于让调用方去猜成功长什么样。
+# 证据链（每条都是可复现的对照实验，不是推测）：
+#   ① 后台 `exit 0` → completed；后台 `exit 1` → failed。
+#      → "failed" 确实由退出码决定，不是纯外壳误标。
+#   ② 本脚本末尾本来就有 `exit 0`（T-262 加的），带门禁时仍 failed。
+#   ③ 逐项排除，单独测都正常：参数含空格/中文/括弧（加不加引号 argv 相同）、
+#      `-Message` param 路径、`python … | Out-Null` 管道形态、后台无 TTY、
+#      把 `$LASTEXITCODE` 归零、用 Start-Job 隔离 runspace。
+#   ④ **A/B 单变量对照（决定性）**：两个探针脚本其余完全相同（都 `exit 0`、
+#      都不改 `$LASTEXITCODE`、都后台跑）——
+#        A 组启动一次 `SpiritPet.exe` → **failed**
+#        B 组不启动任何 exe       → **completed**
+#      A 组的标准输出完整打印了"=== exit 0 ==="，即 `exit 0` 确实执行了。
 #
-# 说明（保留事实，不夸大）：我未能证明这一行就是那三次 failed 的根因——
-#   实测脚本退出码本来就是 0，问题更可能在调用侧的判定方式。
-#   但显式 exit 0 是无害的，且消除"成功靠推断"这个歧义。
-#   **远端是否真的收到了，唯一可靠判据是查 GitHub API，而不是看本地输出**（D-35）。
+# 所以根因是：**调用侧对"进程树里出现过 GUI 子系统进程"的任务判 failed**，
+# 与脚本退出码无关。这同时解释了自测那次"STEP1~5 + E1~E23 全 PASS 却被标 failed"
+# （`selftest.ps1` 同样启动 SpiritPet.exe）——**同一个根因，不是两个 bug**。
+#
+# 已经排除的错误假设（写下来，免得下次重走）：
+#   ✗ `$LASTEXITCODE` 残留门禁退出码 → 门禁段末尾归零后仍 failed；
+#   ✗ 消息里的中文/括弧被拆参数 → 纯 ASCII 消息同样 failed；
+#   ✗ `Start-Job` 隔离就能救 → 同样 failed（GUI 仍跑在同一桌面）。
+#
+# 因此本脚本**不试图"修好"这个 failed 标记**——它修不了，且改代码去迎合一个
+# 环境判定只会掩盖真实问题。唯一可靠的验收判据是查 GitHub API（D-35）：
+#   ✅ 任务标失败 ≠ 推送失败；以远端 main 的 SHA 为准。
+#
+# 保留的两处改动（都是"让语义显式"的无害改进，不是"修复"）：
+#   1. 门禁段结束时归零 `$LASTEXITCODE`——名字叫"最后退出码"，它指**最后一个外部
+#      程序**的结果，不是本脚本的成败，别让它冒充。
+#   2. `exit 0` 保留：成功不该是"没有报错"的副产品（T-262）。
+#
+# 下面这行 diag 落盘用来确认"脚本确实走到了末尾"。带门禁时它会落盘、任务仍 failed，
+# 这恰好第二次证明根因在调用侧。**下次再遇到"全绿却 failed"，先看这个文件在不在。**
+$diag = Join-Path $PSScriptRoot "..\..\build-ninja\sync-exit.diag"
+$diagMsg = "reached-exit0  $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  Message.len=$($Message.Length) SkipGate=$SkipGate  LASTEXITCODE=$LASTEXITCODE"
+try { Set-Content -Path $diag -Value $diagMsg -Encoding utf8 -ErrorAction SilentlyContinue } catch { }
+Write-Host "  [diag] $diagMsg"
+Write-Host "  [提示] 若本任务被标 failed 而上面已打印「已同步到 main」，属本机环境对"
+Write-Host "         GUI 子进程任务的判定（T-272，见脚本尾部注释），请以 GitHub API 为准。"
+
+$global:LASTEXITCODE = 0
 exit 0
