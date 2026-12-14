@@ -102,16 +102,23 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 ## 四、脚本工具链
 
 全部脚本零第三方依赖（PowerShell + Python 标准库）；唯 `build-installer.ps1` 需要本机装有 Inno Setup 6 与 Pillow（生成图标）。
-**本文是脚本的全表**；总纲附录只列高频的几个。
 
-> **多数时候不需要读这张表。** 先跑 `python tools/dev/sp.py status`（现在在哪）
-> 和 `python tools/dev/sp.py preflight`（能不能提交），两者给不出答案时再看下表或
+> **脚本清单不在本文维护。** 唯一的全量清单是 `python tools/dev/sp.py list`——它**运行时扫描** `tools/` 下的 38 个脚本并各取一行摘要，永不腐化。
+> 本节只列**需要知道用法细节的高频脚本**，不追求覆盖全部。
+>
+> **为什么改掉原来的"本文是脚本的全表"**（2026-12-14）：那句话是假的。当时本文列了 20 个，
+> 实际有 38 个——`audit-branches.py` / `check-invariants.py` / `verify_*.py` 等 18 个从未登记。
+> 判据：**"全表"这种声明必须能被机械校验**，而它没有执行点，所以必然腐化。
+> 反向（表里有、文件不存在）当时是干净的，说明腐化只发生在"新增脚本时忘了补"。
+> 与其补 38 行再腐化一次，不如把"全表"这个职责交给运行时扫描。
+
+> **多数时候不需要读这一节。** 先跑 `python tools/dev/sp.py status`（现在在哪）
+> 和 `python tools/dev/sp.py preflight`（能不能提交），两者给不出答案时再看
 > [SCRIPTS.md](SCRIPTS.md) 的决策表（D-50：用户要求减少频繁查文档的 token 开销）。
-> 脚本清单本身也不必读文档——`python tools/dev/sp.py list` 运行时现算，永不腐化。
 
 | 脚本 | 作用 | 用法 |
 |---|---|---|
-| **`sp.py`** | **单一入口**（D-50）：`list` 列全部脚本（运行时扫描，含一行摘要）/ `status` 现在在哪 / `preflight` 提交前一次性核查六项门禁 / `help <名>` 看某脚本完整说明 / `doctor` 自检扫描是否为真 | `python tools\dev\sp.py [list\|status\|preflight\|help\|doctor]` |
+| **`sp.py`** | **单一入口**（D-50）：`list` 列全部脚本（运行时扫描，含一行摘要）/ `status` 现在在哪 / `preflight` 提交前一次性核查全部静态门禁（**项数以脚本内 `GATES` 为准，此处不写死数字**——写死的数字没有执行点，必腐化） / `help <名>` 看某脚本完整说明 / `doctor` 自检扫描是否为真 | `python tools\dev\sp.py [list\|status\|preflight\|help\|doctor]` |
 | `_cliargs.py` | 共享参数守卫（T-266）：未知参数报错退出 3，不再被静默当成路径 | 供其他脚本 `import`，不单独运行 |
 
 | 脚本 | 作用 | 用法 |
@@ -124,7 +131,8 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `branch.ps1` | 创建/合并分支。脚本要求工作区**完全干净**（含未跟踪文件） | `-Action New -Id <T-###> -Slug <slug>` / `-Action Merge -Id <T-###> -Slug <slug>`（完整示例见[二、分支策略](#二分支策略)） |
 | `new-task.ps1` | 需求单 + TASKS 条目 + 分支，一步到位 | `-Id <T-###> -Title <标题> [选项]` |
 | `check-deps.py` | 分层依赖规则检查 | `python tools\dev\check-deps.py` |
-| `check-doc-sync.py` | 关联文档同步（断言编号 / 目录树 / 文档地图链接 / 门禁启用 / 任务可追溯 / 文档事实 / **孤儿文档**，共 8 项）。第 7 项是反向校验：`docs/` 下每个 md 必须被主手册引用，防"新文档写进仓库却没人知道"；第 8 项管 `待您处理.md` 不许写开发过程（≤60 行 + 禁止词） | `python tools\dev\check-doc-sync.py` |
+| `check-invariants.py` | **代码不变量**（铁律 4/5/6 的机械门禁）：① 注册表只写 HKCU（写 HKLM 在开发机上照样成功、装到普通用户机器才失败）；② 无空 catch 块（吞异常的形状）；③ QML 无 `XMLHttpRequest`/`fetch`/`require`/`process.*`/`createQmlObject`（R8 只查 `http` 字面量，这些写法绕过它）。三条均可 100% 静态判定 | `python tools\dev\check-invariants.py` |
+| `check-doc-sync.py` | 关联文档同步（断言编号 / 目录树 / 文档地图链接 / 门禁启用 / 任务可追溯 / 文档事实 / **孤儿文档** / **待办精简** / **需求单完整性**，共 9 项）。第 7 项是反向校验：`docs/` 下每个 md 必须被主手册引用，防"新文档写进仓库却没人知道"；第 8 项管 `待您处理.md` 不许写开发过程（≤60 行 + 禁止词）；第 9 项管需求单必须具备背景/目标/验收/边界/风险五类信息（按语义判，不按标题格式）；**[1] 还校验断言编号连续性**——只比最大值会漏掉"中间少登一条"（E18 曾漏登而门禁全绿） | `python tools\dev\check-doc-sync.py` |
 | `check-doc-facts.py` | 文档事实校验：散文里的数字与右键菜单项，逐项比对台账/代码实况。由 `check-doc-sync.py` [6] 调用 | `python tools\dev\check-doc-facts.py` |
 | `gen-html-docs.py` | 从 DELIVERY / TASKS / ROADMAP 生成根目录 `功能介绍.html` 与 `需求路线图.html`（D-16） | `python tools\dev\gen-html-docs.py [--check]` |
 | `check-no-console.py` | 验证不弹控制台：PE 头 `Subsystem` 静态判据 + `conhost.exe` 子进程判据 | `python tools\dev\check-no-console.py` |

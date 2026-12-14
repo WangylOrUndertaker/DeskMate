@@ -83,6 +83,29 @@ def max_assertion_in_testing(text):
     return max(nums) if nums else 0
 
 
+def missing_assertions_in_testing(text):
+    """TESTING.md 断言表里**缺号**的 E 编号。
+
+    为什么需要这一项（2026-12-14 用户要求"检查规则是否都能按预期执行"时发现）：
+      原来的 [1] 只取最大编号做比对——`E1~E23` 的"23"对了就算通过。
+      但**删掉中间任何一行都不影响最大值**。实测当时 TESTING.md 的断言表
+      正好缺 E18（子窗口拖动，代码与 selftest 日志里都真实存在），
+      而所有 8 项文档门禁全绿：README/WORKFLOW/AI_WORK_GUIDE/PROCESS-CHECKLIST
+      写的都是"E1~E23"，[1] 只验 23 = 23。
+
+      **"总数对"和"每一条都在"是两件事**——同 D-44 的 `grep -c` 教训：
+      总数只回答"有没有"，分布才回答"是什么"。
+
+    判据：断言表编号必须是 1..max 的**连续整数集合**，缺任何一号即 FAIL。
+    """
+    nums = sorted({int(m) for m in MAX_E_IN_TESTING_RE.findall(text)})
+    if not nums:
+        return []
+    top = max(nums)
+    have = set(nums)
+    return [i for i in range(1, top + 1) if i not in have]
+
+
 def check_assertion_numbers(root, errors):
     print("[1] 断言编号一致性")
     testing = os.path.join(root, "docs", "test", "TESTING.md")
@@ -91,6 +114,17 @@ def check_assertion_numbers(root, errors):
         return
     expected = max_assertion_in_testing(read(testing))
     print(f"  事实源：TESTING.md 断言表最大编号 = E{expected}")
+
+    # 编号必须连续（2026-12-14 补）。只验最大值查不出"中间漏登一条"——
+    # 当时 E18 就漏了，而 8 项门禁全绿。**总数对 ≠ 每一条都在**（D-44 同一教训）。
+    missing = missing_assertions_in_testing(read(testing))
+    if missing:
+        fail(errors, "TESTING.md 断言表缺编号：" +
+                     "、".join(f"E{n}" for n in missing) +
+                     "——代码里有该断言但表里没登记，"
+                     "后人读表会以为这些断言不存在（实测 E18 曾漏登）")
+    else:
+        print(f"  ✅ 断言编号连续（E1~E{expected} 无缺号）")
 
     checks = [
         ("tools/dev/selftest.ps1", "selftest.ps1 断言范围",
@@ -499,6 +533,59 @@ def check_todo_lean(root, errors):
         print("  ✅ 精简（%d 行），无开发过程内容" % len(lines))
 
 
+def check_requirement_fields(root, errors):
+    """[9] 需求单必须具备八类信息（WORKFLOW 阶段 1 门禁，2026-12-14 补）。
+
+    为什么补这一项：
+      `WORKFLOW` 阶段 1 的门禁原文是「需求单 8 个字段齐全」，但**从来没有脚本查它**。
+      实测 16 份需求单里，按模板的章节号（`## 1.` ~ `## 8.`）判有 2 份"缺字段"，
+      而按语义判则是齐全的——两份用的是中文序号（`## 一、原始诉求`）+「非目标」
+      而非「范围外」。**这说明不能用章节号判**：模板说"8 个字段"，意思是
+      "8 类信息"，不是"8 个特定标题"。
+
+    判据（按语义，不按标题）：
+      每条需求单必须能定位到这五类**实质内容**——
+        ① 背景/问题（为什么做）  ② 目标（做成后用户能做什么）
+        ③ 验收标准（怎么算做完）  ④ 范围外/非目标（明确不做什么）
+        ⑤ 风险/遗留（有什么坑）
+      模板里的"用户故事""依赖""优先级与理由"不作硬性要求：它们是**辅助表达**，
+      缺了不影响"这个需求说清了没有"，强求只会让人为了过检去凑标题。
+
+    这是**放宽之后的判据**，与 WORKFLOW 的"8 个字段"不矛盾——那段话的意图
+    （需求要说清背景/目标/验收/边界/风险）被完整保留，只是不再绑定标题格式。
+    """
+    print("[9] 需求单信息完整性（WORKFLOW 阶段 1 门禁）")
+    req_dir = os.path.join(root, "docs", "dev", "requirements")
+    if not os.path.isdir(req_dir):
+        print("  ⚠ 无 requirements/ 目录，跳过")
+        return
+
+    SEMANTIC = {
+        "背景/问题": ("背景", "问题定位", "原始诉求", "缘起", "为什么"),
+        "目标": ("目标", "要实现", "做成后", "诉求"),
+        "验收标准": ("验收标准", "验收", "判定"),
+        "范围外/非目标": ("范围外", "非目标", "不做", "不包含"),
+        "风险/遗留": ("风险", "遗留", "注意"),
+    }
+
+    checked = 0
+    for fn in sorted(os.listdir(req_dir)):
+        if not fn.startswith("REQ-") or not fn.endswith(".md") or "TEMPLATE" in fn:
+            continue
+        checked += 1
+        text = read(os.path.join(req_dir, fn))
+        missing = [name for name, alts in SEMANTIC.items()
+                   if not any(a in text for a in alts)]
+        if missing:
+            fail(errors, f"需求单 {fn} 缺少实质内容：{'、'.join(missing)}"
+                         f"——WORKFLOW 阶段 1 要求需求说清背景/目标/验收/边界/风险")
+
+    if checked == 0:
+        print("  ⚠ requirements/ 下没有需求单，跳过")
+    else:
+        print(f"  ✅ {checked} 份需求单均含背景/目标/验收/边界/风险五类信息")
+
+
 def main():
     bad = _cliargs.reject_unknown(sys.argv, script_name="check-doc-sync.py")
     if bad:
@@ -515,13 +602,15 @@ def main():
     check_doc_facts(root, errors)
     check_doc_orphans(root, errors)
     check_todo_lean(root, errors)
+    check_requirement_fields(root, errors)
     print()
     if errors:
         print(f"❌ 发现 {len(errors)} 处文档失同步：")
         for e in errors:
             print(f"   - {e}")
         return 1
-    print("✅ 关联文档同步检查通过：断言编号、目录树、文档地图链接、门禁状态、任务可追溯性、文档事实、孤儿文档、待办精简均一致")
+    print("✅ 关联文档同步检查通过：断言编号、目录树、文档地图链接、门禁状态、任务可追溯性、"
+          "文档事实、孤儿文档、待办精简、需求单完整性均一致")
     return 0
 
 

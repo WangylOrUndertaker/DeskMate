@@ -48,6 +48,17 @@ if (-not $SkipGate) {
         Write-Host "  ✅ 分层依赖"
     }
 
+    # [1b] 代码不变量（铁律 4/5/6，2026-12-14）。与 pre-commit 同一判据——
+    #      两条提交路径（git commit / Git Data API 直传）必须查同一套规则，
+    #      否则 D-20 那类"绕过门禁的暗道"会重新出现。
+    python tools/dev/check-invariants.py . 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  ❌ 违反代码不变量（铁律 4/5/6，python tools/dev/check-invariants.py 查看详情）"
+        $gateFailed += "代码不变量"
+    } else {
+        Write-Host "  ✅ 代码不变量（注册表 HKCU / 无空 catch / QML 零逻辑）"
+    }
+
     # [2] 关联文档同步（铁律 17）+ [5] 任务可追溯性（铁律 8）
     python tools/dev/check-doc-sync.py 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) {
