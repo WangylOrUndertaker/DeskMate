@@ -124,7 +124,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `branch.ps1` | 创建/合并分支。脚本要求工作区**完全干净**（含未跟踪文件） | `-Action New -Id <T-###> -Slug <slug>` / `-Action Merge -Id <T-###> -Slug <slug>`（完整示例见[二、分支策略](#二分支策略)） |
 | `new-task.ps1` | 需求单 + TASKS 条目 + 分支，一步到位 | `-Id <T-###> -Title <标题> [选项]` |
 | `check-deps.py` | 分层依赖规则检查 | `python tools\dev\check-deps.py` |
-| `check-doc-sync.py` | 关联文档同步（断言编号 / 目录树 / 文档地图链接 / 门禁启用 / 任务可追溯 / 文档事实 / **孤儿文档**，共 7 项）。第 7 项是反向校验：`docs/` 下每个 md 必须被主手册引用，防"新文档写进仓库却没人知道" | `python tools\dev\check-doc-sync.py` |
+| `check-doc-sync.py` | 关联文档同步（断言编号 / 目录树 / 文档地图链接 / 门禁启用 / 任务可追溯 / 文档事实 / **孤儿文档**，共 8 项）。第 7 项是反向校验：`docs/` 下每个 md 必须被主手册引用，防"新文档写进仓库却没人知道"；第 8 项管 `待您处理.md` 不许写开发过程（≤60 行 + 禁止词） | `python tools\dev\check-doc-sync.py` |
 | `check-doc-facts.py` | 文档事实校验：散文里的数字与右键菜单项，逐项比对台账/代码实况。由 `check-doc-sync.py` [6] 调用 | `python tools\dev\check-doc-facts.py` |
 | `gen-html-docs.py` | 从 DELIVERY / TASKS / ROADMAP 生成根目录 `功能介绍.html` 与 `需求路线图.html`（D-16） | `python tools\dev\gen-html-docs.py [--check]` |
 | `check-no-console.py` | 验证不弹控制台：PE 头 `Subsystem` 静态判据 + `conhost.exe` 子进程判据 | `python tools\dev\check-no-console.py` |

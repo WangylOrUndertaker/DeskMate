@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """关联文档同步检查：防止"改了一处、漏了关联处"（铁律 17）。
 
-检查七类联动：
+检查八类联动：
   1. 断言编号一致性 —— selftest.ps1 的断言范围、TESTING.md 断言表、README 当前状态、
      WORKFLOW / PROCESS-CHECKLIST 门禁，对"最后一个断言编号"的描述必须一致。
      以 TESTING.md 断言表中的最大编号为事实源。
@@ -424,6 +424,81 @@ def full_name_is_unique(root, name):
     return hits == 1
 
 
+def check_todo_lean(root, errors):
+    """[8] `待您处理.md` 必须短，且不许混入开发过程（2026-12-14 用户要求）。
+
+    用户原话：
+    > "这个文件目的是处理我需要做的东西，你这个文件里包含了很多开发过程，这个很杂乱，
+    >  不需要这么多，你只用写明我需要处理的具体任务，如果是需要同步给我的信息，
+    >  你简单些一下，有问题我会问你的，不要将这个文档做的大而全，需要关键和精确"
+
+    这本来就是铁律 16 的原文要求（"不写技术细节……技术性待办仍只在 TASKS.md，
+    不得混入该文件"），**是我自己违反了它**。违反的方式很有代表性：
+    我把每一轮的"我做了什么、我错在哪、根因是什么"都往里写——那些内容
+    对写的人有表达欲，对读的人全是噪音。
+
+    两条机械判据（都能 100% 静态判定，见 D-46）：
+
+    ① **行数上限 60**。超过就说明又开始写过程了。
+       （2026-12-14 实际从 222 行降到 31 行。）
+
+    ② **不许出现开发过程标记**。这些词在"告诉用户要做什么"里没有位置，
+       但在我"汇报我怎么做的"里必然出现：
+       根因 / 教训 / 自测 / 断言 / 门禁 / 编译 / 重构 / 提交号 / T-xxx 编号 /
+       "我一开始" / "事后" / "第 N 次"
+
+    为什么用"禁止词"而不是"只允许词"：允许词集合会漏掉合法表达，
+    禁止词集合漏掉的是违规（会 PASS 但内容错）。两害相权，宁可漏报不可误报——
+    误报会让下一个人去删合法内容，比漏报更糟。行数上限是兜底的。
+
+    例外：`T-xxx` 允许出现在"关联任务"这种括号里？——不允许，一条都不给。
+    用户要的是"我该做什么"，任务编号对他没意义；真有需要他会问。
+    """
+    path = os.path.join(root, "docs", "todo", "待您处理.md")
+    if not os.path.isfile(path):
+        return
+    print("[8] 待您处理.md 是否只写「需要用户做的事」")
+    text = read(path)
+    lines = text.splitlines()
+
+    LIMIT = 60
+    if len(lines) > LIMIT:
+        errors.append("待您处理.md 有 %d 行，超过 %d 行上限——"
+                      "它只该写「用户要做什么」，开发过程请留在 TASKS/DIRECTIVES"
+                      % (len(lines), LIMIT))
+
+    # 只扫正文，跳过代码块（命令示例里可能出现技术词）
+    prose, in_code = [], False
+    for ln in lines:
+        if ln.strip().startswith("```"):
+            in_code = not in_code
+            continue
+        if not in_code:
+            prose.append(ln)
+    body = "\n".join(prose)
+
+    FORBIDDEN = ("根因", "教训", "自测", "断言", "门禁", "编译", "重构",
+                 "提交号", "我一开始", "事后才发现", "第 N 次")
+    hits = [w for w in FORBIDDEN if w in body]
+    # T-xxx 任务编号：**只查"独立出现"的形式**（如「见 T-265」「T-265 里说了」）。
+    #
+    # 为什么不能一概禁：截图文件名本身含编号（`T-250-chat-empty.png`），
+    # 那是用户要照抄的真实路径，禁掉会删掉有用的东西。
+    # 判据是"这个编号是在指代任务，还是文件名的组成部分"——
+    # 后面紧跟 `-` 或 `.` 的算文件名，否则算任务引用。
+    # （2026-12-14：第一版一概禁，把截图文件名也拦了。误报比漏报更糟——
+    #  它会让下一个人去删合法内容。）
+    if re.search(r"\bT-\d{3}\b(?![-.])", body):
+        hits.append("T-xxx 任务编号")
+    if hits:
+        errors.append("待您处理.md 混入了开发过程内容：%s"
+                      "（该文件只写「用户要做什么」，技术细节在 TASKS.md）"
+                      % "、".join(hits))
+
+    if not hits and len(lines) <= LIMIT:
+        print("  ✅ 精简（%d 行），无开发过程内容" % len(lines))
+
+
 def main():
     bad = _cliargs.reject_unknown(sys.argv, script_name="check-doc-sync.py")
     if bad:
@@ -439,13 +514,14 @@ def main():
     check_task_traceability(root, errors)
     check_doc_facts(root, errors)
     check_doc_orphans(root, errors)
+    check_todo_lean(root, errors)
     print()
     if errors:
         print(f"❌ 发现 {len(errors)} 处文档失同步：")
         for e in errors:
             print(f"   - {e}")
         return 1
-    print("✅ 关联文档同步检查通过：断言编号、目录树、文档地图链接、门禁状态、任务可追溯性、文档事实、孤儿文档均一致")
+    print("✅ 关联文档同步检查通过：断言编号、目录树、文档地图链接、门禁状态、任务可追溯性、文档事实、孤儿文档、待办精简均一致")
     return 0
 
 
