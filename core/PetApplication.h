@@ -22,6 +22,7 @@ class TodoExtension;
 class ConversationExtension;
 class FeishuConnector;
 class FeishuExtension;
+class FeatureManual;
 class IScheduler;
 class ILlmClient;
 class ICredentialStore;
@@ -61,6 +62,7 @@ public:
     TodoExtension *todo() const { return m_todo; }
     ConversationExtension *conversation() const { return m_conversation; }
     FeishuExtension *feishu() const { return m_feishu; }
+    FeatureManual *manual() const { return m_manual; }
     // 飞书连接器由组合根（app 层）创建并注入：内核不认识 OAuth/后端这些集成细节，
     // 只把它当 IConnector 使用（R1 内核不依赖集成层）。
     // 所有权转交给 PetApplication（setParent），组合根不要再 delete。
@@ -75,6 +77,15 @@ public:
 signals:
     // 命令通道收到 quit：由 main.cpp 保存设置并结束事件循环
     void quitRequested();
+
+    // 打开功能手册页（T-277）。与 openSettingsRequested 同模式：
+    // 内核只发意图，窗口创建由 app 层负责（内核不认识 QML，架构 R1）。
+    //
+    // category 为空 = 打开时停在默认分类（时间提醒）。
+    // 非空 = 打开并切到该分类，供截图与自测核对"某一类长什么样"。
+    // 为什么参数放在信号里而不是让调用方先开窗再设属性：
+    // 窗口是**懒创建**的，第一次打开时属性还不存在，先开再设需要两次往返且依赖时序。
+    void openFeaturesRequested(const QString &category = QString());
 
 public slots:
     // 处理本地命令通道的一行命令；需要响应时向 client 写一行 JSON。
@@ -131,6 +142,9 @@ private:
     FeishuConnector *m_feishuConnector = nullptr;
     FeishuExtension *m_feishu = nullptr;
     FeishuConnector *m_injectedConnector = nullptr;   // 组合根注入，所有权随后转交
+    // 功能手册（T-277）：只是能力表的持有者，无外部依赖，随组合根一起创建。
+    // 用裸指针而非 unique_ptr，与其余扩展保持同一风格（父对象是本对象）。
+    FeatureManual *m_manual = nullptr;
     ILlmClient *m_llm = nullptr;
     ICredentialStore *m_credentialStore = nullptr;
     std::function<std::optional<QString>(const QString &)> m_credentialProbe;

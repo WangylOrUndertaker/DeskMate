@@ -199,6 +199,12 @@ void PetEngine::openSettings()
     emit openSettingsRequested();
 }
 
+void PetEngine::openFeatures()
+{
+    // 与 openSettings 同模式：具体窗口的创建/显示由 main.cpp 响应此信号完成。
+    emit openFeaturesRequested();
+}
+
 void PetEngine::requestQuit()
 {
     if (m_settings)

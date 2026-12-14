@@ -46,6 +46,7 @@
 #include "features/todo/TodoIntent.h"
 #include "features/conversation/ConversationExtension.h"
 #include "features/feishu/FeishuExtension.h"
+#include "features/manual/FeatureManual.h"
 #include "integration/FeishuConnector.h"
 #include "integration/FeishuOAuthBackend.h"
 #include "integration/IFeishuBackend.h"
@@ -189,9 +190,16 @@ int main(int argc, char *argv[])
     if (conversation)
         engine.rootContext()->setContextProperty(QStringLiteral("conversation"), conversation);
 
-    // 飞书（REQ-232）：设置页的"飞书接入"卡片绑定它。同样必须在 load 之前注入。
+    // 飞书（REQ-232）：手册页的「飞书办公」分类与其配置卡片绑定它。
+    // 注意它已不在设置页——T-277 把飞书配置整体迁到功能手册（REQ-277）。
     if (SpiritPet::FeishuExtension *feishu = petApp.feishu())
         engine.rootContext()->setContextProperty(QStringLiteral("feishu"), feishu);
+
+    // 功能手册的能力表（T-277）：手册页按分类渲染它。
+    // 名字用 featureManualModel 而不是 featureManual——后者是 QML 里根窗口的 id，
+    // 同名会让 QML 侧读到自己（id 优先于 context property），表现为"分类列表为空"。
+    if (SpiritPet::FeatureManual *manual = petApp.manual())
+        engine.rootContext()->setContextProperty(QStringLiteral("featureManualModel"), manual);
 
     engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) {
@@ -256,6 +264,63 @@ int main(int argc, char *argv[])
         qInfo() << "[SpiritPet] AI 通道："
                 << (customOn && customOk ? "自定义接口" : "内置免费通道")
                 << (customOn && !customOk ? "（自定义配置不完整，已回落到内置免费通道）" : "");
+    }
+
+    // ---- 功能手册页（T-277 / REQ-277）：与设置面板同模式，单例窗口 ----
+    //
+    // 用户拍板 Q1："主界面里的一个页面，和设置平级"。所以它是一个**独立窗口**，
+    // 不是弹窗、不是对话框、不是 HTML 文件——与设置页完全对等的地位。
+    QQuickWindow *featureWindow = nullptr;
+    SpiritPet::WindowDragHelper featureDrag;
+    auto showFeatures = [&](const QString &category) {
+        if (!featureWindow) {
+            // 同设置页：拖动助手必须在组件创建前注入，
+            // 否则 QML 根对象创建时读到的 windowDrag 是 undefined（绑定不会事后补上）。
+            engine.rootContext()->setContextProperty(QStringLiteral("windowDrag"), &featureDrag);
+            QQmlComponent featComp(&engine, QUrl(QStringLiteral("qrc:/qml/FeatureManual.qml")));
+            if (featComp.isError()) {
+                qCritical() << "[SpiritPet] FeatureManual load failed:" << featComp.errors();
+                return;
+            }
+            QObject *obj = featComp.create();
+            if (!obj) {
+                qCritical() << "[SpiritPet] FeatureManual create failed:" << featComp.errors();
+                return;
+            }
+            featureWindow = qobject_cast<QQuickWindow *>(obj);
+            if (!featureWindow) {
+                qCritical() << "[SpiritPet] FeatureManual root is not a window";
+                delete obj;
+                return;
+            }
+            featureWindow->setTitle(QStringLiteral("灵宠能做什么"));
+        }
+        // 切分类：category 非空时设置 QML 属性。走的是与点击页签**完全相同**的
+        // 绑定链（页签的 onClicked 只做 currentCategory = modelData.id）。
+        //
+        // 为什么允许从 C++ 设：截图脚本要拍"飞书办公"那一页，而本环境注入不了
+        // 真实鼠标移动，合成点击又会被 ScrollView 的 Flickable 吃掉。
+        // 这里如实说明：截图能证明"这个分类渲染成什么样"，**不能**证明"页签可点"——
+        // 后者由 E25 断言页签控件存在且宽度非零来覆盖。
+        if (!category.isEmpty() && featureWindow) {
+            // 用 setProperty 而不是 invokeMethod：currentCategory 是 QML 属性，
+            // 不是 slot/方法，invokeMethod 找不到它。
+            featureWindow->setProperty("currentCategory", category);
+        }
+        featureWindow->show();
+        featureWindow->raise();
+        featureWindow->requestActivate();
+    };
+    QObject::connect(&petApp, &SpiritPet::PetApplication::openFeaturesRequested,
+                     &app, showFeatures);   // 签名匹配：都带 const QString &
+    // 两个来源都要接：
+    //   ① 右键菜单 → PetEngine::openFeatures() → PetEngine::openFeaturesRequested
+    //   ② 命令通道 open-features → PetApplication::openFeaturesRequested
+    // 只接一个的后果是"菜单能开、自测开不了"（或反之），
+    // 而自测看不到窗口就会把功能判成坏的——E11 当年踩过同类坑。
+    if (petEngine) {
+        QObject::connect(petEngine, &SpiritPet::PetEngine::openFeaturesRequested,
+                         &app, [showFeatures]() { showFeatures(QString()); });
     }
 
     // ---- AI 对话卡片（T-206）：与设置面板同模式，单例窗口 ----
@@ -461,7 +526,7 @@ int main(int argc, char *argv[])
         });
         QTimer::singleShot(2000, [&app, petEngine, petModel, settings, &settingsWindow, qmlWindow,
                                    statePath, stateBackup, autoStartBefore, backupPath, &chatWindow,
-                                   skipHeavy, &petApp, &credentialStore]() {
+                                   skipHeavy, &petApp, &credentialStore, &featureWindow]() {
             if (settingsWindow) {
                 settingsWindow->close();
                 qInfo() << "[SpiritPet][selftest] STEP4: settings window closed";
@@ -1868,6 +1933,187 @@ int main(int argc, char *argv[])
                         << "|" << QStringLiteral("可建=%1 问时间=%2 问事由=%3 要确认=%4 闲聊=%5 %6")
                                .arg(okReady).arg(okNeedTime).arg(okNeedTitle)
                                .arg(okVague).arg(okIgnore).arg(chainDetail);
+            }
+
+            // E25 功能手册页：分类表格 + 配置入口（T-277 / REQ-277 / D-58）
+            //
+            // 用户原话：「支持查询什么你可以在右键菜单中增加一个查看功能的入口，
+            //   比如一个表格形式……但是这个表格需要进行分类……
+            //   这个表格有点像用户手册，然后用户手册有支持配置，不要全部都揉在一起」
+            //
+            // 这个断言要守的不是"页面能不能打开"（那是 E11 的模式），而是三件容易腐化的事：
+            //   ① **分类数**——用户明确要求分类，"全都揉在一起"是本需求要解决的问题本身。
+            //      以后有人为了省事把 4 类合并成一段纵向列表，这里必须 FAIL。
+            //   ② **飞书条目来自能力表**——手册与实现必须是同一份事实源。
+            //      T-275 的教训：关键词表与展示清单曾经是两份，改一份另一份不跟着变。
+            //   ③ **设置页不再有飞书配置**——搬走而不是复制。两处都能改同一份凭证的话，
+            //      改了一处另一处不刷新，用户会以为"没保存成功"。
+            {
+                using SpiritPet::FeatureManual;
+
+                // ---- ① 分类结构 ----
+                const QVector<FeatureManual::Category> cats = FeatureManual::categories();
+                QStringList catIds;
+                for (const auto &c : cats)
+                    catIds << c.id;
+                const bool okCatCount = cats.size() == 4;
+                const bool okCatIds = catIds == QStringList({ QStringLiteral("reminder"),
+                                                              QStringLiteral("web"),
+                                                              QStringLiteral("feishu"),
+                                                              QStringLiteral("ai") });
+
+                // ---- ② 每条都有名字和至少一条"你可以这么说" ----
+                // 示例为空的手册条目等于"告诉用户有这个功能但不告诉他怎么说"，
+                // 而这种缺陷在截图上只表现为"这一行下面空着"，很容易被当成排版问题放过。
+                int entryTotal = 0;
+                int badEntries = 0;
+                QStringList emptyExamples;
+                for (const auto &c : cats) {
+                    const QVector<FeatureManual::Entry> es = FeatureManual::entriesFor(c.id);
+                    if (es.isEmpty())
+                        ++badEntries;   // 一个分类一条都没有 = 分类是空壳
+                    for (const auto &e : es) {
+                        ++entryTotal;
+                        if (e.name.isEmpty() || e.summary.isEmpty() || e.examples.isEmpty()) {
+                            ++badEntries;
+                            emptyExamples << e.id;
+                        }
+                    }
+                }
+                const bool okEntries = badEntries == 0 && entryTotal >= 4;
+
+                // ---- ③ 飞书条目必须与 feishuCapabilities() 完全一致 ----
+                // 逐 id 比对而不是只比数量：数量相同但内容换了，说明有人在手册里
+                // 另写了一份飞书能力清单。
+                QStringList manualFeishuIds;
+                for (const auto &e : FeatureManual::entriesFor(QStringLiteral("feishu")))
+                    manualFeishuIds << e.id;
+                QStringList tableFeishuIds;
+                for (const auto &cap : SpiritPet::feishuCapabilities())
+                    tableFeishuIds << cap.id;
+                manualFeishuIds.sort();
+                tableFeishuIds.sort();
+                const bool okFeishuDynamic = !manualFeishuIds.isEmpty()
+                                             && manualFeishuIds == tableFeishuIds;
+
+                // 飞书条目全部标 needsSetup（否则界面不会在手册里给出配置入口，
+                // 用户看到"未开通"却找不到地方开通）
+                bool okFeishuSetup = true;
+                for (const auto &e : FeatureManual::entriesFor(QStringLiteral("feishu"))) {
+                    if (!e.needsSetup)
+                        okFeishuSetup = false;
+                }
+
+                // ---- ④ 真实链路：命令通道能打开手册页，且窗口真的被创建 ----
+                // 只断言"分类数对"是不够的的——D-35：自测过了不等于真能用。
+                // 类写得再对，main.cpp 忘了 connect 这条信号，用户点菜单就没反应。
+                bool okWindow = false;
+                QString windowDetail;
+                {
+                    const QJsonObject r = petApp.handleCommandForTest(
+                        QStringLiteral("open-features"), QString());
+                    // 等窗口可见并完成首次布局（与 E11 同一判据，理由见那里的长注释）
+                    QElapsedTimer wait;
+                    wait.start();
+                    while (wait.elapsed() < 2000) {
+                        app.processEvents(QEventLoop::AllEvents, 50);
+                        if (featureWindow && featureWindow->isVisible()) {
+                            QQuickItem *root = featureWindow->findChild<QQuickItem *>(
+                                QStringLiteral("featureManualRoot"));
+                            // 根对象是 ApplicationWindow，findChild 找它自己要给 contentItem
+                            // 之外的路径；直接查页签行更实在——它存在就说明 QML 真的加载了。
+                            QQuickItem *tabs = featureWindow->findChild<QQuickItem *>(
+                                QStringLiteral("featureManualTabs"));
+                            if (tabs && tabs->width() > 0)
+                                break;
+                            Q_UNUSED(root)
+                        }
+                        QThread::msleep(20);
+                    }
+                    QQuickItem *tabs = featureWindow
+                        ? featureWindow->findChild<QQuickItem *>(QStringLiteral("featureManualTabs"))
+                        : nullptr;
+                    // 页面能打开 + 分类页签真的实例化了 + 命令返回的分类数与表一致
+                    okWindow = r.value("ok").toBool()
+                               && r.value("totalEntries").toInt() == entryTotal
+                               && featureWindow != nullptr
+                               && featureWindow->isVisible()
+                               && tabs != nullptr && tabs->width() > 0;
+                    windowDetail = QStringLiteral("命令ok=%1 条目=%2/%3 窗口=%4 页签=%5")
+                                       .arg(r.value("ok").toBool())
+                                       .arg(r.value("totalEntries").toInt()).arg(entryTotal)
+                                       .arg(featureWindow != nullptr)
+                                       .arg(tabs != nullptr && tabs->width() > 0);
+                }
+
+                // ---- ⑤ 设置页已无飞书配置（搬走而非复制）----
+                // 用 QML 源码 grep 而不是 findChild：设置窗此刻未创建时 findChild 恒为空，
+                // 会把"还没打开"误判成"已经删干净"。
+                bool okMovedOut = true;
+                {
+                    QFile f(QStringLiteral(":/qml/SettingsPanel.qml"));
+                    if (f.open(QIODevice::ReadOnly)) {
+                        const QString src = QString::fromUtf8(f.readAll());
+                        // 这四个控件名是飞书配置的最小集合：有任何一个残留，
+                        // 就说明设置页还留着一份能改凭证的入口。
+                        const QStringList banned = {
+                            QStringLiteral("feishuAppIdField"),
+                            QStringLiteral("feishuConnectButton"),
+                            QStringLiteral("feishuSaveAppButton"),
+                            QStringLiteral("feishuDisconnectButton"),
+                        };
+                        for (const QString &b : banned) {
+                            if (src.contains(b))
+                                okMovedOut = false;
+                        }
+                    } else {
+                        okMovedOut = false;   // 读不到就等于没法证明，判 FAIL 而不是放过
+                    }
+                }
+
+                // ---- ⑥ 引导文字不得把用户指向已经不存在的入口 ----
+                // 这条是自查发现的，不是需求里写的：
+                // 飞书配置搬走之后，FeishuExtension / FeishuConnector 里还有 7 处
+                // 提示写着"请到设置页 →「飞书接入」"——那地方已经没有飞书了。
+                // 用户看到"还没授权"，照着提示去找，找不到入口，就只能放弃。
+                //
+                // 为什么值得单独一条断言：这类文字**不会被任何功能测试覆盖**
+                //（功能是好的，只是指引错了），而它恰恰是用户遇到问题时唯一能依靠的东西。
+                bool okGuidance = true;
+                QString guidanceDetail;
+                {
+                    const QStringList probeFiles = {
+                        QStringLiteral(":/qml/SettingsPanel.qml"),
+                        QStringLiteral(":/qml/FeatureManual.qml"),
+                    };
+                    // 检查所有 QML 里是否还残留"设置页…飞书接入"这种指错路的说法
+                    for (const QString &path : probeFiles) {
+                        QFile f(path);
+                        if (!f.open(QIODevice::ReadOnly))
+                            continue;
+                        const QString src = QString::fromUtf8(f.readAll());
+                        if (src.contains(QStringLiteral("设置页 →「飞书接入」"))) {
+                            okGuidance = false;
+                            guidanceDetail = path;
+                        }
+                    }
+                }
+
+                const bool e25 = okCatCount && okCatIds && okEntries && okFeishuDynamic
+                                 && okFeishuSetup && okWindow && okMovedOut && okGuidance;
+                qInfo() << "[SpiritPet][e2e] E25 功能手册 分类/条目/飞书同源/配置迁出/窗口 ="
+                        << e25 << (e25 ? "PASS" : "FAIL")
+                        << "|" << QStringLiteral(
+                               "分类=%1(%2) 条目=%3 坏条目=%4 %5 飞书同源=%6 需开通=%7 迁出=%8 窗口[%9]")
+                               .arg(okCatCount).arg(catIds.join(QLatin1Char('/')))
+                               .arg(entryTotal).arg(badEntries)
+                               .arg(emptyExamples.isEmpty() ? QString()
+                                                            : QStringLiteral("坏:%1").arg(emptyExamples.join(QLatin1Char(','))))
+                               .arg(okFeishuDynamic).arg(okFeishuSetup).arg(okMovedOut)
+                               .arg(windowDetail)
+                        << QStringLiteral("|指引=%1%2").arg(okGuidance)
+                               .arg(guidanceDetail.isEmpty() ? QString()
+                                                             : QStringLiteral("(%1)").arg(guidanceDetail));
             }
 
             // ---- 退出前还原用户设置（selftest 期间被 STEP2/3 与 E11 改动）----

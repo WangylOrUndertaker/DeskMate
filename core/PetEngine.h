@@ -92,6 +92,10 @@ public:
     // 穿透后鼠标点不到宠物，没有任何解除入口，用户会"再也选不中宠物"）
     Q_INVOKABLE void setClickThrough(bool on);
     Q_INVOKABLE void openSettings();            // 打开设置面板
+    // 打开功能手册（T-277）。与 openSettings 同模式：只发信号，窗口由 app 层创建。
+    // 单独一个入口而不是让 QML 直接调组合根，是因为右键菜单已经只认识 petEngine，
+    // 为此改动菜单的依赖方向得不偿失。
+    Q_INVOKABLE void openFeatures();
     Q_INVOKABLE void requestQuit();             // 退出宠物
     // 把宠物挪回主屏中央并持久化（T-908 "找回宠物"）。
     // 为什么必须有：窗口一旦跑到屏幕外（旧版本保存过越界位置、拔掉副屏、改分辨率），
@@ -141,6 +145,7 @@ signals:
     void notificationPosted(const QString &title, const QString &body);
     void reminderChanged();
     void openSettingsRequested();
+    void openFeaturesRequested();   // T-277：功能手册页
     void quitRequested();
 
 private slots:

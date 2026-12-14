@@ -7,6 +7,9 @@
         <file>ReminderBubble.qml</file>
         <file>PetMenu.qml</file>
         <file>SettingsPanel.qml</file>
+        <!-- T-277 功能手册页（与设置平级）+ 内嵌的飞书配置卡片 -->
+        <file>FeatureManual.qml</file>
+        <file>FeishuSetupCard.qml</file>
         <file>OnboardingBubble.qml</file>
         <file>ThemeTokens.qml</file>
         <file>ChatPanel.qml</file>

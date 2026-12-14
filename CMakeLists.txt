@@ -54,6 +54,7 @@ set(PET_SOURCES
     features/todo/TodoIntent.cpp
     features/conversation/ConversationExtension.cpp
     features/feishu/FeishuExtension.cpp
+    features/manual/FeatureManual.cpp
 )
 
 set(PET_HEADERS
@@ -94,6 +95,7 @@ set(PET_HEADERS
     features/todo/TodoExtension.h
     features/conversation/ConversationExtension.h
     features/feishu/FeishuExtension.h
+    features/manual/FeatureManual.h
 )
 
 # 可执行文件名 = 仓库名 Spirit-Pet（去掉连字符，Windows exe 命名惯例）

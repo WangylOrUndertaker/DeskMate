@@ -19,6 +19,7 @@
 #include "features/todo/TodoIntent.h"
 #include "features/conversation/ConversationExtension.h"
 #include "features/feishu/FeishuExtension.h"
+#include "features/manual/FeatureManual.h"
 #include "integration/FeishuConnector.h"
 #include "integration/ICredentialStore.h"
 
@@ -78,6 +79,16 @@ bool PetApplication::initialize()
 
 void PetApplication::setupExtensions()
 {
+    // 功能手册（T-277 / REQ-277）：能力表的持有者。
+    //
+    // 为什么在这里 new 而不是在 app/main.cpp：手册的数据是"程序会做什么"，
+    // 属于产品事实，不是视图细节。放在组合根里，自测可以直接拿到它做断言
+    //（见 E25），不必为了验证条目数去开窗口。
+    //
+    // 它不实现 IFeature：没有启停语义、没有定时器、没有外部依赖，
+    // 只是把一张表暴露给界面。硬套 IFeature 会多出四个空方法。
+    m_manual = new FeatureManual(this);
+
     // WorkBuddy 联动只是众多扩展之一；删除本行，其余功能照常运行
     m_extensions->registerExtension(
         std::make_unique<WorkBuddyLinkExtension>(m_bus));
@@ -499,6 +510,37 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         replyTo(reply, client);
         if (m_engine)
             m_engine->openSettings();
+        return;
+    }
+
+    // open-features：打开功能手册页（T-277 / REQ-277）。
+    // 与 open-settings / open-chat 同一模式：命令通道只发信号，窗口创建由 app/main.cpp 负责。
+    // 不直接在这里创建窗口，是因为内核不认识 QML（架构 R1），
+    // 而窗口创建需要 QQmlEngine——那是 app 层的事。
+    if (cmd == QStringLiteral("open-features")) {
+        QJsonObject reply;
+        reply["ok"] = m_manual != nullptr;
+        reply["cmd"] = cmd;
+        // 把分类与条目数一并返回：截图脚本与自测都要在不打开窗口的情况下
+        // 核对"手册里到底有什么"，否则只能靠人眼看截图。
+        if (m_manual) {
+            QJsonArray cats;
+            for (const FeatureManual::Category &c : FeatureManual::categories()) {
+                QJsonObject o;
+                o["id"] = c.id;
+                o["title"] = c.title;
+                o["count"] = FeatureManual::entriesFor(c.id).size();
+                cats.append(o);
+            }
+            reply["categories"] = cats;
+            reply["totalEntries"] = FeatureManual::totalCount();
+            // arg 非空 = 顺带切到该分类（截图脚本用它拍"飞书办公"长什么样）。
+            // 空 arg 是菜单的正常路径，停在默认分类。
+            // 不校验 arg 是否合法：非法值会被 QML 的 categoryIndex 回退到第 0 类，
+            // 而静默回退在这里是可接受的——它只是个展示参数，不影响任何数据。
+            emit openFeaturesRequested(arg.trimmed());
+        }
+        replyTo(reply, client);
         return;
     }
 
