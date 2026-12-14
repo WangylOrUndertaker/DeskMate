@@ -98,15 +98,13 @@ public:
     // imagePaths 为本地绝对路径；内部会过滤不存在的文件与超大图片，
     // 并在免费通道下明确拒绝（该通道实测不支持图片输入）。
     Q_INVOKABLE bool sendMessageWithImages(const QString &text, const QStringList &imagePaths);
-    // 当前通道是否支持图片输入（QML 据此决定"加图片"按钮是否可用，避免点了才被拒）
+    // 当前通道是否支持图片输入（QML 据此决定粘贴时是否放行，避免用户粘了才被拒）
     Q_INVOKABLE bool supportsImages() const;
-    // 弹系统原生对话框选一张图片，返回本地绝对路径；用户取消返回空字符串。
-    // 为什么放在 C++：QML 的两个文件对话框方案都有硬伤——Qt.labs.platform 需要
-    // windeployqt 额外部署（开发目录没有，运行时直接模块缺失、整个面板打不开），
-    // QtQuick.Dialogs 会拉进 Qt5Widgets 让安装包翻倍。C++ 侧用 QFileDialog 无此问题。
-    Q_INVOKABLE QString pickImageFile();
+    // 2026-12-14 删除了 pickImageFile()（原生选图对话框）：发图入口改成输入框
+    // Ctrl+V 粘贴后它已 0 调用点。为什么当年走 C++ 而不是 QML 两个方案的选型记录
+    // 在 TASKS.md T-239，删代码不丢信息。
     // T-253：把剪贴板里的图片落成临时文件，返回绝对路径；剪贴板没有图片时返回空。
-    // 存在意义是"减少按钮"——用户直接 Ctrl+V 粘贴截图即可，不必再点"图片"按钮走文件对话框。
+    // 存在意义是"减少入口"——用户直接 Ctrl+V 粘贴截图即可，这是发图的唯一入口。
     // 内部已做体积上限校验（超 kMaxImageBytes 返回空并设置 lastError）。
     Q_INVOKABLE QString saveClipboardImage();
     Q_INVOKABLE void cancel();

@@ -178,7 +178,11 @@ def run_content_check(as_json):
 
 
 def run_marker_check():
-    """11 条实现特征（原有能力，保留）。"""
+    """实现特征清单（原有能力，保留）。
+
+    判据是"远端源码里有没有这段实现"。**只看代码行，不看注释**——否则我自己
+    写的"某函数已删除"的说明性注释会让断言永远 PASS（2026-12-14 踩过）。
+    """
     checks = []
 
     m = fetch("ui/qml/Main.qml")
@@ -187,7 +191,15 @@ def run_marker_check():
 
     c = fetch("ui/qml/ChatPanel.qml")
     checks.append(("ChatPanel 有 id: chatPendingImages", "id: chatPendingImages" in c))
-    checks.append(("ChatPanel 走 C++ pickImageFile", "pickImageFile" in c))
+    # 2026-12-14：发图入口收敛为输入框 Ctrl+V 一个，原生选图对话框整条链路删除。
+    # 原来是断言"走 C++ pickImageFile"，那个断言看着像功能检查，其实只查源码字符串，
+    # 而 pickImage() 在 QML 里早已 0 调用点——它替一个死函数打了很久的 PASS。
+    #
+    # 注意必须剥离注释再判断：删除后我在 ChatPanel.qml 里写了注释说明"pickImage 已删"，
+    # 直接 `"pickImage(" in c` 会被自己的注释绊倒，断言永远 PASS（就是上面那个坑的翻版）。
+    code_only = "\n".join(l.split("//")[0] for l in c.splitlines())
+    checks.append(("ChatPanel 已无 pickImage 调用（发图只走粘贴）", "pickImage" not in code_only))
+    checks.append(("ChatPanel 有 saveClipboardImage 粘贴入口", "saveClipboardImage" in c))
     checks.append(("ChatPanel 未 import Qt.labs.platform",
                    not any(l.strip().startswith("import Qt.labs.platform")
                            for l in c.splitlines())))
@@ -203,6 +215,11 @@ def run_marker_check():
     e = fetch("features/conversation/ConversationExtension.cpp")
     checks.append(("ConversationExtension 有 sendMessageWithImages",
                    "sendMessageWithImages" in e))
+    # 同上：只看代码行，不看注释（本次删除后在原处留了说明性注释）
+    e_code = "\n".join(l.split("//")[0] for l in e.splitlines())
+    checks.append(("ConversationExtension 已无 pickImageFile", "pickImageFile" not in e_code))
+    checks.append(("ConversationExtension 已不再依赖 Win32 对话框头",
+                   "commdlg.h" not in e_code))
 
     p = fetch("core/PetEngine.cpp")
     checks.append(("PetEngine 有 resetPositionToCenter", "resetPositionToCenter" in p))

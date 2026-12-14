@@ -17,9 +17,8 @@
 #include <QMimeData>
 #include <QUrl>
 
-// T-240：纯 Win32 文件对话框（见 pickImageFile 的注释，绕开 Qt5Widgets 依赖）
-#include <windows.h>
-#include <commdlg.h>
+// 2026-12-14：原先这里还有 <windows.h> / <commdlg.h>，只为 pickImageFile() 的
+// GetOpenFileNameW 服务。该函数删除后本文件不再调用任何 Win32 API，一并移除。
 
 namespace SpiritPet {
 
@@ -494,36 +493,6 @@ QString ConversationExtension::saveClipboardImage()
     m_lastError.clear();
     emit errorChanged();
     return path;
-}
-
-QString ConversationExtension::pickImageFile()
-{
-    // 用 **纯 Win32** 的 GetOpenFileName 弹原生对话框，零新增依赖。
-    //
-    // 选型经过（T-240，含一次我自己造成的误判，记录在此以免后人重复）：
-    //   · Qt.labs.platform：需要 windeployqt 额外部署，开发目录里没有 →
-    //     运行时 "module is not installed"，整个对话面板打不开（自测 E14/E18 抓到）。
-    //   · QtQuick.Dialogs：14MB，且 depends QtQuick.PrivateWidgets → 要 Qt5Widgets +
-    //     QtQuick.Controls 1.x 一整套。这条"代价高"的判断是**AI 自己在 REQ-210 风险表里
-    //     写的评估，不是用户决定**，不要当成产品约束引用。
-    //   · C++ QFileDialog：只多 Qt5Widgets.dll 5.5MB（安装包 14.4MB → 约 20MB，不是"翻倍"）。
-    //     我一度把 QML 方案的 14MB 误按到它头上并称"安装包翻倍"，是错的。
-    //   · Win32 GetOpenFileName（本实现）：0 新增体积。Windows 上 QFileDialog 默认
-    //     也是调这个系统原生对话框，外观完全一致，故没有理由为同一样东西多带一个 DLL。
-    wchar_t buf[MAX_PATH] = {0};
-    OPENFILENAMEW ofn;
-    ZeroMemory(&ofn, sizeof(ofn));
-    ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner = nullptr;
-    ofn.lpstrFilter = L"图片 (*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp)\0*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp\0所有文件 (*.*)\0*.*\0\0";
-    ofn.lpstrFile = buf;
-    ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrTitle = L"选择要发送的图片";
-    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
-
-    if (!GetOpenFileNameW(&ofn))
-        return QString();   // 用户取消
-    return QString::fromWCharArray(buf);
 }
 
 // ---- 对话 ----

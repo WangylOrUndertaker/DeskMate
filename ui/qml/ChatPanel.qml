@@ -76,21 +76,12 @@ Window {
     // Esc 关闭
     Shortcut { sequence: "Esc"; onActivated: chatPanel.close() }
 
-    // 选图片（T-240）：调 C++ 弹系统原生对话框，返回所选路径。
-    // 返回空字符串表示用户取消。最多 4 张——再多请求体和上下文都会失控。
-    function pickImage() {
-        if (!conversation)
-            return
-        if (chatPendingImages.pendingImages.length >= 4) {
-            return
-        }
-        var p = conversation.pickImageFile()
-        if (!p || p.length === 0)
-            return
-        var arr = chatPendingImages.pendingImages.slice()
-        arr.push(p)
-        chatPendingImages.pendingImages = arr
-    }
+    // 发图入口只有一个：输入框 Ctrl+V（见 chatInput 的 Keys.onPressed）。
+    //
+    // 这里原本还有 `pickImage()` 调 C++ 弹系统对话框，T-253 删掉「图片」按钮后
+    // 它就再没有被调用过（2026-12-14 全仓核实：0 调用点）。留着是隐形负担——
+    // 肉眼看代码会以为"支持选文件"，实际点了根本进不去。C++ 侧的
+    // `pickImageFile()` 连同上方的 <windows.h> 一并删除。
 
     // 发送当前输入（文字 + 待发图片）。抽出来是因为 Enter / Shift+Enter / 发送按钮
     // 三处都要走同一逻辑，复制粘贴必然产生不一致。
@@ -860,7 +851,8 @@ Window {
                             // 保留的理由说明：删掉按钮少一个控件，也少一层"点了才被拒"的挫败感；
                             // 但免费通道不支持图片输入这件事仍需在**粘贴那一刻**告知，
                             // 故提示文案挂在输入区下方（见 pasteHintLabel）。
-                            // C++ 的 pickImageFile() 保留未删——tools/test 里的验证脚本仍在用。
+                            // 配套删除了 C++ 的 pickImageFile()（2026-12-14）——它已无调用点，
+                            // 留着会让"支持选文件"这个错误印象一直留在代码里。
 
                             // 多行输入框：高度随内容增长（最多约 5 行），超出后内部滚动
                             ScrollView {
