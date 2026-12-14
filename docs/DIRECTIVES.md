@@ -947,3 +947,32 @@
 | 两条断言判据的教训 | ① E9 原来把 `!lastNotificationSuppressed()` 当「提醒是否触发」的主判据，而那是 `notify()` 的**副作用字段**。删掉 notify 后它永远停在上一次的值 → 恒假（实测 fired=0）。**错的是判据不是产品**：改为直接验气泡 title/body。<br>② 新增 E27 时第一版把 `remove(idB)` 写在 `inList(idB)` 之前，读到的是「刚被我删掉」的状态，且仍判 PASS。**清场与判据互相掩盖会制造永远绿的空断言**——这类错误不会让断言变红，只会让它变成装饰。 |
 | 关联 | `features/todo/TodoExtension.cpp/.h`、`core/PetEngine.cpp/.h`、`core/PetApplication.cpp`、`ui/qml/ReminderBubble.qml`、`ui/qml/BubbleWindow.qml`、`ui/qml/PetTextButton.qml`、`app/main.cpp`（E9 判据 + E27） |
 
+### D-61 弹窗一律独立成窗，不与宠物共用区域（2026-12-14，用户对「同窗」形态的第二次否决）
+
+| 项 | 内容 |
+|----|------|
+| 用户原话 | **「右键菜单没办法一个页面展示完全，另外，弹出菜单时，把宠物遮挡了，以后这种弹窗能不能做成独立窗口啊，或者其他形式，不要遮挡或者公用一个区域」**（附截图：菜单只露出 2 项） |
+| 判定升级 | T-280 修气泡时，我把「同窗被父窗口夹死」当成**单个组件的缺陷**；用户这次把结论提到了**形态层面**——「以后这种弹窗」都要独立成窗。所以本决策约束的不是 `PetMenu`，而是**今后所有依附宠物出现的浮层**（气泡、菜单、引导、提示、将来的通知中心展开态）。 |
+| 根因（与 T-280 完全同构） | `Menu` 本质是 `Popup`，**可用空间由父窗口决定**。宠物窗只有 85×85，5 项菜单约 168×157 装不下 → 系统裁成 2 项，其余看不见。**挪 x/y 是无效的**：这不是位置问题，是尺寸上限问题。这与 T-280 里「那段空白不是间距没调好」是同一类误判——把结构性约束误当成参数没调好。 |
+| 判据必须两条，缺一不可 | `avail.contains(target) && !target.intersects(pet)`。<br>只判「在屏内」→ 菜单压住宠物，**正是用户投诉的那一条**；<br>只判「不重叠」→ 菜单跑到屏幕外，看不见等于没有。<br>两条同时成立才算摆好。四方位依次尝试：右 → 左 → 下 → 上。 |
+| 职责划分 | 摆放、显隐、失焦关闭**全部在 C++**（`attachMenuWindow` / `layoutMenuWindow` / `notifyMenuClosed`），QML 只负责画（铁律 4）。失焦关闭用 `onActiveChanged` 而不是 `visibleChanged`——前者才反映「用户把注意力移开了」。 |
+| 三个踩到的坑 | ① **`Window` 没有 `implicitWidth/implicitHeight`**（那是 `Item`/`Popup` 才有的）。从 `Menu` 迁移时照抄会让 QML **拒绝加载**。<br>② **这个加载失败最初是静默的**——`main.cpp` 把失败降级成告警，界面上完全看不出来。只有把 `QQmlError` 写进临时文件才看见，现场表现是 `open-menu` 返回 `ok=false`、`menu` 字段为空。**降级成告警的加载失败必须留下可查证据**，否则排查全靠猜。<br>③ QML 里**不能**写 `visible: false`——会被 C++ 的 `setVisible(false)` 抢占。改为在 `attachMenuWindow` 里关。 |
+| 判据滞后也要修 | `check-doc-facts.py` 的 `fact_menu_items()` 写死解析 `MenuItem { text: }`，菜单改成 `MenuRow { label: }` 后报「未解析到任何菜单项」。**报告的是脚本落后，不是产品出问题**——判据描述产品，不规定产品，不能让实现退回去迎合脚本。已改为两种形态都认，并用「本项起点→下一项起点」取区间：原 `[^}]*` 遇到嵌套的 `onActivated: {...}` 会在第一个 `}` 截断，且**不报错**（D-44 的老毛病）。 |
+| 落地实况（T-282，2026-12-14） | 已完成。E28 实测 `独立=1(pet=12388308 menu=15532086) 项数=4/4 尺寸=168x157 不遮挡=1 在屏内=1` PASS；全量 E1~E28 全 PASS、退出码 0。真图 `docs/design/screenshots/T-282-menu-beside-pet.png`（277×173）目视确认：4 项完整、位于宠物左侧、完全不遮挡。 |
+| 关联 | `ui/qml/PetMenu.qml`（40 → 186 行，`Menu` → `Window`）、`ui/qml/Main.qml`、`core/PetEngine.cpp/.h`、`core/PetApplication.cpp`（`open-menu` 命令）、`app/main.cpp`（E28）、`tools/dev/check-doc-facts.py`、`tools/test/capture_menu.py` |
+
+### D-62 弹窗显隐只有一个真相，且「点别处」按坐标判定（2026-12-14，用户实测报两个交互缺陷）
+
+| 项 | 内容 |
+|----|------|
+| 用户原话 | **「右键菜单，交互你做的有问题，第一个，是我软件一打开，右键菜单就弹出来了，这个不行，需要我点击才弹出，另外一个是菜单不要常驻，比如我点击其他地方你就消失就好」** |
+| 缺陷一·现象与根因 | 不是 QML 的 `visible` 写错，而是 `SystemIntegrationWin::hideFromTaskbar()` 的副作用。它为了刷新任务栏必须 hide→show 一轮，其中 `ShowWindow(hwnd, SW_SHOW)` **无条件执行**——本函数的职责是「改任务栏样式」，却顺手把窗口显示了。`attachMenuWindow` 的调用顺序恰好踩中：`hideFromTaskbar(true)` 先 SW_SHOW，紧接着 `QWindow::setVisible(false)` 因为 Qt 内部 recorded visible 仍是 false 而被判成「没变化」**直接返回**，原生窗口就留在桌面上。 |
+| 缺陷一·不是孤例 | **T-280 的气泡窗踩过同一个坑**，当时表现为「160×160 透明方块凭空显示」，只在调用方加了 `setVisible(false)` 兜底、没修根。同一个函数第二次咬人，说明**兜底不能代替修根**——兜底只挡住了那一次调用，换个调用方就复发。 |
+| 缺陷一·修法（两层） | ① `attachMenuWindow` 把 `setVisible(false)` 提到 `hideFromTaskbar` 之前；② `hideFromTaskbar` 先用 `IsWindowVisible` 记住原可见性，只在**原本可见**时才 `SW_SHOW`。<br>判据必须用 `IsWindowVisible` 而非 `QWindow::isVisible()`：后者反映 Qt 的**意图**，在「原生已被 SHOW、Qt 仍以为隐藏」的错位状态下会说谎——而那正是我们要修的状态。 |
+| 缺陷二·根因 | 原来只有 QML 的 `onActiveChanged`（失焦即关）。失焦只在**窗口之间切换焦点**时发生，而用户实际会点桌面空白处、点宠物本体、点另一个同样置顶的无边框窗口——这些都不一定转移焦点，菜单就赖着不走。「点了别处」是个**几何事实**，用坐标判定比用焦点可靠。 |
+| 缺陷二·修法 | `PetEngine::eventFilter` 在应用级监听（`attachMenuWindow` 里 `installEventFilter`），判据是按下的**全局坐标**是否落在菜单矩形外。 |
+| 三个容易写错的细节 | ① **只对 `MouseButtonPress` 反应**——对 Release 反应会把「点菜单项」误判成「点别处」，菜单项还没执行就被收起来。<br>② **不 `return true`**——这次点击该给谁还得给谁（点宠物要触发点击反应、点设置窗要能操作），我们只负责顺带关菜单，不能把事件吃掉。<br>③ 坐标用 `globalPos()`（Qt 5），`globalPosition()` 是 Qt 6 的 API，照抄会 `error C2039`。 |
+| 显隐只有一个真相 | QML 不再自己写 `visible = false`，统一走 `petEngine.dismissMenuWindow()`（铁律 4）。两条写路径一旦并存，遇到「原生可见状态与 Qt 认为的不一致」就互相掩盖，菜单赖着不走。顺带删掉已成死代码的 `notifyMenuClosed()`——留着会让人以为还有第二条关闭路径。 |
+| E28 从 4 项扩到 6 项 | ⑤ 启动不弹（判据取「打开菜单之前」的快照——放到「确保关着」那行之后取会永远读到 false，是永远绿的空断言）；⑥ 点外关闭（投递真实合成事件走 eventFilter，而不是直接调 `dismissMenuWindow()`——后者只验「函数能关窗」，验不到坐标判定这层最容易错的地方）。 |
+| 落地实况（T-283，2026-12-14） | 已完成。E28 实测 `独立=1(pet=14747402 menu=7015182) 项数=4/4 尺寸=168x157 不遮挡=1 在屏内=1 启动不弹=1 点外关闭=1` PASS；全量 E1~E28 全 PASS、退出码 0。 |
+| 关联 | `platform/SystemIntegrationWin.cpp`、`core/PetEngine.cpp/.h`（`eventFilter` / `dismissMenuWindow`）、`ui/qml/PetMenu.qml`、`app/main.cpp`（E28 扩项）、`docs/test/TESTING.md` |

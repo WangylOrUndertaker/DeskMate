@@ -15,7 +15,7 @@
 | 2 评审 | AI 独立评估 | 需求单"评审记录"节；复杂任务另写 `PLAN-D-xx.md` | 评估完整性、遗漏风险、副作用；结论登记 DIRECTIVES.md |
 | 3 分支 | AI | `feature/T-###-<slug>` 分支 | 基于最新 main；`tools/dev/branch.ps1 -Action New` |
 | 4 开发 | AI | 代码 + 单元自测 + 文档更新 | 编译通过；`check-deps.py` 通过 |
-| 5 自测 | AI | `--selftest` 日志 | E1~E27 全 PASS；**退出码 0** |
+| 5 自测 | AI | `--selftest` 日志 | E1~E28 全 PASS；**退出码 0** |
 | 6 测试 | AI | `e2e_test.py` 报告 | 无 FAIL（SKIP 需说明原因） |
 | 7 提交 | AI | 合并到 main + DELIVERY/TASKS 更新 + 关联文档同步 | 本地 commit 已产生；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行 check-deps + check-doc-sync + HTML 一致性 + 三项环境检查） |
 
@@ -83,7 +83,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 
 不确定该跑哪几条：`python tools\dev\plan-tests.py` 按 git 改动自动推导（规则表在脚本的 `RULES`）。
 
-**底线：不删断言。** 分级只砍"环境检查"的重复执行，行为断言（E1~E27）在任何模式下都完整执行。`-Quick` 通过时会明确提示"提交前请跑完整模式"。
+**底线：不删断言。** 分级只砍"环境检查"的重复执行，行为断言（E1~E28）在任何模式下都完整执行。`-Quick` 通过时会明确提示"提交前请跑完整模式"。
 
 > `-SkipHeavy` 参数仍保留，但**尺寸切换已从产品中删除**（D-36），它现在只跳过皮肤切换段的部分断言。日志会标注「已跳过」，**不当作通过**；断言代码完整保留，去掉该参数即恢复全量。
 
@@ -155,7 +155,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 
 - [ ] 编译通过（Release + Debug 双配置）
 - [ ] `check-deps.py` 退出码 0
-- [ ] `--selftest` E1~E27 全 PASS，退出码 0
+- [ ] `--selftest` E1~E28 全 PASS，退出码 0
 - [ ] 涉及交互的改动：`e2e_test.py` 对应用例 PASS（或 🤖 脚本就绪 + 拦截原因）
 - [ ] TASKS.md 状态 → 已交付；DELIVERY.md 新增/更新条目
 - [ ] 关联文档已同步，提交门禁通过（pre-commit 自动执行 check-deps + check-doc-sync + HTML 文档一致性，铁律 17/18 + D-16）

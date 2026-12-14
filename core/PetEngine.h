@@ -118,6 +118,32 @@ public:
     // 保持架构 R5（扩展可整体删除）。
     Q_INVOKABLE void completeReminder();
 
+    // ---- 右键菜单（T-282）----
+    // 菜单从 Popup 改成独立顶层窗口：Popup 的可用空间被父窗口夹死（宠物窗仅 85×85），
+    // 5 项菜单装不下、被裁成 2 项（用户截图就是这个），而且必然盖住宠物本身。
+    // 改为独立窗口后尺寸不受父窗口约束，位置由 layoutMenuWindow 避开宠物。
+    void attachMenuWindow(QWindow *menuWindow);
+    // 右键时调用：摆好位置再显示（顺序反了会看到菜单在 (0,0) 闪一帧）。
+    Q_INVOKABLE void toggleMenuWindow();
+    // 收起菜单。QML 侧与 C++ 侧（点别处）都走这里，收敛成一个出口。
+    Q_INVOKABLE void dismissMenuWindow();
+    bool isMenuVisible() const;
+    // 应用级事件过滤器：菜单开着时，**点在菜单外面**的任何一次点击都要把菜单收起。
+    // 为什么不用"失焦即关"：失焦只在窗口之间切换焦点时才发生。用户点桌面空白处、
+    // 点宠物本体、点另一个同样置顶的无边框窗口时，焦点未必转移，菜单就会赖着不走
+    // （用户原话：「菜单不要常驻，比如我点击其他地方你就消失就好」）。
+    // 点在哪由坐标判定，比焦点可靠。声明放进头文件是因为 moc 需要它。
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    // 菜单窗的几何快照（供命令通道 open-menu 回传、供自测断言）：
+    // {visible, x, y, width, height, overlapsPet, insideScreen, itemCount}
+    QJsonObject menuGeometryJson() const;
+
+    // 自测用：直接取菜单窗指针，供 E28 比较它与宠物窗的 hwnd 是否不同。
+    // 为什么不在 menuGeometryJson 里直接带上 hwnd：那是给命令通道用的对外契约，
+    // 而 hwnd 是实现细节（换平台就没有了）。仅自测需要的诊断留在自测接口里。
+    // 宠物窗的指针用已有的 window()。
+    QWindow *menuWindowForTest() const { return m_menuWindow; }
+
     // ---- 拖拽（T-906）----
     // 位移计算在 C++ 用真实屏幕坐标，与窗口位置完全解耦。
     // QML 只在鼠标按下/移动/松开时转发，不参与任何位移计算（铁律 4：QML 零业务逻辑）。
@@ -191,6 +217,7 @@ private:
     QWindow *m_window = nullptr;
     // T-280：气泡独立窗口。nullptr 表示未接入（气泡功能停用，宠物本体照常工作）。
     QWindow *m_bubbleWindow = nullptr;
+    QWindow *m_menuWindow = nullptr;    // T-282：右键菜单独立窗
     PetModel *m_model = nullptr;
     SystemIntegrationWin *m_sys = nullptr;
 
@@ -242,6 +269,18 @@ private:
     // 这里取 4：气泡尾巴有 6px 向上凸出（ReminderBubble 的 rotation 小方块），
     // 4px 间距 + 6px 尾巴 = 视觉上尾巴尖几乎贴到宠物，但不重叠。
     static constexpr int kBubbleGap = 4;
+
+    // ---- T-282：右键菜单窗的摆放 ----
+    // 与气泡不同，**菜单不能贴边**——它比宠物大得多（约 168×160 vs 85×85），
+    // 贴任何一边都会盖住宠物。用户明确要求"不要遮挡宠物"。
+    //
+    // 规则：按 右 → 左 → 下 → 上 的顺序，取第一个"与宠物矩形完全不重叠且完整落在
+    // 屏幕可用区内"的方位。四个方位都不行（极端窄屏）才退回"右下方靠近但不重叠",
+    // 仍不行则允许重叠——宁可挡住宠物也要让菜单完整可见，因为看不见的菜单等于没有。
+    void layoutMenuWindow();
+    // 菜单与宠物之间的间距：菜单太贴近宠物会让两者在视觉上粘成一团，
+    // 8px 足够区分"这是两个东西"，又不至于远到看不出是从宠物上弹出的。
+    static constexpr int kMenuGap = 8;
 };
 
 } // namespace SpiritPet

@@ -54,10 +54,10 @@ Window {
         }
     }
 
-    // ---- 右键菜单 ----
-    PetMenu {
-        id: contextMenu
-    }
+    // T-282：右键菜单已搬出本窗口，独立成 PetMenu.qml（顶层窗口）。
+    // 这里**不再内嵌 PetMenu**：内嵌时它是 Popup，可用空间被本窗口夹死
+    // （85×85 装不下 5 项菜单，被裁成 2 项），且必然盖住宠物。
+    // 现在右键只转发一次调用，菜单的创建、摆放、显隐全在 C++。
 
     // ---- 交互层 ----
     // 左键：按下/移动/松开全部转发给 C++（拖拽位移在 PetEngine 用屏幕坐标计算，T-906）
@@ -77,7 +77,9 @@ Window {
 
         onPressed: function(mouse) {
             if (mouse.button === Qt.RightButton) {
-                contextMenu.popup()
+                // T-282：菜单是独立窗口，不再 popup()。
+                // 也**不**在这里调 beginDrag()：右键不该触发拖拽。
+                if (petEngine) petEngine.toggleMenuWindow()
                 return
             }
             if (petEngine) {

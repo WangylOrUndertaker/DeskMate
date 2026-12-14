@@ -53,11 +53,28 @@ void SystemIntegrationWin::hideFromTaskbar(bool hidden)
         style &= ~WS_EX_TOOLWINDOW;
     SetWindowLongPtr(hwnd, GWL_EXSTYLE, style);
 
-    // 需要隐藏再显示才能让任务栏刷新显示状态
+    // ⚠ 记住"改样式前它到底是不是可见的"。
+    //
+    // 这里必须 hide→show 一轮才能让任务栏刷新显示状态，但**不能让 show 无条件执行**：
+    // 本函数的职责是"改任务栏样式"，不是"把这个窗口显示出来"。
+    //
+    // 无条件 SW_SHOW 曾经造成一个用户可见的真缺陷（T-283）：
+    //   attachMenuWindow() 里依次调用 hideFromTaskbar(true) → setVisible(false)。
+    //   hideFromTaskbar 先把菜单窗 SW_SHOW 出来；紧接着 QWindow::setVisible(false)
+    //   因为 Qt 内部记录的 visible 状态**仍然是 false**，被判成"没有变化"而直接返回，
+    //   原生的那个窗口就留在屏幕上了 —— 用户看到的是"软件一启动，右键菜单就弹着"。
+    //   同理它也影响气泡窗（T-280 那个"160×160 透明方块凭空显示"）。
+    //
+    // 判据用 IsWindowVisible 而不是 QWindow::isVisible()：要问的是**原生窗口**当前
+    // 到底可不可见，而这正是我们马上要破坏再恢复的东西。QWindow::isVisible() 反映的是
+    // Qt 的意图，在"原生已被 SW_SHOW、但 Qt 仍以为隐藏"的错位状态下会说谎。
+    const bool wasVisible = IsWindowVisible(hwnd) != 0;
+
     ShowWindow(hwnd, SW_HIDE);
     SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-    ShowWindow(hwnd, SW_SHOW);
+    if (wasVisible)
+        ShowWindow(hwnd, SW_SHOW);
 }
 
 void SystemIntegrationWin::applyFlags()

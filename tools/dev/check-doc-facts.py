@@ -116,12 +116,30 @@ def fact_delivery(root):
 
 
 def fact_menu_items(root):
-    """PetMenu.qml 中实际可点的菜单项文案（MenuItem 的 text，排除分隔符）。"""
+    """PetMenu.qml 中实际可点的菜单项文案，排除分隔符。
+
+    要抓的概念是「用户能点的项」，不是某个组件名。实现形态变过两次：
+      - T-282 之前：`Menu` + `MenuItem { text: "..." }`
+                    （原生 Popup，可用空间被父窗夹死，5 项被裁成 2 项）
+      - T-282 之后：`Window` + 内联 `component MenuRow: Item { label: "..." }`
+    两种都认。**反过来要求实现退化去迁就脚本是错的**——
+    脚本是判据，判据描述产品，不规定产品。上一版写死 `MenuItem { ... text: }`，
+    改完菜单就报「未解析到任何菜单项」，报告的是脚本落后，不是产品出问题。
+
+    用「本项起点 → 下一项起点」取区间，而不是 `[^}]*`：
+    后者遇到嵌套的 `onActivated: { ... }` 会在第一个 `}` 截断，
+    遇到跨行内容则整项漏掉，且**不报错**（D-44 的老毛病）。
+    """
     text = read(os.path.join(root, "ui", "qml", "PetMenu.qml"))
-    # 逐块取 MenuItem { ... text: "..." }，避免误抓 MenuSeparator
+    # `component MenuRow: Item {` 是组件定义（冒号而非花括号紧跟），不会被这里匹配。
+    starts = [(m.start(), m.end(), m.group(1))
+              for m in re.finditer(r"(MenuRow|MenuItem)\s*\{", text)]
     items = []
-    for block in re.finditer(r"MenuItem\s*\{([^}]*)\}", text):
-        m = re.search(r'text:\s*"([^"]+)"', block.group(1))
+    for i, (_s, body_start, kind) in enumerate(starts):
+        end = starts[i + 1][0] if i + 1 < len(starts) else len(text)
+        seg = text[body_start:end]
+        key = "label" if kind == "MenuRow" else "text"
+        m = re.search(key + r':\s*"([^"]+)"', seg)
         if m:
             items.append(m.group(1))
     return items
