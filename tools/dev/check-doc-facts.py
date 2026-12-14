@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """文档事实校验：防止"散文里的数字"与代码/台账实况脱节（铁律 17 + 铁律 18）。
 
-检查五类事实：
+检查六类事实：
   1. 任务数 —— TASKS.md 实际任务行数、各状态计数，必须与 README / 总纲 的声明一致。
   2. 代码规模 —— 仓库实际 .h/.cpp 文件数，必须与总纲"规模参考"的声明一致。
+  2b. 规模参考的其余数字 —— 同一句话里的 QML 文件数、Markdown 份数。
+      2026-12-14 补：原来只校验 C++ 文件数，而同一句话里还有这两个数字，
+      实测分别是 16 / 36，文档写的是 13 / 34——**一个句子里的三个数字只有一个被守着**。
   3. 交付条目 —— DELIVERY.md 功能表实际行数与 ✅/🤖 计数，必须与 README / 总纲一致。
   4. 右键菜单 —— PetMenu.qml 的实际菜单项，必须与 TESTING.md T2 步骤文案一致。
   5. 台账叙述 —— TASKS 描述列 / DIRECTIVES 落地行 / REQ 验收表里，禁止残留已订正的错误数字（T-228）。
-  另附：阅读文档项数 —— README 若声明"共 N 项"，必须等于 AI_WORK_GUIDE 阅读顺序行数
+  另附：阅读文档项数 —— README / 总纲 若声明"共 N 项"，必须等于 AI_WORK_GUIDE 阅读顺序行数
        （**不声明不罚**，避免 README 平白多一个要跟着改的副本，T-245）。
+       2026-12-14 补：原来只查 README 一处，而总纲也写了"共 13 项"——
+       "同一信息两处维护、只有一处有门禁"比完全没有门禁更糟。
 
 为什么需要这个脚本（D-27 根因）：
   这些数字以前靠"抄上一版加一行"维护，没有任何执行点。T-225 的验收标准里
@@ -137,6 +142,84 @@ def fact_read_order(root):
     return len(re.findall(r"^\|\s*\d+[a-z]?\s*\|\s*\[[^\]]+\]\([^)]+\)", text, re.M))
 
 
+def fact_task_table_shape(root):
+    """TASKS.md 任务表的**结构**问题：行数之外的东西。
+
+    返回 (问题列表, 每个表格的表头列数映射)。
+
+    为什么需要这条（2026-12-14 实测发现）：
+      T-267 那一行的末尾被写成了 `... | D-51 || T-301 | 通知中心 | ... |`，
+      即**两条任务挤在同一行**。parse_table_rows 只看首列是否匹配 `T-\\d+`，
+      首列是 T-267 → 整行算一条，T-301 被**静默吞掉**。
+      于是 fact_tasks 报 95，而文档统计表也写 95 —— **两个错误互相印证，全绿**。
+      修好后实际是 96 条。
+
+    这就是 D-44「总数只回答"有没有"，分布才回答"是什么"」的又一次实例：
+    **"总数两边相等"和"每一条都在"是两件事**，而同源错误会让前者永远相等。
+    所以不能只比总数，必须直接检查表格本身长没长歪。
+    """
+    path = os.path.join(root, "docs", "dev", "TASKS.md")
+    lines = read(path).split("\n")
+    problems = []
+
+    # 逐表格检查：找到表头行，取它的列数作为该表的标准列数
+    expect = None
+    table_start = 0
+    for idx, raw in enumerate(lines, 1):
+        s = raw.strip()
+        if not s.startswith("|"):
+            expect = None                      # 表格结束，重置
+            continue
+        cells = split_md_row(s)
+        if expect is None:
+            # 表头判定：首列恰好是 "ID"
+            if cells and cells[0].replace("~~", "").strip() == "ID":
+                expect = len(cells)
+                table_start = idx
+            continue
+        # 数据行：列数必须与表头一致
+        if len(cells) != expect:
+            problems.append(
+                f"TASKS.md:{idx} 列数 {len(cells)} ≠ 表头 {expect}"
+                f"（第 {table_start} 行起的表）——疑似两行被挤成一行：{s[:60]}…"
+            )
+        # 数据行首列必须是单个任务 ID：`T-267 || T-301` 拆开后首列仍是 T-267，
+        # 但整行里会多出一个"长得像首列"的片段，用列数已能抓到；
+        # 这里再补一条更直接的证据，便于人一眼看懂。
+        if re.search(r"\|\s*\|\s*T-\d+\s*\|", s):
+            problems.append(f"TASKS.md:{idx} 一行内出现 `|| T-xxx |`，两条任务被挤在同一行")
+    return problems
+
+
+def split_md_row(line):
+    """按 Markdown 语义拆分表格行：`\\|` 是转义竖线，不是分隔符。
+
+    为什么单独写一个：TASKS.md 里有 `conv-set-api <baseUrl>\\|<model>\\|<key>`
+    这种写法（T-237），用 `line.split("|")` 会把它拆成多列，
+    于是"列数不符"会误报一堆。**转义竖线在 Markdown 表格里是合法内容**。
+    """
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|") and not s.endswith("\\|"):
+        s = s[:-1]
+    parts, cur, i = [], "", 0
+    while i < len(s):
+        if s[i] == "\\" and i + 1 < len(s) and s[i + 1] == "|":
+            cur += "|"          # 转义竖线，归入当前列的内容
+            i += 2
+            continue
+        if s[i] == "|":
+            parts.append(cur.strip())
+            cur = ""
+            i += 1
+            continue
+        cur += s[i]
+        i += 1
+    parts.append(cur.strip())
+    return parts
+
+
 # ---------- 各项检查 ----------
 
 def check_tasks(root, errors):
@@ -180,6 +263,18 @@ def check_tasks(root, errors):
     else:
         ok(f"TASKS.md 统计表任务总数 = {n}")
 
+    # [1b] 表格结构完整性——**不能只比总数**
+    # 2026-12-14 实测：T-267 行尾写成 `... | D-51 || T-301 | ...`，两条任务挤一行。
+    # 首列是 T-267 → 整行算一条，T-301 被静默吞掉 → 脚本数出 95、文档也写 95，
+    # **两个错误互相印证，全绿放行**。修好后实际 96 条。
+    # 这是 D-44 的老坑换了个位置：总数只回答"有没有"，表格长没长歪得单独查。
+    problems = fact_task_table_shape(root)
+    if problems:
+        for p_ in problems:
+            fail(errors, p_)
+    else:
+        ok("TASKS.md 各表格列数与表头一致，无挤行")
+
 
 def check_cpp_files(root, errors):
     print("[2] 代码规模（C++ 文件数）")
@@ -196,6 +291,70 @@ def check_cpp_files(root, errors):
         fail(errors, f"总纲声明 {got} 个 C++ 文件，实际 {n} 个")
     else:
         ok(f"总纲 = {got} 个 C++ 文件")
+
+
+def fact_qml_files(root):
+    """ui/qml 下的 .qml 文件数（总纲"规模参考"里的第二个数字）。"""
+    base = os.path.join(root, "ui", "qml")
+    if not os.path.isdir(base):
+        return 0
+    n = 0
+    for _, _, files in os.walk(base):
+        n += sum(1 for f in files if f.endswith(".qml"))
+    return n
+
+
+def fact_md_files(root):
+    """docs/ 下的 .md 文件数（总纲"规模参考"里的第三个数字）。"""
+    base = os.path.join(root, "docs")
+    if not os.path.isdir(base):
+        return 0
+    n = 0
+    for _, dirnames, files in os.walk(base):
+        dirnames[:] = [d for d in dirnames if d not in ("__pycache__",)]
+        n += sum(1 for f in files if f.endswith(".md"))
+    return n
+
+
+def check_scale_numbers(root, errors):
+    """[2b] 规模参考里的另两个数字：QML 文件数、Markdown 份数。
+
+    为什么单独补这一项（2026-12-14）：
+      `check_cpp_files()` 只校验了"66 个 C++ 文件"，而同一句话里还有
+      "13 个 QML 文件"和"34 份 Markdown"——**实测分别是 16 和 36，两个都是错的**，
+      且从来没有任何门禁查过。用户 2026-12-14 的要求正是"检查规则是否都能按预期执行"，
+      而这是同一个形状：**一个句子里的三个数字，只有一个被守着**。
+      读者会认为"这句话是被校验过的"，于是另外两个错值一直没人发现。
+    """
+    print("[2b] 规模参考的其余数字（QML / Markdown）")
+    p = os.path.join(root, "docs", "handoff", "AI-接手总纲.md")
+    if not os.path.isfile(p):
+        fail(errors, "总纲不存在，无法校验规模数字")
+        return
+    text = read(p)
+
+    qml_n = fact_qml_files(root)
+    md_n = fact_md_files(root)
+
+    m = re.search(r"(\d+)\s*个\s*QML\s*文件", text)
+    if not m:
+        fail(errors, "总纲未找到「N 个 QML 文件」的声明")
+    else:
+        got = int(m.group(1))
+        if got != qml_n:
+            fail(errors, f"总纲声明 {got} 个 QML 文件，实际 {qml_n} 个")
+        else:
+            ok(f"总纲 = {got} 个 QML 文件")
+
+    m = re.search(r"(\d+)\s*份\s*Markdown", text)
+    if not m:
+        fail(errors, "总纲未找到「N 份 Markdown」的声明")
+    else:
+        got = int(m.group(1))
+        if got != md_n:
+            fail(errors, f"总纲声明 {got} 份 Markdown，实际 {md_n} 份")
+        else:
+            ok(f"总纲 = {got} 份 Markdown")
 
 
 def check_delivery(root, errors):
@@ -272,28 +431,48 @@ def check_menu(root, errors):
 
 
 def check_read_order(root, errors):
-    """README 若在散文里提"共 N 项"，必须等于阅读顺序表的实际行数。
+    """阅读顺序项数：**任何**声明「共 N 项」的地方都必须等于实际行数。
 
-    **不强制 README 必须写这个数字**（T-245 放宽）。原先要求必须有
+    **不强制必须声明这个数字**（T-245 放宽）。原先要求 README 必须有
     「把该读的文档读完（共 N 项」这句，导致 README 平白多一个要跟着改的副本——
     而每多一个副本就多一处会不同步的地方，这与"单一事实源"的初衷相反。
+    现在的口径：**写了就必须对，不写不罚**。阅读顺序表（AI_WORK_GUIDE）是唯一事实源。
 
-    现在的口径：**写了就必须对，不写不罚**。阅读顺序表（AI_WORK_GUIDE）才是
-    唯一事实源，README 只负责指过去。
+    ⚠ 2026-12-14 修：原来只查 README 一处，而**总纲也写着"共 13 项"**。
+    实测把总纲改成"共 99 项"，`check-doc-facts.py` 报 ✅ 通过——
+    这是"同一信息两处维护、只有一处有门禁"的典型漏洞，比完全没有门禁更糟：
+    它让人以为这个数字是被守着的，于是不去核对第二处。
+
+    判据改为**扫描所有主手册里的「共 N 项」**，全部必须等于实际行数。
     """
-    print("[5] 阅读文档项数（README 散文 ↔ AI_WORK_GUIDE 阅读顺序）")
+    print("[5] 阅读文档项数（README / 总纲 ↔ AI_WORK_GUIDE 阅读顺序）")
     n = fact_read_order(root)
     print(f"  事实源：AI_WORK_GUIDE 阅读顺序 = {n} 行")
-    p = os.path.join(root, "README.md")
-    m = re.search(r"把该读的文档读完（共\s*(\d+)\s*项", read(p))
-    if not m:
-        ok(f"README 未重复声明项数（事实源 {n} 行）")
-        return
-    got = int(m.group(1))
-    if got != n:
-        fail(errors, f"README 写「共 {got} 项」，AI_WORK_GUIDE 阅读顺序实际 {n} 行")
-    else:
-        ok(f"README = 共 {got} 项")
+
+    # 所有会声明"共有几项"的主手册。新增副本必须加进来——
+    # 但更推荐不写这个数字（见 docstring 的"不写不罚"）。
+    WATCH = ("README.md", "docs/handoff/AI-接手总纲.md")
+    declared_any = False
+    for rel in WATCH:
+        path = os.path.join(root, rel)
+        if not os.path.isfile(path):
+            continue
+        text = read(path)
+        # README 用「把该读的文档读完（共 N 项」，总纲用「共 N 项、约 M 分钟」
+        hits = re.findall(r"共\s*(\d+)\s*项", text)
+        if not hits:
+            continue          # 不写不罚
+        declared_any = True
+        for raw in set(hits):
+            got = int(raw)
+            if got != n:
+                fail(errors, f"{rel} 写「共 {got} 项」，AI_WORK_GUIDE 阅读顺序实际 {n} 行"
+                             f"（这一处原先没有门禁，改错也不会报）")
+
+    if not declared_any:
+        print(f"  ✅ 各主手册均未重复声明项数（事实源 {n} 行）")
+    elif not [e for e in errors if "阅读顺序实际" in e]:
+        print(f"  ✅ 所有声明处均 = {n} 项")
 
 
 def check_ledger_prose(root, errors):
@@ -361,7 +540,8 @@ def main():
         return 2
 
     errors = []
-    for fn in (check_tasks, check_cpp_files, check_delivery, check_menu, check_read_order, check_ledger_prose):
+    for fn in (check_tasks, check_cpp_files, check_scale_numbers,
+               check_delivery, check_menu, check_read_order, check_ledger_prose):
         fn(root, errors)
 
     print()

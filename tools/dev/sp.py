@@ -267,6 +267,7 @@ def selftest_age():
 GATES = (
     ("脚本语法可解析", [PY, "tools/dev/check-scripts.py", "--quiet"]),
     ("分层依赖", [PY, "tools/dev/check-deps.py", "."]),
+    ("代码不变量（铁律 4/5/6）", [PY, "tools/dev/check-invariants.py", "."]),
     ("关联文档同步", [PY, "tools/dev/check-doc-sync.py", "."]),
     ("UI 规范 R1~R8", [PY, "tools/dev/check-ui-spec.py", "."]),
     ("文档事实一致", [PY, "tools/dev/check-doc-facts.py", "."]),

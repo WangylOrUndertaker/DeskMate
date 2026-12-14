@@ -76,23 +76,31 @@
 | 1 交付前自验 / 12 析构顺序 | `--selftest` 退出码 0（selftest.ps1 断言） | 自动 |
 | 2 需求与交付单一事实源 | check-doc-sync [5] 校验已交付任务的来源可追溯 | 半自动 |
 | 3 内核零依赖 / 六层单向依赖 | `check-deps.py` → 提交门禁 [1] | 自动 |
-| 4 QML 零业务逻辑 | — | 靠自觉（代码评审） |
-| 5 不吞错误 / 6 保护用户数据 | — | 靠自觉（代码评审） |
+| **4 QML 零业务逻辑** | `check-invariants.py [3]`（`XMLHttpRequest`/`fetch`/`require`/`process.*`/`createQmlObject`）+ `check-ui-spec.py` R8（网络 IO）→ 提交门禁 [1b]/[2b] | 自动 |
+| **5 不吞错误** | `check-invariants.py [2]`：空 `catch (...) {}` 块即 FAIL（块内只有注释视为已留痕） | 自动 |
+| **6 保护用户数据** | `check-invariants.py [1]`：注册表只写 HKCU（HKLM/HKCR/HKEY_USERS 即 FAIL）；原子写与只读数据库由代码评审 + E17/E6 断言覆盖 | 半自动 |
 | 7 推送只按用户指令（D-38） | **无自动执行点**——默认不推送；`sync-github.ps1` 仅在用户明说时才跑，且它**同步前强制跑门禁**（D-20 之前它是绕过门禁的暗道） | 靠用户指令 |
 | 8 指令必须登记 | check-doc-sync [5]：已评审/开发中/已交付任务的来源列必须能追溯到真实存在的 D-xx 或 REQ-xxx（写「AI 建议」的除外） | 自动 |
-| 9 Plan 先行 / 10 改动完整 | — | 靠自觉 |
+| 9 Plan 先行 / 10 改动完整 | — | 靠自觉（**判据是"有没有先想清楚"，用"存在 PLAN-*.md"来判会退化成形式主义**；改动完整性由 check-doc-sync 关联校验覆盖） |
 | 11 测试自动化 | `--selftest` 覆盖 + DELIVERY 中 🤖 标注规范 | 半自动 |
-| 13 三段式汇报 / 15 认领即告知 | — | 靠自觉 |
+| 13 三段式汇报 / 15 认领即告知 | — | 靠自觉（发生在对话里，不进仓库，物理上无法静态判定） |
 | 14 文档自动产出 / 17 关联改动同步 | `check-doc-sync.py` → 提交门禁 [2] | 自动 |
 | **19 新增文档必须被主手册引入** | `check-doc-sync.py [7]` 孤儿文档检测 → 提交门禁 [2] | 自动 |
 | D-27 文档事实一致（散文数字不脱节） | `check-doc-facts.py` → `check-doc-sync.py` [6] → 提交门禁 | 自动 |
 | 16 用户待办集中 | `check-doc-sync.py [8]`：≤60 行 + 不许出现开发过程词/任务编号 | 自动 |
+| **WORKFLOW 阶段 1「需求单 8 字段」** | `check-doc-sync.py [9]`：每份需求单必须含背景/目标/验收/边界/风险五类信息（**按语义判，不按标题格式**——实测按章节号判会误报 2 份其实齐全的单子） | 自动 |
 | 18 规则必须带执行点 | `check-doc-sync.py` [4] + selftest.ps1 自动启用 hooksPath + **sync-github.ps1 同步前门禁** | 自动 |
 | **UI 视觉规范（D-44 R1~R8）** | `check-ui-spec.py` → **4 个执行点**：提交门禁 [2b] / sync-github [2b] / selftest（`-Quick` 也跑）/ `check-gate.py staged-docs`。零例外硬判（例外只能写在代码行内，见铁律 20） | 自动 |
 | **20 豁免必须留痕**（D-46） | `check-ui-spec.py` 的行内 `// ui-spec-allow`；`check-gate.py` 的 `SPIRITPET_SELFTEST_REASON` / `SPIRITPET_ALLOW_MAIN_COMMIT_REASON`；`sync-github.ps1` 的 `-SkipGateReason`——**三处都强制理由 ≥6 字，缺理由即拒绝执行** | 自动 |
 | **脚本语法可解析**（T-260） | `check-scripts.py` → 提交门禁 [2c] / sync-github [2c] / selftest。**判据：语法错误是 100% 可自动判定的**，包括那些极少被执行到的脚本——`sync-github.ps1` 一年只跑几次，它坏了要等推的时候才知道 | 自动 |
 | **21 脚本必须能被发现、能正确调用**（D-50） | `check-scripts.py` 第二段：① 每个脚本有 ≥8 字摘要（`sp.py list` 靠它，否则"有脚本但没人知道它能干什么"）；② 读 `sys.argv` 或 `param()` 的必须带参数守卫（argparse / `_cliargs` / 显式 `return 3` / `[CmdletBinding()]`）——否则未知参数被静默吞掉 | 自动 |
+| **断言表编号连续** | `check-doc-sync.py [1]`：编号必须是 1..max 的连续整数。只比最大值查不出"中间少登一条"——E18 曾漏登而 8 项门禁全绿 | 自动 |
 | D-16 HTML 文档实时维护 | `gen-html-docs.py --check` → 提交门禁 [4] + selftest.ps1 | 自动 |
+
+> **2026-12-14 的改造**（用户："我们之前制定的规则是否都可以按预期执行……我们只是需要进行强门禁"）：
+> 铁律 4/5/6 原先标为「靠自觉」，复核后发现**三项都是 100% 可静态判定的**，于是做成 `check-invariants.py`。
+> 判断一条规则该不该做成门禁，**不看它重不重要，看它能不能被机械判定**（D-46）——
+> 反过来，铁律 9/13/15 仍然留在"靠自觉"，不是因为不重要，而是因为它们的判据在对话里、不在仓库里。
 
 > **D-20 教训（必须记住）**：本项目日常不走 `git commit`，而用 Git Data API 直传远端。`pre-commit` 只对 `git commit` 生效——**所以在给 `sync-github.ps1` 补上"同步前门禁"之前，所有"提交门禁"对真实提交路径从未生效过**。任何新增的"靠门禁保证"的规则，都要确认它同时接入两条路径：`git commit` 钩子 **和** GitHub 同步脚本。
 

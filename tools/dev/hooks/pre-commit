@@ -22,6 +22,24 @@ else
     fail=1
 fi
 
+# [1b] 代码不变量（铁律 4/5/6，2026-12-14 用户要求"规则都要能按预期执行"）
+# 这三条原先在 AI_WORK_GUIDE 的执行点表里被标为「靠自觉（代码评审）」。
+# 复核后发现它们**都是 100% 可静态判定的**，没有任何理由留在靠自觉里（D-46 判据）：
+#   ① 注册表只写 HKCU —— 写 HKLM 在开发机上照样成功（有管理员权限），
+#      装到普通用户机器才失败，且常是静默失败。这类"本机能跑≠别人能跑"的错
+#      正是用户 D-33 亲自纠正过的形状。
+#   ② 不吞错误 —— 空 catch 块就是"吞掉异常"在代码里的具体形状，块内除注释外
+#      无任何语句即判违规。实测当前零命中，价值在防止以后写进去。
+#   ③ QML 零业务逻辑 —— check-ui-spec 的 R8 只查 `http` 字面量，
+#      而 XMLHttpRequest / require / process.* 等写法不出现 http 也能绕过。
+if python tools/dev/check-invariants.py . >/tmp/spiritpet-gate-invariants.log 2>&1; then
+    grep -E '✅' /tmp/spiritpet-gate-invariants.log | tail -1 | sed 's/^ */  /'
+else
+    echo "  ❌ 违反代码不变量（铁律 4/5/6）："
+    grep -E '❌|   - ' /tmp/spiritpet-gate-invariants.log | sed 's/^ */     /' | head -12
+    fail=1
+fi
+
 # [2] 关联文档同步（铁律 17）：断言编号 / 目录树 / 文档地图链接 / 门禁自身启用状态
 if python tools/dev/check-doc-sync.py >/tmp/spiritpet-gate-docs.log 2>&1; then
     echo "  ✅ 关联文档同步"

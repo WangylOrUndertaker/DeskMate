@@ -12,7 +12,7 @@
 
 ```powershell
 python tools/dev/sp.py status      # 现在在哪：分支 / 任务分布 / 自测新鲜度 / 待办数
-python tools/dev/sp.py preflight   # 能不能提交：六项静态门禁一次跑完
+python tools/dev/sp.py preflight   # 能不能提交：全部静态门禁一次跑完（项数现算，见脚本 GATES）
 python tools/dev/sp.py list        # 有哪些脚本（现算，含一行摘要）
 ```
 
