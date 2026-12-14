@@ -93,8 +93,8 @@ ApplicationWindow {
         return true
     }
 
-    // 把控件滚进可视区。截图探针需要它：底部的图标（飞书重定向那条）不滚动就拍不到，
-    // 而"气泡靠近窗口底时是否上翻"正是本轮要验的布局行为之一。
+    // 把控件滚进可视区。截图探针需要它：页面最下方的图标不滚动就拍不到，
+    // 而"气泡靠近窗口底时是否上翻"正是要验的布局行为之一。
     function scrollIntoView(item) {
         var p = item.parent
         while (p) {
@@ -227,7 +227,7 @@ ApplicationWindow {
                         color: theme.textPrimary
                     }
                     Text {
-                        text: "外观、行为与 AI 接口偏好"
+                        text: "行为与 AI 接口偏好"
                         font.pixelSize: theme.fontCaption
                         color: theme.textSecondary
                     }
@@ -250,91 +250,22 @@ ApplicationWindow {
                 }
             }
 
-            // ================= 卡片 1：外观 =================
-            Rectangle {
-                Layout.fillWidth: true
-                color: theme.cardBg
-                radius: theme.radiusLarge
-                border.width: 1
-                border.color: theme.cardBorder
-                implicitHeight: appearanceCol.implicitHeight + theme.cardPadding * 2
-
-                ColumnLayout {
-                    id: appearanceCol
-                    anchors.fill: parent
-                    anchors.margins: theme.cardPadding
-                    spacing: theme.spaceMd
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: "外观"
-                        font.pixelSize: theme.fontSection
-                        font.bold: true
-                        color: theme.textPrimary
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: "皮肤"
-                        font.pixelSize: theme.fontOption
-                        color: theme.textSecondary
-                    }
-                    Row {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredHeight: 56
-                        spacing: 18
-                        Repeater {
-                            // E11 经 itemAt(index) 取 delegate，objectName 必须保留
-                            objectName: "skinRepeater"
-                            model: ["orange", "grayblue", "pink"]
-                            Rectangle {
-                                width: 52; height: 52
-                                radius: width / 2
-                                // T-250（R1）：原来三个皮肤色是硬编码魔数，
-                                // 改由 ThemeTokens.skinBodyColor() 提供（令牌里有镜像说明）。
-                                color: theme.skinBodyColor(modelData)
-                                border.color: petSettings && petSettings.skin === modelData ? theme.accent : "transparent"
-                                border.width: 3
-                                scale: petSettings && petSettings.skin === modelData ? 1.07 : 1.0
-                                Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
-
-                                Rectangle {
-                                    anchors.centerIn: parent
-                                    width: parent.width + 10; height: parent.height + 10
-                                    radius: width / 2
-                                    color: "transparent"
-                                    border.width: petSettings && petSettings.skin === modelData ? 2 : 0
-                                    border.color: theme.accentSoft
-                                    visible: petSettings && petSettings.skin === modelData
-                                }
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: modelData === "orange" ? "橘" : modelData === "grayblue" ? "灰" : "粉"
-                                    // T-250（R6 字阶）：原来 15px 不在 5 级字阶里（规范 §3），
-                                    // 15 与 14 的差别肉眼分不出，只会让排版失去节奏。归并到 fontSection。
-                                    font.pixelSize: theme.fontSectionSpec
-                                    font.bold: true
-                                    color: theme.textOnAccent
-                                }
-                                MouseArea {
-                                    // E11 经 Repeater::itemAt 拿到色块后向下找此 MouseArea
-                                    objectName: "skinSwatchMouseArea"
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: petSettings.setSkin(modelData)
-                                }
-                            }
-                        }
-                    }
-
-                    // 尺寸切换已砍掉（T-236，用户 2026-12-11："设置页面大小切换这个功能砍掉，
-                    // 我们需要的尺寸就是最小的尺寸，再小一点"）。现固定为唯一尺寸，
-                    // 具体像素在 C++（PetModel::petSizePx）与 Main.qml 里，用户无需选择。
-                }
-            }
+            // ================= 卡片 1：外观——已整卡删除（T-279）=================
+            // 用户 2026-12-14：「根本就不需要外观这个功能，我们只支持灰色的就行」。
+            //
+            // 这张卡片先后失去两项内容：
+            //   · 尺寸切换 —— T-236 砍掉（「大小切换砍掉，固定最小的尺寸，再小一点」）
+            //   · 皮肤三档 —— T-279 砍掉（橘/粉的代码、素材、qrc 注册一并清除）
+            // 两项都没了之后卡片本身就是空的，因此整卡删除而不是留个空标题——
+            // 空卡片会让用户以为加载失败。
+            //
+            // 灰蓝皮肤的色值仍在 PetModel.cpp（唯一事实源），QML 不再有副本。
 
             // ================= 卡片 2：行为 =================
             Rectangle {
+                // T-279：E11 需要"只数行为区里的开关"——设置页另有 AI 接口卡片，
+                // 里面还有一个"使用自定义接口"开关（T-257），全页计数会把它算进来。
+                objectName: "cardBehavior"
                 Layout.fillWidth: true
                 color: theme.cardBg
                 radius: theme.radiusLarge
@@ -362,21 +293,16 @@ ApplicationWindow {
                         PetHintIcon {
                             objectName: "hintBehavior"
                             host: settingsPanel
-                            hint: "全屏应用时自动隐藏：看视频/演示时不让宠物挡画面。\n"
-                                  + "任务完成系统通知：长任务结束时弹 Windows 通知。\n"
+                            hint: "任务完成系统通知：长任务结束时弹 Windows 通知。\n"
                                   + "开机自启：登录 Windows 后自动运行灵宠。"
                         }
                     }
 
-                    // 三个开关显式声明（不用 Repeater）：E11 用 findChild 按 objectName
+                    // T-279：行为区只保留两个开关（用户：「行为上面，只需要支持开机自启
+                    // 和任务完成系统通知」）。「全屏应用时自动隐藏」的开关、
+                    // 对应设置项、PetEngine 的响应逻辑、平台层全屏检测器整条链路一并删除。
+                    // 两个开关显式声明（不用 Repeater）：E11 用 findChild 按 objectName
                     // 合成点击，Repeater delegate 不在父子树上会找不到。
-                    PetSwitch {
-                        objectName: "toggleHideOnFullscreen"
-                        Layout.fillWidth: true
-                        text: "全屏应用时自动隐藏"
-                        checked: petSettings ? petSettings.hideOnFullscreen : true
-                        onToggled: petSettings.setHideOnFullscreen(checked)
-                    }
                     PetSwitch {
                         objectName: "toggleTaskNotification"
                         Layout.fillWidth: true

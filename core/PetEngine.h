@@ -19,7 +19,6 @@ class PetWindow;
 class PetModel;
 class PetAnimationController;
 class SystemIntegrationWin;
-class FullscreenDetector;
 
 // 宠物引擎（内核粘合层，需求单 11 章架构）。
 //
@@ -150,7 +149,6 @@ signals:
 
 private slots:
     void onBusTasksChanged();
-    void onFullscreenChanged(bool fullscreen);
     void onReminderPosted(const QString &id, const QString &title, const QString &body);
     void onReminderCleared(const QString &id);
 
@@ -171,7 +169,6 @@ private:
     QWindow *m_window = nullptr;
     PetModel *m_model = nullptr;
     SystemIntegrationWin *m_sys = nullptr;
-    FullscreenDetector *m_fullscreen = nullptr;
 
     // Win32 NOTIFYICONDATAW 的不透明存储（完整类型定义在 .cpp 中，避免 windows.h 污染头文件）
     void *m_trayIconData = nullptr;
@@ -189,8 +186,6 @@ private:
 
     // 任务完成通知：记录上一个运行中的任务名用于检测"完成"时刻
     QString m_lastRunningTaskName;
-    // 最近一次全屏检测结果（供 statusJson 暴露给 E2E 测试）
-    bool m_lastFullscreenDetected = false;
 
     // 到点提醒（REQ-204）：当前正在显示的提醒；空字符串表示无
     QString m_reminderId;

@@ -7,7 +7,6 @@
 #include "SettingsStore.h"
 #include "EmotionStateMachine.h"
 #include "platform/SystemIntegrationWin.h"
-#include "platform/FullscreenDetector.h"
 
 #include "features/pet/PetModel.h"
 #include "features/pet/PetAnimationController.h"
@@ -65,8 +64,6 @@ PetEngine::PetEngine(CapabilityBus *bus,
                 m_model->setSkin(m_settings->skin());
                 m_model->setSize(m_settings->petSize());
             }
-            if (m_fullscreen)
-                m_fullscreen->setEnabled(m_settings->hideOnFullscreen());
             applyAutoStart();
         });
         // 启动时同步一次自启注册表（首次运行/配置被手动改动后保持一致）
@@ -104,13 +101,6 @@ void PetEngine::attachWindow(QWindow *window)
         const QPointF saved = m_settings->petPosition();
         window->setPosition(clampToScreen(QPoint(static_cast<int>(saved.x()), static_cast<int>(saved.y()))));
     }
-
-    // 全屏检测：按设置决定是否启用
-    m_fullscreen = new FullscreenDetector(this);
-    connect(m_fullscreen, &FullscreenDetector::fullscreenChanged,
-            this, &PetEngine::onFullscreenChanged);
-    if (m_settings)
-        m_fullscreen->setEnabled(m_settings->hideOnFullscreen());
 
     // 初始皮肤与尺寸由设置驱动
     if (m_settings && m_model) {
@@ -390,23 +380,6 @@ bool PetEngine::notify(const QString &title, const QString &body)
     return true;
 }
 
-void PetEngine::onFullscreenChanged(bool fullscreen)
-{
-    m_lastFullscreenDetected = fullscreen;
-    if (!m_window)
-        return;
-
-    // 全屏时隐藏，退出全屏恢复（需求单 7.2）
-    if (fullscreen) {
-        m_window->hide();
-    } else {
-        m_window->show();
-        // 恢复后重新应用置顶（部分全屏应用会改变 Z 序）
-        if (m_sys)
-            m_sys->setAlwaysOnTop(true);
-    }
-}
-
 void PetEngine::applyAutoStart()
 {
     if (!m_settings)
@@ -497,7 +470,6 @@ QJsonObject PetEngine::statusJson() const
         st["skin"] = m_settings->skin();
         st["petSize"] = m_settings->petSize();
         st["autoStart"] = m_settings->autoStart();
-        st["hideOnFullscreen"] = m_settings->hideOnFullscreen();
         st["taskNotification"] = m_settings->taskNotification();
         st["onboardingDone"] = m_settings->onboardingDone();
     }
@@ -525,8 +497,8 @@ QJsonObject PetEngine::statusJson() const
     state["reminderBody"] = m_reminderBody;
     root["state"] = state;
 
-    // 全屏检测器当前是否检测到前台全屏（由 FullscreenDetector 持有；引擎只记录最近一次信号值）
-    root["fullscreenDetected"] = m_lastFullscreenDetected;
+    // T-279：全屏检测整条链路已移除，statusJson 不再有对应的 detected 字段。
+    // 不保留一个恒为 false 的字段——那会让外部脚本以为"检测还在、只是没全屏"。
 
     return root;
 }

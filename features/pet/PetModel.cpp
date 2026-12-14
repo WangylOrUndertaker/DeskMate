@@ -16,14 +16,15 @@ struct SkinPalette {
 };
 
 static const SkinPalette kSkins[] = {
-    { "orange",   "#EF9648", "#FFF4E4", "#F27992", "#E64340" },   // 橘猫 + 红围巾（默认）
+    // T-279（用户 2026-12-14）：只剩灰蓝一种。
+    // 「我根本不需要外观这个功能，我们只支持灰色的就行」——橘猫与樱粉的
+    // 素材（ui/assets/pet/orange、pink）与 qrc 注册已一并删除。
     { "grayblue", "#9AA7B5", "#F7F9FB", "#F2A3B5", "#4A90D9" },   // 英短灰蓝 + 蓝围巾
-    { "pink",     "#EFA8BC", "#FFF6F8", "#E8708F", "#D95C7A" },   // 樱粉猫 + 深粉围巾
 };
 
 PetModel::PetModel(QObject *parent)
     : QObject(parent)
-    , m_skinId(QStringLiteral("orange"))
+    , m_skinId(QStringLiteral("grayblue"))
     // T-236：尺寸固定为唯一档。初始值必须是 "small" 而不是历史的 "medium"，
     // 否则启动瞬间 model.sizeId 是 medium，而 setSize() 之后才变 small ——
     // 断言读到哪个值取决于时机，属于"偶发失败"的来源。
@@ -34,9 +35,14 @@ PetModel::PetModel(QObject *parent)
 
 void PetModel::setSkin(const QString &skinId)
 {
-    if (m_skinId == skinId)
+    // T-279：只剩一种皮肤，setSkin 变为恒等操作。
+    // 保留方法是为了不改动 PetEngine 的调用点（settingsChanged / attachWindow）。
+    // 非 grayblue 的入参一律忽略——老配置里可能还有 "orange"，而对应素材已删除，
+    // 照用会让界面空白。
+    Q_UNUSED(skinId);
+    if (m_skinId == QLatin1String("grayblue"))
         return;
-    m_skinId = skinId;
+    m_skinId = QStringLiteral("grayblue");
     applySkin();
     emit skinChanged();
 }
@@ -58,20 +64,14 @@ void PetModel::setSize(const QString &sizeId)
 
 void PetModel::applySkin()
 {
-    QColor body(QStringLiteral("#EF9648"));
-    QColor belly(QStringLiteral("#FFF4E4"));
-    QColor accent(QStringLiteral("#F27992"));
-    QColor scarf(QStringLiteral("#E64340"));
+    // T-279：只有一种配色，不再查表。保留本方法是因为 bodyColor/bellyColor
+    // 等属性由它发出变更信号，构造时需要它们被设值。
+    const SkinPalette &skin = kSkins[0];
 
-    for (const auto &skin : kSkins) {
-        if (m_skinId == QLatin1String(skin.id)) {
-            body = QColor(QLatin1String(skin.bodyHex));
-            belly = QColor(QLatin1String(skin.bellyHex));
-            accent = QColor(QLatin1String(skin.accentHex));
-            scarf = QColor(QLatin1String(skin.scarfHex));
-            break;
-        }
-    }
+    const QColor body(QLatin1String(skin.bodyHex));
+    const QColor belly(QLatin1String(skin.bellyHex));
+    const QColor accent(QLatin1String(skin.accentHex));
+    const QColor scarf(QLatin1String(skin.scarfHex));
 
     if (m_bodyColor != body) {
         m_bodyColor = body;

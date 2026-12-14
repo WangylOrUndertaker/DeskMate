@@ -32,7 +32,6 @@ set(PET_SOURCES
     core/CapabilityBus.cpp
     core/ExtensionManager.cpp
     platform/SystemIntegrationWin.cpp
-    platform/FullscreenDetector.cpp
     platform/AutoStart.cpp
     platform/SingleInstanceGuard.cpp
     platform/WindowDragHelper.cpp
@@ -65,7 +64,6 @@ set(PET_HEADERS
     core/CapabilityBus.h
     core/ExtensionManager.h
     platform/SystemIntegrationWin.h
-    platform/FullscreenDetector.h
     platform/AutoStart.h
     platform/SingleInstanceGuard.h
     platform/WindowDragHelper.h

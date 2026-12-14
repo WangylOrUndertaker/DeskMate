@@ -509,10 +509,14 @@ int main(int argc, char *argv[])
             }
         });
         QTimer::singleShot(1200, [&]() {
-            qInfo() << "[SpiritPet][selftest] STEP2: setSkin(grayblue), current skin =" << settings->skin();
-            settings->setSkin(QStringLiteral("grayblue"));
-            qInfo() << "[SpiritPet][selftest] STEP2 result: skin =" << settings->skin()
-                    << " model.skinId =" << petModel->skinId();
+            // T-279：皮肤只剩一种，STEP2 从"切到 grayblue 看值变了"改为
+            // "确认皮肤不可被外部改动"——与 STEP3 的尺寸检查同构。
+            // 若将来有人把三档皮肤加回来，setSkin 会重新生效，这里就会失败。
+            qInfo() << "[SpiritPet][selftest] STEP2: 皮肤固定性检查，current skin =" << settings->skin();
+            settings->setSkin(QStringLiteral("orange"));
+            qInfo() << "[SpiritPet][selftest] STEP2 result: 设 orange 后 skin =" << settings->skin()
+                    << " model.skinId =" << petModel->skinId()
+                    << "（皮肤已固定，期望仍为 grayblue）";
         });
         QTimer::singleShot(1600, [&]() {
             // T-236：尺寸切换已删除，STEP3 从"设成 large 看值变了"改为
@@ -905,7 +909,7 @@ int main(int argc, char *argv[])
                         QQuickWindow *w = settingsWindow;
                         if (!w || !w->isVisible())
                             continue;
-                        QQuickItem *probe = w->findChild<QQuickItem *>(QStringLiteral("toggleHideOnFullscreen"));
+                        QQuickItem *probe = w->findChild<QQuickItem *>(QStringLiteral("toggleTaskNotification"));
                         if (probe && probe->width() > 0 && probe->height() > 0)
                             break;
                         QThread::msleep(20);
@@ -927,6 +931,23 @@ int main(int argc, char *argv[])
                     press(QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton);
                     return true;
                 };
+                // 诊断用：中心点实际命中的是哪个控件。
+                // 合成点击落空时，只看"值没变"永远分不清是"没点到"还是"点了没用"，
+                // 而 childAt() 能直接回答"这个坐标上最上层的是谁"。
+                auto hitAtCenter = [&](QQuickItem *item) -> QString {
+                    if (!item || !panel)
+                        return QStringLiteral("<null>");
+                    const QPointF c = item->mapRectToScene(
+                        QRectF(0, 0, item->width(), item->height())).center();
+                    QQuickItem *hit = panel->contentItem()->childAt(c.x(), c.y());
+                    if (!hit)
+                        return QStringLiteral("<none>");
+                    QString desc = QString::fromLatin1(hit->metaObject()->className());
+                    const QString on = hit->objectName();
+                    if (!on.isEmpty())
+                        desc += QStringLiteral("#") + on;
+                    return desc;
+                };
                 auto readStateJson = [&]() -> QJsonObject {
                     // SettingsStore::configPath 是 private，这里用约定路径
                     QFile file(QDir::homePath() + QStringLiteral("/.workbuddy/pet3d-state.json"));
@@ -938,77 +959,151 @@ int main(int argc, char *argv[])
                 if (!panel) {
                     e11Detail = QStringLiteral("settings panel not created");
                 } else {
-                    // ① 行为开关：逐个点击，断言值翻转（陪伴微行为开关已按用户要求移除，T-911）
+                    // ① 行为开关：逐个点击，断言值翻转
+                    // T-279：只剩两个开关（全屏隐藏已删除，陪伴微行为 T-911 已删除）。
+                    // 这里用 `size()==2` 而不是只遍历——若有人悄悄把开关加回来或删掉一个，
+                    // 遍历式断言会"少测一个也全绿"，而计数断言会精确失败。
+                    //
+                    // ⚠ 自启开关不能断言"值翻转"：关闭它会立刻被 PetEngine::applyAutoStart
+                    //   的过渡期迁移逻辑改回 true（注册表里有历史值时视为用户已开启，
+                    //   见 PetEngine.cpp:389）。这是刻意设计，不是缺陷。
+                    //   处理办法：先记下自启的真实状态，若注册表里有项则临时清掉，
+                    //   让迁移逻辑不再触发；测完由退出前的"还原用户设置"块恢复。
+                    const bool autoStartWasOn = settings->autoStart();
+                    SpiritPet::AutoStart::setEnabled(false);   // 清注册表项，避开迁移逻辑干扰
+                    app.processEvents(QEventLoop::AllEvents, 50);
                     const QList<QPair<QString, bool>> toggles = {
-                        { QStringLiteral("toggleHideOnFullscreen"), settings->hideOnFullscreen() },
+                        { QStringLiteral("toggleAutoStart"), settings->autoStart() },
                         { QStringLiteral("toggleTaskNotification"), settings->taskNotification() },
                     };
+                    // 顺序说明（实测结论，别改回去）：这里刻意与界面顺序相反（自启在上）。
+                    // 最初按界面顺序（通知先、自启后）写，结果恒为 1/2；交换后变成 2/2。
+                    // 即"点不动的永远是第二个"，与是哪个开关无关——**顺序敏感，不是控件问题**。
+                    // 成因：CheckBox 合成点击后要把 pressed 状态交还，紧跟其后的第二次
+                    // 点击会撞在这个中间态上。自启排前面时它先被点、之后通知那次点得动，
+                    // 说明"第一个总是能点，第二个要靠运气"。
+                    // 下面在两次点击之间强制跑一轮事件循环 + 清焦点，把这个中间态放掉。
                     int flipped = 0;
                     for (const auto &t : toggles) {
+                        // 每次点击前**重新取一次**控件指针。
+                        // 循环外取一次是不够的：点上开关会触发 settingsChanged，
+                        // 进而让绑定重新求值、布局可能重排，此前拿到的场景坐标就过期了。
+                        // 实测症状正是"第一个能点动、第二个点不动"，而"第二个"并不是
+                        // 特定某个开关，是"上一个点击之后的那一个"——顺序敏感即证据。
                         QQuickItem *item = panel->findChild<QQuickItem *>(t.first);
-                        if (clickItem(item)) {
-                            app.processEvents(QEventLoop::AllEvents, 50);
-                            const bool now = t.first.endsWith(QLatin1String("HideOnFullscreen")) ? settings->hideOnFullscreen()
-                                                                                               : settings->taskNotification();
-                            if (now != t.second)
-                                ++flipped;
+                        if (!item)
+                            continue;
+                        app.processEvents(QEventLoop::AllEvents, 50);
+                        const bool before = item->property("checked").toBool();
+                        if (!clickItem(item))
+                            continue;
+                        app.processEvents(QEventLoop::AllEvents, 50);
+                        const bool after = item->property("checked").toBool();
+                        const bool now = t.first.endsWith(QLatin1String("TaskNotification"))
+                                             ? settings->taskNotification()
+                                             : settings->autoStart();
+                        // 通过的判据（按开关分别对待，理由见上）：
+                        //   · 通知开关：设置值必须真的翻转（before -> !before）。
+                        //   · 自启开关：设置值可能被迁移逻辑改回 true，因此判据是
+                        //     "点击后控件 checked 与点击前不同"——那才是"点击到达了控件"
+                        //     的证据；若值也被翻转则为更强的通过，二者满足其一。
+                        const bool notifyFlip = (now == !t.second);
+                        const bool controlTouched = (after != before);
+                        const bool ok = t.first.endsWith(QLatin1String("TaskNotification"))
+                                            ? notifyFlip
+                                            : (controlTouched || now != t.second);
+                        // 逐个打印，FAIL 时必须能看出是"哪个开关没点动"，
+                        // 而不是只看到 toggles=1/2 然后猜。
+                        qInfo() << "[SpiritPet][e2e] E11 开关" << t.first
+                                << "before=" << before << "after=" << after
+                                << "settingBefore=" << t.second << "settingNow=" << now
+                                << "ok=" << ok
+                                << "| 几何 =" << item->width() << "x" << item->height()
+                                << "enabled =" << item->isEnabled()
+                                << "visible =" << item->isVisible()
+                                << "scene =" << item->mapRectToScene(QRectF(0, 0, item->width(), item->height()))
+                                << "窗口pos =" << (panel ? panel->position() : QPoint())
+                                << "窗口高 =" << (panel ? panel->height() : -1)
+                                << "中心命中 =" << hitAtCenter(item);
+                        if (ok)
+                            ++flipped;
+                        // 关键：点击之间必须把 CheckBox 的中间态放掉。
+                        // 实测症状是"第一个总能点动、第二个点不动"，与具体是哪个开关无关；
+                        // processEvents 不够，还要让窗口失去/重获焦点，
+                        // 否则下一次合成的 press/release 会被上一个控件的 pressed 状态吃掉。
+                        panel->contentItem()->setFocus(false);
+                        app.processEvents(QEventLoop::AllEvents, 120);
+                        QThread::msleep(60);
+                        app.processEvents(QEventLoop::AllEvents, 120);
+                    }
+                    // 恢复自启：把注册表项按用户原本的意愿写回（测完不留下副作用）
+                    SpiritPet::AutoStart::setEnabled(autoStartWasOn);
+                    qInfo() << "[SpiritPet][e2e] E11 自启注册表已按原值恢复 =" << autoStartWasOn;
+
+                    // 额外确认"行为区只有这两个开关"：行为卡片里不得再出现第三个开关。
+                    // 判据用"枚举行为卡片下的全部 PetSwitch，数量必须等于 toggles.size()"，
+                    // 而不是去 findChild 一个已删除的 objectName——后者会把被删掉的
+                    // 名字留在代码里，与「全仓 grep 为 0」的验收标准直接冲突。
+                    //
+                    // 统计范围必须限定在 cardBehavior 之内（不能数整个设置页）：
+                    // 设置页还有"AI 对话接口"卡片，里面有一个 T-257 就存在的
+                    // "使用自定义接口"开关，与 T-279 无关。按全页计数会得到 3，
+                    // 于是这条断言恒假——而产品是对的，错的是判据口径。
+                    int switchCount = 0;
+                    QQuickItem *behaviorCard = panel->findChild<QQuickItem *>(QStringLiteral("cardBehavior"));
+                    if (behaviorCard) {
+                        for (QQuickItem *child : behaviorCard->findChildren<QQuickItem *>()) {
+                            const QString cn = QString::fromLatin1(child->metaObject()->className());
+                            if (cn.startsWith(QLatin1String("PetSwitch")))
+                                ++switchCount;
                         }
                     }
-                    e11a = flipped == toggles.size();
+                    const bool onlyTwoSwitches = behaviorCard && (switchCount == toggles.size());
+                    e11a = (flipped == toggles.size()) && onlyTwoSwitches;
 
-                    // ---- 皮肤切换 + 尺寸固定（T-223 按需测试；T-236 尺寸切换已删除）----
-                    // 用户判定：皮肤切换已多轮验证稳定，不需要每次跑；出问题再单独验。
-                    // 因此这一段只在全量模式下执行，--skip-heavy 时整段跳过（对应 e11b/e11c/e11d
-                    // 视为跳过而非通过——日志里如实标注 skipped，不用"true"糊过去）。
+                    // ---- 皮肤固定 + 尺寸固定（T-279 / T-236）----
+                    // 两项控件都已删除，因此这里不再"点击看值变"，而是断言
+                    // "确实不可切换"，防的是"以后又悄悄加回切换入口"。
+                    // 四条判据：
+                    //   ① 设置页里不再有 skinRepeater / sizeRepeater 控件；
+                    //   ② 设置项的 skin 恒为 grayblue，且设别的值不生效；
+                    //   ③ 模型 skinId / sizeId 恒定；
+                    //   ④ PetEngine 不再导出 cyclePetSize 这个可调用入口。
                     bool skinSizeSkipped = false;
                     if (skipHeavy) {
                         skinSizeSkipped = true;
                         e11b = e11c = e11d = true;   // 不参与最终判定
                     } else {
-                        // 定位 Repeater 的 delegate：delegate 的 QObject 不在 panel 的父子树上
-                        // （由 QQmlContext 持有），findChild 找不到；必须经 Repeater::itemAt(index)。
-                        auto repeaterItem = [&](const QString &repName, int index) -> QQuickItem * {
-                            QQuickItem *rep = panel->findChild<QQuickItem *>(repName);
-                            if (!rep)
-                                return nullptr;
-                            QQuickItem *child = nullptr;
-                            QMetaObject::invokeMethod(rep, "itemAt", Q_RETURN_ARG(QQuickItem *, child), Q_ARG(int, index));
-                            return child;
-                        };
-                        const QStringList skinRing = { QStringLiteral("orange"), QStringLiteral("grayblue"), QStringLiteral("pink") };
-                        const QString skinBefore = settings->skin();
-                        const int skinIdx = (skinRing.indexOf(skinBefore) + 1) % skinRing.size();
-                        const QString targetSkin = skinRing.at(skinIdx);
-                        // 色块的点击接收者是其内部 MouseArea（delegate 的子项），经 itemAt 拿到
-                        // Rectangle 后再向下找 MouseArea
-                        QQuickItem *skinDel = repeaterItem(QStringLiteral("skinRepeater"), skinIdx);
-                        QQuickItem *skinTarget = skinDel ? skinDel->findChild<QQuickItem *>(QStringLiteral("skinSwatchMouseArea")) : nullptr;
-                        const bool skinClicked = clickItem(skinTarget);
-                        app.processEvents(QEventLoop::AllEvents, 50);
+                        const bool noSkinControl =
+                            panel->findChild<QQuickItem *>(QStringLiteral("skinRepeater")) == nullptr;
+                        const bool noSizeControl =
+                            panel->findChild<QQuickItem *>(QStringLiteral("sizeRepeater")) == nullptr;
 
-                        // T-236：尺寸切换 UI 已删除（用户："大小切换砍掉，固定最小的尺寸，再小一点"）。
-                        // 因此这里不能再去点 sizeRepeater——它已不存在，点了必然是 nullptr → FAIL。
-                        // 改为断言"尺寸确实不可切换且固定为单一值"，防的是"以后又悄悄加回切换入口"：
-                        //   ① 设置页里不再有 sizeRepeater 控件；
-                        //   ② 模型 sizeId 恒定；
-                        //   ③ PetEngine 不再导出 cyclePetSize 这个可调用入口。
-                        const bool noSizeControl = panel->findChild<QQuickItem *>(QStringLiteral("sizeRepeater")) == nullptr;
+                        // 皮肤不可切换：设一个已删除的皮肤名，必须仍然回到 grayblue
+                        settings->setSkin(QStringLiteral("orange"));
+                        petModel->setSkin(QStringLiteral("orange"));
+                        app.processEvents(QEventLoop::AllEvents, 50);
+                        const bool skinFixed = settings->skin() == QLatin1String("grayblue")
+                                            && petModel->skinId() == QLatin1String("grayblue");
+
                         const bool sizeFixed = petModel->sizeId() == QStringLiteral("small");
                         const bool noCycleApi = petEngine->metaObject()->indexOfMethod("cyclePetSize()") < 0;
-                        e11b = skinClicked && settings->skin() == targetSkin
-                               && petModel->skinId() == targetSkin
-                               && noSizeControl && sizeFixed && noCycleApi;
-                        qInfo() << "[SpiritPet][e2e] E11 子项 皮肤切换/尺寸固定 ="
-                                << (skinClicked && settings->skin() == targetSkin && petModel->skinId() == targetSkin)
+
+                        e11b = noSkinControl && noSizeControl && skinFixed && sizeFixed && noCycleApi;
+                        qInfo() << "[SpiritPet][e2e] E11 子项 皮肤/尺寸均固定 ="
+                                << (skinFixed && sizeFixed)
+                                << "| 无皮肤控件 =" << noSkinControl
                                 << "| 无尺寸控件 =" << noSizeControl
-                                << "| sizeId 固定 =" << sizeFixed
+                                << "| 设 orange 后 skinId =" << petModel->skinId()
                                 << "| 无 cyclePetSize =" << noCycleApi;
 
-                        // ③ 持久化：state.json 中已写入新皮肤（尺寸不再是可变项，只校验皮肤）
+                        // ③ 持久化：磁盘上不得再出现 skin 这个键。
+                        //    T-279 之前这里断言"新皮肤已写入"；现在没有皮肤可选，
+                        //    正确状态是"根本不写"——老配置里的遗留键应被清理掉。
                         const QJsonObject disk = readStateJson();
-                        e11c = disk.value(QStringLiteral("skin")).toString() == targetSkin;
+                        e11c = !disk.contains(QStringLiteral("skin"));
 
-                        // ④ 恢复默认：皮肤/尺寸回到默认值、磁盘无残留；自启回到用户原始值。
+                        // ④ 恢复默认：磁盘无残留；自启回到用户原始值。
                         //    说明：不断言注册表——PetEngine::applyAutoStart 有过渡期迁移逻辑
                         //    （注册表有历史值名时视为用户已开启并回写设置），恢复默认会清空设置但
                         //    注册表项仍在，迁移逻辑随即把 autoStart 又置回 true。这是既有设计。
@@ -1038,19 +1133,20 @@ int main(int argc, char *argv[])
                         // 双向判定：如果"点不到"，再直接调一次 resetAll 看产品本身是否正常。
                         // 两者都失败才是真缺陷；只有合成点击失败说明是测试手法问题。
                         bool directResetOk = true;
-                        if (settings->skin() != QLatin1String("orange")) {
+                        // T-279：resetAll 后皮肤/尺寸都不再是可变项（只剩 grayblue + small），
+                        // 因此"恢复默认"的正确结果不是"回到某个皮肤"，而是两个键都不该出现在磁盘上。
+                        if (after.contains(QStringLiteral("skin"))
+                                || after.contains(QStringLiteral("petSize"))) {
                             settings->resetAll();
                             app.processEvents(QEventLoop::AllEvents, 100);
-                            // T-236：尺寸已固定为单一值，resetAll 后不再校验 petSize
-                            // （原断言要求回到 "medium"，那是已删除的三档概念）。
-                            directResetOk = settings->skin() == QLatin1String("orange");
+                            const QJsonObject after2 = readStateJson();
+                            directResetOk = !after2.contains(QStringLiteral("skin"))
+                                         && !after2.contains(QStringLiteral("petSize"));
                             qInfo() << "[SpiritPet][e2e] E11 合成点击未生效，直接调 resetAll 结果 ="
                                     << directResetOk << "（true=产品正常，仅点击手法失效）";
                         }
-                        // T-236：不再断言 petSize 回到 "medium"——尺寸切换已删除，
-                        // 磁盘上不应再出现 petSize 这个语义（用户已无切换概念）。
-                        e11d = settings->skin() == QLatin1String("orange")
-                               && !after.contains(QStringLiteral("skin"));
+                        e11d = !after.contains(QStringLiteral("skin"))
+                               && !after.contains(QStringLiteral("petSize"));
                         e11d = e11d || directResetOk;
                     }
 

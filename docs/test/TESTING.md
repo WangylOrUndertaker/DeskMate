@@ -89,7 +89,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E7 凭据存储 | I6 | WindowsCredentialStore：set→get 一致、覆盖写入生效、remove 后读回为空；沙箱拦截 CredWrite 时输出"被环境拦截"（不判失败，由 E2E I4 复核） |
 | E9 待办提醒 | I8 | 经真实命令管道 `todo-add` 300ms 到期 → `statusJson` 含 `reminder` 且通知未被抑制；`todo-add` 后立即 `todo-remove` → 600ms 内无提醒；`todo-list` 可查且持久化文件存在 |
 | E10 拖拽跟手 | B3 / T-906 / T-907 | 注入确定性光标序列驱动 `PetEngine::beginDrag/moveDrag/endDrag`：① 拖 (+120,+80) 窗口位移误差 ≤2px；② 反向拖 (−70,−40) 无累积漂移；③ **每步故意把窗口放偏 15px**（模拟窗口滞后一帧）仍精确到位——这是旧 QML 局部坐标算法的"照妖镜"；④ 位置已持久化；⑤ **向屏幕外拖 3000px**，窗口仍被约束在屏幕内（至少 80px 可见）——这是"程序在运行但看不到宠物"的照妖镜 |
-| E11 设置面板 | D1~D5 / T-302 | 合成鼠标事件点击真实 QML 控件（非直接调 setter）：① 行为开关（全屏隐藏 / 任务通知）点击后值翻转；② 皮肤色块 + 尺寸按钮点击后 `settings` 与 `petModel` 同步变化（目标值取"三值环移的下一项"以保证必变）；③ `state.json` 已落盘新值；④ 点"恢复默认"后皮肤/尺寸回默认且磁盘无残留。控件经 `Repeater::itemAt(index)` 定位（delegate 不在 QObject 父子树上，`findChild` 找不到） |
+| E11 设置面板 | D1~D5 / T-302 / T-279 | 合成鼠标事件点击真实 QML 控件（非直接调 setter）：① **行为区只有两个开关**（任务通知 / 开机自启，`cardBehavior` 内枚举 `PetSwitch` 计数 == 2）且点击后值翻转；② 皮肤与尺寸**不可切换**（设置页无对应控件、设 orange 后 `skinId` 仍为 `grayblue`、无 `cyclePetSize` 入口）；③ `state.json` 已落盘新值；④ 点"恢复默认"后磁盘无 `skin`/`petSize` 残留。两个开关显式声明、按 `objectName` 用 `findChild` 定位（不用 `Repeater`，delegate 不在 QObject 父子树上） |
 | E12 点击重触发 | C1 / T-908 | **前置归零**：注入光标做一次 40px 微型拖拽再松手——断言拖拽中 `overlayMood=dragged`、松手后叠加态清空（`onDragStarted` 此前无任何调用方，拖拽态从未进入，本断言顺带覆盖）。随后连续两次 `simulateClickInteraction()`：第一次后 `overlayMood=happy` 且叠加动画为 happy；第二次后 `overlayRetriggerCount` 必须 +1。旧版对同一叠加态只刷新计时不发信号，"再点一次没反应"——本断言是其照妖镜。负向验证：撤掉 `overlayRetriggered` 信号 → 计数 `0->0` FAIL；撤掉 `onDragStarted` 调用 → `dragged=false` FAIL |
 | E13 对话流式 | J1 / T-205 | 本地 `QTcpServer` **非阻塞** mock OpenAI 兼容 SSE 流（在 `newConnection` 里用 `waitForReadyRead` 会阻塞 GUI 线程，客户端 `onFinished` 永远排不上事件循环——这是本断言的照妖镜）：**a** 三段增量经 `deltaReceived` 拼成完整回复且 `finished` 的 fullText 一致；**b** 服务端 401 → `failed` 携带含"密钥"的可读中文；**c** 无 `[DONE]` 直接断连 → 仍发出 `finished` 且内容完整（不丢已生成内容）；**d** 挂起连接 → `cancel()` → 不发 `finished`、`isBusy()` 复位。负向验证：撤掉增量累加 → `joined=0` FAIL。本断言不访问外网，额度/网络不影响自检 |
 | E14 点击弹出对话卡片 | J3 / T-206 | 合成鼠标按下/松开事件到宠物区 → 必须触发 QML `MouseArea.onReleased` → `conversation.openPanel()`（`panelRequestCount` +1）。覆盖"QML 组件能否加载 + context property 注入是否及时"整条链路——曾因 `ChatPanel.qml` 缺 `import QtQuick.Window`、`conversation` 注入晚于 `engine.load()` 而失效，E13 只测 C++ 层 mock 流式完全没覆盖到。**几何子断言（T-912 层叠照妖镜）**：经 `conv-inject` 注入两条消息 → 断言气泡真实渲染，且每个 delegate 行高必须容纳内部气泡（`bubble.height ≤ 行高`）、相邻行不重叠——旧版行高写 `bubble.implicitHeight + 8` 而 Rectangle 的 implicitHeight 恒为 0，每行仅 8px、33px 的气泡溢出行外全部层叠（用户 2026-12-10 报告）。负向验证：① 移除 `import QtQuick.Window` → `after=before` FAIL；② 行高改回 `bubble.implicitHeight + 8` → `h=8, bubble=33`、`noOverlap=0` FAIL |
@@ -162,7 +162,7 @@ python tools/test/e2e_test.py                  # 全部用例，约 30 秒
 python tools/test/e2e_test.py --only B3,C1,C2  # 子集
 ```
 
-覆盖：B3 真实拖动+持久化、C1 点击互动、C2 右键菜单（EnumWindows 计数）、C5 全屏隐藏（tkinter 全屏窗口）、G3 单实例、H1/H2/H3 性能、C3 退出码、I4 凭据跨进程持久化、I5 待办跨进程持久化。
+覆盖：B3 真实拖动+持久化、C1 点击互动、C2 右键菜单（EnumWindows 计数）、G3 单实例、H1/H2/H3 性能、C3 退出码、I4 凭据跨进程持久化、I5 待办跨进程持久化。（C5 全屏隐藏已随 T-279 删除）
 报告写入 `e2e-report.json`。退出码 0=全 PASS，1=有 FAIL，2=有 SKIP（SendInput 被环境拒绝，非产品缺陷）。
 
 **本地命令通道协议**（`tools/test/e2e_test.py` 的依赖；也可手工用任意命名管道客户端调试）：
@@ -224,12 +224,9 @@ python tools/test/e2e_test.py --only B3,C1,C2  # 子集
 | 2 | 立刻再点一次 | **再次弹跳**——连点连跳，不会"点一次就不动"（T-908） |
 | 3 | 不碰宠物，静置观察 10 秒 | 能看到眨眼（眼睛闭成一条线再睁开，3~5 秒一次）、尾巴持续左右摇摆、偶尔耳朵抖一下（T-909） |
 
-### T4 全屏隐藏（对应 C5，默认开启）
+### ~~T4 全屏隐藏~~（对应 C5，已移除）
 
-| 步骤 | 操作 | 预期 |
-|------|------|------|
-| 1 | 打开浏览器播放视频并全屏 | 2 秒内宠物隐藏 |
-| 2 | 退出全屏 | 宠物重新出现且置顶 |
+**已删除**（T-279，用户 2026-12-14）：「行为上面，只需要支持开机自启和任务完成系统通知」。整条链路（设置开关 → 设置项 → PetEngine 响应 → 平台层全屏检测器）与 e2e 用例 C5 一并移除，无可手工验证的对象。编号 T4 留空不复用，避免牵连其他文档对 T 编号的引用。
 
 ### T5 开机自启（对应 B5）
 

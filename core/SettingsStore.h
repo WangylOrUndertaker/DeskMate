@@ -20,7 +20,6 @@ class SettingsStore : public QObject
     Q_PROPERTY(QString skin READ skin NOTIFY settingsChanged)
     Q_PROPERTY(QString petSize READ petSize NOTIFY settingsChanged)
     Q_PROPERTY(bool autoStart READ autoStart NOTIFY settingsChanged)
-    Q_PROPERTY(bool hideOnFullscreen READ hideOnFullscreen NOTIFY settingsChanged)
     Q_PROPERTY(bool taskNotification READ taskNotification NOTIFY settingsChanged)
     Q_PROPERTY(bool onboardingDone READ onboardingDone NOTIFY settingsChanged)
     Q_PROPERTY(QString llmBaseUrl READ llmBaseUrl NOTIFY settingsChanged)
@@ -33,7 +32,13 @@ public:
     void save();
 
     // ---- 基础设置项 ----
-    QString skin() const;               // "orange" | "grayblue" | "pink"
+    // T-279（用户 2026-12-14）：皮肤只剩一种（灰蓝）。
+    // 「我根本不需要外观这个功能，我们只支持灰色的就行」——因此 setSkin 保留为
+    // 恒等操作（QML 与旧代码仍有调用点），但不再产生任何变化，也不再写盘。
+    // 为什么不整条删掉：PetEngine 的 settingsChanged 仍会调它，删掉会牵扯无谓改动；
+    // 更实际的原因是 Q4-a 的要求是「不留死配置」——即不再有"可选值"，而不是
+    // 把接口名从代码里抹掉（那会让 diff 掩盖真正要做的事）。
+    QString skin() const;               // 恒为 "grayblue"
     Q_INVOKABLE void setSkin(const QString &skin);
 
     QString petSize() const;            // "small" | "medium" | "large"
@@ -42,9 +47,9 @@ public:
     bool autoStart() const;             // 开机自启
     Q_INVOKABLE void setAutoStart(bool on);
 
-    bool hideOnFullscreen() const;      // 全屏时自动隐藏
-    Q_INVOKABLE void setHideOnFullscreen(bool on);
-
+    // T-279：全屏隐藏那个设置项已删除。用户要求行为区只保留「开机自启」+「任务完成系统通知」。
+    // 整条链路（开关 → 设置项 → PetEngine → 平台层检测器）一并移除，
+    // 不留死开关（T-911 教训：写了属性却没人读，开关看着能用实际无效）。
     bool taskNotification() const;      // 任务完成系统通知
     Q_INVOKABLE void setTaskNotification(bool on);
 
