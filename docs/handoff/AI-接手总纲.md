@@ -260,7 +260,7 @@ python tools\dev\check-selftest-restore.py     # 自测不污染用户数据
 .\tools\dev\sync-github.ps1 -Message "「单行中文」"
 ```
 
-**脚本全表见 [WORKFLOW · 脚本工具链](../dev/WORKFLOW.md#四脚本工具链)**——本文只列高频的。
+**脚本全表用 `python tools/dev/sp.py list`**（运行时扫描，现算现出，永不腐化）——本文与 WORKFLOW 都只列高频脚本，按需看 [WORKFLOW · 脚本工具链](../dev/WORKFLOW.md#四脚本工具链)。
 
 ---
 
