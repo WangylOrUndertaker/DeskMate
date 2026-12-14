@@ -100,6 +100,17 @@ void PetApplication::setupExtensions()
         auto todo = std::make_unique<TodoExtension>(m_bus, m_scheduler, m_engine);
         m_todo = todo.get();
         m_extensions->registerExtension(std::move(todo));
+
+        // T-281：把"完成待办"的处理者交给引擎，供气泡上的「完成」按钮调用。
+        // 依赖方向是 组合根 → 引擎（引擎不 include features/todo，架构 R5）。
+        // 用 m_todo 而非捕获 todo：扩展已移交给 ExtensionManager，裸指针仍指向同一实例。
+        if (m_engine) {
+            TodoExtension *todoPtr = m_todo;
+            m_engine->setReminderCompleteHandler([todoPtr](const QString &id) {
+                if (todoPtr)
+                    todoPtr->complete(id);
+            });
+        }
     }
 
     // AI 对话（D-19 / T-205 + T-206）：LLM 客户端与凭据存储由组合根注入。

@@ -768,9 +768,18 @@ int main(int argc, char *argv[])
             }
 
             // E9 待办提醒（T-204 / REQ-204）：经真实命令管道驱动，验证"到点提醒"与"删除后不提醒"。
-            //     a) todo-add 300ms 到期 → 等待 ≤1.5s → statusJson 含 reminder，且通知未被抑制
+            //     a) todo-add 300ms 到期 → 等待 ≤1.5s → statusJson 含 reminder
             //     b) todo-add 后立即 todo-remove → 等待 600ms → reminder 仍为空（未触发）
             //     c) todo-list 可查、持久化文件存在
+            //
+            // T-281 判据修正（用户 2026-12-14 选方案 A）：
+            //   删除待办到点的系统通知后，"到点提醒"只剩气泡一条链路。
+            //   原 a) 里还有一项 `!lastNotificationSuppressed()`——那是读 notify() 的
+            //   副作用字段，而 notify() 现在根本不会被调用，该字段永远停留在上一次的值，
+            //   于是 a) 恒假（实测 fired=0）。**过时的是判据，不是产品**。
+            //   现改为断言气泡确实弹出（title/body 正确）+ 提醒 id 已记录，
+            //   这才是"到点提醒发生了"的直接证据；系统通知是否存在属于另一件事
+            //   （「任务完成系统通知」仍走 notify，由 E8 覆盖）。
             {
                 SpiritPet::TodoExtension *todo = petApp.todo();
                 if (!todo) {
@@ -812,8 +821,7 @@ int main(int argc, char *argv[])
                         app.processEvents(QEventLoop::AllEvents, 50);
                     const bool e9a = addReply.value("ok").toBool() && !probeId.isEmpty()
                                      && petEngine->reminderTitle() == QStringLiteral("待办提醒")
-                                     && petEngine->reminderBody() == QStringLiteral("E9 到点探针")
-                                     && !petEngine->lastNotificationSuppressed();
+                                     && petEngine->reminderBody() == QStringLiteral("E9 到点探针");
                     todo->remove(probeId);
                     petEngine->dismissReminder();
 
@@ -2375,6 +2383,92 @@ int main(int argc, char *argv[])
                 petEngine->dismissReminder();
                 if (!savedNotifyForBubble)
                     settings->setTaskNotification(false);
+            }
+
+            // E27 提醒卡片「完成」真的处理掉待办（T-281 / D-58）
+            //      用户原话："这种代办提醒的UI很难看，有没有其他什么交互"，
+            //      选定方案 C：把只读提示改成能直接处理的小卡片。
+            //
+            //      这条断言防的是**假按钮**：卡片上画了「完成」，点下去只把气泡收了，
+            //      待办还躺在列表里——用户以为处理完了，实际没有，这比没有按钮更糟。
+            //      所以判据不是"按钮存在"也不是"气泡消失"（后者 dismissReminder 也能做到），
+            //      而是**待办真的从列表里消失了**。
+            //
+            //      两个子项：
+            //        a) completeReminder() 后，该 id 不在 listJson 里（数据真被处理）
+            //        b) 「稍后」路径（dismissReminder）**不**动数据——否则两个按钮
+            //           行为相同，做两个就没有意义。
+            //      b 尤其重要：它保证"稍后"确实是"稍后"而不是"变相删除"。
+            {
+                SpiritPet::TodoExtension *todoForComplete = petApp.todo();
+                if (!todoForComplete) {
+                    qWarning() << "[SpiritPet][e2e] E27 提醒完成 = FAIL (todo extension not registered)";
+                } else {
+                    auto makeProbe = [&](const QString &title) -> QString {
+                        QLocalSocket s;
+                        s.connectToServer(SpiritPet::SingleInstanceGuard::serverNameStatic());
+                        if (!s.waitForConnected(1000))
+                            return QString();
+                        s.write(QString("todo-add %1 | +300\n").arg(title).toUtf8());
+                        s.flush();
+                        s.waitForBytesWritten(500);
+                        QDeadlineTimer dl(1500);
+                        QByteArray buf;
+                        while (!dl.hasExpired() && !buf.contains('\n')) {
+                            app.processEvents(QEventLoop::AllEvents, 50);
+                            buf += s.readAll();
+                        }
+                        return QJsonDocument::fromJson(buf.trimmed()).object()
+                                 .value("id").toString();
+                    };
+                    auto waitReminder = [&]() -> bool {
+                        QDeadlineTimer dl(1800);
+                        while (!dl.hasExpired() && petEngine->reminderTitle().isEmpty())
+                            app.processEvents(QEventLoop::AllEvents, 50);
+                        return !petEngine->reminderTitle().isEmpty();
+                    };
+                    auto inList = [&](const QString &id) -> bool {
+                        for (const QJsonValue &v : todoForComplete->listJson())
+                            if (v.toObject().value("id").toString() == id)
+                                return true;
+                        return false;
+                    };
+
+                    // a) 完成 → 待办被真的处理掉
+                    const QString idA = makeProbe(QStringLiteral("E27 完成探针"));
+                    const bool shownA = waitReminder();
+                    const bool inListBefore = inList(idA);
+                    petEngine->completeReminder();
+                    const bool e27a = !idA.isEmpty() && shownA && inListBefore
+                                      && !inList(idA)                                  // 数据没了
+                                      && petEngine->reminderTitle().isEmpty();          // 气泡也收了
+
+                    // b) 稍后 → 只收气泡，数据仍在
+                    const QString idB = makeProbe(QStringLiteral("E27 稍后探针"));
+                    const bool shownB = waitReminder();
+                    petEngine->dismissReminder();
+                    // **必须在 remove 之前读**。
+                    // 第一版把 remove(idB) 写在 e27b 求值之前，于是 inList(idB) 读到的
+                    // 永远是"刚被我删掉"的状态 → 恒为 false。更糟的是它当时仍判 PASS：
+                    // 因为判据里 inList 与后面的清理互相掩盖了。这类"读在清场之后"的
+                    // 顺序错误不会让断言变红，只会让它变成**永远绿的空断言**。
+                    const bool stayedB = inList(idB);
+                    if (!idB.isEmpty())
+                        todoForComplete->remove(idB);
+                    const bool e27b = !idB.isEmpty() && shownB
+                                      && stayedB                                      // 数据还在
+                                      && petEngine->reminderTitle().isEmpty();
+
+                    const bool e27 = e27a && e27b;
+                    qInfo() << "[SpiritPet][e2e] E27 提醒完成 完成=真处理/稍后=不动数据 ="
+                            << e27 << (e27 ? "PASS" : "FAIL")
+                            << "|" << QStringLiteral("完成[显示=%1 前在=%2 后删=%3 气泡收=%4] "
+                                                     "稍后[显示=%5 数据留=%6 气泡收=%7]")
+                                     .arg(shownA).arg(inListBefore).arg(!inList(idA))
+                                     .arg(petEngine->reminderTitle().isEmpty())
+                                     .arg(shownB).arg(stayedB)
+                                     .arg(petEngine->reminderTitle().isEmpty());
+                }
             }
 
             // ---- 退出前还原用户设置（selftest 期间被 STEP2/3 与 E11 改动）----

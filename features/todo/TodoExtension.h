@@ -52,6 +52,12 @@ public:
     QString add(const QString &title, const QDateTime &dueAt);
     // 删除待办；返回是否删除了存在的条目
     bool remove(const QString &id);
+    // 标记待办**已完成**（T-281）：与 remove 的区别是语义，不是实现。
+    // 用户点气泡上的"完成"表达的是"这件事我做完了"，而不是"我要删掉这条记录"。
+    // 到点后的待办本来就会被清理，所以完成 = 直接删除并回报成功；
+    // 单独留出这个方法是为了让表现层的意图能传达到能力层，而不是让 QML
+    // 去调用一个叫 remove 的方法——那会让"完成"和"删除"在日志里无法区分。
+    bool complete(const QString &id);
     // 列出全部待办（JSON 数组，供命令通道 todo-list 返回）
     QJsonArray listJson() const;
     // 当前待办数量
