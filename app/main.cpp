@@ -6,6 +6,7 @@
 #include <QSurfaceFormat>
 #include <QTimer>
 #include <QImage>
+#include <QPainter>
 #include <QDebug>
 #include <QJsonObject>
 #include <QJsonDocument>
@@ -212,6 +213,33 @@ int main(int argc, char *argv[])
     if (qmlWindow)
         petApp.attachWindow(qmlWindow);
 
+    // ---- 气泡窗（T-280）：独立于宠物窗的 toast 式小窗 ----
+    // 单独用 QQmlComponent 创建而不是在主 QML 里声明 Window：Main.qml 的根对象
+    // 会被当作"那个 Window"（engine.rootObjects().constFirst()），多一个根级 Window
+    // 会让这个假设失效。独立组件创建后由 PetEngine 接管摆放与显隐。
+    // 声明顺序有讲究：必须在这里（attachWindow 之后）创建，因为 layoutBubbleWindow()
+    // 依赖宠物窗已就位，否则第一帧算不出位置。
+    QQuickWindow *bubbleWindow = nullptr;
+    {
+        QQmlComponent bubbleComp(&engine, QUrl(QStringLiteral("qrc:/qml/BubbleWindow.qml")));
+        if (bubbleComp.isError()) {
+            // 气泡窗加载失败不应拖垮整个应用：宠物本体是可用的，只少了气泡提示。
+            // 因此这里只告警，不 return —— 与设置页/对话页"必须成功"的处理不同。
+            qWarning() << "[SpiritPet] BubbleWindow load failed (气泡功能停用):"
+                       << bubbleComp.errors();
+        } else if (QObject *obj = bubbleComp.create()) {
+            bubbleWindow = qobject_cast<QQuickWindow *>(obj);
+            if (!bubbleWindow) {
+                qWarning() << "[SpiritPet] BubbleWindow root is not a window (气泡功能停用)";
+                delete obj;
+            } else {
+                bubbleWindow->setTitle(QStringLiteral("灵宠气泡"));
+                if (petEngine)
+                    petEngine->attachBubbleWindow(bubbleWindow);
+            }
+        }
+    }
+
     // ---- 设置面板：响应引擎的 openSettingsRequested 信号 ----
     // 单例窗口：首次打开时创建，之后重复打开只 raise + activate
     QQuickWindow *settingsWindow = nullptr;
@@ -374,11 +402,11 @@ int main(int argc, char *argv[])
     // 退出前清理：托盘图标持有 QML 窗口的 hWnd，必须在 engine 销毁窗口前移除，
     // 否则 Explorer 侧留下悬空回调注册，且析构阶段访问已销毁窗口会导致堆损坏（0xC0000374）。
     // aboutToQuit 在事件循环结束、栈对象析构之前触发，是唯一安全的清理时机。
-    QObject::connect(&app, &QGuiApplication::aboutToQuit, &app, [petEngine, &settingsWindow, &chatWindow]() {
+    QObject::connect(&app, &QGuiApplication::aboutToQuit, &app, [petEngine, &settingsWindow, &chatWindow, &bubbleWindow]() {
         if (petEngine)
             petEngine->releaseTrayIcon();
-        // 设置窗口 / 对话卡片由 QQmlComponent::create() 创建（无 parent），必须在此显式销毁；
-        // 否则 engine 析构后再访问其 QML 对象树即为悬空访问。
+        // 设置窗口 / 对话卡片 / 气泡窗由 QQmlComponent::create() 创建（无 parent），
+        // 必须在此显式销毁；否则 engine 析构后再访问其 QML 对象树即为悬空访问。
         if (settingsWindow) {
             delete settingsWindow;
             settingsWindow = nullptr;
@@ -387,17 +415,46 @@ int main(int argc, char *argv[])
             delete chatWindow;
             chatWindow = nullptr;
         }
+        if (bubbleWindow) {
+            delete bubbleWindow;
+            bubbleWindow = nullptr;
+        }
     });
 
     // ---- 自检模式 ----
+    // T-280：气泡搬出宠物窗后，只抓宠物窗就再也拍不到气泡了。
+    // --snapshot 的用途是"看这个产品长什么样"，因此这里把气泡窗也抓下来、
+    // 按各自的相对位置拼成一张。拼而不是分别存两张：看图的人要先脑内对齐，
+    // 而"气泡离宠物多远"恰恰是 T-280 要修的东西，必须能在同一张图里看出来。
     if (!snapshotPath.isEmpty()) {
-        QTimer::singleShot(1500, [&app, qmlWindow, snapshotPath]() {
+        QTimer::singleShot(1500, [&app, qmlWindow, bubbleWindow, snapshotPath]() {
             QQuickWindow *quickWindow = qobject_cast<QQuickWindow *>(qmlWindow);
             if (!quickWindow)
                 return;
             qInfo() << "[SpiritPet][selftest] snapshot mode: grabbing window ->" << snapshotPath;
-            const QImage img = quickWindow->grabWindow();
-            if (img.save(snapshotPath))
+
+            const QImage petImg = quickWindow->grabWindow();
+            QImage combined = petImg;
+
+            // 气泡只有可见时才有意义（无气泡时窗口 0×0，抓下来是空图）
+            if (bubbleWindow && bubbleWindow->isVisible()
+                && bubbleWindow->width() > 0 && bubbleWindow->height() > 0) {
+                const QImage bubbleImg = bubbleWindow->grabWindow();
+                if (!bubbleImg.isNull()) {
+                    // 画布按两窗的并集算（用屏幕坐标，保持真实相对位置）
+                    const QRect petRect = quickWindow->geometry();
+                    const QRect bubRect = bubbleWindow->geometry();
+                    const QRect united = petRect.united(bubRect);
+                    combined = QImage(united.size(), QImage::Format_ARGB32);
+                    combined.fill(Qt::transparent);
+                    QPainter p(&combined);
+                    p.drawImage(petRect.topLeft() - united.topLeft(), petImg);
+                    p.drawImage(bubRect.topLeft() - united.topLeft(), bubbleImg);
+                    p.end();
+                }
+            }
+
+            if (combined.save(snapshotPath))
                 qInfo() << "[SpiritPet][selftest] snapshot saved";
             else
                 qWarning() << "[SpiritPet][selftest] snapshot save FAILED";
@@ -2210,6 +2267,114 @@ int main(int argc, char *argv[])
                         << QStringLiteral("|指引=%1%2").arg(okGuidance)
                                .arg(guidanceDetail.isEmpty() ? QString()
                                                              : QStringLiteral("(%1)").arg(guidanceDetail));
+            }
+
+            // E26 气泡独立成窗（T-280 / D-57）
+            //      用户原话："我觉得气泡应该是另一个单独的控件，不和宠物本体在一起，
+            //      有点像 toast 提示"／"猫咪大小可以再小1/3"。
+            //
+            //      这条断言防的是**结构回退**：把气泡挪回宠物窗在视觉上"看起来也能调好"，
+            //      但那样一定会带回"按最高气泡预留一整块空白"的老问题——用户截图里
+            //      宠物与气泡之间那一大段距离就是这么来的。所以判据必须是
+            //      "气泡是另一个顶层窗口"，而不是"两者看起来挺近"。
+            //
+            //      四项：
+            //        ① 宠物窗尺寸 = 73+12 = 85（73 是 petSize，四周各留 6px 余量）；
+            //           断言"宽度等于高度"更稳：它证明窗口不再被气泡撑成宽扁形。
+            //        ② 气泡窗是**另一个**窗口：句柄非 0 且 ≠ 宠物窗句柄；
+            //        ③ 气泡不遮挡宠物点击区（overlapsPet == false）；
+            //        ④ 两者间距在合理范围（gapToPet ≤ 12，含 6px 尾巴 + 4px 间距）；
+            //           ——这条正对用户报的"离得太远"，是可以用数字验证的那一半。
+            //
+            //      ③④ 必须让气泡**真的显示出来**才有意义。selftest 此刻通常无任务无提醒，
+            //      直接读会得到"窗口 0×0、跳过"——那就成了永远不运行的断言。
+            //      所以这里临时建一条 +300ms 的待办，等它真的炸出提醒气泡，验完再撤掉。
+            //      用真实链路（todo-add）而不是伪造属性：断言要验的是"气泡窗会不会被摆到
+            //      正确位置"，而位置是提醒出现后 QML 撑开窗口、C++ 收到 widthChanged 才触发的
+            //      ——伪造属性走不到这条路径。
+            {
+                SpiritPet::TodoExtension *todoForBubble = petApp.todo();
+                const bool savedNotifyForBubble = settings->taskNotification();
+                if (!savedNotifyForBubble)
+                    settings->setTaskNotification(true);   // 通知被抑制时提醒不会到点
+
+                const QString probeId = [&]() -> QString {
+                    if (!todoForBubble)
+                        return QString();
+                    // 复用 E9 的命令通道（与产品真实入口同一条）
+                    QLocalSocket probe;
+                    probe.connectToServer(SpiritPet::SingleInstanceGuard::serverNameStatic());
+                    if (!probe.waitForConnected(1000))
+                        return QString();
+                    probe.write("todo-add E26 气泡探针 | +300\n");
+                    probe.flush();
+                    probe.waitForBytesWritten(500);
+                    QDeadlineTimer dl(1200);
+                    QByteArray buf;
+                    while (!dl.hasExpired()) {
+                        if (probe.waitForReadyRead(50))
+                            buf += probe.readAll();
+                        if (!buf.isEmpty() && buf.contains('\n'))
+                            break;
+                        app.processEvents(QEventLoop::AllEvents, 20);
+                    }
+                    return QJsonDocument::fromJson(buf.trimmed()).object().value("id").toString();
+                }();
+
+                // 等气泡真的显示（提醒到点 + QML 撑开窗口 + C++ 摆位）
+                QDeadlineTimer dlBubble(2500);
+                while (!dlBubble.hasExpired()) {
+                    const QJsonObject b0 = petEngine->statusJson().value("bubble").toObject();
+                    if (b0.value("visible").toBool()
+                        && b0.value("geometry").toObject().value("width").toInt() > 0)
+                        break;
+                    app.processEvents(QEventLoop::AllEvents, 50);
+                }
+
+                const QJsonObject s = petEngine->statusJson();
+                const QJsonObject w = s.value("window").toObject();
+                const QJsonObject wg = w.value("geometry").toObject();
+                const QJsonObject b = s.value("bubble").toObject();
+                const QJsonObject bg = b.value("geometry").toObject();
+
+                // ① 宠物窗：正方形（不再被气泡宽度撑开）
+                const int petW = wg.value("width").toInt();
+                const int petH = wg.value("height").toInt();
+                const bool e26a = petW > 0 && petW == petH;
+                // 数值也一并断言：85 = 73 + 12。写死期望值而不是">0"，
+                // 是为了让"宠物没缩小"这件事一定被抓住（改回 110 就会 FAIL）。
+                const bool e26Size = (petW == 85);
+
+                // ② 气泡是独立顶层窗口
+                const qint64 petHwnd = static_cast<qint64>(w.value("hwnd").toVariant().toLongLong());
+                const qint64 bubHwnd = static_cast<qint64>(b.value("hwnd").toVariant().toLongLong());
+                const bool e26b = bubHwnd != 0 && bubHwnd != petHwnd;
+
+                // ③④ 不遮挡 + 间距
+                const bool bubbleShown = b.value("visible").toBool()
+                                         && bg.value("width").toInt() > 0
+                                         && bg.value("height").toInt() > 0;
+                const bool e26c = bubbleShown && !b.value("overlapsPet").toBool();
+                const int gap = b.value("gapToPet").toInt(-1);
+                const bool e26d = bubbleShown && gap >= 0 && gap <= 12;
+
+                const bool e26 = e26a && e26Size && e26b && e26c && e26d;
+                qInfo() << "[SpiritPet][e2e] E26 气泡独立成窗 宠物窗正方形/尺寸73/独立句柄/不遮挡/间距 ="
+                        << e26 << (e26 ? "PASS" : "FAIL")
+                        << "|" << QStringLiteral(
+                               "宠物窗=%1x%2(期望85x85) 独立=%3(pet=%4 bub=%5) "
+                               "气泡显示=%6 gap=%7 遮挡=%8")
+                               .arg(petW).arg(petH)
+                               .arg(e26b).arg(petHwnd).arg(bubHwnd)
+                               .arg(bubbleShown).arg(gap)
+                               .arg(b.value("overlapsPet").toBool());
+
+                // 清场：撤掉探针待办与提醒气泡，恢复通知开关
+                if (todoForBubble && !probeId.isEmpty())
+                    todoForBubble->remove(probeId);
+                petEngine->dismissReminder();
+                if (!savedNotifyForBubble)
+                    settings->setTaskNotification(false);
             }
 
             // ---- 退出前还原用户设置（selftest 期间被 STEP2/3 与 E11 改动）----

@@ -12,6 +12,8 @@
 #include "features/pet/PetAnimationController.h"
 
 #include <QQuickWindow>
+#include <QQuickItem>
+#include <QJsonArray>
 #include <QImage>
 #include <QCursor>
 #include <QScreen>
@@ -113,6 +115,12 @@ void PetEngine::attachWindow(QWindow *window)
         if (m_state)
             m_state->onUserInteraction();
     });
+
+    // T-280：宠物窗自己也可能被外部移动（复位、系统调整），气泡要跟着。
+    // 拖拽路径已单独调用 layoutBubbleWindow()，这里再挂一次不会重复计算——
+    // setPosition 设成相同值不触发 positionChanged。
+    connect(window, &QWindow::xChanged, this, [this]() { layoutBubbleWindow(); });
+    connect(window, &QWindow::yChanged, this, [this]() { layoutBubbleWindow(); });
 
     window->show();
 }
@@ -337,8 +345,12 @@ void PetEngine::moveDrag()
         if (m_state)
             m_state->onDragStarted();
     }
-    if (m_dragging)
+    if (m_dragging) {
         m_window->setPosition(clampToScreen(m_dragPressWindow + delta));
+        // T-280：气泡要跟着宠物走。拖拽期间每帧都摆——气泡窗是独立窗口，
+        // 不跟着动就会出现"宠物被拖走了、气泡留在原地"。
+        layoutBubbleWindow();
+    }
 }
 
 void PetEngine::endDrag()
@@ -350,6 +362,103 @@ void PetEngine::endDrag()
             m_state->onDragFinished();
     }
     m_dragging = false;
+}
+
+void PetEngine::attachBubbleWindow(QWindow *bubbleWindow)
+{
+    if (!bubbleWindow)
+        return;
+
+    m_bubbleWindow = bubbleWindow;
+
+    // 置顶 + 不进任务栏：与宠物窗同一套系统集成，否则气泡会被其他窗口盖住。
+    // 注意 span：这里**不**复用 m_sys（那是宠物窗专属的单例，attach 会覆盖它）。
+    auto *bubbleSys = new SystemIntegrationWin(this);
+    bubbleSys->attach(bubbleWindow);
+    bubbleSys->setAlwaysOnTop(true);
+    bubbleSys->hideFromTaskbar(true);
+
+    // 尺寸/可见性变化都要重摆：QML 侧窗口尺寸由当前显示的气泡 implicit 驱动，
+    // 气泡内容一变（任务名变长、提醒切换）尺寸就变，位置必须跟着重算，
+    // 否则会出现"气泡变宽后右边缘跑到屏幕外"。
+    connect(bubbleWindow, &QWindow::widthChanged, this, [this]() { layoutBubbleWindow(); });
+    connect(bubbleWindow, &QWindow::heightChanged, this, [this]() { layoutBubbleWindow(); });
+    // QML 里 visible 由 activeBubble 决定；窗口真正显示/隐藏时也要重摆一次——
+    // 隐藏期间尺寸可能是 0，直接算会得到错误位置，等它显示出来再摆。
+    connect(bubbleWindow, &QWindow::visibleChanged, this, [this](bool visible) {
+        if (visible)
+            layoutBubbleWindow();
+    });
+
+    // 尺寸变化先于"可见"发生：QML 里 activeBubble 一变，宽高跟着变，
+    // 但窗口此刻可能还是隐藏状态，widthChanged 照样会发。
+    // 所以上面 widthChanged/heightChanged 已经覆盖了"从无到有"的显示时机，
+    // 这里无需额外 show()。
+
+    // 注意：这里**不**直接 show()。空态下窗口是 160×160 的透明方块，
+    // 一 show 就会在桌面上闪一下。显示时机交给 layoutBubbleWindow()——
+    // 它只在真的有气泡（尺寸 > 1）时才显示。
+    //
+    // 但有个陷阱：QWindow 在**从未 show 过**时不会真正确定尺寸，
+    // widthChanged 也不会发。若起步就有气泡（刚启动就有任务在跑），
+    // 没人触发第一次布局，气泡就一直不出现。所以这里只在"QML 已经算出
+    // 非零尺寸"时补一次 show —— 那时窗口内容已经是气泡本身，不会闪。
+    if (bubbleWindow->width() > 1 && bubbleWindow->height() > 1)
+        bubbleWindow->show();
+    layoutBubbleWindow();
+}
+
+void PetEngine::layoutBubbleWindow()
+{
+    if (!m_bubbleWindow || !m_window)
+        return;
+
+    const QSize bubble = m_bubbleWindow->size();
+    // 气泡窗口尺寸为 0 或过小 = 当前没有气泡要显示。
+    // 此时**必须把窗口藏起来**：Qt 不接受 0 尺寸窗口，会把 160×160 的默认尺寸
+    // 显示出来——桌面上凭空多一块透明方块。QML 里 visible 绑了 activeBubble，
+    // 但这里再兜一层：窗口显隐是"由谁来摆位置"的一部分，摆位置的人必须负责。
+    if (bubble.width() <= 1 || bubble.height() <= 1) {
+        if (m_bubbleWindow->isVisible())
+            m_bubbleWindow->setVisible(false);
+        return;
+    }
+    if (!m_bubbleWindow->isVisible())
+        m_bubbleWindow->setVisible(true);
+
+    const QPoint petPos = m_window->position();
+    const QSize petSize = m_window->size();
+
+    // 以宠物所在屏幕为准（不是主屏）：多显示器下把宠物拖到副屏，气泡要跟过去。
+    QScreen *screen = QGuiApplication::screenAt(petPos + QPoint(petSize.width() / 2, petSize.height() / 2));
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    if (!screen)
+        return;
+    const QRect avail = screen->availableGeometry();
+
+    // 水平：气泡中心对齐宠物中心。右下角"贴着宠物"比左上角对齐更自然，
+    // 因为气泡尾巴在顶部正中，尾巴尖才会正对宠物。
+    int x = petPos.x() + (petSize.width() - bubble.width()) / 2;
+
+    // 垂直：优先下方（尾巴朝上，指向宠物）；下方放不下就翻到上方（尾巴朝下，
+    // 这时视觉上仍是"贴着宠物"，只是方向反过来——旧版同窗时做不到这件事）。
+    int y = petPos.y() + petSize.height() + kBubbleGap;
+    if (y + bubble.height() > avail.bottom() + 1) {
+        const int above = petPos.y() - kBubbleGap - bubble.height();
+        if (above >= avail.top()) {
+            y = above;
+        } else {
+            // 上下都放不下（宠物几乎占满屏高）：压在可行区内，保证完整可见，
+            // 宁可盖住一点宠物也不让气泡跑到屏幕外。
+            y = qBound(avail.top(), y, avail.bottom() + 1 - bubble.height());
+        }
+    }
+
+    // 水平夹紧：宠物贴着屏幕左右边缘时，气泡会比宠物宽，必须夹回可行区。
+    x = qBound(avail.left(), x, avail.right() + 1 - bubble.width());
+
+    m_bubbleWindow->setPosition(QPoint(x, y));
 }
 
 void PetEngine::resetPositionToCenter()
@@ -367,6 +476,8 @@ void PetEngine::resetPositionToCenter()
     m_window->setPosition(SpiritPet::WindowDragHelper::clampToScreen(centered, win));
     if (m_settings)
         m_settings->setPetPosition(QPointF(m_window->position()));
+    // T-280：宠物回到屏幕中央，气泡也要跟回来。
+    layoutBubbleWindow();
 }
 
 bool PetEngine::notify(const QString &title, const QString &body)
@@ -464,6 +575,34 @@ QJsonObject PetEngine::statusJson() const
         win["attached"] = false;
     }
     root["window"] = win;
+
+    // T-280：气泡窗信息。它是**另一个顶层窗口**，必须能从外部区分出来——
+    // 验收标准"气泡是独立顶层窗口"就是靠这条断言，而不是靠读 QML 结构。
+    // 同时把间距算好放进来：用户报的"离得太远"要能用数字验证，不靠看图。
+    QJsonObject bub;
+    if (m_bubbleWindow) {
+        const QRect bg = m_bubbleWindow->geometry();
+        QJsonObject geo;
+        geo["x"] = bg.x();
+        geo["y"] = bg.y();
+        geo["width"] = bg.width();
+        geo["height"] = bg.height();
+        bub["geometry"] = geo;
+        bub["visible"] = m_bubbleWindow->isVisible();
+        bub["hwnd"] = static_cast<qint64>(m_bubbleWindow->winId());
+        // 与宠物窗的间距：气泡上边缘 - 宠物下边缘。
+        // 气泡在下方时为正；翻到上方时为负。两者都表示"贴近"。
+        if (m_window && bg.width() > 0 && bg.height() > 0) {
+            const QRect pg = m_window->geometry();
+            bub["gapToPet"] = (bg.top() >= pg.bottom()) ? (bg.top() - pg.bottom())
+                                                        : (pg.top() - bg.bottom());
+            // 是否与宠物窗重叠（应当为 false：气泡不该盖住宠物点击区）
+            bub["overlapsPet"] = bg.intersects(pg);
+        }
+    } else {
+        bub["attached"] = false;
+    }
+    root["bubble"] = bub;
 
     QJsonObject st;
     if (m_settings) {

@@ -2,6 +2,7 @@
 <RCC version="1.0">
     <qresource prefix="/qml">
         <file>Main.qml</file>
+        <file>BubbleWindow.qml</file>
         <file>PetView.qml</file>
         <file>ProgressBubble.qml</file>
         <file>ReminderBubble.qml</file>

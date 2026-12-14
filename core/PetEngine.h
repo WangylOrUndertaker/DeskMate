@@ -65,6 +65,11 @@ public:
     // QML 根窗口就绪后接入系统能力（置顶/任务栏隐藏/交互信号）
     void attachWindow(QWindow *window);
 
+    // T-280：挂上气泡窗（BubbleWindow.qml 独立窗口）。
+    // 气泡不再与宠物同窗，它的位置依赖宠物窗位置 + 屏幕可用区 + 自身尺寸，
+    // 由本类统一摆放（铁律 4：QML 零业务逻辑）。窗口显示/隐藏与位置全在这里决定。
+    void attachBubbleWindow(QWindow *bubbleWindow);
+
     // ---- QML 可读属性 ----
     QString baseMoodName() const;
     QString overlayMoodName() const;
@@ -167,6 +172,8 @@ private:
     EmotionStateMachine *m_state = nullptr;
     PetAnimationController *m_anim = nullptr;
     QWindow *m_window = nullptr;
+    // T-280：气泡独立窗口。nullptr 表示未接入（气泡功能停用，宠物本体照常工作）。
+    QWindow *m_bubbleWindow = nullptr;
     PetModel *m_model = nullptr;
     SystemIntegrationWin *m_sys = nullptr;
 
@@ -203,6 +210,20 @@ private:
     // 用户两次报"宠物找不到了"。用户要求"一定不能超过屏幕范围"，故改为整窗约束。
     // 实现只有一份，在 platform/WindowDragHelper::clampToScreen（原先两处各写一套且常量不同）。
     QPoint clampToScreen(const QPoint &pos) const;
+
+    // T-280：把气泡窗摆到宠物旁边。
+    // 规则（用户诉求是"别离太远"，故优先贴近）：
+    //   ① 默认贴在宠物**正下方**，水平居中，间距 kBubbleGap；
+    //   ② 下方放不下（会超出屏幕可用区底部）则翻到**正上方**；
+    //   ③ 都放不下（宠物占满屏高，极端情况）则压在可行区内、保证完整可见；
+    //   ④ 水平方向夹紧到屏幕可用区内。
+    // 每次宠物移动 / 气泡尺寸变化都要重算，所以单独一个方法而不是内联。
+    void layoutBubbleWindow();
+
+    // 气泡与宠物之间的间距（像素）。用户截图里的问题是"离得很远"，
+    // 这里取 4：气泡尾巴有 6px 向上凸出（ReminderBubble 的 rotation 小方块），
+    // 4px 间距 + 6px 尾巴 = 视觉上尾巴尖几乎贴到宠物，但不重叠。
+    static constexpr int kBubbleGap = 4;
 };
 
 } // namespace SpiritPet
