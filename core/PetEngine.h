@@ -19,7 +19,6 @@ class PetWindow;
 class PetModel;
 class PetAnimationController;
 class SystemIntegrationWin;
-class FullscreenDetector;
 
 // 宠物引擎（内核粘合层，需求单 11 章架构）。
 //
@@ -66,6 +65,11 @@ public:
     // QML 根窗口就绪后接入系统能力（置顶/任务栏隐藏/交互信号）
     void attachWindow(QWindow *window);
 
+    // T-280：挂上气泡窗（BubbleWindow.qml 独立窗口）。
+    // 气泡不再与宠物同窗，它的位置依赖宠物窗位置 + 屏幕可用区 + 自身尺寸，
+    // 由本类统一摆放（铁律 4：QML 零业务逻辑）。窗口显示/隐藏与位置全在这里决定。
+    void attachBubbleWindow(QWindow *bubbleWindow);
+
     // ---- QML 可读属性 ----
     QString baseMoodName() const;
     QString overlayMoodName() const;
@@ -92,6 +96,10 @@ public:
     // 穿透后鼠标点不到宠物，没有任何解除入口，用户会"再也选不中宠物"）
     Q_INVOKABLE void setClickThrough(bool on);
     Q_INVOKABLE void openSettings();            // 打开设置面板
+    // 打开功能手册（T-277）。与 openSettings 同模式：只发信号，窗口由 app 层创建。
+    // 单独一个入口而不是让 QML 直接调组合根，是因为右键菜单已经只认识 petEngine，
+    // 为此改动菜单的依赖方向得不偿失。
+    Q_INVOKABLE void openFeatures();
     Q_INVOKABLE void requestQuit();             // 退出宠物
     // 把宠物挪回主屏中央并持久化（T-908 "找回宠物"）。
     // 为什么必须有：窗口一旦跑到屏幕外（旧版本保存过越界位置、拔掉副屏、改分辨率），
@@ -141,11 +149,11 @@ signals:
     void notificationPosted(const QString &title, const QString &body);
     void reminderChanged();
     void openSettingsRequested();
+    void openFeaturesRequested();   // T-277：功能手册页
     void quitRequested();
 
 private slots:
     void onBusTasksChanged();
-    void onFullscreenChanged(bool fullscreen);
     void onReminderPosted(const QString &id, const QString &title, const QString &body);
     void onReminderCleared(const QString &id);
 
@@ -164,9 +172,10 @@ private:
     EmotionStateMachine *m_state = nullptr;
     PetAnimationController *m_anim = nullptr;
     QWindow *m_window = nullptr;
+    // T-280：气泡独立窗口。nullptr 表示未接入（气泡功能停用，宠物本体照常工作）。
+    QWindow *m_bubbleWindow = nullptr;
     PetModel *m_model = nullptr;
     SystemIntegrationWin *m_sys = nullptr;
-    FullscreenDetector *m_fullscreen = nullptr;
 
     // Win32 NOTIFYICONDATAW 的不透明存储（完整类型定义在 .cpp 中，避免 windows.h 污染头文件）
     void *m_trayIconData = nullptr;
@@ -184,8 +193,6 @@ private:
 
     // 任务完成通知：记录上一个运行中的任务名用于检测"完成"时刻
     QString m_lastRunningTaskName;
-    // 最近一次全屏检测结果（供 statusJson 暴露给 E2E 测试）
-    bool m_lastFullscreenDetected = false;
 
     // 到点提醒（REQ-204）：当前正在显示的提醒；空字符串表示无
     QString m_reminderId;
@@ -203,6 +210,20 @@ private:
     // 用户两次报"宠物找不到了"。用户要求"一定不能超过屏幕范围"，故改为整窗约束。
     // 实现只有一份，在 platform/WindowDragHelper::clampToScreen（原先两处各写一套且常量不同）。
     QPoint clampToScreen(const QPoint &pos) const;
+
+    // T-280：把气泡窗摆到宠物旁边。
+    // 规则（用户诉求是"别离太远"，故优先贴近）：
+    //   ① 默认贴在宠物**正下方**，水平居中，间距 kBubbleGap；
+    //   ② 下方放不下（会超出屏幕可用区底部）则翻到**正上方**；
+    //   ③ 都放不下（宠物占满屏高，极端情况）则压在可行区内、保证完整可见；
+    //   ④ 水平方向夹紧到屏幕可用区内。
+    // 每次宠物移动 / 气泡尺寸变化都要重算，所以单独一个方法而不是内联。
+    void layoutBubbleWindow();
+
+    // 气泡与宠物之间的间距（像素）。用户截图里的问题是"离得很远"，
+    // 这里取 4：气泡尾巴有 6px 向上凸出（ReminderBubble 的 rotation 小方块），
+    // 4px 间距 + 6px 尾巴 = 视觉上尾巴尖几乎贴到宠物，但不重叠。
+    static constexpr int kBubbleGap = 4;
 };
 
 } // namespace SpiritPet

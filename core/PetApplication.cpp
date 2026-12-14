@@ -11,12 +11,15 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QDateTime>
+#include <memory>
 
 #include "features/pet/PetModel.h"
 #include "features/workbuddy/WorkBuddyLinkExtension.h"
 #include "features/todo/TodoExtension.h"
+#include "features/todo/TodoIntent.h"
 #include "features/conversation/ConversationExtension.h"
 #include "features/feishu/FeishuExtension.h"
+#include "features/manual/FeatureManual.h"
 #include "integration/FeishuConnector.h"
 #include "integration/ICredentialStore.h"
 
@@ -76,6 +79,16 @@ bool PetApplication::initialize()
 
 void PetApplication::setupExtensions()
 {
+    // 功能手册（T-277 / REQ-277）：能力表的持有者。
+    //
+    // 为什么在这里 new 而不是在 app/main.cpp：手册的数据是"程序会做什么"，
+    // 属于产品事实，不是视图细节。放在组合根里，自测可以直接拿到它做断言
+    //（见 E25），不必为了验证条目数去开窗口。
+    //
+    // 它不实现 IFeature：没有启停语义、没有定时器、没有外部依赖，
+    // 只是把一张表暴露给界面。硬套 IFeature 会多出四个空方法。
+    m_manual = new FeatureManual(this);
+
     // WorkBuddy 联动只是众多扩展之一；删除本行，其余功能照常运行
     m_extensions->registerExtension(
         std::make_unique<WorkBuddyLinkExtension>(m_bus));
@@ -149,6 +162,146 @@ void PetApplication::setupExtensions()
             });
     }
 
+    // 待办桥（T-276 / D-56）：词表解析 + 不确定就问。
+    //
+    // 用户原话：「我如果模糊的说一个事情，它如果不懂可以问我，而不是自己就去做」。
+    // 所以这里的状态机有三条硬规则：
+    //   ① 两个槽都齐 → 建，并**明确说出建了什么**（时间要写成人话，不能只存不告知）
+    //   ② 缺一个槽 → **反问**，同时记住"在等哪个槽"，下一句回来时补上
+    //   ③ 都没抽到 → 不管（handled=false），交给模型当普通对话
+    //
+    // 状态机为什么放在组合根而不是 ConversationExtension：
+    //   它需要跨两条消息存活（反问 → 用户回答），而 ConversationExtension
+    //   的职责是"发消息收回复"。把跨轮状态塞进去会让它同时管两件事。
+    if (m_conversation && m_todo) {
+        TodoExtension *todo = m_todo;
+        // 反问的待补状态。只在"上一次刚问过"时有效，任何一句普通对话都会清掉它
+        // （否则用户隔了十句再回"明天九点"，会被错误地接到很久之前的反问上）。
+        m_todoAwaiting = std::make_shared<QString>();       // "time" / "title" / 空
+        m_todoPendingTitle = std::make_shared<QString>();
+
+        ConversationExtension::TodoBridge bridge =
+            [todo, awaiting = m_todoAwaiting, pendingTitle = m_todoPendingTitle]
+            (const QString &text) -> ConversationExtension::TodoBridgeResult {
+                ConversationExtension::TodoBridgeResult r;
+                const QDateTime now = QDateTime::currentDateTime();
+
+                // ---- 情形 A：上一轮刚反问过，这一句是在补槽 ----
+                if (!awaiting->isEmpty()) {
+                    const QString what = *awaiting;
+                    *awaiting = QString();   // 无论成败都清掉，避免一句话被用两次
+
+                    if (what == QLatin1String("time")) {
+                        QString ambiguity;
+                        const QDateTime due = parseTimeExpression(text, now, &ambiguity);
+                        if (!ambiguity.isEmpty()) {
+                            *awaiting = QStringLiteral("time");   // 仍不确定，再问一次
+                            r.handled = true;
+                            r.reply = QStringLiteral("%1请说一个具体日期，比如「12月31日」。")
+                                          .arg(ambiguity);
+                            return r;
+                        }
+                        if (!due.isValid()) {
+                            // 还是没听出时间。**不能放弃也不能猜**——再问一次，
+                            // 并给一个可照抄的例子（用户要的是"照清单说话"）。
+                            *awaiting = QStringLiteral("time");
+                            r.handled = true;
+                            r.reply = QStringLiteral(
+                                "我还是没听出时间。可以说「明天九点」「下午三点」「30分钟后」"
+                                "或者「12月25日」这样的说法。");
+                            return r;
+                        }
+                        const QString id = todo->add(*pendingTitle, due);
+                        const QString title = *pendingTitle;
+                        pendingTitle->clear();
+                        r.handled = true;
+                        r.created = !id.isEmpty();
+                        r.reply = r.created
+                            ? QStringLiteral("好，已设好：%1 —— %2")
+                                  .arg(due.toString(QStringLiteral("M月d日 HH:mm")), title)
+                            : QStringLiteral("时间算出来了但没能存进去，请再试一次。");
+                        return r;
+                    }
+
+                    if (what == QLatin1String("title")) {
+                        // 用户补的是"做什么"。时间已经在上一轮记下了，但这里没存 ——
+                        // 所以重新解析整句，若仍无时间则再问时间。
+                        const TodoIntent again = parseTodoIntent(text, now);
+                        if (again.kind == TodoIntentKind::Ready) {
+                            const QString id = todo->add(again.title, again.dueAt);
+                            r.handled = true;
+                            r.created = !id.isEmpty();
+                            r.reply = QStringLiteral("好，已设好：%1 —— %2")
+                                          .arg(again.dueAt.toString(QStringLiteral("M月d日 HH:mm")),
+                                               again.title);
+                            return r;
+                        }
+                        // 只说了事由，没有时间 → 接着问时间
+                        *awaiting = QStringLiteral("time");
+                        *pendingTitle = text.trimmed();
+                        r.handled = true;
+                        r.reply = QStringLiteral("好，记下了「%1」。什么时候提醒你？")
+                                      .arg(text.trimmed());
+                        return r;
+                    }
+                }
+
+                // ---- 情形 B：正常解析这一句 ----
+                const TodoIntent intent = parseTodoIntent(text, now);
+                switch (intent.kind) {
+                case TodoIntentKind::Ignore:
+                    return r;   // handled=false，交给模型
+
+                case TodoIntentKind::Ready: {
+                    const QString id = todo->add(intent.title, intent.dueAt);
+                    r.handled = true;
+                    r.created = !id.isEmpty();
+                    r.reply = r.created
+                        ? QStringLiteral("好，已设好：%1 —— %2")
+                              .arg(intent.dueAt.toString(QStringLiteral("M月d日 HH:mm")),
+                                   intent.title)
+                        : QStringLiteral("没能存进去（标题或时间无效），请再说一次。");
+                    return r;
+                }
+
+                case TodoIntentKind::NeedTime: {
+                    *awaiting = QStringLiteral("time");
+                    *pendingTitle = intent.title;
+                    r.handled = true;
+                    r.reply = QStringLiteral("好，记下了「%1」。什么时候提醒你？").arg(intent.title);
+                    return r;
+                }
+
+                case TodoIntentKind::NeedTitle: {
+                    // 时间已经解析出来了，但没说做什么。
+                    // 这里**不记时间**是刻意的：如果用户半天不回，那条待办不该
+                    // 挂着"明天九点"却无事由。等他补完事由再一起解析。
+                    *awaiting = QStringLiteral("title");
+                    r.handled = true;
+                    r.reply = intent.dueAt.isValid()
+                        ? QStringLiteral("提醒你做什么？（时间我记下了：%1）")
+                              .arg(intent.dueAt.toString(QStringLiteral("M月d日 HH:mm")))
+                        : QStringLiteral("提醒你做什么？");
+                    return r;
+                }
+
+                case TodoIntentKind::Ambiguous: {
+                    *awaiting = QStringLiteral("time");
+                    *pendingTitle = intent.title;
+                    r.handled = true;
+                    r.reply = intent.ambiguity;
+                    return r;
+                }
+                }
+                return r;
+            };
+
+        // 注入给对话扩展。**只此一份**：命令通道（todo-say）经
+        // ConversationExtension::invokeTodoBridgeForTest 转发到同一个对象，
+        // E24 验的才是真实链路；各存一份就等于验了个复制品。
+        m_conversation->setTodoBridge(std::move(bridge));
+    }
+
     // 跨重启保持连接（T-243）：用户要求"上一次连上的，下次打开还是连着"。
     //
     // 必须在扩展注册完之后做：此时凭据管理器与后端已就绪，能读到上次授权的 token。
@@ -206,12 +359,45 @@ void PetApplication::onActivationRequested()
 
 // ---- 本地命令通道（E2E 测试支撑）----
 
-static void writeJsonReply(QLocalSocket *client, const QJsonObject &obj)
+// 命令回复的唯一下游。两条出路：
+//   ① 有 socket（正常运行时，来自 SingleInstanceGuard）→ 写回客户端
+//   ② 无 socket 但在测试捕获态（handleCommandForTest）→ 写进成员串
+// 这样测试入口与真实链路共用**同一条** handleCommand 代码，
+// 断言的才是产品行为，而不是"我另抄的一份能跑"。
+void PetApplication::replyTo(const QJsonObject &obj, QLocalSocket *client)
 {
-    if (!client)
+    const QByteArray payload = QJsonDocument(obj).toJson(QJsonDocument::Compact) + "\n";
+    if (client) {
+        client->write(payload);
+        client->flush();
         return;
-    client->write(QJsonDocument(obj).toJson(QJsonDocument::Compact) + "\n");
-    client->flush();
+    }
+    if (m_testCaptureReply)
+        m_testReplySink += payload;
+}
+
+QJsonObject PetApplication::handleCommandForTest(const QString &cmd, const QString &arg)
+{
+    // 走**真实的** handleCommand，只把"回写通道"换成一个内存捕获器。
+    //
+    // 第一版踩的坑：用一个未连接的 QLocalSocket 当替身，结果
+    // writeJsonReply 的 write+flush 在未连接状态下把数据丢了，readAll() 拿回空，
+    // 断言看到 handled=false。而真机脚本跑同一条命令 4/4 全过——
+    // **替身选错会被误读成产品缺陷**，这是最容易浪费半天的一种假 FAIL。
+    //
+    // 现在：写进一个成员串 m_testReplySink，写完立刻取走并清空。
+    // 它与 socket 通道互斥使用（测试入口只在进程内断言里调，不并发）。
+    m_testReplySink.clear();
+    m_testCaptureReply = true;
+    const QString line = arg.isEmpty() ? cmd : cmd + QLatin1Char('|') + arg;
+    handleCommand(line, nullptr);
+    m_testCaptureReply = false;
+
+    const QByteArray raw = m_testReplySink;
+    m_testReplySink.clear();
+    if (raw.isEmpty())
+        return QJsonObject();
+    return QJsonDocument::fromJson(raw.trimmed()).object();
 }
 
 void PetApplication::setCredentialProbe(std::function<std::optional<QString>(const QString &)> probe)
@@ -224,13 +410,62 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
     const QString cmd = line.section(' ', 0, 0).trimmed().toLower();
     const QString arg = line.section(' ', 1).trimmed();
 
+    // todo-say：把一整句话喂给待办桥，模拟"用户在对话里说了一句"（T-276）。
+    //
+    // 为什么需要这条命令：E24 要验的是"组合根有没有把 bridge 接上对话扩展"，
+    // 这个链路在进程内没法通过 QLocalSocket 触发（断言没有客户端）。
+    //
+    // 参数用 `|` 作整句分隔：命令按空格切分，而用户原话必然含空格
+    // （"明天九点提醒我交周报"）。写作 `todo-say|明天九点提醒我交周报`。
+    if (cmd.startsWith(QStringLiteral("todo-say"))) {
+        // 从原始行里取 `|` 之后的部分，保住原话里的空格
+        const int bar = line.indexOf(QLatin1Char('|'));
+        const QString said = bar >= 0 ? line.mid(bar + 1).trimmed() : arg;
+
+        QJsonObject reply;
+        reply["cmd"] = QStringLiteral("todo-say");
+        reply["said"] = said;
+
+        // 取消 = 清空反问状态（供断言收尾，避免状态串到下一个用例）
+        if (said == QStringLiteral("取消")) {
+            if (m_todoAwaiting) m_todoAwaiting->clear();
+            if (m_todoPendingTitle) m_todoPendingTitle->clear();
+            reply["ok"] = true;
+            reply["handled"] = false;
+            reply["created"] = false;
+            replyTo(reply, client);
+            return;
+        }
+
+        if (!m_conversation || !m_todo) {
+            reply["ok"] = false;
+            reply["handled"] = false;
+            reply["created"] = false;
+            reply["error"] = QStringLiteral("待办桥未装配");
+            replyTo(reply, client);
+            return;
+        }
+
+        // 经对话扩展转发 → 走的是**对话里同一份** m_todoBridge 对象。
+        // 这里若自己 new 一个 lambda 去调，验的是复制品，接没接上测不出来。
+        bool handled = false;
+        const QString out = m_conversation->invokeTodoBridgeForTest(said, &handled);
+        const bool created = out.startsWith(QStringLiteral("[created]"));
+        reply["ok"] = true;
+        reply["handled"] = handled;
+        reply["created"] = created;
+        reply["reply"] = created ? out.mid(9) : out;
+        replyTo(reply, client);
+        return;
+    }
+
     if (cmd == QStringLiteral("status")) {
         QJsonObject reply;
         reply["ok"] = true;
         reply["cmd"] = cmd;
         if (m_engine)
             reply["status"] = m_engine->statusJson();
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -242,7 +477,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         reply["ok"] = true;
         reply["cmd"] = cmd;
         reply["clickThrough"] = m_engine ? m_engine->isClickThrough() : false;
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -254,7 +489,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         reply["ok"] = ok;
         reply["cmd"] = cmd;
         reply["path"] = arg;
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -262,7 +497,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         QJsonObject reply;
         reply["ok"] = true;
         reply["cmd"] = cmd;
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         emit quitRequested();
         return;
     }
@@ -272,9 +507,40 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         QJsonObject reply;
         reply["ok"] = true;
         reply["cmd"] = cmd;
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         if (m_engine)
             m_engine->openSettings();
+        return;
+    }
+
+    // open-features：打开功能手册页（T-277 / REQ-277）。
+    // 与 open-settings / open-chat 同一模式：命令通道只发信号，窗口创建由 app/main.cpp 负责。
+    // 不直接在这里创建窗口，是因为内核不认识 QML（架构 R1），
+    // 而窗口创建需要 QQmlEngine——那是 app 层的事。
+    if (cmd == QStringLiteral("open-features")) {
+        QJsonObject reply;
+        reply["ok"] = m_manual != nullptr;
+        reply["cmd"] = cmd;
+        // 把分类与条目数一并返回：截图脚本与自测都要在不打开窗口的情况下
+        // 核对"手册里到底有什么"，否则只能靠人眼看截图。
+        if (m_manual) {
+            QJsonArray cats;
+            for (const FeatureManual::Category &c : FeatureManual::categories()) {
+                QJsonObject o;
+                o["id"] = c.id;
+                o["title"] = c.title;
+                o["count"] = FeatureManual::entriesFor(c.id).size();
+                cats.append(o);
+            }
+            reply["categories"] = cats;
+            reply["totalEntries"] = FeatureManual::totalCount();
+            // arg 非空 = 顺带切到该分类（截图脚本用它拍"飞书办公"长什么样）。
+            // 空 arg 是菜单的正常路径，停在默认分类。
+            // 不校验 arg 是否合法：非法值会被 QML 的 categoryIndex 回退到第 0 类，
+            // 而静默回退在这里是可接受的——它只是个展示参数，不影响任何数据。
+            emit openFeaturesRequested(arg.trimmed());
+        }
+        replyTo(reply, client);
         return;
     }
 
@@ -288,7 +554,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
             m_conversation->openPanel();
             reply["panelRequestCount"] = m_conversation->panelRequestCount();
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -305,7 +571,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
             reply["exists"] = v.has_value();
             reply["length"] = v ? v->size() : 0;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -337,7 +603,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
             else
                 reply["id"] = id;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -346,7 +612,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         reply["ok"] = true;
         reply["cmd"] = cmd;
         reply["todos"] = m_todo ? m_todo->listJson() : QJsonArray();
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -355,7 +621,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         reply["cmd"] = cmd;
         reply["ok"] = true;
         reply["removed"] = m_todo ? m_todo->remove(arg) : false;
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -381,7 +647,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["present"] = false;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -390,7 +656,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         QJsonObject reply;
         reply["cmd"] = cmd;
         reply["ok"] = m_conversation ? m_conversation->sendMessage(arg) : false;
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -413,7 +679,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["ok"] = false;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -424,7 +690,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         reply["ok"] = m_conversation != nullptr;
         reply["supportsImages"] = m_conversation ? m_conversation->supportsImages() : false;
         reply["usingDefault"] = m_conversation ? m_conversation->usingDefault() : false;
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -436,7 +702,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         reply["ok"] = m_conversation != nullptr;
         if (m_conversation)
             m_conversation->checkModelConnection();
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -451,7 +717,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
             reply["failReason"] = m_conversation->lastModelFailReason();
             reply["text"] = m_conversation->connCheckText();
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -467,7 +733,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["ok"] = false;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -490,7 +756,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["ok"] = false;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -505,7 +771,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["ok"] = false;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -540,7 +806,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["present"] = false;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -579,7 +845,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         }
         reply["ok"] = wrote && reply.value("roundTripEqual").toBool()
                       && reply.value("cleanupOk").toBool();
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -657,7 +923,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
             reply["ok"] = false;
             reply["error"] = "飞书扩展未注册";
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -672,7 +938,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         if (!m_feishu) {
             reply["ok"] = false;
             reply["error"] = "飞书扩展未注册";
-            writeJsonReply(client, reply);
+            replyTo(reply, client);
             return;
         }
         if (arg.trimmed() == QLatin1String("clear")) {
@@ -696,7 +962,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
             reply["injected"] = true;
             reply["snapshotLen"] = m_feishu->exportAuthState().size();
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -714,7 +980,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["ok"] = false;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -730,7 +996,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["ok"] = false;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -753,7 +1019,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["ok"] = false;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -770,7 +1036,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["ok"] = false;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -787,7 +1053,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["ok"] = false;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -803,7 +1069,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["ok"] = false;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -823,7 +1089,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["ok"] = false;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -842,7 +1108,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["ok"] = false;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -856,7 +1122,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["ok"] = false;
         }
-        writeJsonReply(client, reply);
+        replyTo(reply, client);
         return;
     }
 
@@ -864,7 +1130,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
     QJsonObject reply;
     reply["ok"] = true;
     reply["cmd"] = cmd.isEmpty() ? QStringLiteral("activate") : cmd;
-    writeJsonReply(client, reply);
+    replyTo(reply, client);
     onActivationRequested();
 }
 

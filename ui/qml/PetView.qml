@@ -2,8 +2,8 @@ import QtQuick 2.15
 
 // 灵宠形象（T-215 视觉改造）：逐帧图片驱动的 Q 版坐姿猫。
 //
-// 素材：ui/assets/pet/<skin>/<state>.png —— 横向 sprite sheet，
-//       每帧 512x512，角色居中、四周留安全边距；三套毛色各一套（方案 2）。
+// 素材：ui/assets/pet/grayblue/<state>.png —— 横向 sprite sheet，
+//       每帧 512x512，角色居中、四周留安全边距。T-279 起只有灰蓝一套。
 // 播放：本文件自带帧时钟（frameTimer + frameIndex），不依赖 QtQuick.Multimedia，
 //       按"当前应显示的状态"选表、推进帧、裁剪当前帧。
 //
@@ -12,8 +12,8 @@ import QtQuick 2.15
 //   petEngine.overlayAnimation      ""/dragged/confused/celebrate/happy
 //   petEngine.overlayRetriggerCount 同一叠加态再次触发计数，变化必须重播
 //   petModel.sizeId                 T-236 起尺寸固定为单一档，sizeId 恒为 "small"
-//   petModel.skinId                 orange/grayblue/pink
-//   petModel.bodyColor 等           毛色（图片素材已按三套皮肤烘焙，仅兜底读取）
+//   petModel.skinId                 T-279 起恒为 "grayblue"（只剩一种毛色）
+//   petModel.bodyColor 等           毛色（图片素材已按皮肤烘焙，仅兜底读取）
 Item {
     id: root
 
@@ -56,10 +56,10 @@ Item {
         var key = state === "dragged" ? "drag" : state;
         if (!stateDefs[key])
             key = "breathing";
-        var skin = petModel ? petModel.skinId : "orange";
-        if (skin !== "orange" && skin !== "grayblue" && skin !== "pink")
-            skin = "orange";
-        return "qrc:/qml/pet/" + skin + "/" + key + ".png";
+        // T-279：只剩灰蓝一种皮肤，素材路径固定。原先按 skinId 拼路径并做三档
+        // 兜底（orange/grayblue/pink），皮肤删除后橘与粉的目录已不存在，
+        // 再拼出来就是一张空白图——所以这里不读 petModel.skinId。
+        return "qrc:/qml/pet/grayblue/" + key + ".png";
     }
     function framesOf(state) {
         var key = state === "dragged" ? "drag" : state;

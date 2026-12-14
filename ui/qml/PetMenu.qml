@@ -17,6 +17,15 @@ Menu {
         text: "打开对话"
         onTriggered: if (conversation) conversation.openPanel()
     }
+    // T-277 / REQ-277 / D-58：功能手册的入口。
+    // 用户原话："支持查询什么你可以在右键菜单中增加一个查看功能的入口"。
+    // 放在"打开设置"之前是刻意的：手册是"这软件能干什么"，设置是"怎么调我喜欢的"，
+    // 新用户先看到的应该是前者。
+    MenuItem {
+        objectName: "menuOpenFeatures"
+        text: "查看功能"
+        onTriggered: if (petEngine) petEngine.openFeatures()
+    }
     MenuItem {
         objectName: "menuOpenSettings"
         text: "打开设置"

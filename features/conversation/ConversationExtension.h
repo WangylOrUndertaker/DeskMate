@@ -75,6 +75,24 @@ public:
                                                QString *dataOut,
                                                QString *errorOut)>;
 
+    // 待办桥（T-276 / D-56）：组合根注入，把"解析并创建待办"委托出去。
+    //
+    // 与飞书桥的**本质差别**：飞书桥只取数（回答给模型组织），
+    // 待办桥要**真的执行动作**（建一条待办）。所以它的返回不是数据，
+    // 而是一个动作结果——由对话层直接把处理结果转述给用户，
+    // **不交给模型去组织**。理由：这是"做了什么"，不是"知道什么"，
+    // 让模型转述就有编造空间（用户最痛的失败就是"它说已经设好了"）。
+    //
+    // 返回结构：
+    //   handled=false → 这句话与待办无关，正常走模型对话
+    //   handled=true  → 已处理，reply 是要直接显示给用户的话
+    struct TodoBridgeResult {
+        bool handled = false;
+        QString reply;        // 直接呈现给用户的话（建成告知 / 反问 / 错误）
+        bool created = false; // 是否真的建成了（供断言与测试区分"建了"和"问了"）
+    };
+    using TodoBridge = std::function<TodoBridgeResult(const QString &userText)>;
+
     ConversationExtension(ILlmClient *llm, ICredentialStore *creds, QObject *parent = nullptr);
     ~ConversationExtension() override;
 
@@ -90,6 +108,17 @@ public:
 
     // 注入飞书查询桥（组合根调用；REQ-232）
     void setFeishuBridge(FeishuBridge bridge) { m_feishuBridge = std::move(bridge); }
+
+    // 注入待办桥（组合根调用；T-276 / D-56）
+    void setTodoBridge(TodoBridge bridge) { m_todoBridge = std::move(bridge); }
+
+    // 供进程内断言驱动待办桥（命令通道 todo-say 用）。
+    //
+    // 为什么放在这里而不是组合根：桥的**持有者**是本类（m_todoBridge）。
+    // 组合根若另存一份去调用，验的就是复制品；从本类转发才保证
+    // "断言走的桥"与"用户说话时走的桥"是同一个对象。
+    // 返回 handled 与 reply 的扁平结构，不暴露 TodoBridgeResult 之外的细节。
+    Q_INVOKABLE QString invokeTodoBridgeForTest(const QString &text, bool *handledOut);
 
     // ---- QML 可调用 ----
     // 发送一条用户消息并请求回复；返回 false 表示未配置/正在忙/内容为空
@@ -219,6 +248,7 @@ private:
     ICredentialStore *m_creds = nullptr;
     MoodTrigger m_moodTrigger;
     FeishuBridge m_feishuBridge;   // 飞书查询桥（未注入时飞书意图识别不生效）
+    TodoBridge m_todoBridge;       // 待办桥（未注入时"提醒我…"这类话不会被识别）
 
     QJsonArray m_history;         // [{role, content, images?}]，只保留最近 kMaxMessages 条
     QString m_baseUrlCache;       // 本扩展私有的接口配置（随对话历史一起持久化）

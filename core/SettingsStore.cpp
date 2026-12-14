@@ -66,17 +66,25 @@ void SettingsStore::touchAndSave()
 
 // ---- 基础设置项（均带默认值，对应需求单第 9 章默认列） ----
 
+// T-279（用户 2026-12-14）：皮肤只剩灰蓝一种，因此没有"当前值"这回事了。
+// 注意这里**不读 m_root**：老用户的 pet3d-state.json 里可能还留着
+// "skin":"orange"/"pink"，如果照读就会把已删掉的皮肤名当成有效值传下去，
+// 而素材已删除 → 界面直接空白。恒返回 grayblue 是唯一安全的选择。
 QString SettingsStore::skin() const
 {
-    return m_root.value("skin").toString("orange");
+    return QStringLiteral("grayblue");
 }
 
 void SettingsStore::setSkin(const QString &skin)
 {
-    if (m_root.value("skin").toString("orange") == skin)
-        return;
-    m_root["skin"] = skin;
-    touchAndSave();
+    // 恒等操作，不写盘。保留方法只为不改动调用方（PetEngine::settingsChanged）。
+    // 同时负责清理老配置里的遗留键——把"没有皮肤可选"这件事落到磁盘上，
+    // 否则下次读盘的人仍会以为存在可选值。
+    Q_UNUSED(skin);
+    if (m_root.contains(QStringLiteral("skin"))) {
+        m_root.remove(QStringLiteral("skin"));
+        touchAndSave();
+    }
 }
 
 QString SettingsStore::petSize() const
@@ -102,19 +110,6 @@ void SettingsStore::setAutoStart(bool on)
     if (m_root.value("autoStart").toBool(false) == on)
         return;
     m_root["autoStart"] = on;
-    touchAndSave();
-}
-
-bool SettingsStore::hideOnFullscreen() const
-{
-    return m_root.value("hideOnFullscreen").toBool(true);
-}
-
-void SettingsStore::setHideOnFullscreen(bool on)
-{
-    if (m_root.value("hideOnFullscreen").toBool(true) == on)
-        return;
-    m_root["hideOnFullscreen"] = on;
     touchAndSave();
 }
 

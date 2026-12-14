@@ -213,27 +213,14 @@ QtObject {
     readonly property int animFast: 120
     readonly property int animNormal: 160
 
-    // ---- 皮肤色（规范 §7 / R1 例外条款）----
-    // ⚠ 这三个值**不是** UI 令牌，是宠物调色板在 QML 侧的镜像。
-    //   单一事实源是 features/pet/PetModel.cpp 的 kSkins 表：
-    //       { "orange",   "#EF9648", ... }
-    //       { "grayblue", "#9AA7B5", ... }
-    //       { "pink",     "#EFA8BC", ... }
-    //   R1（禁止硬编码色值）的本意是"UI 层不许散落魔数"，而宠物的身体色是**内容**，
-    //   规范 §7 已划定"内容层无边界、UI 层有边界"。
-    //   放在这里是为了让 SettingsPanel 的皮肤色块不再写魔数，并让这份镜像只有一处。
-    //   **改宠物配色时必须同时改 PetModel.cpp 与这里**——理想做法是由 C++ 暴露
-    //   "按 skinId 查 bodyColor" 的接口，QML 直接读，彻底消除副本（已登记待跟进）。
-    readonly property color skinBodyOrange: "#EF9648"
-    readonly property color skinBodyGrayblue: "#9AA7B5"
-    readonly property color skinBodyPink: "#EFA8BC"
-
-    // 按 skinId 取身体色。查不到时回落到橘猫（默认皮肤），与 PetModel.cpp 一致。
-    function skinBodyColor(skinId) {
-        if (skinId === "grayblue") return skinBodyGrayblue
-        if (skinId === "pink") return skinBodyPink
-        return skinBodyOrange
-    }
+    // ---- 皮肤色（T-279 起已移除）----
+    // 这三个令牌原本是宠物调色板在 QML 侧的镜像，唯一用途是给设置页的皮肤色块
+    // 上色（不让色块写魔数）。T-279 删除皮肤选择后色块不存在了，
+    // 令牌也就没有使用者——按「删干净、不留死配置」一并移除。
+    //
+    // 宠物本身的配色不在这里，也不该在这里：唯一事实源是
+    // features/pet/PetModel.cpp 的 kSkins 表，由 C++ 经 petModel.bodyColor 等
+    // 属性暴露给 QML。原来那份镜像正是"两处维护同一事实"的来源，现已消除。
 
     // ---- 宠物兜底色（T-256）----
     // PetView 在 petModel 为 null（C++ 侧尚未注入）时需要一个可画的颜色，

@@ -1,94 +1,56 @@
 import QtQuick 2.15
 import QtQuick.Window 2.15
 
-// 灵宠主界面（视图层入口，需求单 3.1/4.1）。
-// 职责：只负责布局——2D 逐帧宠物 + 气泡 + 菜单 + 引导，不含任何业务逻辑。
+// 灵宠主窗口 = **只剩宠物本体**（T-280）。
+// 职责：只负责宠物区的布局与交互转发，不含任何业务逻辑。
 // 所有数据与行为来自 C++ 注入的 petEngine / petModel / petSettings。
+//
+// ── T-280 改了什么（用户 2026-12-14）─────────────────────────────────
+// 用户原话："我觉得气泡应该是另一个单独的控件，不和宠物本体在一起，有点像 toast
+// 提示"／"猫咪大小可以再小1/3"。
+//
+// 改之前：窗口 260×280，宠物只占顶部 110×110，下面 170px 是**常驻空白的气泡预留区**。
+// 那个空白正是用户截图里宠物和气泡之间那一大段距离的来源——它不是间距没调好，
+// 而是"气泡和宠物同窗"这个结构逼出来的：窗口必须按最高气泡预留高度，宠物就只能
+// 贴在顶部，两者之间的空隙无法消除。
+//
+// 改之后：本窗口 = 纯宠物，尺寸就是 petSize（110 → 73）。气泡搬到 BubbleWindow.qml
+// 独立成窗，由 C++ 贴在宠物旁边。**间距不再由布局决定，而是由摆放规则决定**——
+// 结构上不可能再出现那种大空白。
 Window {
     id: main
 
     // petEngine / petModel / petSettings 来自 C++ context property，此处不再声明
     // （声明 property var xxx: null 会覆盖 context 注入，导致子组件拿到 null！）
 
-    // ---- 尺寸模型（T-905 修复文字遮挡 / T-236 固定为单一尺寸）----
-    // 窗口 = 宠物区（正方形）+ 气泡区（固定预留高度）。
-    // 旧版气泡锚在宠物区之外，被透明窗口边缘裁切；现在气泡有自己的预留区。
-    //
+    // ---- 尺寸模型 ----
     // T-236（用户 2026-12-11）："设置页面大小切换这个功能砍掉，我们需要的尺寸就是
-    // 最小的尺寸，再小一点"。故删除三档切换，固定一个尺寸；
-    // 数值取原来的 "small"(130) 再缩小到 110 —— 这是用户明确要求的"再小一点"。
-    readonly property real petSize: 110
-    // 气泡区：按最高的气泡（引导气泡 ≈ 160）预留，其余气泡垂直居中于此区
-    readonly property real bubbleAreaHeight: 170
-    // 气泡最大宽度：留 8px 两侧内边距，防止贴边裁切
-    readonly property real bubbleMaxWidth: Math.max(petSize, 260) - 16
+    // 最小的尺寸，再小一点" → 固定单一尺寸 110。
+    // T-280（用户 2026-12-14）："猫咪大小可以再小1/3" → 110 × 2/3 ≈ 73。
+    // 数值取 73 而非 74：用户说的是"小 1/3"，73 正好是 110 的 2/3 向下取整。
+    readonly property real petSize: 73
 
-    width: Math.max(petSize, 260)
-    height: petSize + bubbleAreaHeight
+    // 窗口 = 宠物区，一像素都不多。气泡不在这个窗口里。
+    // 宠物形象四周留 6px：素材是 512×512 居中、四周有安全边距，
+    // 但 73px 缩下来后硬边（耳朵尖、尾巴）容易贴窗，留一点余量避免视觉上被"切"。
+    width: petSize + 12
+    height: petSize + 12
     minimumWidth: width
     minimumHeight: height
     visible: true
     color: "transparent"
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
 
-    // 首启引导显隐（纯 UI 状态；完成标记由 petSettings 持久化）
-    readonly property bool onboardingVisible: petSettings && !petSettings.onboardingDone
-    // 当前是否有提醒气泡显示（任务气泡据此让位，T-901）
-    readonly property bool reminderVisible: petEngine && petEngine.reminderTitle.length > 0
-
-    onWidthChanged: {
-        // 尺寸变化时保持宠物区中心不动（避免切换大小后位置漂移）。
-        // 水平：宠物区始终居中，宽度变化量平分到两侧，这里把窗口左移一半差值。
-        // 由 C++ 侧记录的位置在恢复时生效，这里不做持久化。
-    }
-
-    // ---- 宠物区：2D 逐帧形象只占上半部分 ----
+    // 宠物区：铺满窗口（含 6px 余量）
     Item {
         id: petArea
-        objectName: "petArea"   // 供 --selftest E10 合成鼠标事件定位（拖拽跟手断言）
-        anchors.top: parent.top
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: main.petSize
-        height: main.petSize
+        objectName: "petArea"   // 供 --selftest E10/E14 合成鼠标事件定位（拖拽、点击断言）
+        anchors.fill: parent
 
         // T-215：由 Qt Quick 3D 代码猫改为逐帧图片驱动（PetView 内部自带帧时钟）。
         // 透明窗口下 PNG 自带阴影，无需相机/灯光/环境。
         PetView {
             anchors.fill: parent
-        }
-    }
-
-    // ---- 气泡区：宠物下方预留区域，三种气泡互斥地显示于此 ----
-    Item {
-        id: bubbleArea
-        anchors.top: petArea.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: main.bubbleAreaHeight
-
-        // 任务进度气泡：提醒气泡可见时让位
-        ProgressBubble {
-            id: taskBubble
-            anchors.centerIn: parent
-            width: Math.min(implicitWidth, main.bubbleMaxWidth)
-            visible: !main.reminderVisible && !main.onboardingVisible
-                     && petEngine && petEngine.hasRunningTasks
-        }
-
-        // 到点提醒气泡（REQ-204）：优先级高于任务气泡
-        ReminderBubble {
-            id: reminderBubble
-            anchors.centerIn: parent
-            width: Math.min(implicitWidth, main.bubbleMaxWidth)
-            visible: main.reminderVisible
-        }
-
-        // 首启引导：显示时优先于其他两种气泡
-        OnboardingBubble {
-            id: onboardingBubble
-            anchors.centerIn: parent
-            width: Math.min(implicitWidth, main.bubbleMaxWidth)
-            visible: main.onboardingVisible
         }
     }
 
@@ -102,7 +64,6 @@ Window {
     // 右键：打开菜单
     // QML 不做任何位移计算——旧版在这里用 mouse.x/y 算 delta，窗口一动参考系就漂移，
     // 导致拖拽不跟手；现在视图层只转发事件（铁律 4：QML 零业务逻辑）。
-    // 只有落在宠物区内的按下才触发拖拽/点击，气泡区的点击留给按钮。
     MouseArea {
         id: petMouseArea
         objectName: "petMouseArea"

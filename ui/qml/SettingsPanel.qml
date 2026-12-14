@@ -93,8 +93,8 @@ ApplicationWindow {
         return true
     }
 
-    // 把控件滚进可视区。截图探针需要它：底部的图标（飞书重定向那条）不滚动就拍不到，
-    // 而"气泡靠近窗口底时是否上翻"正是本轮要验的布局行为之一。
+    // 把控件滚进可视区。截图探针需要它：页面最下方的图标不滚动就拍不到，
+    // 而"气泡靠近窗口底时是否上翻"正是要验的布局行为之一。
     function scrollIntoView(item) {
         var p = item.parent
         while (p) {
@@ -227,7 +227,7 @@ ApplicationWindow {
                         color: theme.textPrimary
                     }
                     Text {
-                        text: "外观、行为与 AI 接口偏好"
+                        text: "行为与 AI 接口偏好"
                         font.pixelSize: theme.fontCaption
                         color: theme.textSecondary
                     }
@@ -250,91 +250,22 @@ ApplicationWindow {
                 }
             }
 
-            // ================= 卡片 1：外观 =================
-            Rectangle {
-                Layout.fillWidth: true
-                color: theme.cardBg
-                radius: theme.radiusLarge
-                border.width: 1
-                border.color: theme.cardBorder
-                implicitHeight: appearanceCol.implicitHeight + theme.cardPadding * 2
-
-                ColumnLayout {
-                    id: appearanceCol
-                    anchors.fill: parent
-                    anchors.margins: theme.cardPadding
-                    spacing: theme.spaceMd
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: "外观"
-                        font.pixelSize: theme.fontSection
-                        font.bold: true
-                        color: theme.textPrimary
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: "皮肤"
-                        font.pixelSize: theme.fontOption
-                        color: theme.textSecondary
-                    }
-                    Row {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredHeight: 56
-                        spacing: 18
-                        Repeater {
-                            // E11 经 itemAt(index) 取 delegate，objectName 必须保留
-                            objectName: "skinRepeater"
-                            model: ["orange", "grayblue", "pink"]
-                            Rectangle {
-                                width: 52; height: 52
-                                radius: width / 2
-                                // T-250（R1）：原来三个皮肤色是硬编码魔数，
-                                // 改由 ThemeTokens.skinBodyColor() 提供（令牌里有镜像说明）。
-                                color: theme.skinBodyColor(modelData)
-                                border.color: petSettings && petSettings.skin === modelData ? theme.accent : "transparent"
-                                border.width: 3
-                                scale: petSettings && petSettings.skin === modelData ? 1.07 : 1.0
-                                Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
-
-                                Rectangle {
-                                    anchors.centerIn: parent
-                                    width: parent.width + 10; height: parent.height + 10
-                                    radius: width / 2
-                                    color: "transparent"
-                                    border.width: petSettings && petSettings.skin === modelData ? 2 : 0
-                                    border.color: theme.accentSoft
-                                    visible: petSettings && petSettings.skin === modelData
-                                }
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: modelData === "orange" ? "橘" : modelData === "grayblue" ? "灰" : "粉"
-                                    // T-250（R6 字阶）：原来 15px 不在 5 级字阶里（规范 §3），
-                                    // 15 与 14 的差别肉眼分不出，只会让排版失去节奏。归并到 fontSection。
-                                    font.pixelSize: theme.fontSectionSpec
-                                    font.bold: true
-                                    color: theme.textOnAccent
-                                }
-                                MouseArea {
-                                    // E11 经 Repeater::itemAt 拿到色块后向下找此 MouseArea
-                                    objectName: "skinSwatchMouseArea"
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: petSettings.setSkin(modelData)
-                                }
-                            }
-                        }
-                    }
-
-                    // 尺寸切换已砍掉（T-236，用户 2026-12-11："设置页面大小切换这个功能砍掉，
-                    // 我们需要的尺寸就是最小的尺寸，再小一点"）。现固定为唯一尺寸，
-                    // 具体像素在 C++（PetModel::petSizePx）与 Main.qml 里，用户无需选择。
-                }
-            }
+            // ================= 卡片 1：外观——已整卡删除（T-279）=================
+            // 用户 2026-12-14：「根本就不需要外观这个功能，我们只支持灰色的就行」。
+            //
+            // 这张卡片先后失去两项内容：
+            //   · 尺寸切换 —— T-236 砍掉（「大小切换砍掉，固定最小的尺寸，再小一点」）
+            //   · 皮肤三档 —— T-279 砍掉（橘/粉的代码、素材、qrc 注册一并清除）
+            // 两项都没了之后卡片本身就是空的，因此整卡删除而不是留个空标题——
+            // 空卡片会让用户以为加载失败。
+            //
+            // 灰蓝皮肤的色值仍在 PetModel.cpp（唯一事实源），QML 不再有副本。
 
             // ================= 卡片 2：行为 =================
             Rectangle {
+                // T-279：E11 需要"只数行为区里的开关"——设置页另有 AI 接口卡片，
+                // 里面还有一个"使用自定义接口"开关（T-257），全页计数会把它算进来。
+                objectName: "cardBehavior"
                 Layout.fillWidth: true
                 color: theme.cardBg
                 radius: theme.radiusLarge
@@ -362,21 +293,16 @@ ApplicationWindow {
                         PetHintIcon {
                             objectName: "hintBehavior"
                             host: settingsPanel
-                            hint: "全屏应用时自动隐藏：看视频/演示时不让宠物挡画面。\n"
-                                  + "任务完成系统通知：长任务结束时弹 Windows 通知。\n"
+                            hint: "任务完成系统通知：长任务结束时弹 Windows 通知。\n"
                                   + "开机自启：登录 Windows 后自动运行灵宠。"
                         }
                     }
 
-                    // 三个开关显式声明（不用 Repeater）：E11 用 findChild 按 objectName
+                    // T-279：行为区只保留两个开关（用户：「行为上面，只需要支持开机自启
+                    // 和任务完成系统通知」）。「全屏应用时自动隐藏」的开关、
+                    // 对应设置项、PetEngine 的响应逻辑、平台层全屏检测器整条链路一并删除。
+                    // 两个开关显式声明（不用 Repeater）：E11 用 findChild 按 objectName
                     // 合成点击，Repeater delegate 不在父子树上会找不到。
-                    PetSwitch {
-                        objectName: "toggleHideOnFullscreen"
-                        Layout.fillWidth: true
-                        text: "全屏应用时自动隐藏"
-                        checked: petSettings ? petSettings.hideOnFullscreen : true
-                        onToggled: petSettings.setHideOnFullscreen(checked)
-                    }
                     PetSwitch {
                         objectName: "toggleTaskNotification"
                         Layout.fillWidth: true
@@ -662,269 +588,17 @@ ApplicationWindow {
                 }
             }
 
-            // ================= 卡片 4：飞书接入（REQ-232 / D-33）=================
-            // 用户诉求："能在灵宠上连上飞书，然后自己去问数据"。
-            // 这里只做连接与状态展示，不提供任何工时口径——口径由用户在对话里交代。
-            Rectangle {
-                Layout.fillWidth: true
-                color: theme.cardBg
-                radius: theme.radiusLarge
-                border.width: 1
-                border.color: theme.cardBorder
-                implicitHeight: fsCol.implicitHeight + theme.cardPadding * 2
-
-                ColumnLayout {
-                    id: fsCol
-                    anchors.fill: parent
-                    anchors.margins: theme.cardPadding
-                    spacing: theme.spaceSm
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 5
-                        Text {
-                            Layout.fillWidth: true
-                            text: "飞书接入"
-                            font.pixelSize: theme.fontSection
-                            font.bold: true
-                            color: theme.textPrimary
-                        }
-                        PetHintIcon {
-                            objectName: "hintFeishu"
-                            host: settingsPanel
-                            // 这段话原来是一行常驻正文（"当前方式：xxx"），但它解释的是
-                            // "这个连接是干什么用的"，属于说明类，不是状态。
-                            hint: feishu !== null
-                                  ? ("接入方式：" + feishu.backendName + "\n"
-                                     + "连上之后可以在对话里直接问考勤、审批这类数据。\n"
-                                     + "凭证存进 Windows 凭据管理器，不进代码、不进配置文件。")
-                                  : "飞书连接组件未加载，该功能不可用。"
-                        }
-                    }
-
-                    // 状态灯 + 状态文字
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: theme.spaceSm
-                        Rectangle {
-                            width: 8; height: 8; radius: width / 2
-                            color: feishu === null ? theme.textSecondary
-                                   : (feishu.connected ? theme.accent
-                                      : (feishu.connecting ? theme.hintWarnText
-                                                           : theme.textSecondary))
-                        }
-                        Text {
-                            objectName: "feishuStateText"
-                            Layout.fillWidth: true
-                            text: feishu !== null ? feishu.stateText : "不可用"
-                            font.pixelSize: theme.fontBody
-                            color: theme.textPrimary
-                        }
-                    }
-
-                    // T-243：上次成功连接的时间。用户要的是"我上次连成功过没有"，
-                    // 这与"此刻通不通"是两件事——只有此刻的状态，用户没法判断
-                    // 是从来没配好还是临时断网。
-                    Text {
-                        objectName: "feishuLastOk"
-                        Layout.fillWidth: true
-                        visible: feishu !== null && feishu.lastConnectedAt.length > 0
-                        text: feishu !== null && feishu.lastConnectedAt.length > 0
-                              ? ("上次连接成功：" + feishu.lastConnectedAt.replace("T", " ").substring(0, 16))
-                              : ""
-                        font.pixelSize: theme.fontHint
-                        color: theme.textSecondary
-                        wrapMode: Text.WordWrap
-                    }
-
-                    // 应用凭证（D-33）：灵宠自己发起 OAuth，用户填一次即可长期有效。
-                    // 凭证存进 Windows 凭据管理器，不进代码、不进配置文件。
-                    // 注意 PetField 就是 TextField，属性名是 placeholderText（没有 label/placeholder）
-                    //
-                    // T-257：原来这行 26 字常驻，把"去哪拿凭证"这条**一次性说明**
-                    // 摊在每次打开设置页时。改成"标签 + ⓘ"：标签留 4 个字指明填什么，
-                    // 路径解释进 hover。用户第一次找路径时会自然去 hover 那个图标。
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 5
-                        Text {
-                            Layout.fillWidth: true
-                            text: "应用凭证"
-                            font.pixelSize: theme.fontHint
-                            color: theme.textSecondary
-                            wrapMode: Text.WordWrap
-                        }
-                        PetHintIcon {
-                            objectName: "hintFeishuCred"
-                            host: settingsPanel
-                            hint: "在飞书开放平台 → 你的企业自建应用 → 「凭证与基础信息」里可以拿到。\n"
-                                  + "填一次即可长期有效，凭证存进本机 Windows 凭据管理器。"
-                        }
-                    }
-                    PetField {
-                        id: feishuAppIdField
-                        objectName: "feishuAppIdField"
-                        Layout.fillWidth: true
-                        placeholderText: "App ID（cli_ 开头）"
-                        text: feishu !== null ? feishu.appId : ""
-                    }
-                    PetField {
-                        id: feishuAppSecretField
-                        objectName: "feishuAppSecretField"
-                        Layout.fillWidth: true
-                        echoMode: TextInput.Password
-                        placeholderText: "App Secret（只会存进本机凭据管理器）"
-                    }
-                    // 这一步必须让用户看见：飞书要求回调地址事先登记，否则授权页直接报
-                    // 20029 redirect_uri 请求不合法。地址端口固定，所以可以提前展示。
-                    //
-                    // T-257：**地址本身必须常驻**——它是用户要复制走的东西，
-                    // 藏在 hover 里等于让人看不见就要复制，反而更难。所以改成：
-                    // 结论一句（"授权前先登记"）+ 地址单独一行（可选中复制）+ 路径进 hover。
-                    // 判断依据：**要复制的文本永远不进 hover**。
-                    Rectangle {
-                        Layout.fillWidth: true
-                        visible: feishu !== null
-                        implicitHeight: redirectCol.implicitHeight + 12
-                        radius: theme.radiusSmall
-                        color: theme.hintWarnBg
-                        border.width: 1
-                        border.color: theme.hintWarnBorder
-
-                        ColumnLayout {
-                            id: redirectCol
-                            anchors.fill: parent
-                            anchors.margins: 6
-                            spacing: 3
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 5
-                                Text {
-                                    objectName: "feishuRedirectHint"
-                                    Layout.fillWidth: true
-                                    text: "授权前需登记重定向 URL"
-                                    font.pixelSize: theme.fontHint
-                                    color: theme.hintWarnText
-                                    wrapMode: Text.WordWrap
-                                }
-                                PetHintIcon {
-                                    objectName: "hintFeishuRedirect"
-                                    host: settingsPanel
-                                    hint: "在飞书开放平台 → 你的应用 → 安全设置 → 重定向 URL 里添加下面那条地址。\n"
-                                          + "不登记的话，点「连接飞书」后授权页会直接报 20029（redirect_uri 请求不合法）。"
-                                }
-                            }
-                            // 地址单独一行：可选中复制。
-                            // 用 TextEdit 而不是 Text —— Text 的 selectByMouse 在 Qt 5.15 的
-                            // Text 上不生效（那是 TextEdit/TextInput 的属性）。
-                            //
-                            // ⚠ T-257 踩坑：TextEdit 是**基础类型**（QtQuick），没有 `background` /
-                            // `padding` 属性——那是 QtQuick.Controls 的 TextArea 才有的。
-                            // 写成 `background: null` 会让整个 SettingsPanel **加载失败**，
-                            // 而构建完全成功、退出码 0，只有日志里有一行 load failed。
-                            // 症状是"打开设置没反应"（窗口根本没被创建），极易误判成 IPC 问题。
-                            TextEdit {
-                                Layout.fillWidth: true
-                                readOnly: true
-                                selectByMouse: true
-                                text: feishu !== null ? feishu.redirectUriHint : ""
-                                font.pixelSize: theme.fontHint
-                                color: theme.inkPrimary
-                                wrapMode: TextEdit.WrapAnywhere
-                                selectByKeyboard: true
-                                // 基础 TextEdit 没有默认边框/背景，不需要清；
-                                // 聚焦时的虚线框由下面的 activeFocusOnPress 关掉。
-                                activeFocusOnPress: false
-                            }
-                        }
-                    }
-
-                    PetSecondaryButton {
-                        objectName: "feishuSaveAppButton"
-                        Layout.fillWidth: true
-                        text: "保存凭证"
-                        enabled: feishu !== null && feishuAppIdField.text.length > 0
-                                 && feishuAppSecretField.text.length > 0
-                        onClicked: if (feishu !== null) {
-                            feishu.saveAppCredentials(feishuAppIdField.text, feishuAppSecretField.text)
-                            feishuAppSecretField.text = ""
-                        }
-                    }
-                    // T-257：19 字 → 10 字。后半句"保存后才能发起授权"是因果解释，
-                    // 用户看一眼"还没保存凭证"就知道该做什么了。
-                    Text {
-                        objectName: "feishuAppReadyText"
-                        Layout.fillWidth: true
-                        visible: feishu !== null && !feishu.appCredentialsReady
-                        text: "还没保存凭证"
-                        font.pixelSize: theme.fontHint
-                        color: theme.hintWarnText
-                        wrapMode: Text.WordWrap
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: theme.spaceMd
-                        PetPrimaryButton {
-                            objectName: "feishuConnectButton"
-                            // 未授权 → 发起授权（开浏览器）；已授权 → 重新探测连接
-                            text: feishu !== null && feishu.connected ? "重新检查连接"
-                                  : (feishu !== null && feishu.appCredentialsReady ? "连接飞书（去授权）"
-                                                                                 : "连接飞书")
-                            Layout.fillWidth: true
-                            enabled: feishu !== null && !feishu.connecting && !feishu.authorizing
-                                     && feishu.appCredentialsReady
-                            onClicked: if (feishu !== null) {
-                                if (feishu.connected) feishu.connectFeishu()
-                                else feishu.startAuthorization()
-                            }
-                        }
-                        PetSecondaryButton {
-                            objectName: "feishuDisconnectButton"
-                            text: "断开"
-                            Layout.fillWidth: true
-                            enabled: feishu !== null && (feishu.connected || feishu.connecting)
-                            onClicked: if (feishu !== null) feishu.disconnectFeishu()
-                        }
-                    }
-
-                    // 失败原因：必须可见。飞书这边最常见的失败就是"缺权限"，
-                    // 直接把原因和授权指引摆在界面上，用户才能自己解决。
-                    Text {
-                        objectName: "feishuErrorText"
-                        Layout.fillWidth: true
-                        visible: text.length > 0
-                        text: feishu !== null ? feishu.lastError : ""
-                        font.pixelSize: theme.fontHint
-                        color: theme.hintWarnText
-                        wrapMode: Text.WordWrap
-                    }
-
-                    // 能力清单：告诉用户"连上之后能查什么、哪项还差授权"
-                    Text {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 4
-                        text: "可查询的内容"
-                        font.pixelSize: theme.fontHint
-                        font.bold: true
-                        color: theme.textSecondary
-                    }
-                    Repeater {
-                        objectName: "feishuCapabilityRepeater"
-                        model: feishu !== null ? feishu.capabilityList : []
-                        delegate: Text {
-                            Layout.fillWidth: true
-                            text: "· " + modelData.name + "——" + modelData.description
-                            font.pixelSize: theme.fontHint
-                            color: theme.textSecondary
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-
-                    // T-257：删掉这行 27 字用法说明，合并进飞书卡片的 ⓘ（hintFeishu）。
-                    // 保留一个占位注释说明"它去哪了"，避免下一个 AI 以为漏了功能。
-                }
-            }
+            // ================= 卡片 4：飞书接入——已迁出（T-277 / REQ-277）=================
+            // 飞书授权的全部配置（凭证、重定向地址、连接/断开、能力清单）
+            // 已整体迁移到「功能手册 → 飞书办公」分类下（ui/qml/FeishuSetupCard.qml）。
+            //
+            // 为什么必须搬走而不是两处都留：设置页职责是「我的偏好」，
+            // 飞书授权是「怎么开通」，两者混在一页正是用户说的「全部都揉在一起」。
+            // 更实际的原因是防止配置漂移——两处能改同一份凭证，改了一处另一处
+            // 不刷新，用户会以为「没保存成功」。
+            //
+            // 这条注释保留在空位上，是为了让下一个接手的人知道「这里原来有东西」，
+            // 而不是以为设置页从来没有飞书入口。入口现在在右键菜单「查看功能」里。
 
             Item { Layout.fillWidth: true; Layout.preferredHeight: 4 }
                 }

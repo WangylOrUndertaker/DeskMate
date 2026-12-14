@@ -117,6 +117,21 @@ void ConversationExtension::setMoodTrigger(MoodTrigger trigger)
     m_moodTrigger = std::move(trigger);
 }
 
+QString ConversationExtension::invokeTodoBridgeForTest(const QString &text, bool *handledOut)
+{
+    // 走的是与 sendMessage 内部完全相同的 m_todoBridge 对象。
+    // 这一点是这条断言的全部价值：如果这里另写一份逻辑，
+    // 那它验的只是"我抄的这一份能跑"，接不接得上根本测不出来。
+    if (handledOut) *handledOut = false;
+    if (!m_todoBridge)
+        return QString();
+    const TodoBridgeResult r = m_todoBridge(text);
+    if (handledOut) *handledOut = r.handled;
+    // created 用前缀编码进返回串，避免再加一个 out 参数——
+    // 断言只需要区分"建了"和"只问了"，两者 reply 文案本来就不同。
+    return r.created ? QStringLiteral("[created]") + r.reply : r.reply;
+}
+
 // ---- 配置 ----
 
 void ConversationExtension::refreshApiKeyFlag()
@@ -523,6 +538,33 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
         return false;
     if (m_busy)
         return false;
+
+    // 待办（T-276 / D-56）：**放在 AI 配置检查之前**，这是有意的。
+    //
+    // 用户原话：「我如果模糊的说一个事情，它如果不懂可以问我，而不是自己就去做」，
+    // 以及最初那句「我让他设置提醒，这个功能很不智能，是不是目前只使用 ai 交互很笨」。
+    // 建待办是**纯本地词表匹配 + 本地存储**，不需要任何 AI 服务。
+    // 如果放在 isConfigured() 之后，用户没配接口时连"提醒我明天九点交周报"都用不了——
+    // 而这恰恰是最基础、最应该离线可用的功能。
+    //
+    // 处理结果**直接显示给用户**，不交给模型转述：
+    // 这是"做了什么"（已建成/需要你补充），不是"知道什么"。
+    // 让模型转述就有编造空间，而用户最痛的失败正是"它说已经设好了，到点没反应"。
+    if (m_todoBridge && !trimmed.isEmpty()) {
+        const TodoBridgeResult r = m_todoBridge(trimmed);
+        if (r.handled) {
+            // 用户这句话 + 系统处理结果都进历史，保持对话连续性
+            // （用户后面问"刚才那个是什么时候"时，模型才看得到上下文）。
+            appendMessage(QStringLiteral("user"), trimmed, QStringList());
+            appendMessage(QStringLiteral("assistant"), r.reply, QStringList());
+            save();
+            // 用系统消息的方式也会让 QML 刷新；这里复用一个不存在的请求 id，
+            // 让流式状态整体走"已完成"路径，避免界面停在"正在输入"。
+            emit streamingChanged();
+            emit messagesChanged();
+            return true;
+        }
+    }
 
     // 顺序有讲究（T-240 真机验证发现）：**先判通道能力，再判文件本身**。
     // 反过来时，免费通道下若图片路径有问题，用户看到的是"图片不存在"，

@@ -80,7 +80,7 @@ bool FeishuConnector::query(const QString &capability,
     // 若用空结果表示"没连上"，用户无法区分"没数据"与"没连通"。
     if (m_state != ConnectorState::Connected) {
         const QString msg = QStringLiteral(
-            "还没连上飞书。请到设置页 →「飞书接入」保存 App ID / App Secret，"
+            "还没连上飞书。请到右键菜单「查看功能」→「飞书办公」保存 App ID / App Secret，"
             "再点「连接飞书（去授权）」按提示同意一次。");
         m_lastError = msg;
         emit errorChanged();

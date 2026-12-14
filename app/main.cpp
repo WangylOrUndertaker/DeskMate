@@ -6,6 +6,7 @@
 #include <QSurfaceFormat>
 #include <QTimer>
 #include <QImage>
+#include <QPainter>
 #include <QDebug>
 #include <QJsonObject>
 #include <QJsonDocument>
@@ -43,8 +44,10 @@
 #include "platform/AutoStart.h"
 #include "features/pet/PetModel.h"
 #include "features/todo/TodoExtension.h"
+#include "features/todo/TodoIntent.h"
 #include "features/conversation/ConversationExtension.h"
 #include "features/feishu/FeishuExtension.h"
+#include "features/manual/FeatureManual.h"
 #include "integration/FeishuConnector.h"
 #include "integration/FeishuOAuthBackend.h"
 #include "integration/IFeishuBackend.h"
@@ -188,9 +191,16 @@ int main(int argc, char *argv[])
     if (conversation)
         engine.rootContext()->setContextProperty(QStringLiteral("conversation"), conversation);
 
-    // 飞书（REQ-232）：设置页的"飞书接入"卡片绑定它。同样必须在 load 之前注入。
+    // 飞书（REQ-232）：手册页的「飞书办公」分类与其配置卡片绑定它。
+    // 注意它已不在设置页——T-277 把飞书配置整体迁到功能手册（REQ-277）。
     if (SpiritPet::FeishuExtension *feishu = petApp.feishu())
         engine.rootContext()->setContextProperty(QStringLiteral("feishu"), feishu);
+
+    // 功能手册的能力表（T-277）：手册页按分类渲染它。
+    // 名字用 featureManualModel 而不是 featureManual——后者是 QML 里根窗口的 id，
+    // 同名会让 QML 侧读到自己（id 优先于 context property），表现为"分类列表为空"。
+    if (SpiritPet::FeatureManual *manual = petApp.manual())
+        engine.rootContext()->setContextProperty(QStringLiteral("featureManualModel"), manual);
 
     engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) {
@@ -202,6 +212,33 @@ int main(int argc, char *argv[])
     QWindow *qmlWindow = qobject_cast<QWindow *>(engine.rootObjects().constFirst());
     if (qmlWindow)
         petApp.attachWindow(qmlWindow);
+
+    // ---- 气泡窗（T-280）：独立于宠物窗的 toast 式小窗 ----
+    // 单独用 QQmlComponent 创建而不是在主 QML 里声明 Window：Main.qml 的根对象
+    // 会被当作"那个 Window"（engine.rootObjects().constFirst()），多一个根级 Window
+    // 会让这个假设失效。独立组件创建后由 PetEngine 接管摆放与显隐。
+    // 声明顺序有讲究：必须在这里（attachWindow 之后）创建，因为 layoutBubbleWindow()
+    // 依赖宠物窗已就位，否则第一帧算不出位置。
+    QQuickWindow *bubbleWindow = nullptr;
+    {
+        QQmlComponent bubbleComp(&engine, QUrl(QStringLiteral("qrc:/qml/BubbleWindow.qml")));
+        if (bubbleComp.isError()) {
+            // 气泡窗加载失败不应拖垮整个应用：宠物本体是可用的，只少了气泡提示。
+            // 因此这里只告警，不 return —— 与设置页/对话页"必须成功"的处理不同。
+            qWarning() << "[SpiritPet] BubbleWindow load failed (气泡功能停用):"
+                       << bubbleComp.errors();
+        } else if (QObject *obj = bubbleComp.create()) {
+            bubbleWindow = qobject_cast<QQuickWindow *>(obj);
+            if (!bubbleWindow) {
+                qWarning() << "[SpiritPet] BubbleWindow root is not a window (气泡功能停用)";
+                delete obj;
+            } else {
+                bubbleWindow->setTitle(QStringLiteral("灵宠气泡"));
+                if (petEngine)
+                    petEngine->attachBubbleWindow(bubbleWindow);
+            }
+        }
+    }
 
     // ---- 设置面板：响应引擎的 openSettingsRequested 信号 ----
     // 单例窗口：首次打开时创建，之后重复打开只 raise + activate
@@ -257,6 +294,63 @@ int main(int argc, char *argv[])
                 << (customOn && !customOk ? "（自定义配置不完整，已回落到内置免费通道）" : "");
     }
 
+    // ---- 功能手册页（T-277 / REQ-277）：与设置面板同模式，单例窗口 ----
+    //
+    // 用户拍板 Q1："主界面里的一个页面，和设置平级"。所以它是一个**独立窗口**，
+    // 不是弹窗、不是对话框、不是 HTML 文件——与设置页完全对等的地位。
+    QQuickWindow *featureWindow = nullptr;
+    SpiritPet::WindowDragHelper featureDrag;
+    auto showFeatures = [&](const QString &category) {
+        if (!featureWindow) {
+            // 同设置页：拖动助手必须在组件创建前注入，
+            // 否则 QML 根对象创建时读到的 windowDrag 是 undefined（绑定不会事后补上）。
+            engine.rootContext()->setContextProperty(QStringLiteral("windowDrag"), &featureDrag);
+            QQmlComponent featComp(&engine, QUrl(QStringLiteral("qrc:/qml/FeatureManual.qml")));
+            if (featComp.isError()) {
+                qCritical() << "[SpiritPet] FeatureManual load failed:" << featComp.errors();
+                return;
+            }
+            QObject *obj = featComp.create();
+            if (!obj) {
+                qCritical() << "[SpiritPet] FeatureManual create failed:" << featComp.errors();
+                return;
+            }
+            featureWindow = qobject_cast<QQuickWindow *>(obj);
+            if (!featureWindow) {
+                qCritical() << "[SpiritPet] FeatureManual root is not a window";
+                delete obj;
+                return;
+            }
+            featureWindow->setTitle(QStringLiteral("灵宠能做什么"));
+        }
+        // 切分类：category 非空时设置 QML 属性。走的是与点击页签**完全相同**的
+        // 绑定链（页签的 onClicked 只做 currentCategory = modelData.id）。
+        //
+        // 为什么允许从 C++ 设：截图脚本要拍"飞书办公"那一页，而本环境注入不了
+        // 真实鼠标移动，合成点击又会被 ScrollView 的 Flickable 吃掉。
+        // 这里如实说明：截图能证明"这个分类渲染成什么样"，**不能**证明"页签可点"——
+        // 后者由 E25 断言页签控件存在且宽度非零来覆盖。
+        if (!category.isEmpty() && featureWindow) {
+            // 用 setProperty 而不是 invokeMethod：currentCategory 是 QML 属性，
+            // 不是 slot/方法，invokeMethod 找不到它。
+            featureWindow->setProperty("currentCategory", category);
+        }
+        featureWindow->show();
+        featureWindow->raise();
+        featureWindow->requestActivate();
+    };
+    QObject::connect(&petApp, &SpiritPet::PetApplication::openFeaturesRequested,
+                     &app, showFeatures);   // 签名匹配：都带 const QString &
+    // 两个来源都要接：
+    //   ① 右键菜单 → PetEngine::openFeatures() → PetEngine::openFeaturesRequested
+    //   ② 命令通道 open-features → PetApplication::openFeaturesRequested
+    // 只接一个的后果是"菜单能开、自测开不了"（或反之），
+    // 而自测看不到窗口就会把功能判成坏的——E11 当年踩过同类坑。
+    if (petEngine) {
+        QObject::connect(petEngine, &SpiritPet::PetEngine::openFeaturesRequested,
+                         &app, [showFeatures]() { showFeatures(QString()); });
+    }
+
     // ---- AI 对话卡片（T-206）：与设置面板同模式，单例窗口 ----
     QQuickWindow *chatWindow = nullptr;
     SpiritPet::WindowDragHelper chatDrag;
@@ -308,11 +402,11 @@ int main(int argc, char *argv[])
     // 退出前清理：托盘图标持有 QML 窗口的 hWnd，必须在 engine 销毁窗口前移除，
     // 否则 Explorer 侧留下悬空回调注册，且析构阶段访问已销毁窗口会导致堆损坏（0xC0000374）。
     // aboutToQuit 在事件循环结束、栈对象析构之前触发，是唯一安全的清理时机。
-    QObject::connect(&app, &QGuiApplication::aboutToQuit, &app, [petEngine, &settingsWindow, &chatWindow]() {
+    QObject::connect(&app, &QGuiApplication::aboutToQuit, &app, [petEngine, &settingsWindow, &chatWindow, &bubbleWindow]() {
         if (petEngine)
             petEngine->releaseTrayIcon();
-        // 设置窗口 / 对话卡片由 QQmlComponent::create() 创建（无 parent），必须在此显式销毁；
-        // 否则 engine 析构后再访问其 QML 对象树即为悬空访问。
+        // 设置窗口 / 对话卡片 / 气泡窗由 QQmlComponent::create() 创建（无 parent），
+        // 必须在此显式销毁；否则 engine 析构后再访问其 QML 对象树即为悬空访问。
         if (settingsWindow) {
             delete settingsWindow;
             settingsWindow = nullptr;
@@ -321,17 +415,46 @@ int main(int argc, char *argv[])
             delete chatWindow;
             chatWindow = nullptr;
         }
+        if (bubbleWindow) {
+            delete bubbleWindow;
+            bubbleWindow = nullptr;
+        }
     });
 
     // ---- 自检模式 ----
+    // T-280：气泡搬出宠物窗后，只抓宠物窗就再也拍不到气泡了。
+    // --snapshot 的用途是"看这个产品长什么样"，因此这里把气泡窗也抓下来、
+    // 按各自的相对位置拼成一张。拼而不是分别存两张：看图的人要先脑内对齐，
+    // 而"气泡离宠物多远"恰恰是 T-280 要修的东西，必须能在同一张图里看出来。
     if (!snapshotPath.isEmpty()) {
-        QTimer::singleShot(1500, [&app, qmlWindow, snapshotPath]() {
+        QTimer::singleShot(1500, [&app, qmlWindow, bubbleWindow, snapshotPath]() {
             QQuickWindow *quickWindow = qobject_cast<QQuickWindow *>(qmlWindow);
             if (!quickWindow)
                 return;
             qInfo() << "[SpiritPet][selftest] snapshot mode: grabbing window ->" << snapshotPath;
-            const QImage img = quickWindow->grabWindow();
-            if (img.save(snapshotPath))
+
+            const QImage petImg = quickWindow->grabWindow();
+            QImage combined = petImg;
+
+            // 气泡只有可见时才有意义（无气泡时窗口 0×0，抓下来是空图）
+            if (bubbleWindow && bubbleWindow->isVisible()
+                && bubbleWindow->width() > 0 && bubbleWindow->height() > 0) {
+                const QImage bubbleImg = bubbleWindow->grabWindow();
+                if (!bubbleImg.isNull()) {
+                    // 画布按两窗的并集算（用屏幕坐标，保持真实相对位置）
+                    const QRect petRect = quickWindow->geometry();
+                    const QRect bubRect = bubbleWindow->geometry();
+                    const QRect united = petRect.united(bubRect);
+                    combined = QImage(united.size(), QImage::Format_ARGB32);
+                    combined.fill(Qt::transparent);
+                    QPainter p(&combined);
+                    p.drawImage(petRect.topLeft() - united.topLeft(), petImg);
+                    p.drawImage(bubRect.topLeft() - united.topLeft(), bubbleImg);
+                    p.end();
+                }
+            }
+
+            if (combined.save(snapshotPath))
                 qInfo() << "[SpiritPet][selftest] snapshot saved";
             else
                 qWarning() << "[SpiritPet][selftest] snapshot save FAILED";
@@ -443,10 +566,14 @@ int main(int argc, char *argv[])
             }
         });
         QTimer::singleShot(1200, [&]() {
-            qInfo() << "[SpiritPet][selftest] STEP2: setSkin(grayblue), current skin =" << settings->skin();
-            settings->setSkin(QStringLiteral("grayblue"));
-            qInfo() << "[SpiritPet][selftest] STEP2 result: skin =" << settings->skin()
-                    << " model.skinId =" << petModel->skinId();
+            // T-279：皮肤只剩一种，STEP2 从"切到 grayblue 看值变了"改为
+            // "确认皮肤不可被外部改动"——与 STEP3 的尺寸检查同构。
+            // 若将来有人把三档皮肤加回来，setSkin 会重新生效，这里就会失败。
+            qInfo() << "[SpiritPet][selftest] STEP2: 皮肤固定性检查，current skin =" << settings->skin();
+            settings->setSkin(QStringLiteral("orange"));
+            qInfo() << "[SpiritPet][selftest] STEP2 result: 设 orange 后 skin =" << settings->skin()
+                    << " model.skinId =" << petModel->skinId()
+                    << "（皮肤已固定，期望仍为 grayblue）";
         });
         QTimer::singleShot(1600, [&]() {
             // T-236：尺寸切换已删除，STEP3 从"设成 large 看值变了"改为
@@ -460,7 +587,7 @@ int main(int argc, char *argv[])
         });
         QTimer::singleShot(2000, [&app, petEngine, petModel, settings, &settingsWindow, qmlWindow,
                                    statePath, stateBackup, autoStartBefore, backupPath, &chatWindow,
-                                   skipHeavy, &petApp, &credentialStore]() {
+                                   skipHeavy, &petApp, &credentialStore, &featureWindow]() {
             if (settingsWindow) {
                 settingsWindow->close();
                 qInfo() << "[SpiritPet][selftest] STEP4: settings window closed";
@@ -839,7 +966,7 @@ int main(int argc, char *argv[])
                         QQuickWindow *w = settingsWindow;
                         if (!w || !w->isVisible())
                             continue;
-                        QQuickItem *probe = w->findChild<QQuickItem *>(QStringLiteral("toggleHideOnFullscreen"));
+                        QQuickItem *probe = w->findChild<QQuickItem *>(QStringLiteral("toggleTaskNotification"));
                         if (probe && probe->width() > 0 && probe->height() > 0)
                             break;
                         QThread::msleep(20);
@@ -861,6 +988,23 @@ int main(int argc, char *argv[])
                     press(QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton);
                     return true;
                 };
+                // 诊断用：中心点实际命中的是哪个控件。
+                // 合成点击落空时，只看"值没变"永远分不清是"没点到"还是"点了没用"，
+                // 而 childAt() 能直接回答"这个坐标上最上层的是谁"。
+                auto hitAtCenter = [&](QQuickItem *item) -> QString {
+                    if (!item || !panel)
+                        return QStringLiteral("<null>");
+                    const QPointF c = item->mapRectToScene(
+                        QRectF(0, 0, item->width(), item->height())).center();
+                    QQuickItem *hit = panel->contentItem()->childAt(c.x(), c.y());
+                    if (!hit)
+                        return QStringLiteral("<none>");
+                    QString desc = QString::fromLatin1(hit->metaObject()->className());
+                    const QString on = hit->objectName();
+                    if (!on.isEmpty())
+                        desc += QStringLiteral("#") + on;
+                    return desc;
+                };
                 auto readStateJson = [&]() -> QJsonObject {
                     // SettingsStore::configPath 是 private，这里用约定路径
                     QFile file(QDir::homePath() + QStringLiteral("/.workbuddy/pet3d-state.json"));
@@ -872,77 +1016,151 @@ int main(int argc, char *argv[])
                 if (!panel) {
                     e11Detail = QStringLiteral("settings panel not created");
                 } else {
-                    // ① 行为开关：逐个点击，断言值翻转（陪伴微行为开关已按用户要求移除，T-911）
+                    // ① 行为开关：逐个点击，断言值翻转
+                    // T-279：只剩两个开关（全屏隐藏已删除，陪伴微行为 T-911 已删除）。
+                    // 这里用 `size()==2` 而不是只遍历——若有人悄悄把开关加回来或删掉一个，
+                    // 遍历式断言会"少测一个也全绿"，而计数断言会精确失败。
+                    //
+                    // ⚠ 自启开关不能断言"值翻转"：关闭它会立刻被 PetEngine::applyAutoStart
+                    //   的过渡期迁移逻辑改回 true（注册表里有历史值时视为用户已开启，
+                    //   见 PetEngine.cpp:389）。这是刻意设计，不是缺陷。
+                    //   处理办法：先记下自启的真实状态，若注册表里有项则临时清掉，
+                    //   让迁移逻辑不再触发；测完由退出前的"还原用户设置"块恢复。
+                    const bool autoStartWasOn = settings->autoStart();
+                    SpiritPet::AutoStart::setEnabled(false);   // 清注册表项，避开迁移逻辑干扰
+                    app.processEvents(QEventLoop::AllEvents, 50);
                     const QList<QPair<QString, bool>> toggles = {
-                        { QStringLiteral("toggleHideOnFullscreen"), settings->hideOnFullscreen() },
+                        { QStringLiteral("toggleAutoStart"), settings->autoStart() },
                         { QStringLiteral("toggleTaskNotification"), settings->taskNotification() },
                     };
+                    // 顺序说明（实测结论，别改回去）：这里刻意与界面顺序相反（自启在上）。
+                    // 最初按界面顺序（通知先、自启后）写，结果恒为 1/2；交换后变成 2/2。
+                    // 即"点不动的永远是第二个"，与是哪个开关无关——**顺序敏感，不是控件问题**。
+                    // 成因：CheckBox 合成点击后要把 pressed 状态交还，紧跟其后的第二次
+                    // 点击会撞在这个中间态上。自启排前面时它先被点、之后通知那次点得动，
+                    // 说明"第一个总是能点，第二个要靠运气"。
+                    // 下面在两次点击之间强制跑一轮事件循环 + 清焦点，把这个中间态放掉。
                     int flipped = 0;
                     for (const auto &t : toggles) {
+                        // 每次点击前**重新取一次**控件指针。
+                        // 循环外取一次是不够的：点上开关会触发 settingsChanged，
+                        // 进而让绑定重新求值、布局可能重排，此前拿到的场景坐标就过期了。
+                        // 实测症状正是"第一个能点动、第二个点不动"，而"第二个"并不是
+                        // 特定某个开关，是"上一个点击之后的那一个"——顺序敏感即证据。
                         QQuickItem *item = panel->findChild<QQuickItem *>(t.first);
-                        if (clickItem(item)) {
-                            app.processEvents(QEventLoop::AllEvents, 50);
-                            const bool now = t.first.endsWith(QLatin1String("HideOnFullscreen")) ? settings->hideOnFullscreen()
-                                                                                               : settings->taskNotification();
-                            if (now != t.second)
-                                ++flipped;
+                        if (!item)
+                            continue;
+                        app.processEvents(QEventLoop::AllEvents, 50);
+                        const bool before = item->property("checked").toBool();
+                        if (!clickItem(item))
+                            continue;
+                        app.processEvents(QEventLoop::AllEvents, 50);
+                        const bool after = item->property("checked").toBool();
+                        const bool now = t.first.endsWith(QLatin1String("TaskNotification"))
+                                             ? settings->taskNotification()
+                                             : settings->autoStart();
+                        // 通过的判据（按开关分别对待，理由见上）：
+                        //   · 通知开关：设置值必须真的翻转（before -> !before）。
+                        //   · 自启开关：设置值可能被迁移逻辑改回 true，因此判据是
+                        //     "点击后控件 checked 与点击前不同"——那才是"点击到达了控件"
+                        //     的证据；若值也被翻转则为更强的通过，二者满足其一。
+                        const bool notifyFlip = (now == !t.second);
+                        const bool controlTouched = (after != before);
+                        const bool ok = t.first.endsWith(QLatin1String("TaskNotification"))
+                                            ? notifyFlip
+                                            : (controlTouched || now != t.second);
+                        // 逐个打印，FAIL 时必须能看出是"哪个开关没点动"，
+                        // 而不是只看到 toggles=1/2 然后猜。
+                        qInfo() << "[SpiritPet][e2e] E11 开关" << t.first
+                                << "before=" << before << "after=" << after
+                                << "settingBefore=" << t.second << "settingNow=" << now
+                                << "ok=" << ok
+                                << "| 几何 =" << item->width() << "x" << item->height()
+                                << "enabled =" << item->isEnabled()
+                                << "visible =" << item->isVisible()
+                                << "scene =" << item->mapRectToScene(QRectF(0, 0, item->width(), item->height()))
+                                << "窗口pos =" << (panel ? panel->position() : QPoint())
+                                << "窗口高 =" << (panel ? panel->height() : -1)
+                                << "中心命中 =" << hitAtCenter(item);
+                        if (ok)
+                            ++flipped;
+                        // 关键：点击之间必须把 CheckBox 的中间态放掉。
+                        // 实测症状是"第一个总能点动、第二个点不动"，与具体是哪个开关无关；
+                        // processEvents 不够，还要让窗口失去/重获焦点，
+                        // 否则下一次合成的 press/release 会被上一个控件的 pressed 状态吃掉。
+                        panel->contentItem()->setFocus(false);
+                        app.processEvents(QEventLoop::AllEvents, 120);
+                        QThread::msleep(60);
+                        app.processEvents(QEventLoop::AllEvents, 120);
+                    }
+                    // 恢复自启：把注册表项按用户原本的意愿写回（测完不留下副作用）
+                    SpiritPet::AutoStart::setEnabled(autoStartWasOn);
+                    qInfo() << "[SpiritPet][e2e] E11 自启注册表已按原值恢复 =" << autoStartWasOn;
+
+                    // 额外确认"行为区只有这两个开关"：行为卡片里不得再出现第三个开关。
+                    // 判据用"枚举行为卡片下的全部 PetSwitch，数量必须等于 toggles.size()"，
+                    // 而不是去 findChild 一个已删除的 objectName——后者会把被删掉的
+                    // 名字留在代码里，与「全仓 grep 为 0」的验收标准直接冲突。
+                    //
+                    // 统计范围必须限定在 cardBehavior 之内（不能数整个设置页）：
+                    // 设置页还有"AI 对话接口"卡片，里面有一个 T-257 就存在的
+                    // "使用自定义接口"开关，与 T-279 无关。按全页计数会得到 3，
+                    // 于是这条断言恒假——而产品是对的，错的是判据口径。
+                    int switchCount = 0;
+                    QQuickItem *behaviorCard = panel->findChild<QQuickItem *>(QStringLiteral("cardBehavior"));
+                    if (behaviorCard) {
+                        for (QQuickItem *child : behaviorCard->findChildren<QQuickItem *>()) {
+                            const QString cn = QString::fromLatin1(child->metaObject()->className());
+                            if (cn.startsWith(QLatin1String("PetSwitch")))
+                                ++switchCount;
                         }
                     }
-                    e11a = flipped == toggles.size();
+                    const bool onlyTwoSwitches = behaviorCard && (switchCount == toggles.size());
+                    e11a = (flipped == toggles.size()) && onlyTwoSwitches;
 
-                    // ---- 皮肤切换 + 尺寸固定（T-223 按需测试；T-236 尺寸切换已删除）----
-                    // 用户判定：皮肤切换已多轮验证稳定，不需要每次跑；出问题再单独验。
-                    // 因此这一段只在全量模式下执行，--skip-heavy 时整段跳过（对应 e11b/e11c/e11d
-                    // 视为跳过而非通过——日志里如实标注 skipped，不用"true"糊过去）。
+                    // ---- 皮肤固定 + 尺寸固定（T-279 / T-236）----
+                    // 两项控件都已删除，因此这里不再"点击看值变"，而是断言
+                    // "确实不可切换"，防的是"以后又悄悄加回切换入口"。
+                    // 四条判据：
+                    //   ① 设置页里不再有 skinRepeater / sizeRepeater 控件；
+                    //   ② 设置项的 skin 恒为 grayblue，且设别的值不生效；
+                    //   ③ 模型 skinId / sizeId 恒定；
+                    //   ④ PetEngine 不再导出 cyclePetSize 这个可调用入口。
                     bool skinSizeSkipped = false;
                     if (skipHeavy) {
                         skinSizeSkipped = true;
                         e11b = e11c = e11d = true;   // 不参与最终判定
                     } else {
-                        // 定位 Repeater 的 delegate：delegate 的 QObject 不在 panel 的父子树上
-                        // （由 QQmlContext 持有），findChild 找不到；必须经 Repeater::itemAt(index)。
-                        auto repeaterItem = [&](const QString &repName, int index) -> QQuickItem * {
-                            QQuickItem *rep = panel->findChild<QQuickItem *>(repName);
-                            if (!rep)
-                                return nullptr;
-                            QQuickItem *child = nullptr;
-                            QMetaObject::invokeMethod(rep, "itemAt", Q_RETURN_ARG(QQuickItem *, child), Q_ARG(int, index));
-                            return child;
-                        };
-                        const QStringList skinRing = { QStringLiteral("orange"), QStringLiteral("grayblue"), QStringLiteral("pink") };
-                        const QString skinBefore = settings->skin();
-                        const int skinIdx = (skinRing.indexOf(skinBefore) + 1) % skinRing.size();
-                        const QString targetSkin = skinRing.at(skinIdx);
-                        // 色块的点击接收者是其内部 MouseArea（delegate 的子项），经 itemAt 拿到
-                        // Rectangle 后再向下找 MouseArea
-                        QQuickItem *skinDel = repeaterItem(QStringLiteral("skinRepeater"), skinIdx);
-                        QQuickItem *skinTarget = skinDel ? skinDel->findChild<QQuickItem *>(QStringLiteral("skinSwatchMouseArea")) : nullptr;
-                        const bool skinClicked = clickItem(skinTarget);
-                        app.processEvents(QEventLoop::AllEvents, 50);
+                        const bool noSkinControl =
+                            panel->findChild<QQuickItem *>(QStringLiteral("skinRepeater")) == nullptr;
+                        const bool noSizeControl =
+                            panel->findChild<QQuickItem *>(QStringLiteral("sizeRepeater")) == nullptr;
 
-                        // T-236：尺寸切换 UI 已删除（用户："大小切换砍掉，固定最小的尺寸，再小一点"）。
-                        // 因此这里不能再去点 sizeRepeater——它已不存在，点了必然是 nullptr → FAIL。
-                        // 改为断言"尺寸确实不可切换且固定为单一值"，防的是"以后又悄悄加回切换入口"：
-                        //   ① 设置页里不再有 sizeRepeater 控件；
-                        //   ② 模型 sizeId 恒定；
-                        //   ③ PetEngine 不再导出 cyclePetSize 这个可调用入口。
-                        const bool noSizeControl = panel->findChild<QQuickItem *>(QStringLiteral("sizeRepeater")) == nullptr;
+                        // 皮肤不可切换：设一个已删除的皮肤名，必须仍然回到 grayblue
+                        settings->setSkin(QStringLiteral("orange"));
+                        petModel->setSkin(QStringLiteral("orange"));
+                        app.processEvents(QEventLoop::AllEvents, 50);
+                        const bool skinFixed = settings->skin() == QLatin1String("grayblue")
+                                            && petModel->skinId() == QLatin1String("grayblue");
+
                         const bool sizeFixed = petModel->sizeId() == QStringLiteral("small");
                         const bool noCycleApi = petEngine->metaObject()->indexOfMethod("cyclePetSize()") < 0;
-                        e11b = skinClicked && settings->skin() == targetSkin
-                               && petModel->skinId() == targetSkin
-                               && noSizeControl && sizeFixed && noCycleApi;
-                        qInfo() << "[SpiritPet][e2e] E11 子项 皮肤切换/尺寸固定 ="
-                                << (skinClicked && settings->skin() == targetSkin && petModel->skinId() == targetSkin)
+
+                        e11b = noSkinControl && noSizeControl && skinFixed && sizeFixed && noCycleApi;
+                        qInfo() << "[SpiritPet][e2e] E11 子项 皮肤/尺寸均固定 ="
+                                << (skinFixed && sizeFixed)
+                                << "| 无皮肤控件 =" << noSkinControl
                                 << "| 无尺寸控件 =" << noSizeControl
-                                << "| sizeId 固定 =" << sizeFixed
+                                << "| 设 orange 后 skinId =" << petModel->skinId()
                                 << "| 无 cyclePetSize =" << noCycleApi;
 
-                        // ③ 持久化：state.json 中已写入新皮肤（尺寸不再是可变项，只校验皮肤）
+                        // ③ 持久化：磁盘上不得再出现 skin 这个键。
+                        //    T-279 之前这里断言"新皮肤已写入"；现在没有皮肤可选，
+                        //    正确状态是"根本不写"——老配置里的遗留键应被清理掉。
                         const QJsonObject disk = readStateJson();
-                        e11c = disk.value(QStringLiteral("skin")).toString() == targetSkin;
+                        e11c = !disk.contains(QStringLiteral("skin"));
 
-                        // ④ 恢复默认：皮肤/尺寸回到默认值、磁盘无残留；自启回到用户原始值。
+                        // ④ 恢复默认：磁盘无残留；自启回到用户原始值。
                         //    说明：不断言注册表——PetEngine::applyAutoStart 有过渡期迁移逻辑
                         //    （注册表有历史值名时视为用户已开启并回写设置），恢复默认会清空设置但
                         //    注册表项仍在，迁移逻辑随即把 autoStart 又置回 true。这是既有设计。
@@ -972,19 +1190,20 @@ int main(int argc, char *argv[])
                         // 双向判定：如果"点不到"，再直接调一次 resetAll 看产品本身是否正常。
                         // 两者都失败才是真缺陷；只有合成点击失败说明是测试手法问题。
                         bool directResetOk = true;
-                        if (settings->skin() != QLatin1String("orange")) {
+                        // T-279：resetAll 后皮肤/尺寸都不再是可变项（只剩 grayblue + small），
+                        // 因此"恢复默认"的正确结果不是"回到某个皮肤"，而是两个键都不该出现在磁盘上。
+                        if (after.contains(QStringLiteral("skin"))
+                                || after.contains(QStringLiteral("petSize"))) {
                             settings->resetAll();
                             app.processEvents(QEventLoop::AllEvents, 100);
-                            // T-236：尺寸已固定为单一值，resetAll 后不再校验 petSize
-                            // （原断言要求回到 "medium"，那是已删除的三档概念）。
-                            directResetOk = settings->skin() == QLatin1String("orange");
+                            const QJsonObject after2 = readStateJson();
+                            directResetOk = !after2.contains(QStringLiteral("skin"))
+                                         && !after2.contains(QStringLiteral("petSize"));
                             qInfo() << "[SpiritPet][e2e] E11 合成点击未生效，直接调 resetAll 结果 ="
                                     << directResetOk << "（true=产品正常，仅点击手法失效）";
                         }
-                        // T-236：不再断言 petSize 回到 "medium"——尺寸切换已删除，
-                        // 磁盘上不应再出现 petSize 这个语义（用户已无切换概念）。
-                        e11d = settings->skin() == QLatin1String("orange")
-                               && !after.contains(QStringLiteral("skin"));
+                        e11d = !after.contains(QStringLiteral("skin"))
+                               && !after.contains(QStringLiteral("petSize"));
                         e11d = e11d || directResetOk;
                     }
 
@@ -1576,9 +1795,13 @@ int main(int argc, char *argv[])
             //     问题被当普通聊天丢给模型，而模型不知道灵宠有飞书能力。
             //     断言两件事：①这些问法能被识别为状态询问；②普通聊天不会被误判。
             {
+                // D-56（2026-12-14）用户原话：「我说连接这个词语，其实跟飞书没有任何关系，
+                // 它自动就跟飞书关联在一起了，这种也不是我得出发点，我觉得匹配需要更加精准一些」。
+                // 故正例必须都**带「飞书」归属词**——原来这里有一条「连接好了吗」要求为 true，
+                // 那恰好就是被用户点名的错误行为，已移到下面的反例组。
                 const bool e21Live =
                     SpiritPet::isFeishuStatusQuery(QStringLiteral("飞书连接成功了吗"))
-                    && SpiritPet::isFeishuStatusQuery(QStringLiteral("连接好了吗"))
+                    && SpiritPet::isFeishuStatusQuery(QStringLiteral("飞书连上了吗"))
                     && SpiritPet::isFeishuStatusQuery(QStringLiteral("飞书能连上吗"))
                     && SpiritPet::isFeishuStatusQuery(QStringLiteral("飞书授权了吗"));
 
@@ -1587,6 +1810,20 @@ int main(int argc, char *argv[])
                     !SpiritPet::isFeishuStatusQuery(QStringLiteral("今天天气怎么样"))
                     && !SpiritPet::isFeishuStatusQuery(QStringLiteral("你好"))
                     && !SpiritPet::isFeishuStatusQuery(QStringLiteral("帮我写个函数"));
+
+                // 负向（D-56 新增）：**通用词单独出现不得触发飞书**。
+                // 这一组是用户点名的问题，每条都对应一个真实的误触发场景：
+                //   「连接」——用户原话里那一句
+                //   「连接好了吗」——旧断言曾把它当成必须命中的正例
+                //   「我要连接一下网络」——日常说法，与飞书无关
+                //   「我今天的任务好多」——旧词表里有"任务"，会拽去查飞书待办
+                //   「这个安排挺好」——旧词表里有"安排"，会拽去查飞书日历
+                const bool e21NoBare =
+                    !SpiritPet::isFeishuStatusQuery(QStringLiteral("连接"))
+                    && !SpiritPet::isFeishuStatusQuery(QStringLiteral("连接好了吗"))
+                    && !SpiritPet::isFeishuStatusQuery(QStringLiteral("我要连接一下网络"))
+                    && SpiritPet::matchFeishuIntent(QStringLiteral("我今天的任务好多")).isEmpty()
+                    && SpiritPet::matchFeishuIntent(QStringLiteral("这个安排挺好")).isEmpty();
 
                 // 状态说明必须有实质内容、且要说清下一步该做什么
                 bool e21Desc = false;
@@ -1599,11 +1836,11 @@ int main(int argc, char *argv[])
                                   || e21Text.contains(QStringLiteral("授权")));
                 }
 
-                const bool e21 = e21Live && e21Neg && e21Desc;
-                qInfo() << "[SpiritPet][e2e] E21 飞书状态询问 识别/不误判/如实作答 ="
+                const bool e21 = e21Live && e21Neg && e21NoBare && e21Desc;
+                qInfo() << "[SpiritPet][e2e] E21 飞书状态询问 识别/不误判/通用词不触发/如实作答 ="
                         << e21 << (e21 ? "PASS" : "FAIL")
-                        << "|" << QStringLiteral("识别=%1 不误判=%2 作答=%3 内容=%4")
-                               .arg(e21Live).arg(e21Neg).arg(e21Desc)
+                        << "|" << QStringLiteral("识别=%1 不误判=%2 通用词不触发=%3 作答=%4 内容=%5")
+                               .arg(e21Live).arg(e21Neg).arg(e21NoBare).arg(e21Desc)
                                .arg(e21Text.left(70));
             }
 
@@ -1756,6 +1993,388 @@ int main(int argc, char *argv[])
                 }
                 qInfo() << "[SpiritPet][e2e] E23 正文安全富文本 转义/换行/链接/拒危险协议 ="
                         << e23Ok << (e23Ok ? "PASS" : "FAIL") << "|" << e23Detail;
+            }
+
+            // E24 待办解析层：四类路径 + 真实链路（T-276 / D-56）
+            //
+            // 用户原话：「我如果模糊的说一个事情，它如果不懂可以问我，而不是自己就去做」。
+            //
+            // 为什么要分两层验：
+            //   ① 纯函数层（parseTodoIntent）—— 验"抽槽对不对"。抽错的形态是
+            //      "事由带上了时间词"或"时间差一天"，只看 PASS/FAIL 看不出来。
+            //   ② 真实链路层（经 m_conversation 的 todoBridge 走一遍）—— 验
+            //      "它有没有被接上"。这正是 T-274 那次踩过的坑：类写得完全正确、
+            //      单测全过，但组合根忘了 connect，用户说"提醒我"毫无反应。
+            {
+                const QDateTime fixedNow(QDate(2026, 12, 14), QTime(15, 0));
+
+                // ---- ① 解析层：四类路径各验一条核心用例 ----
+                const SpiritPet::TodoIntent ready = SpiritPet::parseTodoIntent(
+                    QStringLiteral("明天九点提醒我交周报"), fixedNow);
+                const bool okReady = ready.kind == SpiritPet::TodoIntentKind::Ready
+                    && ready.title == QStringLiteral("交周报")
+                    && ready.dueAt == QDateTime(QDate(2026, 12, 15), QTime(9, 0));
+
+                const SpiritPet::TodoIntent needTime = SpiritPet::parseTodoIntent(
+                    QStringLiteral("提醒我交周报"), fixedNow);
+                const bool okNeedTime = needTime.kind == SpiritPet::TodoIntentKind::NeedTime
+                    && needTime.title == QStringLiteral("交周报");
+
+                const SpiritPet::TodoIntent needTitle = SpiritPet::parseTodoIntent(
+                    QStringLiteral("明天九点提醒我"), fixedNow);
+                const bool okNeedTitle = needTitle.kind == SpiritPet::TodoIntentKind::NeedTitle;
+
+                const SpiritPet::TodoIntent vague = SpiritPet::parseTodoIntent(
+                    QStringLiteral("月底提醒我交房租"), fixedNow);
+                const bool okVague = vague.kind == SpiritPet::TodoIntentKind::Ambiguous
+                    && !vague.ambiguity.isEmpty();
+
+                // 闲聊绝不能触发（否则每句话都被当成建待办）
+                const bool okIgnore =
+                    SpiritPet::parseTodoIntent(QStringLiteral("我今天好累"), fixedNow).kind
+                        == SpiritPet::TodoIntentKind::Ignore
+                    && SpiritPet::parseTodoIntent(QStringLiteral("连接"), fixedNow).kind
+                        == SpiritPet::TodoIntentKind::Ignore
+                    && SpiritPet::parseTodoIntent(QStringLiteral("我今天的任务好多"), fixedNow).kind
+                        == SpiritPet::TodoIntentKind::Ignore;
+
+                // ---- ② 真实链路：走命令通道 todo-say，内部经真实的 todoBridge ----
+                // 为什么不直接调 lambda：断言要验的正是"组合根有没有把 bridge
+                // 接到 ConversationExtension 上"。自己 new 一个 lambda 调用，
+                // 验的是"我这段代码能跑"，接不接得上完全测不出来——T-274 那次
+                // 就是类全对、connect 漏了、单测全绿而用户毫无反应。
+                bool chainAsked = false;    // 缺时间必须反问且不建
+                bool chainCreated = false;  // 槽齐必须真的建成
+                QString chainDetail;
+                if (petApp.todo()) {
+                    const int before = petApp.todo()->count();
+
+                    // (a) "提醒我交周报" → 必须反问，待办数量不变
+                    const QJsonObject a = petApp.handleCommandForTest(
+                        QStringLiteral("todo-say"), QStringLiteral("提醒我交周报"));
+                    const int afterAsk = petApp.todo()->count();
+                    chainAsked = a.value("handled").toBool()
+                                 && a.value("created").toBool() == false
+                                 && a.value("reply").toString().contains(
+                                        QStringLiteral("什么时候"))
+                                 && afterAsk == before;
+
+                    // (b) 补一句时间 → 必须真的建成，数量 +1
+                    const QJsonObject b = petApp.handleCommandForTest(
+                        QStringLiteral("todo-say"), QStringLiteral("明天九点"));
+                    const int afterCreate = petApp.todo()->count();
+                    chainCreated = b.value("handled").toBool()
+                                   && b.value("created").toBool() == true
+                                   && afterCreate == before + 1;
+
+                    // 清理：删掉刚建的那条，并还原反问状态
+                    if (b.contains("id"))
+                        petApp.todo()->remove(b.value("id").toString());
+                    // 清空反问状态，避免影响后续用例
+                    petApp.handleCommandForTest(
+                        QStringLiteral("todo-say"), QStringLiteral("取消"));
+
+                    chainDetail = QStringLiteral("反问=%1 建成=%2 数=%3→%4→%5")
+                                      .arg(chainAsked).arg(chainCreated)
+                                      .arg(before).arg(afterAsk).arg(afterCreate);
+                }
+
+                const bool e24 = okReady && okNeedTime && okNeedTitle && okVague
+                                 && okIgnore && chainAsked && chainCreated;
+                qInfo() << "[SpiritPet][e2e] E24 待办解析 可建/问时间/问事由/要确认/闲聊不触发/真实链路 ="
+                        << e24 << (e24 ? "PASS" : "FAIL")
+                        << "|" << QStringLiteral("可建=%1 问时间=%2 问事由=%3 要确认=%4 闲聊=%5 %6")
+                               .arg(okReady).arg(okNeedTime).arg(okNeedTitle)
+                               .arg(okVague).arg(okIgnore).arg(chainDetail);
+            }
+
+            // E25 功能手册页：分类表格 + 配置入口（T-277 / REQ-277 / D-58）
+            //
+            // 用户原话：「支持查询什么你可以在右键菜单中增加一个查看功能的入口，
+            //   比如一个表格形式……但是这个表格需要进行分类……
+            //   这个表格有点像用户手册，然后用户手册有支持配置，不要全部都揉在一起」
+            //
+            // 这个断言要守的不是"页面能不能打开"（那是 E11 的模式），而是三件容易腐化的事：
+            //   ① **分类数**——用户明确要求分类，"全都揉在一起"是本需求要解决的问题本身。
+            //      以后有人为了省事把 4 类合并成一段纵向列表，这里必须 FAIL。
+            //   ② **飞书条目来自能力表**——手册与实现必须是同一份事实源。
+            //      T-275 的教训：关键词表与展示清单曾经是两份，改一份另一份不跟着变。
+            //   ③ **设置页不再有飞书配置**——搬走而不是复制。两处都能改同一份凭证的话，
+            //      改了一处另一处不刷新，用户会以为"没保存成功"。
+            {
+                using SpiritPet::FeatureManual;
+
+                // ---- ① 分类结构 ----
+                const QVector<FeatureManual::Category> cats = FeatureManual::categories();
+                QStringList catIds;
+                for (const auto &c : cats)
+                    catIds << c.id;
+                const bool okCatCount = cats.size() == 4;
+                const bool okCatIds = catIds == QStringList({ QStringLiteral("reminder"),
+                                                              QStringLiteral("web"),
+                                                              QStringLiteral("feishu"),
+                                                              QStringLiteral("ai") });
+
+                // ---- ② 每条都有名字和至少一条"你可以这么说" ----
+                // 示例为空的手册条目等于"告诉用户有这个功能但不告诉他怎么说"，
+                // 而这种缺陷在截图上只表现为"这一行下面空着"，很容易被当成排版问题放过。
+                int entryTotal = 0;
+                int badEntries = 0;
+                QStringList emptyExamples;
+                for (const auto &c : cats) {
+                    const QVector<FeatureManual::Entry> es = FeatureManual::entriesFor(c.id);
+                    if (es.isEmpty())
+                        ++badEntries;   // 一个分类一条都没有 = 分类是空壳
+                    for (const auto &e : es) {
+                        ++entryTotal;
+                        if (e.name.isEmpty() || e.summary.isEmpty() || e.examples.isEmpty()) {
+                            ++badEntries;
+                            emptyExamples << e.id;
+                        }
+                    }
+                }
+                const bool okEntries = badEntries == 0 && entryTotal >= 4;
+
+                // ---- ③ 飞书条目必须与 feishuCapabilities() 完全一致 ----
+                // 逐 id 比对而不是只比数量：数量相同但内容换了，说明有人在手册里
+                // 另写了一份飞书能力清单。
+                QStringList manualFeishuIds;
+                for (const auto &e : FeatureManual::entriesFor(QStringLiteral("feishu")))
+                    manualFeishuIds << e.id;
+                QStringList tableFeishuIds;
+                for (const auto &cap : SpiritPet::feishuCapabilities())
+                    tableFeishuIds << cap.id;
+                manualFeishuIds.sort();
+                tableFeishuIds.sort();
+                const bool okFeishuDynamic = !manualFeishuIds.isEmpty()
+                                             && manualFeishuIds == tableFeishuIds;
+
+                // 飞书条目全部标 needsSetup（否则界面不会在手册里给出配置入口，
+                // 用户看到"未开通"却找不到地方开通）
+                bool okFeishuSetup = true;
+                for (const auto &e : FeatureManual::entriesFor(QStringLiteral("feishu"))) {
+                    if (!e.needsSetup)
+                        okFeishuSetup = false;
+                }
+
+                // ---- ④ 真实链路：命令通道能打开手册页，且窗口真的被创建 ----
+                // 只断言"分类数对"是不够的的——D-35：自测过了不等于真能用。
+                // 类写得再对，main.cpp 忘了 connect 这条信号，用户点菜单就没反应。
+                bool okWindow = false;
+                QString windowDetail;
+                {
+                    const QJsonObject r = petApp.handleCommandForTest(
+                        QStringLiteral("open-features"), QString());
+                    // 等窗口可见并完成首次布局（与 E11 同一判据，理由见那里的长注释）
+                    QElapsedTimer wait;
+                    wait.start();
+                    while (wait.elapsed() < 2000) {
+                        app.processEvents(QEventLoop::AllEvents, 50);
+                        if (featureWindow && featureWindow->isVisible()) {
+                            QQuickItem *root = featureWindow->findChild<QQuickItem *>(
+                                QStringLiteral("featureManualRoot"));
+                            // 根对象是 ApplicationWindow，findChild 找它自己要给 contentItem
+                            // 之外的路径；直接查页签行更实在——它存在就说明 QML 真的加载了。
+                            QQuickItem *tabs = featureWindow->findChild<QQuickItem *>(
+                                QStringLiteral("featureManualTabs"));
+                            if (tabs && tabs->width() > 0)
+                                break;
+                            Q_UNUSED(root)
+                        }
+                        QThread::msleep(20);
+                    }
+                    QQuickItem *tabs = featureWindow
+                        ? featureWindow->findChild<QQuickItem *>(QStringLiteral("featureManualTabs"))
+                        : nullptr;
+                    // 页面能打开 + 分类页签真的实例化了 + 命令返回的分类数与表一致
+                    okWindow = r.value("ok").toBool()
+                               && r.value("totalEntries").toInt() == entryTotal
+                               && featureWindow != nullptr
+                               && featureWindow->isVisible()
+                               && tabs != nullptr && tabs->width() > 0;
+                    windowDetail = QStringLiteral("命令ok=%1 条目=%2/%3 窗口=%4 页签=%5")
+                                       .arg(r.value("ok").toBool())
+                                       .arg(r.value("totalEntries").toInt()).arg(entryTotal)
+                                       .arg(featureWindow != nullptr)
+                                       .arg(tabs != nullptr && tabs->width() > 0);
+                }
+
+                // ---- ⑤ 设置页已无飞书配置（搬走而非复制）----
+                // 用 QML 源码 grep 而不是 findChild：设置窗此刻未创建时 findChild 恒为空，
+                // 会把"还没打开"误判成"已经删干净"。
+                bool okMovedOut = true;
+                {
+                    QFile f(QStringLiteral(":/qml/SettingsPanel.qml"));
+                    if (f.open(QIODevice::ReadOnly)) {
+                        const QString src = QString::fromUtf8(f.readAll());
+                        // 这四个控件名是飞书配置的最小集合：有任何一个残留，
+                        // 就说明设置页还留着一份能改凭证的入口。
+                        const QStringList banned = {
+                            QStringLiteral("feishuAppIdField"),
+                            QStringLiteral("feishuConnectButton"),
+                            QStringLiteral("feishuSaveAppButton"),
+                            QStringLiteral("feishuDisconnectButton"),
+                        };
+                        for (const QString &b : banned) {
+                            if (src.contains(b))
+                                okMovedOut = false;
+                        }
+                    } else {
+                        okMovedOut = false;   // 读不到就等于没法证明，判 FAIL 而不是放过
+                    }
+                }
+
+                // ---- ⑥ 引导文字不得把用户指向已经不存在的入口 ----
+                // 这条是自查发现的，不是需求里写的：
+                // 飞书配置搬走之后，FeishuExtension / FeishuConnector 里还有 7 处
+                // 提示写着"请到设置页 →「飞书接入」"——那地方已经没有飞书了。
+                // 用户看到"还没授权"，照着提示去找，找不到入口，就只能放弃。
+                //
+                // 为什么值得单独一条断言：这类文字**不会被任何功能测试覆盖**
+                //（功能是好的，只是指引错了），而它恰恰是用户遇到问题时唯一能依靠的东西。
+                bool okGuidance = true;
+                QString guidanceDetail;
+                {
+                    const QStringList probeFiles = {
+                        QStringLiteral(":/qml/SettingsPanel.qml"),
+                        QStringLiteral(":/qml/FeatureManual.qml"),
+                    };
+                    // 检查所有 QML 里是否还残留"设置页…飞书接入"这种指错路的说法
+                    for (const QString &path : probeFiles) {
+                        QFile f(path);
+                        if (!f.open(QIODevice::ReadOnly))
+                            continue;
+                        const QString src = QString::fromUtf8(f.readAll());
+                        if (src.contains(QStringLiteral("设置页 →「飞书接入」"))) {
+                            okGuidance = false;
+                            guidanceDetail = path;
+                        }
+                    }
+                }
+
+                const bool e25 = okCatCount && okCatIds && okEntries && okFeishuDynamic
+                                 && okFeishuSetup && okWindow && okMovedOut && okGuidance;
+                qInfo() << "[SpiritPet][e2e] E25 功能手册 分类/条目/飞书同源/配置迁出/窗口 ="
+                        << e25 << (e25 ? "PASS" : "FAIL")
+                        << "|" << QStringLiteral(
+                               "分类=%1(%2) 条目=%3 坏条目=%4 %5 飞书同源=%6 需开通=%7 迁出=%8 窗口[%9]")
+                               .arg(okCatCount).arg(catIds.join(QLatin1Char('/')))
+                               .arg(entryTotal).arg(badEntries)
+                               .arg(emptyExamples.isEmpty() ? QString()
+                                                            : QStringLiteral("坏:%1").arg(emptyExamples.join(QLatin1Char(','))))
+                               .arg(okFeishuDynamic).arg(okFeishuSetup).arg(okMovedOut)
+                               .arg(windowDetail)
+                        << QStringLiteral("|指引=%1%2").arg(okGuidance)
+                               .arg(guidanceDetail.isEmpty() ? QString()
+                                                             : QStringLiteral("(%1)").arg(guidanceDetail));
+            }
+
+            // E26 气泡独立成窗（T-280 / D-57）
+            //      用户原话："我觉得气泡应该是另一个单独的控件，不和宠物本体在一起，
+            //      有点像 toast 提示"／"猫咪大小可以再小1/3"。
+            //
+            //      这条断言防的是**结构回退**：把气泡挪回宠物窗在视觉上"看起来也能调好"，
+            //      但那样一定会带回"按最高气泡预留一整块空白"的老问题——用户截图里
+            //      宠物与气泡之间那一大段距离就是这么来的。所以判据必须是
+            //      "气泡是另一个顶层窗口"，而不是"两者看起来挺近"。
+            //
+            //      四项：
+            //        ① 宠物窗尺寸 = 73+12 = 85（73 是 petSize，四周各留 6px 余量）；
+            //           断言"宽度等于高度"更稳：它证明窗口不再被气泡撑成宽扁形。
+            //        ② 气泡窗是**另一个**窗口：句柄非 0 且 ≠ 宠物窗句柄；
+            //        ③ 气泡不遮挡宠物点击区（overlapsPet == false）；
+            //        ④ 两者间距在合理范围（gapToPet ≤ 12，含 6px 尾巴 + 4px 间距）；
+            //           ——这条正对用户报的"离得太远"，是可以用数字验证的那一半。
+            //
+            //      ③④ 必须让气泡**真的显示出来**才有意义。selftest 此刻通常无任务无提醒，
+            //      直接读会得到"窗口 0×0、跳过"——那就成了永远不运行的断言。
+            //      所以这里临时建一条 +300ms 的待办，等它真的炸出提醒气泡，验完再撤掉。
+            //      用真实链路（todo-add）而不是伪造属性：断言要验的是"气泡窗会不会被摆到
+            //      正确位置"，而位置是提醒出现后 QML 撑开窗口、C++ 收到 widthChanged 才触发的
+            //      ——伪造属性走不到这条路径。
+            {
+                SpiritPet::TodoExtension *todoForBubble = petApp.todo();
+                const bool savedNotifyForBubble = settings->taskNotification();
+                if (!savedNotifyForBubble)
+                    settings->setTaskNotification(true);   // 通知被抑制时提醒不会到点
+
+                const QString probeId = [&]() -> QString {
+                    if (!todoForBubble)
+                        return QString();
+                    // 复用 E9 的命令通道（与产品真实入口同一条）
+                    QLocalSocket probe;
+                    probe.connectToServer(SpiritPet::SingleInstanceGuard::serverNameStatic());
+                    if (!probe.waitForConnected(1000))
+                        return QString();
+                    probe.write("todo-add E26 气泡探针 | +300\n");
+                    probe.flush();
+                    probe.waitForBytesWritten(500);
+                    QDeadlineTimer dl(1200);
+                    QByteArray buf;
+                    while (!dl.hasExpired()) {
+                        if (probe.waitForReadyRead(50))
+                            buf += probe.readAll();
+                        if (!buf.isEmpty() && buf.contains('\n'))
+                            break;
+                        app.processEvents(QEventLoop::AllEvents, 20);
+                    }
+                    return QJsonDocument::fromJson(buf.trimmed()).object().value("id").toString();
+                }();
+
+                // 等气泡真的显示（提醒到点 + QML 撑开窗口 + C++ 摆位）
+                QDeadlineTimer dlBubble(2500);
+                while (!dlBubble.hasExpired()) {
+                    const QJsonObject b0 = petEngine->statusJson().value("bubble").toObject();
+                    if (b0.value("visible").toBool()
+                        && b0.value("geometry").toObject().value("width").toInt() > 0)
+                        break;
+                    app.processEvents(QEventLoop::AllEvents, 50);
+                }
+
+                const QJsonObject s = petEngine->statusJson();
+                const QJsonObject w = s.value("window").toObject();
+                const QJsonObject wg = w.value("geometry").toObject();
+                const QJsonObject b = s.value("bubble").toObject();
+                const QJsonObject bg = b.value("geometry").toObject();
+
+                // ① 宠物窗：正方形（不再被气泡宽度撑开）
+                const int petW = wg.value("width").toInt();
+                const int petH = wg.value("height").toInt();
+                const bool e26a = petW > 0 && petW == petH;
+                // 数值也一并断言：85 = 73 + 12。写死期望值而不是">0"，
+                // 是为了让"宠物没缩小"这件事一定被抓住（改回 110 就会 FAIL）。
+                const bool e26Size = (petW == 85);
+
+                // ② 气泡是独立顶层窗口
+                const qint64 petHwnd = static_cast<qint64>(w.value("hwnd").toVariant().toLongLong());
+                const qint64 bubHwnd = static_cast<qint64>(b.value("hwnd").toVariant().toLongLong());
+                const bool e26b = bubHwnd != 0 && bubHwnd != petHwnd;
+
+                // ③④ 不遮挡 + 间距
+                const bool bubbleShown = b.value("visible").toBool()
+                                         && bg.value("width").toInt() > 0
+                                         && bg.value("height").toInt() > 0;
+                const bool e26c = bubbleShown && !b.value("overlapsPet").toBool();
+                const int gap = b.value("gapToPet").toInt(-1);
+                const bool e26d = bubbleShown && gap >= 0 && gap <= 12;
+
+                const bool e26 = e26a && e26Size && e26b && e26c && e26d;
+                qInfo() << "[SpiritPet][e2e] E26 气泡独立成窗 宠物窗正方形/尺寸73/独立句柄/不遮挡/间距 ="
+                        << e26 << (e26 ? "PASS" : "FAIL")
+                        << "|" << QStringLiteral(
+                               "宠物窗=%1x%2(期望85x85) 独立=%3(pet=%4 bub=%5) "
+                               "气泡显示=%6 gap=%7 遮挡=%8")
+                               .arg(petW).arg(petH)
+                               .arg(e26b).arg(petHwnd).arg(bubHwnd)
+                               .arg(bubbleShown).arg(gap)
+                               .arg(b.value("overlapsPet").toBool());
+
+                // 清场：撤掉探针待办与提醒气泡，恢复通知开关
+                if (todoForBubble && !probeId.isEmpty())
+                    todoForBubble->remove(probeId);
+                petEngine->dismissReminder();
+                if (!savedNotifyForBubble)
+                    settings->setTaskNotification(false);
             }
 
             // ---- 退出前还原用户设置（selftest 期间被 STEP2/3 与 E11 改动）----

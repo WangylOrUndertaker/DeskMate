@@ -74,11 +74,16 @@ def main():
         return 1
     print("✅ 截图 %s (%dx%d)" % (out, size[0], size[1]))
 
-    # 第二张：底部图标（飞书重定向），验"气泡靠近窗口底是否上翻、是否被裁"。
+    # 第二张：页面最下方的图标，验"气泡靠近窗口底是否上翻、是否被裁"。
     # 这张不能用第一张替代——第一条气泡在页面中部，永远碰不到下边界，
-    # 而"会不会被窗口底裁掉"正是本轮最可能出问题的地方。
+    # 而"会不会被窗口底裁掉"正是最容易出问题的地方。
+    #
+    # T-279 修正：原目标 hintFeishuRedirect 已随飞书配置迁到功能手册页（T-277），
+    # 设置页里不再有那个图标，探针会什么都拿不到、第二张图永远是"未找到窗口"。
+    # 改用设置页当前最靠下的图标 hintCustomReady（自定义通道就绪提示）。
+    # 探针机制本身只在设置页生效（SettingsPanel.probeHint），手册页没有该入口。
     stop_app()
-    env["SPIRITPET_HINT_PROBE"] = "hintFeishuRedirect"
+    env["SPIRITPET_HINT_PROBE"] = "hintCustomReady"
     print("启动程序（底部图标探针）…")
     subprocess.Popen([EXE], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if not wait_ready():

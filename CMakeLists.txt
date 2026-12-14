@@ -32,7 +32,6 @@ set(PET_SOURCES
     core/CapabilityBus.cpp
     core/ExtensionManager.cpp
     platform/SystemIntegrationWin.cpp
-    platform/FullscreenDetector.cpp
     platform/AutoStart.cpp
     platform/SingleInstanceGuard.cpp
     platform/WindowDragHelper.cpp
@@ -51,8 +50,10 @@ set(PET_SOURCES
     features/workbuddy/DatabaseSnapshotReader.cpp
     features/workbuddy/IpcClient.cpp
     features/todo/TodoExtension.cpp
+    features/todo/TodoIntent.cpp
     features/conversation/ConversationExtension.cpp
     features/feishu/FeishuExtension.cpp
+    features/manual/FeatureManual.cpp
 )
 
 set(PET_HEADERS
@@ -63,7 +64,6 @@ set(PET_HEADERS
     core/CapabilityBus.h
     core/ExtensionManager.h
     platform/SystemIntegrationWin.h
-    platform/FullscreenDetector.h
     platform/AutoStart.h
     platform/SingleInstanceGuard.h
     platform/WindowDragHelper.h
@@ -93,6 +93,7 @@ set(PET_HEADERS
     features/todo/TodoExtension.h
     features/conversation/ConversationExtension.h
     features/feishu/FeishuExtension.h
+    features/manual/FeatureManual.h
 )
 
 # 可执行文件名 = 仓库名 Spirit-Pet（去掉连字符，Windows exe 命名惯例）
@@ -146,6 +147,17 @@ target_sources(SpiritPet PRIVATE ${PET_QRC_SOURCES})
 add_executable(mock-progress tools/test/mock-progress.cpp)
 target_link_libraries(mock-progress PRIVATE Qt5::Core)
 
+# T-276：待办解析层的独立验证程序。
+# 解析是纯函数，缺陷形态是"某句话抽错槽"——写进 --selftest 只能看到整体
+# PASS/FAIL，抽错时要翻日志猜是哪条。独立 exe 逐条打印抽到的 title/dueAt，
+# 一眼看出错在哪句。关键用例另固化进 --selftest 做回归。
+add_executable(todo-intent-test
+    tools/test/todo_intent_test.cpp
+    features/todo/TodoIntent.cpp
+    features/todo/TodoIntent.h
+)
+target_link_libraries(todo-intent-test PRIVATE Qt5::Core)
+
 # Windows 特有设置
 if(WIN32)
     target_compile_definitions(SpiritPet PRIVATE
@@ -161,6 +173,9 @@ set_target_properties(SpiritPet PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
 set_target_properties(mock-progress PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/tools
+)
+set_target_properties(todo-intent-test PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/tools
 )
 

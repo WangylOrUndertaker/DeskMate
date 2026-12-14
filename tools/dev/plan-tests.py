@@ -53,7 +53,7 @@ RULES = [
     # ---- 通知 ----
     (["core/CapabilityBus", "platform/SystemIntegrationWin"],     ["E8"]),
     # ---- 待办 ----
-    (["features/todo/"],                                         ["E9"]),
+    (["features/todo/"],                                         ["E9", "E24"]),
     # ---- 对话（AI 接口/流式/面板）----
     # E23 跟着对话扩展走：它验的是 renderMessageBody 的安全边界（T-254），
     # 而该方法就住在 ConversationExtension 里
@@ -64,8 +64,11 @@ RULES = [
     (["integration/Scheduler", "integration/MockConnector"],      ["E6"]),
     # ---- 凭据 ----
     (["integration/WindowsCredentialStore"],                      ["E7"]),
-    # ---- 全屏检测 ----
-    (["platform/FullscreenDetector"],                            ["E11"]),
+    # ---- 皮肤与设置项 ----
+    # T-279：平台层全屏检测器整条链路已删除，映射一并移除——
+    # 留着一条指向不存在文件的映射，等于让"改了全屏逻辑该跑 E11"这条提示永远是空话。
+    # 现在皮肤/设置项改动落到 SettingsStore 与 PetModel，由下面这条覆盖。
+    (["core/SettingsStore", "features/pet/PetModel"],             ["E11"]),
     # ---- 架构/扩展装配 ----
     (["core/ExtensionManager", "core/PetApplication", "app/main.cpp"], ["E1", "E4", "E5"]),
 ]

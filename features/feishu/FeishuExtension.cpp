@@ -438,14 +438,14 @@ QString FeishuExtension::describeStatus()
     // "我本身不支持接入飞书，请打开飞书 App 去打卡"——用户照做了，问题还在。
     if (!appCredentialsReady())
         return QStringLiteral(
-            "飞书还没配置。请到设置页 →「飞书接入」填 App ID 和 App Secret，"
+            "飞书还没配置。请到右键菜单「查看功能」→「飞书办公」填 App ID 和 App Secret，"
             "然后点「连接飞书」按提示同意一次。");
 
     auto *b = backend();
     const bool hasTok = b && b->hasToken();
     if (!hasTok)
         return QStringLiteral(
-            "App 凭证已填好，但还没完成授权。请到设置页 →「飞书接入」点「连接飞书」，"
+            "App 凭证已填好，但还没完成授权。请到右键菜单「查看功能」→「飞书办公」点「连接飞书」，"
             "在弹出的浏览器里同意授权。");
 
     if (isConnected()) {
@@ -466,8 +466,8 @@ QString FeishuExtension::describeStatus()
     if (err.isEmpty())
         return QStringLiteral(
             "飞书授权信息在，但现在连不上（可能是网络或授权已失效）。"
-            "请到设置页 →「飞书接入」点「连接飞书」重新授权一次。");
-    return QStringLiteral("飞书现在连不上：%1\n请到设置页 →「飞书接入」重新连接。").arg(err);
+            "请到右键菜单「查看功能」→「飞书办公」点「连接飞书」重新授权一次。");
+    return QStringLiteral("飞书现在连不上：%1\n请到右键菜单「查看功能」→「飞书办公」重新连接。").arg(err);
 }
 
 bool FeishuExtension::parseDateRange(const QString &text, QString *fromIso, QString *toIso)
@@ -530,11 +530,11 @@ bool FeishuExtension::runIntent(const QString &capabilityId,
             // 分清两种"没连上"：没填凭证 vs 填了但没授权
             if (!appCredentialsReady()) {
                 *errorOut = QStringLiteral(
-                    "还没连接飞书。请到设置页 →「飞书接入」，填入飞书应用的 App ID 和 App Secret，"
+                    "还没连接飞书。请到右键菜单「查看功能」→「飞书办公」，填入飞书应用的 App ID 和 App Secret，"
                     "然后点「连接飞书」按提示授权一次。");
             } else {
                 *errorOut = QStringLiteral(
-                    "飞书还没授权。请到设置页 →「飞书接入」点「连接飞书」，"
+                    "飞书还没授权。请到右键菜单「查看功能」→「飞书办公」点「连接飞书」，"
                     "在弹出的浏览器里同意授权。");
             }
         }

@@ -18,7 +18,7 @@
 
 覆盖的 DELIVERY.md 条目：
     B1 置顶         B2 任务栏隐藏     B3 拖动+位置持久化   C1 点击互动
-    C2 右键菜单     C4 鼠标穿透       C5 全屏自动隐藏      G3 单实例
+    C2 右键菜单     C4 鼠标穿透       G3 单实例
     H1 内存         H2 CPU            H3 冷启动时间        C3 退出码
     I4 凭据跨进程持久化（Python 写入 Credential Manager → 宠物进程读回）
     I5 待办跨进程持久化（Python 经管道添加 → 文件落盘 + todo-list 可查 → 删除生效）
@@ -503,32 +503,11 @@ def main():
         rep.add("C4", "鼠标穿透样式切换（仅测试通道）", on_ok and off_ok,
                 f"开: clickThrough={r.get('clickThrough')} WS_EX_TRANSPARENT={bool(ex & WS_EX_TRANSPARENT)}；关: WS_EX_TRANSPARENT={bool(ex0 & WS_EX_TRANSPARENT)}")
 
-    # ---- C5 全屏自动隐藏 ----
-    if want("C5"):
-        import tkinter as tk
-        root = tk.Tk()
-        root.attributes("-topmost", True)
-        root.geometry(f"{user32.GetSystemMetrics(SM_CXVIRTUALSCREEN)}x{user32.GetSystemMetrics(SM_CYVIRTUALSCREEN)}+0+0")
-        root.overrideredirect(True)
-        root.configure(bg="black")
-        root.after(6000, root.destroy)
-        root.update()
-        user32.SetForegroundWindow(wintypes.HWND(root.winfo_id()))
-        hidden = False
-        detected = False
-        for _ in range(14):  # FullscreenDetector 轮询 2s，最多等 ~5.6s
-            time.sleep(0.4)
-            s = ipc("status")["status"]
-            hidden = not s["window"]["visible"]
-            detected = s.get("fullscreenDetected", False)
-            if hidden:
-                break
-        root.destroy()
-        time.sleep(2.8)  # 等待检测器再次轮询
-        s = ipc("status")["status"]
-        restored = s["window"]["visible"] and not s.get("fullscreenDetected", False)
-        rep.add("C5", "全屏自动隐藏/退出恢复", hidden and restored,
-                f"全屏时 visible={not hidden}（期望 False）detected={detected}；退出后 visible={s['window']['visible']}（期望 True）")
+    # ---- C5「全屏自动隐藏」已删除（T-279）----
+    # 用户 2026-12-14：「行为上面，只需要支持开机自启和任务完成系统通知」。
+    # 功能整条移除（设置项 + PetEngine 响应 + 平台层全屏检测器），
+    # 因此这里不再有对应用例——保留一个测已删功能的用例，只会永远失败。
+    # 对应的验收项 C5 在 TESTING.md / DELIVERY.md 中也一并标注为已移除。
 
     # ---- H1 内存 / H2 CPU ----
     if want("H1") or want("H2"):
