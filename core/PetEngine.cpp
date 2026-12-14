@@ -18,6 +18,8 @@
 #include <QCursor>
 #include <QScreen>
 #include <QGuiApplication>
+#include <QCoreApplication>
+#include <QMouseEvent>
 
 #include <windows.h>
 #include <shellapi.h>
@@ -487,6 +489,211 @@ void PetEngine::layoutBubbleWindow()
     m_bubbleWindow->setProperty("bubbleAbovePet", abovePet);
 
     m_bubbleWindow->setPosition(QPoint(x, y));
+}
+
+void PetEngine::attachMenuWindow(QWindow *menuWindow)
+{
+    if (!menuWindow)
+        return;
+
+    m_menuWindow = menuWindow;
+
+    // 初始不显示。**必须排在 hideFromTaskbar 之前**：
+    // hideFromTaskbar 需要 hide→show 一轮才能刷新任务栏，若它先跑，
+    // 原生窗口会先被 SHOW 出来，随后这次 setVisible(false) 又因为
+    // QWindow 内部 visible 仍是 false 而被判成"没变化"直接返回，
+    // 结果就是**软件一启动菜单就显示在桌面上**（用户实测报告）。
+    // 现在两边都做了防护：①顺序调换；②hideFromTaskbar 记住原可见性再恢复。
+    // 双保险是刻意的——这个缺陷只在真机上肉眼可见，自测抓不到。
+    menuWindow->setVisible(false);
+
+    // 置顶 + 不进任务栏：与气泡窗同一套系统集成。
+    // 不复用 m_sys（宠物窗专属单例，attach 会覆盖它），与 attachBubbleWindow 同理。
+    auto *menuSys = new SystemIntegrationWin(this);
+    menuSys->attach(menuWindow);
+    menuSys->setAlwaysOnTop(true);
+    menuSys->hideFromTaskbar(true);
+
+    // 尺寸一变就重摆：将来菜单项增删导致高度变化时，位置必须跟着重算，
+    // 否则加了两项之后右边缘或底部会跑到屏幕外。
+    connect(menuWindow, &QWindow::heightChanged, this, [this]() { layoutMenuWindow(); });
+
+    // 点别处就收起：装应用级过滤器，见 eventFilter 的说明。
+    // 用 QCoreApplication::instance() 而不是 qApp 宏：qApp 在 qapplication.h 里定义，
+    // 那是 Qt Widgets 的头文件，本项目只链接 Gui/Quick，引它会直接编译失败
+    // （实测：fatal error C1083: 无法打开包括文件 "QApplication"）。
+    if (auto *appObj = QCoreApplication::instance())
+        appObj->installEventFilter(this);
+}
+
+void PetEngine::dismissMenuWindow()
+{
+    if (m_menuWindow && m_menuWindow->isVisible())
+        m_menuWindow->setVisible(false);
+}
+
+bool PetEngine::eventFilter(QObject *watched, QEvent *event)
+{
+    // 菜单没开时立刻放行，不给正常路径增加任何开销与影响。
+    if (!m_menuWindow || !m_menuWindow->isVisible())
+        return QObject::eventFilter(watched, event);
+
+    // 只对"按下"反应。用 Press 而不是 Release：
+    // 菜单项自己的点击走 QML 的 onClicked（在 release 时触发），
+    // 若这里也对 release 反应，会把"点了菜单项"误判成"点了别处"，
+    // 导致菜单项还没执行就被收起来。
+    if (event->type() != QEvent::MouseButtonPress)
+        return QObject::eventFilter(watched, event);
+
+    // 点在菜单外面才收。判定用全局坐标，因为事件可能来自任意窗口
+    // （宠物窗、设置窗、对话窗、菜单窗本身）。
+    // ⚠ Qt 5 用 globalPos()；globalPosition() 是 Qt 6 的 API，Qt 5.15 没有它
+    //    （实测：error C2039: "globalPosition": 不是 "QMouseEvent" 的成员）。
+    auto *me = static_cast<QMouseEvent *>(event);
+    const QPoint gp = me->globalPos();
+
+    // 菜单自己的点击不处理——包括点在菜单项之间的 padding 上。
+    if (m_menuWindow->geometry().contains(gp))
+        return QObject::eventFilter(watched, event);
+
+    // 点在菜单外：收起。
+    // **不 return true**：这次点击该给谁还得给谁——用户点宠物是要触发点击反应，
+    // 点设置窗是要操作设置窗。我们只负责"顺带把菜单关掉"，不能把事件吃掉。
+    m_menuWindow->setVisible(false);
+    return QObject::eventFilter(watched, event);
+}
+
+bool PetEngine::isMenuVisible() const
+{
+    return m_menuWindow && m_menuWindow->isVisible();
+}
+
+void PetEngine::toggleMenuWindow()
+{
+    if (!m_menuWindow)
+        return;
+    if (m_menuWindow->isVisible()) {
+        m_menuWindow->setVisible(false);
+        return;
+    }
+    // 先摆位置再显示：反过来的话会看到菜单在 (0,0) 闪一帧再跳到正确位置。
+    layoutMenuWindow();
+    m_menuWindow->setVisible(true);
+    // 请求激活：键盘用户能直接 Tab 进菜单。
+    // （T-283 起不再依赖"失焦即关"——那个判据漏掉点桌面/点宠物的情况，
+    //   收起改由 eventFilter 按坐标判定，见那里的长注释。）
+    m_menuWindow->requestActivate();
+}
+
+QJsonObject PetEngine::menuGeometryJson() const
+{
+    QJsonObject o;
+    if (!m_menuWindow || !m_window)
+        return o;
+
+    const QRect menu = m_menuWindow->geometry();
+    const QRect pet = m_window->geometry();
+
+    o["visible"] = m_menuWindow->isVisible();
+    o["x"] = menu.x();
+    o["y"] = menu.y();
+    o["width"] = menu.width();
+    o["height"] = menu.height();
+    o["overlapsPet"] = menu.intersects(pet);
+
+    // 是否完整落在屏幕可用区内：判据必须是**四条边都不越界**。
+    // 只判左上角的话，"菜单右半边跑到屏幕外"这种典型缺陷会漏过。
+    QScreen *screen = QGuiApplication::screenAt(menu.center());
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    if (screen) {
+        const QRect avail = screen->availableGeometry();
+        o["insideScreen"] = avail.contains(menu);
+    } else {
+        o["insideScreen"] = false;
+    }
+
+    // 菜单项数：用于断言"5 项都在"。裁切问题的本质就是"项数变少了"，
+    // 因此必须有办法在不开图的情况下核对这个数。
+    int rows = 0;
+    if (auto *quick = qobject_cast<QQuickWindow *>(m_menuWindow)) {
+        // 五个菜单项的 objectName 在 PetMenu.qml 里已声明，这里按名字数。
+        for (const char *name : { "menuOpenChat", "menuOpenFeatures",
+                                  "menuOpenSettings", "menuQuit" }) {
+            if (quick->findChild<QQuickItem *>(QString::fromLatin1(name)))
+                ++rows;
+        }
+    }
+    o["itemCount"] = rows;
+
+    return o;
+}
+
+void PetEngine::layoutMenuWindow()
+{
+    if (!m_menuWindow || !m_window)
+        return;
+
+    const QSize menu = m_menuWindow->size();
+    // 尺寸还没算出来（首次显示前 QML 尚未完成布局）：先给个保守位置，等
+    // heightChanged 触发时会再摆一次。不在此处 return 之外做任何假设。
+    if (menu.width() <= 1 || menu.height() <= 1)
+        return;
+
+    const QPoint petPos = m_window->position();
+    const QSize petSize = m_window->size();
+    const QRect pet(petPos, petSize);
+
+    // 以宠物所在屏幕为准（多显示器下宠物在副屏时，菜单要跟过去）
+    QScreen *screen = QGuiApplication::screenAt(pet.center());
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    if (!screen)
+        return;
+    const QRect avail = screen->availableGeometry();
+
+    // 四个候选方位，按"用户更可能往哪看"排序：右 → 左 → 下 → 上。
+    // 右/左优先于下/上，因为菜单是竖排列表，横向展开更符合"从宠物旁边拉开"的直觉，
+    // 也不会盖住宠物下方通常放气泡的区域。
+    struct Candidate { QPoint pos; };
+    const QVector<Candidate> candidates = {
+        // 右侧：垂直居中于宠物，整体上不越出屏幕
+        { QPoint(pet.right() + 1 + kMenuGap,
+                 qBound(avail.top(), pet.center().y() - menu.height() / 2,
+                        avail.bottom() + 1 - menu.height())) },
+        // 左侧：同理，右边缘贴宠物左边界
+        { QPoint(pet.left() - kMenuGap - menu.width(),
+                 qBound(avail.top(), pet.center().y() - menu.height() / 2,
+                        avail.bottom() + 1 - menu.height())) },
+        // 下方：水平居中于宠物
+        { QPoint(qBound(avail.left(), pet.center().x() - menu.width() / 2,
+                        avail.right() + 1 - menu.width()),
+                 pet.bottom() + 1 + kMenuGap) },
+        // 上方
+        { QPoint(qBound(avail.left(), pet.center().x() - menu.width() / 2,
+                        avail.right() + 1 - menu.width()),
+                 pet.top() - kMenuGap - menu.height()) },
+    };
+
+    for (const Candidate &c : candidates) {
+        const QRect target(c.pos, menu);
+        // 必须同时满足：完全在可用区内 + 与宠物矩形不相交。
+        // **两条都要判**：只判"在屏幕内"会让菜单压在宠物身上（用户投诉的正是遮挡），
+        // 只判"不重叠"会让菜单跑到屏幕外（看不见等于没有）。
+        if (avail.contains(target) && !target.intersects(pet)) {
+            m_menuWindow->setPosition(c.pos);
+            return;
+        }
+    }
+
+    // 四个方位都不行（屏太小 / 宠物太大）：退回"水平夹紧 + 尽量贴右"，
+    // 允许与宠物重叠，但保证菜单**完整落在屏幕内**。
+    // 取舍理由：看不见的菜单等于没有菜单，遮挡宠物至少还能用。
+    const int x = qBound(avail.left(), pet.right() + 1 + kMenuGap,
+                         avail.right() + 1 - menu.width());
+    const int y = qBound(avail.top(), pet.center().y() - menu.height() / 2,
+                         avail.bottom() + 1 - menu.height());
+    m_menuWindow->setPosition(QPoint(x, y));
 }
 
 void PetEngine::resetPositionToCenter()

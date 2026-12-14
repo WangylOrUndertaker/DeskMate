@@ -513,6 +513,26 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
+    // open-menu：打开右键菜单（T-282，自动化截图/验证用；等价于右键宠物）。
+    // 与 open-settings / open-features 同一模式：命令通道只转调引擎，
+    // 菜单窗口的创建在 app/main.cpp（内核不认识 QML，架构 R1）。
+    if (cmd == QStringLiteral("open-menu")) {
+        if (m_engine)
+            m_engine->toggleMenuWindow();
+        QJsonObject reply;
+        reply["ok"] = m_engine && m_engine->isMenuVisible();
+        reply["cmd"] = cmd;
+        // 回传菜单的实际几何：截图脚本与自测都要能核对"菜单是否完整显示在屏幕内、
+        // 是否盖住了宠物"，这些用肉眼核对截图不可靠（菜单可能被其他窗口遮挡）。
+        if (m_engine) {
+            QJsonObject m = m_engine->menuGeometryJson();
+            if (!m.isEmpty())
+                reply["menu"] = m;
+        }
+        replyTo(reply, client);
+        return;
+    }
+
     // open-settings：打开设置面板（自动化截图/验证用；等价于右键菜单"打开设置"）
     if (cmd == QStringLiteral("open-settings")) {
         QJsonObject reply;

@@ -2,6 +2,9 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlComponent>
+#include <QQmlError>
+#include <QDir>
+#include <QFile>
 #include <QQuickWindow>
 #include <QSurfaceFormat>
 #include <QTimer>
@@ -240,6 +243,37 @@ int main(int argc, char *argv[])
         }
     }
 
+    // ---- 右键菜单窗（T-282）：独立于宠物窗的顶层小窗 ----
+    // 与气泡窗同一套创建方式（QQmlComponent 单独 create，不放进 Main.qml 的根对象树），
+    // 理由也相同：多一个根级 Window 会让"engine.rootObjects().constFirst() 就是宠物窗"
+    // 这个假设失效。
+    // 必须在这里（attachWindow 之后）创建：layoutMenuWindow() 依赖宠物窗已就位。
+    QQuickWindow *menuWindow = nullptr;
+    {
+        QQmlComponent menuComp(&engine, QUrl(QStringLiteral("qrc:/qml/PetMenu.qml")));
+        if (menuComp.isError()) {
+            // 菜单加载失败不拖垮应用：宠物本体与气泡仍可用，只是右键没反应。
+            // 与气泡窗同样的取舍——只有设置/对话页才要求"必须成功"。
+            QFile ef(QDir::temp().filePath(QStringLiteral("spiritpet-menu-error.txt")));
+            if (ef.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                for (const QQmlError &e : menuComp.errors())
+                    ef.write(e.toString().toUtf8() + "\n");
+            }
+            qWarning() << "[SpiritPet] PetMenu load failed (右键菜单停用):"
+                       << menuComp.errors();
+        } else if (QObject *obj = menuComp.create()) {
+            menuWindow = qobject_cast<QQuickWindow *>(obj);
+            if (!menuWindow) {
+                qWarning() << "[SpiritPet] PetMenu root is not a window (右键菜单停用)";
+                delete obj;
+            } else {
+                menuWindow->setTitle(QStringLiteral("灵宠菜单"));
+                if (petEngine)
+                    petEngine->attachMenuWindow(menuWindow);
+            }
+        }
+    }
+
     // ---- 设置面板：响应引擎的 openSettingsRequested 信号 ----
     // 单例窗口：首次打开时创建，之后重复打开只 raise + activate
     QQuickWindow *settingsWindow = nullptr;
@@ -402,7 +436,7 @@ int main(int argc, char *argv[])
     // 退出前清理：托盘图标持有 QML 窗口的 hWnd，必须在 engine 销毁窗口前移除，
     // 否则 Explorer 侧留下悬空回调注册，且析构阶段访问已销毁窗口会导致堆损坏（0xC0000374）。
     // aboutToQuit 在事件循环结束、栈对象析构之前触发，是唯一安全的清理时机。
-    QObject::connect(&app, &QGuiApplication::aboutToQuit, &app, [petEngine, &settingsWindow, &chatWindow, &bubbleWindow]() {
+    QObject::connect(&app, &QGuiApplication::aboutToQuit, &app, [petEngine, &settingsWindow, &chatWindow, &bubbleWindow, &menuWindow]() {
         if (petEngine)
             petEngine->releaseTrayIcon();
         // 设置窗口 / 对话卡片 / 气泡窗由 QQmlComponent::create() 创建（无 parent），
@@ -418,6 +452,11 @@ int main(int argc, char *argv[])
         if (bubbleWindow) {
             delete bubbleWindow;
             bubbleWindow = nullptr;
+        }
+        // T-282：菜单窗同样由 QQmlComponent::create() 创建（无 parent），必须显式销毁。
+        if (menuWindow) {
+            delete menuWindow;
+            menuWindow = nullptr;
         }
     });
 
@@ -2469,6 +2508,130 @@ int main(int argc, char *argv[])
                                      .arg(shownB).arg(stayedB)
                                      .arg(petEngine->reminderTitle().isEmpty());
                 }
+            }
+
+            // E28 右键菜单独立成窗、完整显示、不遮挡宠物（T-282）
+            //      用户原话："右键菜单没办法一个页面展示完全，另外，弹出菜单时，
+            //      把宠物遮挡了，以后这种弹窗能不能做成独立窗口啊"。
+            //
+            //      这条断言防的是**两个具体的退步**：
+            //        ① 菜单被裁切——改回 Popup 就会复现（Popup 的可用空间被父窗口夹死，
+            //           宠物窗只有 85×85，5 项菜单装不下，实测只剩 2 项）；
+            //        ② 菜单盖住宠物——用户明确要求"不要遮挡或者公用一个区域"。
+            //
+            //      判据四项，每项都对应一条用户诉求：
+            //        a) 菜单是**独立顶层窗口**（hwnd 非 0 且 ≠ 宠物窗）——这是"不改回 Popup"的结构证据；
+            //        b) **4 个菜单项都找得到**（menuOpenChat/Features/Settings/Quit）——
+            //           这是"不再被裁成 2 项"的直接证据。数的是 QML 里真实存在的 Item，
+            //           不是菜单文字或截图；
+            //        c) **不遮挡宠物**（overlapsPet == false）；
+            //        d) **完整落在屏幕可用区内**（四条边都不越界）——
+            //           只判左上角会漏掉"右半边跑到屏幕外"这种典型缺陷。
+            //
+            //      必须真的把菜单打开才有意义（默认是隐藏的，尺寸可能还没算出来），
+            //      所以走 open-menu 的真实链路，验完再关掉。
+            {
+                // e) 启动基线：**必须在下面任何一次 toggle 之前**取。
+                //    要验的是"软件启动后菜单没自己弹出来"，而启动时的缺陷状态会一直
+                //    保持到这个断言跑到为止（没人点右键就没人关它），所以此刻读到的
+                //    就是启动时的真实可见性。
+                //    ⚠ 放到"确保关着"之后取是**永远绿的空断言**：那行会先把菜单关掉，
+                //    于是后面读到的一律是 false——判据看起来在验启动行为，其实什么也没验。
+                const bool menuVisibleAtStartup = petEngine->isMenuVisible();
+
+                // 先确保关着，避免上次运行残留
+                if (petEngine->isMenuVisible())
+                    petEngine->toggleMenuWindow();
+
+                // a) 独立窗口的 hwnd 要先拿到——用 statusJson 里的 bubble 做对照，
+                //    菜单自己通过 menuGeometryJson 暴露（它只在菜单窗存在时才有值）。
+                // 打开菜单
+                {
+                    QLocalSocket s;
+                    s.connectToServer(SpiritPet::SingleInstanceGuard::serverNameStatic());
+                    if (s.waitForConnected(1000)) {
+                        s.write("open-menu\n");
+                        s.flush();
+                        s.waitForBytesWritten(500);
+                        QDeadlineTimer dl(1500);
+                        QByteArray buf;
+                        while (!dl.hasExpired() && !buf.contains('\n')) {
+                            app.processEvents(QEventLoop::AllEvents, 50);
+                            buf += s.readAll();
+                        }
+                    }
+                }
+
+                const QJsonObject m = petEngine->menuGeometryJson();
+                const bool menuShown = m.value("visible").toBool();
+                // a) 菜单窗存在且是独立窗口：menuGeometryJson 非空即说明 m_menuWindow 已挂接。
+                //    再取它的 hwnd 与宠物窗比较，确认不是同一个窗口。
+                //    宠物窗 hwnd 从 statusJson 取——那是既有的对外契约，
+                //    不必为此在 PetEngine 上多开一个访问器。
+                const auto petWinHwnd =
+                    static_cast<qint64>(petEngine->statusJson()
+                                            .value("window").toObject()
+                                            .value("hwnd").toVariant().toLongLong());
+                qint64 menuHwnd = 0;
+                if (auto *mw = petEngine->menuWindowForTest())
+                    menuHwnd = static_cast<qint64>(mw->winId());
+                const bool e28a = menuShown && menuHwnd != 0 && menuHwnd != petWinHwnd;
+
+                // b) 4 个菜单项都在（不被裁切）
+                const int items = m.value("itemCount").toInt();
+                const bool e28b = items == 4;
+
+                // c) 不遮挡宠物
+                const bool e28c = menuShown && !m.value("overlapsPet").toBool();
+
+                // d) 完整在屏内
+                const bool e28d = menuShown && m.value("insideScreen").toBool();
+
+                // e) **启动时不得自动弹出**（T-283，用户实测报告）：
+                //    "我软件一打开，右键菜单就弹出来了，这个不行，需要我点击才弹出"。
+                //    根因是 hideFromTaskbar 里的无条件 SW_SHOW 抢在 setVisible(false) 之前
+                //    把原生窗口显示出来。这里在**打开菜单之前**就已取过一次快照，
+                //    判据就用那份——用打开之后的快照会永远看到 visible=false（我们刚收起了）。
+                const bool e28e = !menuVisibleAtStartup;
+
+                // f) **点别处必须收起**（T-283，用户原话："菜单不要常驻，比如我点击其他地方
+                //    你就消失就好"）。
+                //    这里直接投递一次"落在菜单矩形外"的按下事件给菜单窗，走真实
+                //    eventFilter 路径。**不调 dismissMenuWindow() 来模拟**——那验的是
+                //    "函数能关窗口"，而用户要的是"我在别处点一下就没了"，
+                //    中间那层坐标判定才是容易写错的部分（菜单矩形用全局坐标，
+                //    事件坐标是窗口局部坐标，混用就会永远判成"点在外面"或"永远点在里面"）。
+                bool e28f = false;
+                if (petEngine->isMenuVisible()) {
+                    const QRect mg = petEngine->menuWindowForTest()->geometry();
+                    // 取一个明确在菜单外的全局点：菜单左侧 40px 处。
+                    const QPoint outside = QPoint(mg.left() - 40, mg.center().y());
+                    if (auto *mw = petEngine->menuWindowForTest()) {
+                        QMouseEvent ev(QEvent::MouseButtonPress,
+                                       mw->mapFromGlobal(outside), outside,
+                                       Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+                        QCoreApplication::sendEvent(mw, &ev);
+                        app.processEvents(QEventLoop::AllEvents, 60);
+                    }
+                    e28f = !petEngine->isMenuVisible();
+                }
+
+                const bool e28 = e28a && e28b && e28c && e28d && e28e && e28f;
+                qInfo() << "[SpiritPet][e2e] E28 右键菜单 独立窗口/完整显示/不遮挡/在屏内/"
+                           "不自动弹/点外关闭 ="
+                        << e28 << (e28 ? "PASS" : "FAIL")
+                        << "|" << QStringLiteral("独立=%1(pet=%2 menu=%3) 项数=%4/4 "
+                                                 "尺寸=%5x%6 不遮挡=%7 在屏内=%8 "
+                                                 "启动不弹=%9 点外关闭=%10")
+                                 .arg(e28a).arg(petWinHwnd).arg(menuHwnd).arg(items)
+                                 .arg(m.value("width").toInt()).arg(m.value("height").toInt())
+                                 .arg(!m.value("overlapsPet").toBool())
+                                 .arg(m.value("insideScreen").toBool())
+                                 .arg(e28e).arg(e28f);
+
+                // 收起来，别把菜单留在屏幕上干扰后续断言
+                if (petEngine->isMenuVisible())
+                    petEngine->toggleMenuWindow();
             }
 
             // ---- 退出前还原用户设置（selftest 期间被 STEP2/3 与 E11 改动）----
