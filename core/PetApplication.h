@@ -81,11 +81,29 @@ public slots:
     // 详见 SingleInstanceGuard 命令协议。
     void handleCommand(const QString &line, QLocalSocket *client);
 
+public:
+    // 供进程内断言使用：执行一条命令并直接拿到它的 JSON 回复。
+    //
+    // 为什么不复用 handleCommand：它需要 QLocalSocket* 用来写回，进程内断言
+    // 没有客户端。而**不能**为了测试给产品代码加一条虚假的"本地 socket 回环"。
+    // 这个入口与 handleCommand 共用同一套命令分发（内部走同一个 if 链），
+    // 所以它验的是真实链路，不是复制品。
+    QJsonObject handleCommandForTest(const QString &cmd, const QString &arg);
+
 private slots:
     void onActivationRequested();
 
 private:
     void setupExtensions();
+
+    // 命令回复的唯一下游（详见 .cpp 的说明）。
+    // client 为空且处于测试捕获态时，写入 m_testReplySink。
+    void replyTo(const QJsonObject &obj, QLocalSocket *client);
+
+    // handleCommandForTest 期间把回复捕获到这里（见 .cpp 那段注释：
+    // 用未连接的 QLocalSocket 当替身会丢数据，导致假 FAIL）
+    QByteArray m_testReplySink;
+    bool m_testCaptureReply = false;
 
     SettingsStore *m_settings = nullptr;
     CapabilityBus *m_bus = nullptr;
@@ -96,6 +114,17 @@ private:
     SingleInstanceGuard *m_guard = nullptr;
     IScheduler *m_scheduler = nullptr;
     TodoExtension *m_todo = nullptr;
+
+    // ---- 待办桥的跨轮状态（T-276）----
+    // 反问之后要记住"在等哪个槽"，所以状态必须挂在组合根上而不是 lambda 里
+    // （lambda 每轮调用结束就丢了）。用 shared_ptr 是因为命令通道
+    // （todo-say 的"取消"）也要能清空它。
+    //
+    // 为什么用 QString 而不是 enum class 成员：这两个类型要在 .cpp 里
+    // 被 lambda 与命令分发共用，暴露 enum 到 header 会让"待办解析"这件事
+    // 从 features/todo 泄漏到 core。这里只存字符串，含义由 TodoIntent 定义。
+    std::shared_ptr<QString> m_todoAwaiting;
+    std::shared_ptr<QString> m_todoPendingTitle;
     ConversationExtension *m_conversation = nullptr;
     // 飞书（REQ-232）：连接器由组合根创建并注入，扩展只持有引用。
     // 连接器单独保存，是因为命令通道要直接查连接器状态（哪些能力真能调）。

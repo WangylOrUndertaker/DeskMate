@@ -53,7 +53,7 @@ RULES = [
     # ---- 通知 ----
     (["core/CapabilityBus", "platform/SystemIntegrationWin"],     ["E8"]),
     # ---- 待办 ----
-    (["features/todo/"],                                         ["E9"]),
+    (["features/todo/"],                                         ["E9", "E24"]),
     # ---- 对话（AI 接口/流式/面板）----
     # E23 跟着对话扩展走：它验的是 renderMessageBody 的安全边界（T-254），
     # 而该方法就住在 ConversationExtension 里

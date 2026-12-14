@@ -43,6 +43,7 @@
 #include "platform/AutoStart.h"
 #include "features/pet/PetModel.h"
 #include "features/todo/TodoExtension.h"
+#include "features/todo/TodoIntent.h"
 #include "features/conversation/ConversationExtension.h"
 #include "features/feishu/FeishuExtension.h"
 #include "integration/FeishuConnector.h"
@@ -1774,6 +1775,99 @@ int main(int argc, char *argv[])
                 }
                 qInfo() << "[SpiritPet][e2e] E23 正文安全富文本 转义/换行/链接/拒危险协议 ="
                         << e23Ok << (e23Ok ? "PASS" : "FAIL") << "|" << e23Detail;
+            }
+
+            // E24 待办解析层：四类路径 + 真实链路（T-276 / D-56）
+            //
+            // 用户原话：「我如果模糊的说一个事情，它如果不懂可以问我，而不是自己就去做」。
+            //
+            // 为什么要分两层验：
+            //   ① 纯函数层（parseTodoIntent）—— 验"抽槽对不对"。抽错的形态是
+            //      "事由带上了时间词"或"时间差一天"，只看 PASS/FAIL 看不出来。
+            //   ② 真实链路层（经 m_conversation 的 todoBridge 走一遍）—— 验
+            //      "它有没有被接上"。这正是 T-274 那次踩过的坑：类写得完全正确、
+            //      单测全过，但组合根忘了 connect，用户说"提醒我"毫无反应。
+            {
+                const QDateTime fixedNow(QDate(2026, 12, 14), QTime(15, 0));
+
+                // ---- ① 解析层：四类路径各验一条核心用例 ----
+                const SpiritPet::TodoIntent ready = SpiritPet::parseTodoIntent(
+                    QStringLiteral("明天九点提醒我交周报"), fixedNow);
+                const bool okReady = ready.kind == SpiritPet::TodoIntentKind::Ready
+                    && ready.title == QStringLiteral("交周报")
+                    && ready.dueAt == QDateTime(QDate(2026, 12, 15), QTime(9, 0));
+
+                const SpiritPet::TodoIntent needTime = SpiritPet::parseTodoIntent(
+                    QStringLiteral("提醒我交周报"), fixedNow);
+                const bool okNeedTime = needTime.kind == SpiritPet::TodoIntentKind::NeedTime
+                    && needTime.title == QStringLiteral("交周报");
+
+                const SpiritPet::TodoIntent needTitle = SpiritPet::parseTodoIntent(
+                    QStringLiteral("明天九点提醒我"), fixedNow);
+                const bool okNeedTitle = needTitle.kind == SpiritPet::TodoIntentKind::NeedTitle;
+
+                const SpiritPet::TodoIntent vague = SpiritPet::parseTodoIntent(
+                    QStringLiteral("月底提醒我交房租"), fixedNow);
+                const bool okVague = vague.kind == SpiritPet::TodoIntentKind::Ambiguous
+                    && !vague.ambiguity.isEmpty();
+
+                // 闲聊绝不能触发（否则每句话都被当成建待办）
+                const bool okIgnore =
+                    SpiritPet::parseTodoIntent(QStringLiteral("我今天好累"), fixedNow).kind
+                        == SpiritPet::TodoIntentKind::Ignore
+                    && SpiritPet::parseTodoIntent(QStringLiteral("连接"), fixedNow).kind
+                        == SpiritPet::TodoIntentKind::Ignore
+                    && SpiritPet::parseTodoIntent(QStringLiteral("我今天的任务好多"), fixedNow).kind
+                        == SpiritPet::TodoIntentKind::Ignore;
+
+                // ---- ② 真实链路：走命令通道 todo-say，内部经真实的 todoBridge ----
+                // 为什么不直接调 lambda：断言要验的正是"组合根有没有把 bridge
+                // 接到 ConversationExtension 上"。自己 new 一个 lambda 调用，
+                // 验的是"我这段代码能跑"，接不接得上完全测不出来——T-274 那次
+                // 就是类全对、connect 漏了、单测全绿而用户毫无反应。
+                bool chainAsked = false;    // 缺时间必须反问且不建
+                bool chainCreated = false;  // 槽齐必须真的建成
+                QString chainDetail;
+                if (petApp.todo()) {
+                    const int before = petApp.todo()->count();
+
+                    // (a) "提醒我交周报" → 必须反问，待办数量不变
+                    const QJsonObject a = petApp.handleCommandForTest(
+                        QStringLiteral("todo-say"), QStringLiteral("提醒我交周报"));
+                    const int afterAsk = petApp.todo()->count();
+                    chainAsked = a.value("handled").toBool()
+                                 && a.value("created").toBool() == false
+                                 && a.value("reply").toString().contains(
+                                        QStringLiteral("什么时候"))
+                                 && afterAsk == before;
+
+                    // (b) 补一句时间 → 必须真的建成，数量 +1
+                    const QJsonObject b = petApp.handleCommandForTest(
+                        QStringLiteral("todo-say"), QStringLiteral("明天九点"));
+                    const int afterCreate = petApp.todo()->count();
+                    chainCreated = b.value("handled").toBool()
+                                   && b.value("created").toBool() == true
+                                   && afterCreate == before + 1;
+
+                    // 清理：删掉刚建的那条，并还原反问状态
+                    if (b.contains("id"))
+                        petApp.todo()->remove(b.value("id").toString());
+                    // 清空反问状态，避免影响后续用例
+                    petApp.handleCommandForTest(
+                        QStringLiteral("todo-say"), QStringLiteral("取消"));
+
+                    chainDetail = QStringLiteral("反问=%1 建成=%2 数=%3→%4→%5")
+                                      .arg(chainAsked).arg(chainCreated)
+                                      .arg(before).arg(afterAsk).arg(afterCreate);
+                }
+
+                const bool e24 = okReady && okNeedTime && okNeedTitle && okVague
+                                 && okIgnore && chainAsked && chainCreated;
+                qInfo() << "[SpiritPet][e2e] E24 待办解析 可建/问时间/问事由/要确认/闲聊不触发/真实链路 ="
+                        << e24 << (e24 ? "PASS" : "FAIL")
+                        << "|" << QStringLiteral("可建=%1 问时间=%2 问事由=%3 要确认=%4 闲聊=%5 %6")
+                               .arg(okReady).arg(okNeedTime).arg(okNeedTitle)
+                               .arg(okVague).arg(okIgnore).arg(chainDetail);
             }
 
             // ---- 退出前还原用户设置（selftest 期间被 STEP2/3 与 E11 改动）----
