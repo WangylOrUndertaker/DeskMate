@@ -1576,9 +1576,13 @@ int main(int argc, char *argv[])
             //     问题被当普通聊天丢给模型，而模型不知道灵宠有飞书能力。
             //     断言两件事：①这些问法能被识别为状态询问；②普通聊天不会被误判。
             {
+                // D-56（2026-12-14）用户原话：「我说连接这个词语，其实跟飞书没有任何关系，
+                // 它自动就跟飞书关联在一起了，这种也不是我得出发点，我觉得匹配需要更加精准一些」。
+                // 故正例必须都**带「飞书」归属词**——原来这里有一条「连接好了吗」要求为 true，
+                // 那恰好就是被用户点名的错误行为，已移到下面的反例组。
                 const bool e21Live =
                     SpiritPet::isFeishuStatusQuery(QStringLiteral("飞书连接成功了吗"))
-                    && SpiritPet::isFeishuStatusQuery(QStringLiteral("连接好了吗"))
+                    && SpiritPet::isFeishuStatusQuery(QStringLiteral("飞书连上了吗"))
                     && SpiritPet::isFeishuStatusQuery(QStringLiteral("飞书能连上吗"))
                     && SpiritPet::isFeishuStatusQuery(QStringLiteral("飞书授权了吗"));
 
@@ -1587,6 +1591,20 @@ int main(int argc, char *argv[])
                     !SpiritPet::isFeishuStatusQuery(QStringLiteral("今天天气怎么样"))
                     && !SpiritPet::isFeishuStatusQuery(QStringLiteral("你好"))
                     && !SpiritPet::isFeishuStatusQuery(QStringLiteral("帮我写个函数"));
+
+                // 负向（D-56 新增）：**通用词单独出现不得触发飞书**。
+                // 这一组是用户点名的问题，每条都对应一个真实的误触发场景：
+                //   「连接」——用户原话里那一句
+                //   「连接好了吗」——旧断言曾把它当成必须命中的正例
+                //   「我要连接一下网络」——日常说法，与飞书无关
+                //   「我今天的任务好多」——旧词表里有"任务"，会拽去查飞书待办
+                //   「这个安排挺好」——旧词表里有"安排"，会拽去查飞书日历
+                const bool e21NoBare =
+                    !SpiritPet::isFeishuStatusQuery(QStringLiteral("连接"))
+                    && !SpiritPet::isFeishuStatusQuery(QStringLiteral("连接好了吗"))
+                    && !SpiritPet::isFeishuStatusQuery(QStringLiteral("我要连接一下网络"))
+                    && SpiritPet::matchFeishuIntent(QStringLiteral("我今天的任务好多")).isEmpty()
+                    && SpiritPet::matchFeishuIntent(QStringLiteral("这个安排挺好")).isEmpty();
 
                 // 状态说明必须有实质内容、且要说清下一步该做什么
                 bool e21Desc = false;
@@ -1599,11 +1617,11 @@ int main(int argc, char *argv[])
                                   || e21Text.contains(QStringLiteral("授权")));
                 }
 
-                const bool e21 = e21Live && e21Neg && e21Desc;
-                qInfo() << "[SpiritPet][e2e] E21 飞书状态询问 识别/不误判/如实作答 ="
+                const bool e21 = e21Live && e21Neg && e21NoBare && e21Desc;
+                qInfo() << "[SpiritPet][e2e] E21 飞书状态询问 识别/不误判/通用词不触发/如实作答 ="
                         << e21 << (e21 ? "PASS" : "FAIL")
-                        << "|" << QStringLiteral("识别=%1 不误判=%2 作答=%3 内容=%4")
-                               .arg(e21Live).arg(e21Neg).arg(e21Desc)
+                        << "|" << QStringLiteral("识别=%1 不误判=%2 通用词不触发=%3 作答=%4 内容=%5")
+                               .arg(e21Live).arg(e21Neg).arg(e21NoBare).arg(e21Desc)
                                .arg(e21Text.left(70));
             }
 

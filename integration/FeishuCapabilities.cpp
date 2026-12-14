@@ -6,15 +6,23 @@ const QVector<FeishuCapability> &feishuCapabilities()
 {
     // 本期落地 3 项（REQ-232 §2.2）。加能力就在此追加一行。
     // 注意：scopes 必须与该接口的官方权限码完全一致，否则授权指引会误导用户。
+    //
+    // D-56（2026-12-14）关键词准入标准——**加词之前先看这一行**：
+    //   一个词如果"脱离飞书语境也极常用"，就**不能**单独作为触发条件。
+    //   反例（原来就在这里，已删）：`任务`、`安排`——用户说「我今天的任务好多」
+    //   「这个安排挺好」被拽去查飞书待办和日历时，会显得这个软件"乱猜"。
+    //   正例（可保留）：`打卡`、`考勤`、`出勤`——这些词几乎只在考勤语境出现。
+    //   如果一个能力只剩通用词能描述它，宁可不做关键词，也不要让它乱触发。
     static const QVector<FeishuCapability> table = {
         {
             QStringLiteral("attendance"),
             QStringLiteral("考勤打卡"),
             QStringLiteral("查询指定日期范围内每天的真实上下班打卡时间"),
             {QStringLiteral("attendance:task:readonly")},
-            // 关键词覆盖用户口语：工时是"拿到打卡后自己算"的诉求，本质仍查考勤
+            // 关键词覆盖用户口语：工时是"拿到打卡后自己算"的诉求，本质仍查考勤。
+            // 这一组都是考勤专有词，安全性高，保留原样。
             {QStringLiteral("考勤"), QStringLiteral("打卡"), QStringLiteral("上下班"),
-             QStringLiteral("工时"), QStringLiteral("出勤"), QStringLiteral("加班")},
+             QStringLiteral("出勤"), QStringLiteral("加班"), QStringLiteral("工时")},
             true,   // 需要日期区间
             true,
         },
@@ -23,8 +31,9 @@ const QVector<FeishuCapability> &feishuCapabilities()
             QStringLiteral("我的待办"),
             QStringLiteral("列出我名下的飞书任务（待办）"),
             {QStringLiteral("task:task:read")},
-            {QStringLiteral("待办"), QStringLiteral("任务"), QStringLiteral("todo"),
-             QStringLiteral("要做的事")},
+            // `任务` 是通用词（"我今天的任务好多"），已删。
+            // 保留的 `待办`/`todo` 有明确指向性：日常中文很少把"待办"用在非清单语境。
+            {QStringLiteral("待办"), QStringLiteral("todo")},
             false,
             true,
         },
@@ -33,8 +42,9 @@ const QVector<FeishuCapability> &feishuCapabilities()
             QStringLiteral("我的日历"),
             QStringLiteral("列出我的飞书日历"),
             {QStringLiteral("calendar:calendar:read")},
-            {QStringLiteral("日历"), QStringLiteral("日程"), QStringLiteral("会议"),
-             QStringLiteral("安排")},
+            // `安排` 是通用词（"这个安排挺好"），已删。
+            // `会议`/`日程`/`日历` 都在"查日程"语境，保留。
+            {QStringLiteral("日历"), QStringLiteral("日程"), QStringLiteral("会议")},
             false,
             true,
         },
@@ -77,18 +87,23 @@ bool isFeishuStatusQuery(const QString &text)
 {
     const QString t = text.toLower();
 
-    // 必须提到"飞书"，或者是明确的"连上没有"这类问法。
-    // 只问"连接好了吗"也算——用户刚在设置页点完按钮，回到对话里问的就是这件事。
+    // D-56（2026-12-14）：这里原来写的是
+    //     if (!mentionsFeishu && !mentionsConnect) return false;
+    // 语义是"两个都没提到才否决"，等价于"提到'连'就放行"——
+    // 于是用户随口说「连接」时，mentionConnect 因含"连"成立，通过第一关；
+    // 紧接着状态词表里又有「连接」，一词自相命中，直接返回 true。
+    // 用户原话：「我说连接这个词语，其实跟飞书没有任何关系，它自动就跟飞书关联在一起了」。
+    //
+    // 正确语义只能是「必须提到飞书」：授权/接入/连接这些动词离开具体对象毫无指向性，
+    // 单独成立不能作为判据。所以这里用 mentionsFeishu 单条件，mentionsConnect 不参与放行。
     const bool mentionsFeishu = t.contains(QStringLiteral("飞书"))
                                 || t.contains(QStringLiteral("feishu"));
-    const bool mentionsConnect = t.contains(QStringLiteral("连"))
-                                 || t.contains(QStringLiteral("授权"))
-                                 || t.contains(QStringLiteral("接入"));
-
-    if (!mentionsFeishu && !mentionsConnect)
+    if (!mentionsFeishu)
         return false;
 
-    // 这些词指向"状态"而不是"数据"。注意"成功""好了""通"都是用户实际用过的说法。
+    // 提到飞书之后，才判断这句话是不是在问"状态"而不是在问"数据"。
+    // 「连接」留在这里是安全的：它已被上面的 mentionsFeishu 兜住归属，
+    // 只有句中真的出现「飞书」时才会走到这里。删掉它反而会漏掉「飞书连接」这种说法。
     static const QStringList kStateWords = {
         QStringLiteral("连上"), QStringLiteral("连接"), QStringLiteral("接入"),
         QStringLiteral("授权"), QStringLiteral("成功"), QStringLiteral("好了"),
