@@ -33,11 +33,12 @@ python tools/dev/sp.py list        # 有哪些脚本（现算，含一行摘要�
 | **提交前**完整验证 | `.\tools\dev\selftest.ps1` | ~52s |
 | 不知道改动影响什么 | `python tools\dev\plan-tests.py` | ~1s |
 | 新建一个任务 | `.\tools\dev\new-task.ps1 -Id T-xxx -Title "..."` | ~2s |
-| 开分支 / 合分支 | `.\tools\dev\branch.ps1 -Action New/Merge ...` | ~1s |
+| 开分支 / 合分支（**合并后自动推 GitHub**，D-71） | `.\tools\dev\branch.ps1 -Action New/Merge ...` | ~1s（+5s 推送） |
 | 看哪些分支能删 | `python tools\dev\audit-branches.py` | ~1s |
 | 删掉已合并分支 | `python tools\dev\audit-branches.py --delete-merged --yes` | ~2s |
 | 核对远端有没有我的代码 | `python tools\test\check_remote.py` | ~3s |
-| **推 GitHub**（仅用户明确要求，D-38） | `.\tools\dev\sync-github.ps1` | **3.5~8 秒**（git push，T-291 起） |
+| 单独补推 / 排查推送问题 | `.\tools\dev\sync-github.ps1`（演练加 `-DryRun`） | **3.5~8 秒**（git push，T-291 起） |
+| 推送报 502 / SSL_read / 连不上 | `python tools\dev\find-proxy.py` | ~2s |
 | 改了 TASKS/DELIVERY/ROADMAP 的表格 | `python tools\dev\gen-html-docs.py` | ~1s |
 | 截图核对主窗四页 | `python tools\test\capture_shell.py` | ~8s |
 | 截图核对提醒横幅 | `python tools\test\capture_reminder.py` | ~10s |
@@ -52,7 +53,7 @@ python tools/dev/sp.py list        # 有哪些脚本（现算，含一行摘要�
 | 情况 | 为什么必须停 |
 |---|---|
 | 要动 `ui/qml/*.qml` 的视觉 | 只允许按 `docs/design/UI-DESIGN-SPEC.md` 改；改规范本身要用户拍板（D-44） |
-| 要推远端 | 只在用户说"推 GitHub / 推一下 / 同步远端"时做（D-38）。任务完成、自测通过都不算 |
+| 要推远端 | **不再需要停手**——合并到 main 后自动推（D-71）。但推送失败时不要靠猜：先 `find-proxy.py` 看端口，再决定 `-UseApi` |
 | 用户说"举个例子" | 那是说明，不是需求（D-32，代价是删掉整轮代码） |
 
 ---

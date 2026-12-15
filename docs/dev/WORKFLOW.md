@@ -17,7 +17,7 @@
 | 4 开发 | AI | 代码 + 单元自测 + 文档更新 | 编译通过；`check-deps.py` 通过 |
 | 5 自测 | AI | `--selftest` 日志 | E1~E20 全 PASS；**退出码 0** |
 | 6 测试 | AI | `e2e_test.py` 报告 | 无 FAIL（SKIP 需说明原因） |
-| 7 提交 | AI | 合并到 main + DELIVERY/TASKS 更新 + 关联文档同步 | 本地 commit 已产生；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行 check-deps + check-doc-sync + HTML 一致性 + 两项环境检查） |
+| 7 提交 | AI | 合并到 main + DELIVERY/TASKS 更新 + 关联文档同步 + **推送 GitHub** | 本地 commit 已产生；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行 check-deps + check-doc-sync + HTML 一致性 + 两项环境检查）；**推送成功**（`branch.ps1 -Merge` 自动执行，见 2.3） |
 
 **门禁规则**：任一阶段不通过，回到阶段 4 修复；不得跳过任何阶段。
 
@@ -31,14 +31,18 @@
 
 ### 2.1 硬约束
 
-本机 `git push` 被网络策略阻断（github.com:443 不通），仅 `api.github.com` 可达。远端同步走 Git Data API。
+**推送是本流程的一部分，不是额外一步**（D-71，2026-12-15）。`git push` 实测 3.5~8 秒，成本低到不值得单列一道工序——合入 main 后由 `branch.ps1 -Action Merge` **自动推送**（见 2.3）。
 
-**两个脚本，用途不同，不要混用**（混用会让远端历史再次分叉）：
+> 旧文档这里写的是"本机 `git push` 被网络策略阻断（github.com:443 不通），仅 `api.github.com` 可达"——**那个前提已不成立**（T-291 实测推翻）。真正的反复故障来源是本机代理端口漂移，处置见 [AI_WORK_GUIDE 7.1b](../../AI_WORK_GUIDE.md#71b-连接问题的最终结论不是-github-的问题是本机代理端口在漂)。
+
+**两个底层脚本，用途不同，不要混用**（混用会让远端历史再次分叉）。**日常交付不需要直接调它们**——`sync-github.ps1` 会选对路径：
 
 | 脚本 | 推送内容 | 何时用 |
 |---|---|---|
-| `git_push_history.py` | **按本地 `git log` 逐条重建提交**，远端能看完整开发过程 | **默认选它**（T-285 起） |
+| `git_push_history.py` | **按本地 `git log` 逐条重建提交**，远端能看完整开发过程 | 只在 `-UseApi` 兜底时由 `sync-github.ps1` 调用 |
 | `github_sync.py` | 工作区**快照**：全部文件打包成 1 条 commit 挂到分支头，**不携带历史** | 只在「不在乎历史、只想备份当前状态」时用 |
+
+> 日常路径自 T-291 起是 **`git push`**（3.5~8s、天然增量、天然带真实历史），上面两个脚本是兜底与备份用途。旧文档把 `git_push_history.py` 写成"默认选它"，那是 git 协议被阻断时期的事。
 
 > ⚠ `github_sync.py` 是历史断层的老根因：它每次只产出一条快照，远端 46 条与本地 131 条 `git merge-base` 找不到共同祖先。2026-12-15 已用 `git_push_history.py --allow-force` 覆盖为真实历史。
 >
@@ -51,10 +55,11 @@
 > **② 错**：每推一次就在远端多一条与本地 `git log` 无关的孤立提交，历史持续分叉。
 >
 > 也就是说：**文档推荐 A，一键脚本却在跑 B**，用户每次推送都在跑那个又慢又错的分支。
-> 现在 `sync-github.ps1` 直接调 `git_push_history.py`（增量 + 3 并发），`-Message` 参数**已废弃**
-> （提交信息来自本地 git 提交），传了会打警告而不是静默忽略。
-> 新增 `-DryRun` 只演练不上传——**验证参数行为时不要再带 `-SkipGate` 直接跑**，
-> 那会绕过门禁一路走到真上传（T-291 实际踩到，差一点对着远端推了没人要求推的东西）。
+> 现在的默认路径是 **`git push`**（T-291b 起），快约 70 倍且天然增量；
+> `-UseApi` 保留为链路不稳时的兜底（走 `git_push_history.py`）。
+> `-Message` 参数**已废弃**（提交信息来自本地 git 提交），传了会打警告而不是静默忽略。
+> `-DryRun` 只演练不上传——**验证参数行为时不要用 `-SkipGate`**，
+> 那会绕过门禁一路走到真上传（T-291 实际踩到）。
 
 ### 2.2 两档方案
 
@@ -63,7 +68,18 @@
 | **立即可用** | 本地 git 分支完整可用：`feature/*` 开发、`git merge --no-ff` 合并、提交历史可追溯。远端同步 main | ✅ 已落地 |
 | **已扩展** | 远端按真实 git 历史重建（提交信息/作者/时间全保留），可增量运行 | ✅ T-285 落地 |
 
-### 2.3 命名规范
+### 2.3 推送的自动执行点（D-71）
+
+**为什么推送要写进流程门禁，而不是继续当一条"记得就做"的约定**：D-38 时期要求"只在用户明说时推"，那是因为每次要 4~5 分钟；T-290/T-291 把它降到 3.5~8 秒后，**继续保留人工触发只会产生两种结果**——要么忘了推、远端长期落后；要么用户每次都得说一遍"推一下"。两者都比自动执行差。
+
+| 触发点 | 做什么 | 失败时 |
+|---|---|---|
+| `branch.ps1 -Action Merge` 成功 | 合并 → 删开发分支 → **调 `sync-github.ps1`**（内部先跑门禁再 push） | **不 throw**：合并与删分支已完成，只报"推送未成功"并给补推命令。避免误以为整轮白干（重跑合并会因分支已删而报"找不到分支"） |
+| `sync-github.ps1 -NoPush` 不适用 | `-NoPush` 是 `branch.ps1` 的参数 | 缺 `-NoPushReason`（≥6 字）直接 `exit 1`，理由进日志（铁律 20） |
+
+**不是**"先 `-NoPush` 再手动补推"——那等于把自动执行点又改回人工触发。
+
+### 2.4 命名规范
 
 | 类型 | 分支名 | 提交信息 |
 |---|---|---|
@@ -74,7 +90,7 @@
 
 提交类型：feat / fix / docs / refactor / test / chore。
 
-### 2.4 操作示例
+### 2.5 操作示例
 
 ```powershell
 # 新建任务（需求单 + TASKS 条目 + 分支，一步到位）
@@ -86,14 +102,13 @@
 # 自测（分级见下）
 .\tools\dev\selftest.ps1
 
-# 合并回 main
+# 合并回 main（合并成功后会**自动推送 GitHub**，D-71）
 .\tools\dev\branch.ps1 -Action Merge -Id T-205 -Slug calendar-summary
 
-# 推远端：**只在用户说"推 GitHub"时才做**（D-38），平时合并完就结束
-# 默认：按真实 git 历史推送（推荐）。会自动识别已同步位置，只推新增的
-python tools\dev\git_push_history.py .
+# 本次明确不推（必须给理由；脚本会提示补推命令）
+.\tools\dev\branch.ps1 -Action Merge -Id T-205 -Slug calendar-summary -NoPush -NoPushReason "本机无网络"
 
-# 懒人版（读仓库外令牌 + 推送前跑门禁 + 走增量路径，T-291）
+# 补推 / 单独推（合并之外的场合才需要）
 .\tools\dev\sync-github.ps1
 
 # 懒人版演练：跑门禁 + 列出会推什么，**不上传**（T-291）
@@ -167,7 +182,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `gen-icon.py` | 按品牌色矢量绘制猫头，生成 `ui/assets/deskmate.ico`（7 尺寸）与 `deskmate.png` | `python tools\dev\gen-icon.py` |
 | `selftest.ps1` | 构建 + 运行 `--selftest` + 断言。日志经 `--log <file>` 落盘（exe 是 GUI 子系统，stdout 无承载）。支持分级，见下节 | `.\tools\dev\selftest.ps1 [-Quick] [-SkipHeavy] [-Only E9,E11]` |
 | `plan-tests.py` | **按改动推导该测什么**：读 git 改动 → 匹配 `RULES` 表 → 输出命中的断言与可复制命令。未命中规则的产品代码保守升级为全跑 | `python tools\dev\plan-tests.py` |
-| `branch.ps1` | 创建/合并分支。脚本要求工作区**完全干净**（含未跟踪文件） | `-Action New -Id <T-###> -Slug <slug>` / `-Action Merge -Id <T-###> -Slug <slug>`（完整示例见[二、分支策略](#二分支策略)） |
+| `branch.ps1` | 创建/合并分支。脚本要求工作区**完全干净**（含未跟踪文件）。**Merge 成功后自动推送 GitHub**（D-71，见 2.3） | `-Action New -Id <T-###> -Slug <slug>` / `-Action Merge -Id <T-###> -Slug <slug> [-NoPush -NoPushReason "<理由>"]`（完整示例见[二、分支策略](#二分支策略)） |
 | `new-task.ps1` | 需求单 + TASKS 条目 + 分支，一步到位 | `-Id <T-###> -Title <标题> [选项]` |
 | `check-deps.py` | 分层依赖规则检查 | `python tools\dev\check-deps.py` |
 | `check-invariants.py` | **代码不变量**（铁律 4/5/6 的机械门禁）：① 注册表只写 HKCU（写 HKLM 在开发机上照样成功、装到普通用户机器才失败）；② 无空 catch 块（吞异常的形状）；③ QML 无 `XMLHttpRequest`/`fetch`/`require`/`process.*`/`createQmlObject`（R8 只查 `http` 字面量，这些写法绕过它）。三条均可 100% 静态判定 | `python tools\dev\check-invariants.py` |
@@ -183,7 +198,8 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `check-scripts.py` | **脚本语法可解析**（T-260）：`tools/` 与 `installer/` 下全部 `.py`（`ast.parse`）/ `.ps1`（PowerShell `Parser::ParseFile`）/ `.sh`（`bash -n`）。只解析、不执行。为什么要它：`sync-github.ps1` 只在推 GitHub 时才跑，它语法坏了要等推的时候才知道——本轮真实踩过（PowerShell 双引号字符串里 `\"` 会提前结束字符串，后续 `<` 变成重定向符 → ParseException → 推送直接失败，而 12 项门禁全绿） | `python tools\dev\check-scripts.py` |
 | `git_push_history.py` | **按真实 git 历史推送**（T-285，推荐；T-290 修好增量）：逐条重建提交，保留信息/作者/时间。**同步位置按内容指纹判断**（tree + 去末尾换行的信息 + 归一到 UTC 的时间），不再依赖 sha——GitHub 会剥掉提交信息末尾换行，导致远端 sha 永远不等于本地。靠本地 blob sha 去重上传，建 tree 时若缺 blob 会自然报错，因此**不做存在性探测** | `GH_TOKEN=... python tools\dev\git_push_history.py .`（加 `--verify` 只核对不推送、`--dry-run` 看清单） |
 | `github_sync.py` | Git Data API 同步远端（底层）。**⚠ 只推快照、不带历史**，与上一行不要混用 | `GH_TOKEN=... python tools\dev\github_sync.py . -b main -m "..."` |
-| `sync-github.ps1` | 一键同步 GitHub（自动读仓库外令牌）。**仅在用户明确要求推送时执行**（D-38） | `.\tools\dev\sync-github.ps1 -Message "feat: ..."` |
+| `sync-github.ps1` | 一键同步 GitHub（自动发现代理端口 + 读仓库外令牌 + 推送前跑门禁 + `git push`）。**由 `branch.ps1 -Merge` 自动调用**（D-71）；也可单独跑 | `.\tools\dev\sync-github.ps1 [-DryRun\|-UseApi]`（`-Message` 已废弃） |
+| `find-proxy.py` | **探测本机活着的代理端口**（T-292）。本机代理重启会换端口，而 `HTTPS_PROXY` 不跟着变，症状是 502 / SSL_read / 连不上——看起来像 GitHub 挂了。先 TCP 探通、再真实请求 `api.github.com/rate_limit` 确认能到 GitHub | `python tools\dev\find-proxy.py`（`--list` 列候选端口探测过程） |
 | `tools/test/e2e_test.py` | E2E 黑盒测试（需沙箱外执行） | `python tools\test\e2e_test.py` |
 
 ---
@@ -199,4 +215,4 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 - [ ] TASKS.md 状态 → 已交付；DELIVERY.md 新增/更新条目
 - [ ] 关联文档已同步，提交门禁通过（pre-commit 自动执行 check-deps + check-doc-sync + HTML 文档一致性，铁律 17/18 + D-16）
 - [ ] **开发分支已删除，本地只剩 `main`**（`branch.ps1 -Action Merge` 会自动删；手工合并时补跑 `python tools\dev\audit-branches.py --delete-merged --yes`）
-- [ ] 本地 commit 已产生（**不用推 GitHub**；用户明确要求时才推，D-38）
+- [ ] **已推送到 GitHub 且远端 main 与本地一致**（`branch.ps1 -Action Merge` 自动完成；`-NoPush` 跳过时必须在交付说明里写明原因与补推命令）

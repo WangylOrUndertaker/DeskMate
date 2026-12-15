@@ -40,7 +40,7 @@
 | 任务表 | 见 `docs/dev/TASKS.md`（`python tools/dev/sp.py status` 会打印分布） |
 | 交付清单 | 见 `docs/test/DELIVERY.md`（哪些 ✅、哪些 🤖 待沙箱外执行） |
 | 自动化断言 | **E1~E20**，全 PASS、退出码 0 |
-| 分支 | `main`。**本地可能领先远端**——推送只在用户明说时执行（D-38），这是正常状态 |
+| 分支 | `main`。**交付即推送**：合并到 main 后自动同步远端（D-71），本地与远端保持一致是正常状态 |
 
 **这个项目最特殊的一点**：它的核心不是代码，是**流程的可执行性**——每条规则都有执行点（脚本/门禁），每个交付都有自动化证据，每个决策都有台账。所以下面 §一 的铁律不是"建议"，是**门禁会拒收的硬约束**。
 
@@ -101,7 +101,9 @@
 4. **QML 零业务逻辑**。QML 只做布局和属性绑定；状态判断、数据转换、持久化全部在 C++。
 5. **不吞错误**。文件读写失败、解析失败要有日志或降级处理，不得静默失败。
 6. **保护用户数据**。数据库只读打开（URI 模式）；设置写入用 QSaveFile 原子写；注册表只写 HKCU。
-7. **推送 GitHub 只按用户指令执行（D-38）**。**默认不推送**：任务收尾时本地 `git commit` 完成即算交付终点，不要自行上传远端。只有用户明确说"推一下 / 提交到 GitHub / 同步远端"时才执行 `tools/dev/sync-github.ps1`。原因是一条推送指令意味着"此刻起远端应当反映本地状态"，而一轮任务常有多次修订，中间态没必要上传。见"七、GitHub 同步"。
+7. **交付即推送 GitHub（D-71）**。合入 `main` 即等于同步远端——`tools/dev/branch.ps1 -Action Merge` 成功后**自动调用** `sync-github.ps1`，不需要任何人开口。理由已经量化：`git push` 实测 3.5~8 秒（T-290/T-291 修完前是 4~5 分钟的 API 全量），推送成本低到不值得为它设计一套"什么时候推"的判断。**"不推"因此成了一个需要理由的例外**：`-NoPush` 必须配 `-NoPushReason`（≥6 字，铁律 20）。见"七、GitHub 同步"。
+
+   > 历史：D-38（2026-12-12）曾规定"默认不推、只在用户明说时推"，那是因为当时每次推送要 4~5 分钟。**该前提已被 T-290/T-291 消除，D-71 取代 D-38。**
 8. **指令必须登记**。用户每下达新指令，执行前先登记到 `docs/DIRECTIVES.md`，执行后更新落地状态。禁止口头接受指令不留痕。
 9. **Plan 先行，独立评估，再执行**。用户指令可能考虑不全面。任何非平凡任务（新功能/重构/改名/架构调整）必须：① 先写 Plan（步骤、影响面、验证方式）；② 以独立视角评估 Plan 的合理性（完整性、遗漏风险、副作用），把评估结论写进 DIRECTIVES.md 对应条目；③ 再执行。禁止拿到指令直接动手。
 10. **改动必须完整**。一个改名/重构必须覆盖所有涉及面：代码标识、配置、文档、用户机器上的持久化状态（注册表/配置文件）、历史遗留值。以"不区分大小写 grep 清零"作为完整性证据，不以肉眼检查为准。
@@ -139,7 +141,7 @@
 | **4 QML 零业务逻辑** | `check-invariants.py [3]`（`XMLHttpRequest`/`fetch`/`require`/`process.*`/`createQmlObject`）+ `check-ui-spec.py` R8（网络 IO）→ 提交门禁 [1b]/[2b] | 自动 |
 | **5 不吞错误** | `check-invariants.py [2]`：空 `catch (...) {}` 块即 FAIL（块内只有注释视为已留痕） | 自动 |
 | **6 保护用户数据** | `check-invariants.py [1]`：注册表只写 HKCU（HKLM/HKCR/HKEY_USERS 即 FAIL）；原子写与只读数据库由代码评审 + E17/E6 断言覆盖 | 半自动 |
-| 7 推送只按用户指令（D-38） | **无自动执行点**——默认不推送；`sync-github.ps1` 仅在用户明说时才跑，且它**同步前强制跑门禁**（D-20 之前它是绕过门禁的暗道） | 靠用户指令 |
+| 7 交付即推送（D-71） | **`branch.ps1 -Action Merge` 成功后自动调用 `sync-github.ps1`**（合并 → 删分支 → 推送，一步做完）；`sync-github.ps1` 自身仍强制先跑门禁（D-20：不让推送成为绕过门禁的暗道）；`-NoPush` 必须带 ≥6 字理由 | 自动 |
 | 8 指令必须登记 | check-doc-sync [5]：已评审/开发中/已交付任务的来源列必须能追溯到真实存在的 D-xx 或 REQ-xxx（写「AI 建议」的除外） | 自动 |
 | 9 Plan 先行 / 10 改动完整 | — | 靠自觉（**判据是"有没有先想清楚"，用"存在 PLAN-*.md"来判会退化成形式主义**；改动完整性由 check-doc-sync 关联校验覆盖） |
 | 11 测试自动化 | `--selftest` 覆盖 + DELIVERY 中 🤖 标注规范 | 半自动 |
@@ -269,7 +271,8 @@ cmake --build "F:\桌面宠物\build-ninja" --target DeskMate
 - **改了产品代码（`.cpp`/`.h`/`.qml`/`.qrc`/`CMakeLists.txt`）就必须有自测证据**（`check-gate.py selftest` 硬拦）：
   它读 `build-ninja/.selftest-passed`，按**内容指纹**校验是不是"当前这版代码跑出来的"——
   所以**自测必须在提交前跑，且跑完不能再改产品代码**。只改文档的提交不受此限
-- 本地 `git commit` 完成即交付终点。**不要自己推远端**（铁律 7 / D-38）：用户说"推 GitHub"时再跑 `tools/dev/sync-github.ps1`（本机 git push 不可用，见"七"）
+- **推送是合并的一部分，不是额外一步**（铁律 7 / D-71）：`.\tools\dev\branch.ps1 -Action Merge -Id T-### -Slug <slug>` 会在合并成功后自动调 `sync-github.ps1`（内部先跑门禁再 push，约 5 秒）。**不要手动再推一次**，也不要为了"稳妥"先 `-NoPush` 再补推
+- 确实不能推时用 `-NoPush -NoPushReason "<≥6 字>"`，脚本会明确告知远端未更新并给补推命令
 - 推送前确认 `.gitignore` 生效（build 目录、exe、pdb 不得入库）
 
 ---
@@ -432,9 +435,10 @@ cmake --build "F:\桌面宠物\build-ninja" --target DeskMate
 
 ---
 
-## 七、GitHub 同步（**仅按用户指令执行**，见铁律 7 / D-38）
+## 七、GitHub 同步（**交付即推送**，见铁律 7 / D-71）
 
-> **默认不推送。** 想推的时候用户会说"推 GitHub"，没说就不用推——本地 `git commit` 已经留痕。
+> **合并到 main 就会推。** `branch.ps1 -Action Merge` 成功后自动执行本节的脚本，不需要人开口。
+> 想"先不推"必须显式 `-NoPush -NoPushReason "<理由>"`——那是个需要留痕的例外，不是默认路径。
 
 ### 7.1 现在的推送方式：`git push`（T-291，2026-12-15 改）
 
@@ -450,7 +454,10 @@ cmake --build "F:\桌面宠物\build-ninja" --target DeskMate
 **快约 70 倍。** 所以：
 
 ```powershell
-# 正常推送（读仓库外令牌 + 推送前跑门禁 + git push）
+# 正常交付：合并 + 删分支 + 推送，一步做完（推荐，D-71）
+.\tools\dev\branch.ps1 -Action Merge -Id T-### -Slug <slug>
+
+# 单独推一次（脚本被直接调用时；平时不需要，合并已自动推）
 .\tools\dev\sync-github.ps1
 
 # 只跑门禁 + 看会推什么，不上传（验证脚本行为时用这个）
@@ -458,9 +465,35 @@ cmake --build "F:\桌面宠物\build-ninja" --target DeskMate
 
 # 网络回退：git push 报 schannel / SSL_read / timed out 时改走 Git Data API（增量）
 .\tools\dev\sync-github.ps1 -UseApi
+
+# 明确本次不推（必须给理由，铁律 20）
+.\tools\dev\branch.ps1 -Action Merge -Id T-### -Slug <slug> -NoPush -NoPushReason "本机无网络，明天补推"
 ```
 
 脚本做的事：**先跑门禁**（分层依赖 / 代码不变量 / 文档同步 / UI 规范 / 脚本可解析 / HTML 一致性 / 无控制台 / 单实例，任一失败即中止。**项数以脚本里的 `$gateFailed` 为准**，别按文档数）→ `git push origin HEAD:main` → 打印耗时。
+
+### 7.1b 「连接问题」的最终结论：**不是 GitHub 的问题，是本机代理端口在漂**
+
+这一条单独成节，因为它是**反复返工的真实来源**——2026-12-15 一天内代理端口变了两次（`12298` → `5279` → `12900`）。端口一变，而 `HTTPS_PROXY` 没跟着变，症状是：
+
+```
+fatal: unable to access 'https://github.com/...': CONNECT tunnel failed, response 502
+OpenSSL SSL_read: unexpected eof, errno 10054
+Failed to connect to github.com port 443 after 21094 ms: Couldn't connect to server
+```
+
+**三种报错、三种措辞，同一个原因。** 看起来分别像"GitHub 挂了"、"证书有问题"、"被墙了"，实际都只是**打在一个已经没人监听的端口上**。此前每次都在修症状，没人去确认端口——所以同一个问题被"修好"了好几次又反复出现。
+
+**现在的处置（T-292，代码在执行）**：`sync-github.ps1` 在门禁之后、取令牌之前，调 `tools/dev/find-proxy.py` 实测找出活着的代理（TCP 连通 + 真实请求 `api.github.com/rate_limit` 双重确认），**只在本进程内**改写 `$env:HTTPS_PROXY`。端口变了它自己会跟过去，并打印：
+
+```
+⚠ 代理端口已变：环境变量 http://127.0.0.1:5279 → 实际可用 127.0.0.1:12900
+代理：127.0.0.1:12900 ✅
+```
+
+> 为什么不探 `github.com` 而是探 `api.github.com`：前者 12s、后者 0.4s，而两者**共用同一个代理**——用便宜的那个判断"代理活没活"就够，不必为一次探测付 12 秒。
+
+排查顺序（下次再遇到，按这个走，别猜）：`python tools\dev\find-proxy.py` → 看它报的端口 → 与 `$env:HTTPS_PROXY` 对比 → 不一致就是这个问题，不必怀疑 GitHub。
 
 ### 7.2 三条必须知道的判据
 
@@ -492,8 +525,12 @@ cmake --build "F:\桌面宠物\build-ninja" --target DeskMate
 ### 7.5 其他实操坑（都真实踩过）
 
 - **`-SkipGate` 只用于自举场景**（门禁脚本本身刚修好）。常规交付一律不带。
-  ⚠ **不要用 `-SkipGate` 去"验证脚本行为"**——它会绕过门禁一路走到真上传（T-291 实际踩到，
-  差一点对着远端推了没人要求推的东西）。验证请用 `-DryRun`。
+  ⚠ **不要用 `-SkipGate` 去"验证脚本行为"**——它会绕过门禁一路走到真上传（T-291 实际踩到）。
+  验证请用 `-DryRun`。
+- **正常推送失败不要重试超过 2 次**。链路层报错（502 / SSL_read / 连不上）重试 100 次也一样；
+  先跑 `python tools\dev\find-proxy.py` 确认端口，再 `-UseApi` 兜底。
+- **`sync-github.ps1` 会恢复 cwd**（`Exit-Sync`）。它被 `branch.ps1` 用 `&` 调用，
+  而 `Set-Location` 是整个 runspace 共享的——不恢复就会把调用者的位置悄悄改掉。
 - **不要在推送后 `reset --hard`**。核对远端用 `git rev-parse origin/main` 与 `git rev-parse HEAD` 对比。
 - **令牌从 `%USERPROFILE%\.workbuddy\deskmate-gh-token` 读取**（仓库之外，绝不入库）；找不到时**回退旧名 `spiritpet-gh-token`**（T-287 改名迁移，旧文件不能硬切路径）。
   注意：`git push` 用的是 `credential.helper=store` 里已有的凭据，**与这个令牌无关**；令牌只给 `-UseApi` 用。
