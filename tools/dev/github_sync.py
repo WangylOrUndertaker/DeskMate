@@ -25,7 +25,7 @@ import urllib.error
 import urllib.request
 
 OWNER = "WangylOrUndertaker"
-REPO = "Spirit-Pet"
+REPO = "DeskMate"
 API = f"https://api.github.com/repos/{OWNER}/{REPO}"
 
 
