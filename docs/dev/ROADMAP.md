@@ -47,17 +47,18 @@
 
 ## 四、需求池索引
 
-> **关于需求单的性质（T-292 说明）**：下面的需求单是**当时提出的需求记录**，
-> 不是现状说明。它们的价值在于「当时为什么这么定」，因此**不随产品演进而改写**——
-> 把 REQ-222 里的"备用通道默认禁用"改成"备用通道已删除"，
-> 就等于抹掉了"曾经决定要保留它、后来又删掉"这段判断过程。
+> **需求单的留存原则（T-299 定）**：**只留没做的**。已交付的需求单在交付时删除，
+> 其功能记录以 `TASKS.md` 的验收列 + `DELIVERY.md` 的功能表为准——那两处是**判据与现状**，
+> 需求单只是**提出当时的话**。同一件事维护三份，必然有一份先坏。
 >
-> 但这也意味着：**读到需求单里的形态描述（宠物 / 独立浮窗 / 皮肤尺寸）时不要当成现状**，
+> 因此这里只剩四类：
+> - **历史基线**（REQ-000）：它是整个产品的起点，被三条 P1000 搁置任务引用，删了那些任务就没有出处；
+> - **仍在生效的框架性需求**（REQ-001 定位 / REQ-002 流程）——它们描述的是**长期约束**，不是一次性交付；
+> - **还没做的需求**（REQ-003 飞书消息提醒，状态「提出」）；
+> - **需求池**（REQ-POOL，100+ 条候选）。
+>
+> ⚠ 读到需求单里的形态描述（宠物 / 独立浮窗 / 皮肤尺寸）时**不要当成现状**，
 > 那是写作当时的形态。现状一律以 [`docs/test/DELIVERY.md`](../test/DELIVERY.md) 为准。
->
-> 已确认受形态变更影响、内容属历史的需求单：REQ-000（桌面宠物 v1 基线）、
-> REQ-217（去标题栏）、REQ-222（窗口拖动 + 备用通道）、REQ-210（AI 通道手动开启，
-> 其中"拖放配置文件"已删除）。它们标记为已交付，交付内容见对应 TASKS 条目。
 
 | ID | 需求 | 优先级 | 状态 |
 |---|---|---|---|
@@ -65,21 +66,34 @@
 | REQ-001 | [办公助手定位与集成框架](requirements/REQ-001-office-assistant.md) | P0 | 已评审 |
 | REQ-002 | [研发流程与工具链](requirements/REQ-002-dev-workflow.md) | P0 | 已评审 |
 | REQ-003 | [飞书消息提醒](requirements/REQ-003-feishu-notify.md) | P1 | 提出 |
-| REQ-103 | [凭据存储](requirements/REQ-103-credential-store.md) | P1 | 已交付（T-103） |
-| REQ-204 | [待办提醒](requirements/REQ-204-todo-reminder.md) | P1 | 已交付（T-204） |
-| REQ-210 | [AI 通道改为手动开启](requirements/REQ-210-ai-channel-manual-switch.md) | P1 | 已交付（T-210~T-214） |
-| REQ-217 | [消除控制台窗口 + 设置页/对话页去标题栏](requirements/REQ-217-no-console-and-ui-round2.md) | P0 | 已交付（T-217/T-218） |
-| REQ-220 | [单实例修复 + 测试分级](requirements/REQ-220-single-instance-and-test-tiers.md) | P0 | 已交付（T-220/T-221） |
-| REQ-222 | [子窗口拖动 + 备用通道默认禁用 + 测试收紧](requirements/REQ-222-window-drag-and-fallback-lock.md) | P0 | 已交付（T-222~T-224） |
-| REQ-225 | [AI 接手总纲 + 全量内容更新](requirements/REQ-225-ai-handover-guide.md) | P0 | 已交付（T-225） |
-| REQ-226 | [文档事实漂移修正 + 数字校验脚本](requirements/REQ-226-doc-fact-drift.md) | P0 | 已交付（T-226） |
-| REQ-228 | [台账数字修正 + 分支脚本缺陷](requirements/REQ-228-ledger-number-fix.md) | P0 | 已交付（T-228） |
-| REQ-229 | [流程门禁加固](requirements/REQ-229-gate-hardening.md) | P0 | 已交付（T-229） |
-| REQ-232 | [飞书接入（连接器 + 对话入口）](requirements/REQ-232-feishu-connect.md) | P1 | 已交付（T-232~T-237） |
-| REQ-275 | [飞书意图匹配精准度](requirements/REQ-275-intent-match-precision.md) | P0 | 已交付（T-275） |
-| REQ-276 | [待办解析层](requirements/REQ-276-todo-parsing.md) | P1 | 已交付（T-276） |
-| REQ-277 | [功能手册页](requirements/REQ-277-feature-manual.md) | P1 | 已交付（T-277） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第六节** |
+
+### 4.1 已交付功能登记（需求单已回收，功能仍在）
+
+> 需求单交付即删（见上方原则）。这张表是它们的**唯一留存索引**：
+> 「这个功能是哪个任务做的」查这里，具体判据查 `TASKS.md` 对应行，现状查 `DELIVERY.md`。
+
+| 需求单（原） | 功能 | 交付任务 | 现状 |
+|---|---|---|---|
+| REQ-103 | 凭据存储：token 落 Windows 凭据管理器，不落明文 | T-103 | 在用（`WindowsCredentialStore`，见 DELIVERY I6） |
+| REQ-201 | 飞书连接器（旧方案，已被 D-32→D-33 纠偏取代） | T-232 | 已重做（见 REQ-232） |
+| REQ-204 | 待办提醒：到点气泡 + 系统通知，跨进程持久 | T-204 | 在用（DELIVERY I8） |
+| REQ-210 | AI 通道改为手动开启（默认免费，用户可切自定义） | T-210~214 | 在用（DELIVERY J2a） |
+| REQ-217 | 消除启动控制台窗口 + 去系统标题栏 | T-217/218 | 在用（标题栏保留原生的结论见 DELIVERY J8） |
+| REQ-220 | 单实例 + 测试分级（`-Quick` / 完整） | T-220/221 | 在用（DELIVERY G3、J10） |
+| REQ-222 | 子窗口拖动 + 备用通道默认禁用 | T-222~224 | **部分废弃**：备用通道整体删除；拖动随原生标题栏不再需要（DELIVERY J11） |
+| REQ-225 | AI 接手总纲（`docs/handoff/AI-接手总纲.md`） | T-225 | 在用（接手第一份必读） |
+| REQ-226 | 文档事实漂移修正 + `check-doc-facts.py` | T-226 | 在用（门禁 [6]） |
+| REQ-228 | 台账数字订正 + `branch.ps1` 缺陷修复 | T-228 | 在用（七阶段可执行） |
+| REQ-229 | 流程门禁加固（可绕过的规则变强限制） | T-229 | 在用（`check-gate.py` 三项） |
+| REQ-232 | 飞书接入（连接器 + 对话入口，自建 OAuth） | T-232~237 | 在用（DELIVERY I9；**配置界面缺入口**见 J14） |
+| REQ-275 | 飞书意图匹配精准度 | T-275 | 在用（DELIVERY I10） |
+| REQ-276 | 待办解析层（词表驱动、不确定就问） | T-276 | 在用（DELIVERY I11） |
+| REQ-277 | 功能手册页（四分类，飞书条目动态生成） | T-277 | 在用（DELIVERY J14） |
+| REQ-286 | 形态改版：主窗外壳（托盘 + 侧边导航 + 内容区） | T-286 | 在用（`core/AppShell`） |
+| REQ-287 | 产品改名 SpiritPet / 灵宠 → DeskMate | T-287 | 在用（全仓零旧名） |
+| REQ-288 | 删宠物，只剩主窗形态 | T-288 | 在用（宠物代码与素材整体删除） |
+| REQ-294 | 安装包重打 + 卸载旧版 + 静默卸载修复 | T-295 | 在用（`DeskMate.iss` + `build-installer.ps1`） |
 
 ---
 

@@ -100,8 +100,8 @@ DOC_INDEXED_BY_LEDGER = {"requirements", "handoff"}
 
 # 主手册 = "AI 只读这几份就知道该干什么"的那几份。新增 md 必须至少被其中一个链接引用，
 # 否则下一个接手的 AI 不会知道它存在（T-252：UI-DESIGN-SPEC.md 就漏在这条上）。
-#   DIRECTIVES.md 也在内——它是阅读顺序第 1 项，Plan 文档由对应指令条目链接，
-#   这是合法的引入方式（PLAN-D-09 / PLAN-T-232 即如此），不该算孤儿。
+#   DIRECTIVES.md 也在内——它是阅读顺序第 1 项，指令条目里的 `关联` 字段
+#   指向的文档算合法引入（D-01~D-72 的落地文档即如此），不该算孤儿。
 MAIN_HANDBOOKS = ("README.md", "docs/DIRECTIVES.md",
                   "AI_WORK_GUIDE.md", "docs/dev/PROCESS-CHECKLIST.md")
 
@@ -248,6 +248,31 @@ def check_assertion_numbers(root, errors):
             fail(errors, f"PROCESS-CHECKLIST：断言范围出现多种/过期值 {sorted(found)}，应统一为 E{expected}")
         else:
             print(f"  ✅ PROCESS-CHECKLIST 全部 = {expected}")
+
+    # TASKS.md 同样是**声称"哪条断言覆盖了这件事"**的台账，此前完全没被校验。
+    # 2026-12-15 实测查出 6 处越界引用（E21 / E22 / E25 / E26 / E27 / E28），
+    # 而 `app/main.cpp` 里只到 E20——写成 E28 的那几条，验证方按编号去找会**什么都找不到**。
+    # 这类错的危害与上面 DELIVERY 那段完全相同：编号看起来具体、可查，
+    # 于是"有自动化证据"这个结论就是假的。
+    #
+    # 为什么之前漏了：只校验 DELIVERY 时想的是"交付清单里会引用断言"，
+    # 而 TASKS 的验收列其实引用得更密（120 条里大半都写 E<n>）。
+    # **判据没有覆盖到的格式错误，等于没有检查**——本次把台账一并纳入。
+    tasks = os.path.join(root, "docs", "dev", "TASKS.md")
+    if os.path.isfile(tasks):
+        body = read(tasks)
+        spans = E_SPAN_RE.findall(body)
+        body_wo_spans = E_SPAN_RE.sub(" ", body)
+        refs = {int(n) for n in E_REF_RE.findall(body_wo_spans)}
+        for lo, _sep, hi in spans:
+            refs.add(int(lo)); refs.add(int(hi))
+        bad = sorted(n for n in refs if n > expected)
+        if bad:
+            fail(errors, "TASKS.md 引用了不存在的断言编号：" +
+                         "、".join(f"E{n}" for n in bad) +
+                         f"（当前只到 E{expected}，见 TESTING.md）")
+        else:
+            print(f"  ✅ TASKS.md 引用的编号全部存在（最大 E{max(refs) if refs else 0}）")
 
 
 def scan_dirs(root):
