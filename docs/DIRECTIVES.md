@@ -293,7 +293,7 @@
 | 落地 | ✅ T-215：`PetView.qml` 改为逐帧 sprite sheet 驱动（3 皮肤 × 8 状态 = 24 张，单帧 512×512），`Main.qml` 移除 `View3D`/相机/灯光与 `import QtQuick3D`。✅ T-216：`ThemeTokens.qml` 扩充设计令牌 + 新增 `PetSwitch`/`PetField`/`PetPrimaryButton`/`PetSecondaryButton` + 四张分组卡片 + 底部固定操作栏。✅ 合入变更记录见 `DELIVERY.md`；任务状态见 `TASKS.md`（T-215/T-216 → 已交付）。 |
 | 验收结论 | **通过**。31 个 `objectName` 与改造前逐项零差异；未改任何 C++/CMake；QML 模块依赖未新增（未引入 `QtQuick.Dialogs`）；24 张 sheet 尺寸均等于「帧数 × 512」、帧参数与生成脚本一致；三套皮肤 × 三档尺寸实测无裁切；呼吸态连拍 6 帧均有像素变化；`--selftest` STEP1~5 + E1~E16 全 PASS、退出码 0。 |
 | **验收中发现的问题（已纠正）** | 对方交付说明里 `after_settings_full.png` / `before_settings_full.png` 两张标注为"设置页"的截图，实际都是**桌面照**——设置面板根本不在画面内，且两张图只差右下角一块（`md5` 不同但内容几乎一致）。**若照抄对方结论，等于对设置页零验证**。已改为本项目自行 `open-settings` + `PrintWindow` 截取真实设置窗口，另行核验卡片布局、控件外观、禁灰态。 |
-| 关联 | `docs/handoff/T-215-T-216/`（交接书 + 交付说明 + 截图）、`PetView.qml`、`SettingsPanel.qml`、`ThemeTokens.qml`、`ui/qml/qml.qrc`、`ui/assets/pet/`、`DELIVERY.md` A1/A2/D1/D2/E3 + 变更记录、`ARCHITECTURE.md` 素材归属表、`README.md` 目录树 |
+| 关联 | `docs/handoff/T-215-T-216/`（交接书 + 交付说明 + 截图）、`PetView.qml`、`SettingsPanel.qml`、`ThemeTokens.qml`、`ui/qml/qml.qrc`、`ui/assets/pet/`、`DELIVERY.md` A1/A2/D1/D2/E3 + 变更记录、`ARCHITECTURE.md` 素材归属表、`README.md` 目录树 （T-288 删宠物后上述 Pet* 文件已删除，此处保留为**当时的改动范围**记录） |
 
 ---
 
@@ -559,7 +559,7 @@
 | 落地⑥：校验前置 | 实测三项慢检查合计 46s（`check-selftest-restore` 33.9s + `check-no-console` 6.3s + `check-single-instance` 5.6s），而这三项**在 `selftest.ps1` 完整模式里已经跑过**，门禁再跑一遍是纯重复。改为：自测通过时写 `build-ninja/.selftest-passed` 标记（含时间戳 + HEAD + 三项结论），门禁读标记 + 校验时效（`tools/dev/stamp-age.py`）。**门禁 52s → 6.6s（-87%）**，且"标记过期/HEAD 不匹配"会强制重跑，不会放过脏状态。 |
 | 落地⑦：本轮自查出的自身缺陷 | ① QML `conversation.fallbackUsed` 引用了 D-34 已删属性 → `Unable to assign [undefined]`，"思考中"文案永远走不到备用分支（E16 只数通道数量，抓不到渲染文案）。② `Flow { objectName: "chatPendingImages" }` **只写了 objectName、没写 id**，而全文件 8 处按 id 引用 → `ReferenceError`，选图/发送/移除三个动作全部静默失效。③ 同类问题在 `Repeater.model` 上又出一次（隐式作用域查找时好时坏）→ 统一改成显式 `id.property` 路径。④ 历史消息里图片文件已不在时，气泡留一块空白 + 一直刷 `QML Image: Cannot open` 警告 → 改为显示"图片已不在本地"占位。 |
 | 验证 | E1~E20 全 PASS（含改写后的 E10 越界恢复负向用例、E11 尺寸固定三重断言）；`verify_images.py` 4 项 PASS；`verify_persist.py` PASS；`verify_feishu_chain.py` 13/13 PASS；`check-deps` 通过；门禁耗时 6.6s |
-| 关联 | `platform/WindowDragHelper.*`、`core/PetEngine.*`、`features/pet/PetModel.cpp`、`features/conversation/ConversationExtension.*`、`integration/ILlmClient.h`、`integration/OpenAiLlmClient.cpp`、`ui/qml/{Main,PetView,SettingsPanel,ChatPanel}.qml`、`app/main.cpp`（E10/E11/E17）、`tools/dev/hooks/pre-commit`、`tools/dev/selftest.ps1`、`tools/dev/stamp-age.py`（新）、`tools/dev/build.ps1`、`tools/dev/check-selftest-restore.py`、`tools/test/verify_images.py`（新）、`CMakeLists.txt` |
+| 关联 | `platform/WindowDragHelper.*`、`core/PetEngine.*`、`features/pet/PetModel.cpp`、`features/conversation/ConversationExtension.*`、`integration/ILlmClient.h`、`integration/OpenAiLlmClient.cpp`、`ui/qml/{Main,PetView,SettingsPanel,ChatPanel}.qml`、`app/main.cpp`（E10/E11/E17）、`tools/dev/hooks/pre-commit`、`tools/dev/selftest.ps1`、`tools/dev/stamp-age.py`（新）、`tools/dev/build.ps1`、`tools/dev/check-selftest-restore.py`、`tools/test/verify_images.py`（新）、`CMakeLists.txt` （T-288 删宠物后上述 Pet* 文件已删除，此处保留为**当时的改动范围**记录） |
 
 ---
 
@@ -889,7 +889,7 @@
 | 用户在 D-56 里追加的关键约束 | **"比如说我说连接这个词语，其实跟飞书没有任何关系，它自动就跟飞书关联在一起了，这种也不是我得出发点，我觉得匹配需要更加精准一些。另外我如果模糊的说一个事情，它如果不懂可以问我，而不是自己就去做。"**<br>→ 两条硬要求：**① 匹配要精准（不能一词命中就触发）；② 不懂就问，不许自己猜着做。** |
 | 我查到的根因（两条，都不是"设计如此"） | ① `integration/FeishuCapabilities.cpp:88` 判据写反了：`if (!mentionsFeishu && !mentionsConnect) return false;` ——用 `&&` 意味着**只要说到"连"就继续往下判**，而状态词表里又有「连接」，于是「连接」一词自相命中，直接返回 true。正确语义是"**必须提到飞书**"。<br>② 同一文件 `:26` 的关键词表把 `任务`／`安排` 这类极常用词当作飞书专用词——"我今天的任务好多"会被拽去查飞书待办。<br>**结论：用户担心的"方案 B 不精准"不是方案本身的问题，是现有词表配得过宽 + 判据写反。** |
 | Plan | 拆成 6 个子任务分批交付（详见 TASKS.md T-275~T-280），**每批独立可验证**，不一次性全做完。 |
-| 关联 | `TASKS.md` T-275~T-280、`REQ-275`~`REQ-280`、`integration/FeishuCapabilities.cpp`、`ui/qml/SettingsPanel.qml`、`ui/qml/Main.qml`、`ui/qml/PetMenu.qml` |
+| 关联 | `TASKS.md` T-275~T-280、`REQ-275`~`REQ-280`、`integration/FeishuCapabilities.cpp`、`ui/qml/SettingsPanel.qml`、`ui/qml/Main.qml`、`ui/qml/PetMenu.qml` （T-288 删宠物后上述 Pet* 文件已删除，此处保留为**当时的改动范围**记录） |
 
 ### D-57 六项界面与功能调整（2026-12-14，用户对 D-56 的补充批复）
 
@@ -906,7 +906,7 @@
 | 落地时最关键的一处结构判断（气泡为什么必须独立成窗） | 用户截图指出"消息提醒和宠物本身距离很远"，而那段空白**不是间距参数写错了**：改之前窗口 260×280，宠物只占顶部 110×110，下面 170px 是**按最高气泡（引导气泡）预留的常驻透明区**，气泡垂直居中于其中。只要还同窗，窗口高度就必须容得下最高气泡，宠物只能贴顶，中间空隙无论怎么调 anchors 都消不掉。所以这不是布局微调，是**结构问题**——独立成窗后间距由摆放规则决定，实测 **4px**。 |
 | 落地时踩到的两个真缺陷（数字断言全过、只有真图能发现） | ① **QML 循环绑定**：子项 `width` 绑窗口宽度、窗口 `width` 又读子项 `implicitWidth`，QML 检测到环后**静默放弃整条绑定**，窗口退回 Qt 默认 160×160 —— 桌面上是一块透明方块、气泡缩在左上角，而 `gapToPet` 仍算得对，E26 全绿。② **Qt 不接受 0 尺寸窗口**：无气泡时 `width: 0` 不生效，照样套 160×160 凭空显示。修法分别是「宽度只在窗口层算一次（单向）」与「由 C++ 主动 setVisible(false)」。**教训：窗口几何断言不能代替真图核对**——它读的是窗口而不是内容。 |
 | 新增断言 E26（四项） | 宠物窗正方形且 = 85（写死期望值，改回 110 即 FAIL）／气泡是另一个顶层窗口（hwnd ≠ 宠物窗）／不遮挡宠物点击区／`gapToPet ≤ 12`。后两项要让气泡**真的显示**才有意义，因此断言里临时建一条 `+300ms` 待办、走真实 `todo-add` 链路，验完撤掉——否则就是一条永远跳过、永远绿的断言。 |
-| 关联 | `ui/qml/Main.qml`、`ui/qml/SettingsPanel.qml`、`ui/qml/PetMenu.qml`、`ui/qml/ThemeTokens.qml`、`features/pet/PetModel.cpp`、`core/SettingsStore.cpp`、`docs/design/UI-DESIGN-SPEC.md` |
+| 关联 | `ui/qml/Main.qml`、`ui/qml/SettingsPanel.qml`、`ui/qml/PetMenu.qml`、`ui/qml/ThemeTokens.qml`、`features/pet/PetModel.cpp`、`core/SettingsStore.cpp`、`docs/design/UI-DESIGN-SPEC.md` （T-288 删宠物后上述 Pet* 文件已删除，此处保留为**当时的改动范围**记录） |
 
 ### D-58 确立「功能手册」为能力的第一可见面（2026-12-14，用户定义新形态）
 
@@ -920,7 +920,7 @@
 | 落地时最重要的一个决定 | **飞书条目不写在手册里，而是遍历 `feishuCapabilities()` 生成**，示例话术也从各能力的关键词拼出。理由：QML 里另写一份必然与词表漂移，而"手册教用户说一个程序听不懂的词"比没有手册更糟（D-56/T-275 的教训）。这样「加能力 = 加一行数据」才真正成立——新增一条能力表项，手册与意图识别同时生效。 |
 | 落地时修正的一处判断 | 初版手册有「查看我的待办」一条，示例写「我还有哪些待办」「把明天九点那个删掉」，而 `TodoIntent.cpp` 词表里**根本没有「列出/删除」**——用户照说不会有任何反应。整条删除，原因写成注释留在原位。这是"真图核对"抓到的，任何功能断言都抓不到。 |
 | 连带修复（引导文字指错路） | 飞书配置搬家后，`FeishuExtension` 与 `FeishuConnector` 里 **7 处**提示仍写「请到设置页 →「飞书接入」」，指向一个已不存在的入口。功能是好的、只是指错了路，这类问题**不被任何功能测试覆盖**。全部改为「右键菜单「查看功能」→「飞书办公」」，并加 E25 第 ⑥ 项断言守住。 |
-| 关联 | `ui/qml/`（新页面）、`core/AppCore.cpp`（能力清单来源）、`PetMenu.qml`（入口） |
+| 关联 | `ui/qml/`（新页面）、`core/AppCore.cpp`（能力清单来源）、`PetMenu.qml`（入口） （T-288 删宠物后上述 Pet* 文件已删除，此处保留为**当时的改动范围**记录） |
 
 ### D-59 网络查询：先做关键几类，不做全网搜索（2026-12-14，用户批复 Q2）
 
@@ -945,7 +945,7 @@
 | 落地实况（T-281，2026-12-14） | 已完成。E27 实测 `完成[显示=1 前在=1 后删=1 气泡收=1] 稍后[显示=1 数据留=1 气泡收=1]` PASS，全量 E1~E27 全 PASS、退出码 0。真图 `docs/design/screenshots/T-280-bubble-near-pet.png`（宽 228px、gap 4px）。 |
 | 四条只能靠真图发现的教训 | ① **卡片宽度被按钮绑架**——`Column.implicitWidth` 取最宽子项，正文设了 width 后不参与计算，于是一个 320 的卡片被两个按钮压成 162。修法：用不可见测量副本量正文自然宽度（不能直接读正文 `implicitWidth`，它受自身 width 影响会成环）+ `minWidth` 兜底。<br>② **正文 `width: parent.width` 与卡片宽度互相依赖会成环**——改读结果值 `reminderBubble.width - padH*2`，单向。<br>③ **两个橙色并排分不出主次**——`PetTextButton` 固定 accent，紧邻橙色主按钮时视觉打架。给它加 `neutral`（默认 false，零影响既有调用点）。<br>④ **尾巴朝向是摆放的结果，不是独立参数**——放上方就必须朝下，否则尾巴指着天空而气泡在宠物头顶。方向由 C++ 写入 `bubbleAbovePet`，QML 只读。 |
 | 两条断言判据的教训 | ① E9 原来把 `!lastNotificationSuppressed()` 当「提醒是否触发」的主判据，而那是 `notify()` 的**副作用字段**。删掉 notify 后它永远停在上一次的值 → 恒假（实测 fired=0）。**错的是判据不是产品**：改为直接验气泡 title/body。<br>② 新增 E27 时第一版把 `remove(idB)` 写在 `inList(idB)` 之前，读到的是「刚被我删掉」的状态，且仍判 PASS。**清场与判据互相掩盖会制造永远绿的空断言**——这类错误不会让断言变红，只会让它变成装饰。 |
-| 关联 | `features/todo/TodoExtension.cpp/.h`、`core/PetEngine.cpp/.h`、`core/AppCore.cpp`、`ui/qml/ReminderBubble.qml`、`ui/qml/BubbleWindow.qml`、`ui/qml/PetTextButton.qml`、`app/main.cpp`（E9 判据 + E27） |
+| 关联 | `features/todo/TodoExtension.cpp/.h`、`core/PetEngine.cpp/.h`、`core/AppCore.cpp`、`ui/qml/ReminderBubble.qml`、`ui/qml/BubbleWindow.qml`、`ui/qml/PetTextButton.qml`、`app/main.cpp`（E9 判据 + E27） （T-288 删宠物后上述 Pet* 文件已删除，此处保留为**当时的改动范围**记录） |
 
 ### D-61 弹窗一律独立成窗，不与宠物共用区域（2026-12-14，用户对「同窗」形态的第二次否决）
 
@@ -959,7 +959,7 @@
 | 三个踩到的坑 | ① **`Window` 没有 `implicitWidth/implicitHeight`**（那是 `Item`/`Popup` 才有的）。从 `Menu` 迁移时照抄会让 QML **拒绝加载**。<br>② **这个加载失败最初是静默的**——`main.cpp` 把失败降级成告警，界面上完全看不出来。只有把 `QQmlError` 写进临时文件才看见，现场表现是 `open-menu` 返回 `ok=false`、`menu` 字段为空。**降级成告警的加载失败必须留下可查证据**，否则排查全靠猜。<br>③ QML 里**不能**写 `visible: false`——会被 C++ 的 `setVisible(false)` 抢占。改为在 `attachMenuWindow` 里关。 |
 | 判据滞后也要修 | `check-doc-facts.py` 的 `fact_menu_items()` 写死解析 `MenuItem { text: }`，菜单改成 `MenuRow { label: }` 后报「未解析到任何菜单项」。**报告的是脚本落后，不是产品出问题**——判据描述产品，不规定产品，不能让实现退回去迎合脚本。已改为两种形态都认，并用「本项起点→下一项起点」取区间：原 `[^}]*` 遇到嵌套的 `onActivated: {...}` 会在第一个 `}` 截断，且**不报错**（D-44 的老毛病）。 |
 | 落地实况（T-282，2026-12-14） | 已完成。E28 实测 `独立=1(pet=12388308 menu=15532086) 项数=4/4 尺寸=168x157 不遮挡=1 在屏内=1` PASS；全量 E1~E28 全 PASS、退出码 0。真图 `docs/design/screenshots/T-282-menu-beside-pet.png`（277×173）目视确认：4 项完整、位于宠物左侧、完全不遮挡。 |
-| 关联 | `ui/qml/PetMenu.qml`（40 → 186 行，`Menu` → `Window`）、`ui/qml/Main.qml`、`core/PetEngine.cpp/.h`、`core/AppCore.cpp`（`open-menu` 命令）、`app/main.cpp`（E28）、`tools/dev/check-doc-facts.py`、`tools/test/capture_menu.py` |
+| 关联 | `ui/qml/PetMenu.qml`（40 → 186 行，`Menu` → `Window`）、`ui/qml/Main.qml`、`core/PetEngine.cpp/.h`、`core/AppCore.cpp`（`open-menu` 命令）、`app/main.cpp`（E28）、`tools/dev/check-doc-facts.py`、`tools/test/capture_menu.py` （T-288 删宠物后上述 Pet* 文件已删除，此处保留为**当时的改动范围**记录） |
 
 ### D-62 弹窗显隐只有一个真相，且「点别处」按坐标判定（2026-12-14，用户实测报两个交互缺陷）
 
@@ -975,7 +975,7 @@
 | 显隐只有一个真相 | QML 不再自己写 `visible = false`，统一走 `petEngine.dismissMenuWindow()`（铁律 4）。两条写路径一旦并存，遇到「原生可见状态与 Qt 认为的不一致」就互相掩盖，菜单赖着不走。顺带删掉已成死代码的 `notifyMenuClosed()`——留着会让人以为还有第二条关闭路径。 |
 | E28 从 4 项扩到 6 项 | ⑤ 启动不弹（判据取「打开菜单之前」的快照——放到「确保关着」那行之后取会永远读到 false，是永远绿的空断言）；⑥ 点外关闭（投递真实合成事件走 eventFilter，而不是直接调 `dismissMenuWindow()`——后者只验「函数能关窗」，验不到坐标判定这层最容易错的地方）。 |
 | 落地实况（T-283，2026-12-14） | 已完成。E28 实测 `独立=1(pet=14747402 menu=7015182) 项数=4/4 尺寸=168x157 不遮挡=1 在屏内=1 启动不弹=1 点外关闭=1` PASS；全量 E1~E28 全 PASS、退出码 0。 |
-| 关联 | `platform/SystemIntegrationWin.cpp`、`core/PetEngine.cpp/.h`（`eventFilter` / `dismissMenuWindow`）、`ui/qml/PetMenu.qml`、`app/main.cpp`（E28 扩项）、`docs/test/TESTING.md` |
+| 关联 | `platform/SystemIntegrationWin.cpp`、`core/PetEngine.cpp/.h`（`eventFilter` / `dismissMenuWindow`）、`ui/qml/PetMenu.qml`、`app/main.cpp`（E28 扩项）、`docs/test/TESTING.md` （T-288 删宠物后上述 Pet* 文件已删除，此处保留为**当时的改动范围**记录） |
 
 ### D-63 候选需求必须进路线图，且明细只存一份（2026-12-14，用户要求「需求路线图里可以包括这些需求」）
 

@@ -192,6 +192,35 @@ def check_assertion_numbers(root, errors):
         else:
             print(f"  ✅ {label} = {got}")
 
+    # ---- [1b] 单条编号必须存在（T-292 新增）--------------------------------
+    # 上面验的是"范围上界对不对"。但范围对不代表**引用的那个编号存在**——
+    # 实测 J 组引用 E25（当前只到 E20）、I 组引用 E21/E22，全部不存在；
+    # 而 J1 写 E13 指向"完成后从列表移除"、J11 写 E18 指向"到点弹提醒"，
+    # 编号存在但**含义完全无关**。后一种更危险：看起来有据可查。
+    #
+    # 这里能机械判定的是前者（编号是否存在）。"含义是否相符"仍需人读，
+    # 但把"编号存在性"变成门禁，至少不会再出现指向虚空的情况。
+    #
+    # 判据：DELIVERY.md 里每个 `E<n>`（含 ~ 区间的两端）都必须 <= expected。
+    # 区间写法 "E1~E20" 会被拆成 1 和 20 两个端点分别校验。
+    delivery = os.path.join(root, "docs", "test", "DELIVERY.md")
+    if os.path.isfile(delivery):
+        body = read(delivery)
+        # 先吃掉 "E1~E20" 这类区间，避免把端点当独立引用重复报错
+        spans = re.findall(r"E(\d+)\s*[~～-]\s*E(\d+)", body)
+        body_wo_spans = re.sub(r"E\d+\s*[~～-]\s*E\d+", " ", body)
+        refs = {int(n) for n in re.findall(r"E(\d+)", body_wo_spans)}
+        for lo, hi in spans:
+            refs.add(int(lo)); refs.add(int(hi))
+        bad = sorted(n for n in refs if n > expected)
+        if bad:
+            fail(errors, "DELIVERY.md 引用了不存在的断言编号：" +
+                         "、".join(f"E{n}" for n in bad) +
+                         f"（当前只到 E{expected}，见 TESTING.md）" +
+                         "——引用了不存在的编号，验证方按它去跑会找不到任何东西")
+        else:
+            print(f"  ✅ DELIVERY.md 引用的编号全部存在（最大 E{max(refs) if refs else 0}）")
+
     # PROCESS-CHECKLIST 用 "E1~E11" 且出现在两处（责任矩阵 + 自检表）
     pc = os.path.join(root, "docs", "dev", "PROCESS-CHECKLIST.md")
     if os.path.isfile(pc):
