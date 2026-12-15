@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """文档事实校验：防止"散文里的数字"与代码/台账实况脱节（铁律 17 + 铁律 18）。
 
-检查六类事实：
+检查五类事实：
   1. 任务数 —— TASKS.md 实际任务行数、各状态计数，必须与 README / 总纲 的声明一致。
   2. 代码规模 —— 仓库实际 .h/.cpp 文件数，必须与总纲"规模参考"的声明一致。
   2b. 规模参考的其余数字 —— 同一句话里的 QML 文件数、Markdown 份数。
       2026-12-14 补：原来只校验 C++ 文件数，而同一句话里还有这两个数字，
       实测分别是 16 / 36，文档写的是 13 / 34——**一个句子里的三个数字只有一个被守着**。
   3. 交付条目 —— DELIVERY.md 功能表实际行数与 ✅/🤖 计数，必须与 README / 总纲一致。
-  4. 右键菜单 —— PetMenu.qml 的实际菜单项，必须与 TESTING.md T2 步骤文案一致。
-  5. 台账叙述 —— TASKS 描述列 / DIRECTIVES 落地行 / REQ 验收表里，禁止残留已订正的错误数字（T-228）。
+  4. 台账叙述 —— TASKS 描述列 / DIRECTIVES 落地行 / REQ 验收表里，禁止残留已订正的错误数字（T-228）。
   另附：阅读文档项数 —— README / 总纲 若声明"共 N 项"，必须等于 AI_WORK_GUIDE 阅读顺序行数
        （**不声明不罚**，避免 README 平白多一个要跟着改的副本，T-245）。
        2026-12-14 补：原来只查 README 一处，而总纲也写了"共 13 项"——
@@ -114,35 +113,6 @@ def fact_delivery(root):
     em_n = sum(1 for c in rows if "🤖" in (c[-1] if c else ""))
     return len(rows), pure_ok, em_n
 
-
-def fact_menu_items(root):
-    """PetMenu.qml 中实际可点的菜单项文案，排除分隔符。
-
-    要抓的概念是「用户能点的项」，不是某个组件名。实现形态变过两次：
-      - T-282 之前：`Menu` + `MenuItem { text: "..." }`
-                    （原生 Popup，可用空间被父窗夹死，5 项被裁成 2 项）
-      - T-282 之后：`Window` + 内联 `component MenuRow: Item { label: "..." }`
-    两种都认。**反过来要求实现退化去迁就脚本是错的**——
-    脚本是判据，判据描述产品，不规定产品。上一版写死 `MenuItem { ... text: }`，
-    改完菜单就报「未解析到任何菜单项」，报告的是脚本落后，不是产品出问题。
-
-    用「本项起点 → 下一项起点」取区间，而不是 `[^}]*`：
-    后者遇到嵌套的 `onActivated: { ... }` 会在第一个 `}` 截断，
-    遇到跨行内容则整项漏掉，且**不报错**（D-44 的老毛病）。
-    """
-    text = read(os.path.join(root, "ui", "qml", "PetMenu.qml"))
-    # `component MenuRow: Item {` 是组件定义（冒号而非花括号紧跟），不会被这里匹配。
-    starts = [(m.start(), m.end(), m.group(1))
-              for m in re.finditer(r"(MenuRow|MenuItem)\s*\{", text)]
-    items = []
-    for i, (_s, body_start, kind) in enumerate(starts):
-        end = starts[i + 1][0] if i + 1 < len(starts) else len(text)
-        seg = text[body_start:end]
-        key = "label" if kind == "MenuRow" else "text"
-        m = re.search(key + r':\s*"([^"]+)"', seg)
-        if m:
-            items.append(m.group(1))
-    return items
 
 
 def fact_read_order(root):
@@ -412,51 +382,6 @@ def check_delivery(root, errors):
             ok(f"{rel} = {d_total} 项 / {d_ok} 项通过")
 
 
-def check_menu(root, errors):
-    print("[4] 右键菜单项（PetMenu.qml ↔ TESTING.md T2）")
-    items = fact_menu_items(root)
-    if not items:
-        fail(errors, "PetMenu.qml 未解析到任何 MenuItem 文案")
-        return
-    print(f"  事实源：PetMenu.qml = {len(items)} 项 → {' / '.join(items)}")
-
-    p = os.path.join(root, "docs", "test", "TESTING.md")
-    text = read(p)
-    m = re.search(r"###\s*T2\s*右键菜单.*?(?=\n###|\Z)", text, re.S)
-    if not m:
-        fail(errors, "TESTING.md 未找到 T2 右键菜单小节")
-        return
-    sec = m.group(0)
-    # 取"操作"列里描述菜单项的那一行，检查每个实际菜单项文案都出现
-    missing = [it for it in items if it not in sec]
-    if missing:
-        fail(errors, f"TESTING.md T2 未提及实际菜单项：{'、'.join(missing)}（菜单已变更，需同步 T2 步骤）")
-    else:
-        ok(f"TESTING.md T2 覆盖全部 {len(items)} 个菜单项")
-
-    # 反向：T2 不应再把"切换大小"当作**可点操作**。
-    # 注意不能简单搜全文——T2 里合法地写着"（T-213 去掉「切换大小」，设置页已有）"，
-    # 那是在解释"为什么没有这一项"，属于正确表述。因此：
-    #   - 只看表格的"操作"列（第 2 列），不看"预期"列的说明；
-    #   - 该行若含否定词（去掉/移除/删除/没有/不），视为说明性文字，跳过。
-    NEG_WORDS = ("去掉", "移除", "删除", "没有", "不再", "无需")
-    stale = []
-    for line in sec.split("\n"):
-        line = line.strip()
-        if not line.startswith("|"):
-            continue
-        cells = [c.strip() for c in line.strip("|").split("|")]
-        if len(cells) < 3:
-            continue
-        action = cells[1]                      # 操作列
-        if "切换大小" not in action:
-            continue
-        if any(w in line for w in NEG_WORDS):
-            continue                           # 说明性文字，不是可点项
-        stale.append(action)
-    if stale:
-        fail(errors, f"TESTING.md T2 仍把已不存在的菜单项当作可点操作：{stale[0]}")
-
 
 def check_read_order(root, errors):
     """阅读顺序项数：**任何**声明「共 N 项」的地方都必须等于实际行数。
@@ -473,7 +398,7 @@ def check_read_order(root, errors):
 
     判据改为**扫描所有主手册里的「共 N 项」**，全部必须等于实际行数。
     """
-    print("[5] 阅读文档项数（README / 总纲 ↔ AI_WORK_GUIDE 阅读顺序）")
+    print("[4] 阅读文档项数（README / 总纲 ↔ AI_WORK_GUIDE 阅读顺序）")
     n = fact_read_order(root)
     print(f"  事实源：AI_WORK_GUIDE 阅读顺序 = {n} 行")
 
@@ -515,7 +440,7 @@ def check_ledger_prose(root, errors):
     若将来确实需要写这些数字（例如记录"当时误判为 X"），必须同时带上订正说明，
     届时请把该串从 BANNED 中移除并说明理由，而不是绕开本检查。
     """
-    print("[6] 台账叙述中的数字（禁止残留已订正的错误值）")
+    print("[5] 台账叙述中的数字（禁止残留已订正的错误值）")
 
     # (相对路径, 错误串, 正确值说明)
     BANNED = [
@@ -558,7 +483,7 @@ def main():
     required = [
         "docs/dev/TASKS.md", "docs/test/DELIVERY.md", "README.md",
         "docs/handoff/AI-接手总纲.md", "docs/test/TESTING.md",
-        "AI_WORK_GUIDE.md", "ui/qml/PetMenu.qml",
+        "AI_WORK_GUIDE.md",
     ]
     missing = [r for r in required if not os.path.isfile(os.path.join(root, r))]
     if missing:
@@ -569,7 +494,7 @@ def main():
 
     errors = []
     for fn in (check_tasks, check_cpp_files, check_scale_numbers,
-               check_delivery, check_menu, check_read_order, check_ledger_prose):
+               check_delivery, check_read_order, check_ledger_prose):
         fn(root, errors)
 
     print()
@@ -580,7 +505,7 @@ def main():
         print("\n提示：这些都是「散文里写的数字/清单」，改代码或加任务后必须同步；")
         print("      不要再靠肉眼核对——本脚本就是为此存在的（D-27）。")
         return 1
-    print("✅ 文档事实校验通过：任务数、代码规模、交付条目、右键菜单、阅读项数、台账叙述均与实况一致")
+    print("✅ 文档事实校验通过：任务数、代码规模、交付条目、阅读项数、台账叙述均与实况一致")
     return 0
 
 

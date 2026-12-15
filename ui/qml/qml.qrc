@@ -1,43 +1,32 @@
 <!DOCTYPE RCC>
 <RCC version="1.0">
     <qresource prefix="/qml">
-        <file>Main.qml</file>
-        <file>BubbleWindow.qml</file>
-        <file>PetView.qml</file>
-        <file>ProgressBubble.qml</file>
-        <file>ReminderBubble.qml</file>
-        <file>PetMenu.qml</file>
-        <file>SettingsPanel.qml</file>
-        <!-- T-277 功能手册页（与设置平级）+ 内嵌的飞书配置卡片 -->
-        <file>FeatureManual.qml</file>
-        <file>FeishuSetupCard.qml</file>
-        <file>OnboardingBubble.qml</file>
-        <file>ThemeTokens.qml</file>
-        <file>ChatPanel.qml</file>
-        <!-- T-216 设置页设计系统控件 -->
-        <file>PetSwitch.qml</file>
-        <file>PetField.qml</file>
-        <file>PetPrimaryButton.qml</file>
-        <file>PetSecondaryButton.qml</file>
-        <!-- T-250 UI 设计规范新增控件（软贴纸风） -->
-        <file>PetIconButton.qml</file>
-        <file>PetTextButton.qml</file>
-        <!-- T-257 设置页 hover 提示图标（减少常驻说明文字） -->
-        <file>PetHintIcon.qml</file>
-        <!-- T-286 形态大改版：主窗口外壳（托盘 + 侧边导航 + 内容区） -->
+        <!-- T-286 主窗口外壳（托盘 + 侧边导航 + 内容区）——T-288 后唯一形态 -->
         <file>MainWindow.qml</file>
         <file>pages/ChatPage.qml</file>
         <file>pages/TodoPage.qml</file>
         <file>pages/FeaturesPage.qml</file>
         <file>pages/SettingsPage.qml</file>
-        <!-- T-215 桌面宠物逐帧素材（横向 sprite sheet，512x512/帧） -->
-        <file alias="pet/grayblue/breathing.png">../assets/pet/grayblue/breathing.png</file>
-        <file alias="pet/grayblue/keyboard.png">../assets/pet/grayblue/keyboard.png</file>
-        <file alias="pet/grayblue/yawn.png">../assets/pet/grayblue/yawn.png</file>
-        <file alias="pet/grayblue/curlSleep.png">../assets/pet/grayblue/curlSleep.png</file>
-        <file alias="pet/grayblue/drag.png">../assets/pet/grayblue/drag.png</file>
-        <file alias="pet/grayblue/confused.png">../assets/pet/grayblue/confused.png</file>
-        <file alias="pet/grayblue/celebrate.png">../assets/pet/grayblue/celebrate.png</file>
-        <file alias="pet/grayblue/happy.png">../assets/pet/grayblue/happy.png</file>
+
+        <!-- 页面与面板 -->
+        <file>SettingsPanel.qml</file>
+        <!-- T-277 功能手册页（与设置平级）+ 内嵌的飞书配置卡片 -->
+        <file>FeatureManual.qml</file>
+        <file>FeishuSetupCard.qml</file>
+        <file>ChatPanel.qml</file>
+        <file>ThemeTokens.qml</file>
+        <!-- 到点提醒卡片（T-281 卡片化；T-288 起挂在主窗顶部） -->
+        <file>ReminderBubble.qml</file>
+
+        <!-- T-216 设置页设计系统控件（T-288 改名去掉 Pet 前缀：它们不是宠物专属） -->
+        <file>ToggleSwitch.qml</file>
+        <file>FormField.qml</file>
+        <file>PrimaryButton.qml</file>
+        <file>SecondaryButton.qml</file>
+        <!-- T-250 UI 设计规范新增控件（软贴纸风） -->
+        <file>IconButton.qml</file>
+        <file>TextButton.qml</file>
+        <!-- T-257 设置页 hover 提示图标（减少常驻说明文字） -->
+        <file>HintIcon.qml</file>
     </qresource>
 </RCC>

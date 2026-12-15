@@ -25,7 +25,7 @@
 ------
   R1  QML 内不得出现色值字面量（`"#RRGGBB"` / `"#AARRGGBB"`），除 ThemeTokens.qml
   R2  不得出现 `font.pixelSize: <数字>`
-  R3  不得直接使用 Qt 原生 `Button {`（封装层自身除外，用 `isPetButton` 角色标记）
+  R3  不得直接使用 Qt 原生 `Button {`（封装层自身除外，见 WRAPPER_FILES）
   R4  每个可点击/可拖动元素必须有 cursorShape（MouseArea / 按钮封装）
   R6  不得出现 `radius: <数字>`（`width / 2` 之类推导式放行）
   R7  字号必须来自规范的 5 级字阶（与 R2 同源，这里额外校验令牌白名单）
@@ -58,7 +58,7 @@ LEGAL_FONT_VALUES = set(FONT_TOKENS_SPEC.values()) | set(FONT_TOKENS_LEGACY.valu
 # 规范 §4 的 4 个圆角令牌（值必须与 ThemeTokens 一致）
 RADIUS_TOKENS = {"radiusWindow": 12, "radiusCardSpec": 10,
                  "radiusControlSpec": 8, "radiusPillSpec": 999,
-                 # T-216 阶段的旧令牌，仍在 PetField / 卡片里使用
+                 # T-216 阶段的旧令牌，仍在 FormField / 卡片里使用
                  "radiusSmall": 6, "radiusMedium": 10, "radiusLarge": 16}
 
 # 允许 import 的模块（规范 §10.0）。部署目录实测只有这四个。
@@ -72,8 +72,8 @@ FORBIDDEN_IMPORTS = {
 }
 
 # 封装层：这些文件里的 `Button {` / `CheckBox {` 是正确用法（它们就是封装）
-WRAPPER_FILES = {"PetPrimaryButton.qml", "PetSecondaryButton.qml",
-                 "PetSwitch.qml", "PetField.qml"}
+WRAPPER_FILES = {"PrimaryButton.qml", "SecondaryButton.qml",
+                 "ToggleSwitch.qml", "FormField.qml"}
 
 ALLOW_RE = re.compile(r"//\s*ui-spec-allow\s+(R\d+)")
 
@@ -162,7 +162,7 @@ def check_r3_native_button(path, lines, errors):
         if pat.match(line) and not has_allow(lines, i, "R3"):
             errors.append(
                 f"{path}:{i+1} R3 使用了 Qt 原生 Button"
-                f" —— 换成 PetPrimaryButton / PetSecondaryButton / PetIconButton")
+                f" —— 换成 PrimaryButton / SecondaryButton / IconButton")
 
 
 def check_r6_radius(path, lines, errors):
@@ -185,7 +185,7 @@ def check_r6_radius(path, lines, errors):
 def check_r4_cursor(path, lines, errors):
     """R4：可点击/可拖动元素必须有 cursorShape。
 
-    只看 MouseArea：按钮封装已在 background 里处理（见 PetPrimaryButton 注释），
+    只看 MouseArea：按钮封装已在 background 里处理（见 PrimaryButton 注释），
     逐个再查会重复。判据是"这个 MouseArea 是否接管了交互"——
     有 onClicked / onPressed / onReleased 却没有任何 cursorShape，就是漏了。
     """
@@ -240,10 +240,10 @@ def check_button_states(path, lines, errors):
     """
     name = os.path.basename(path)
     spec = {
-        "PetPrimaryButton.qml": ["hovered", "down", "enabled", "activeFocus"],
-        "PetSecondaryButton.qml": ["hovered", "down", "enabled", "activeFocus"],
-        "PetIconButton.qml": ["hovered", "enabled", "activeFocus"],
-        "PetTextButton.qml": ["hovered", "enabled", "activeFocus"],
+        "PrimaryButton.qml": ["hovered", "down", "enabled", "activeFocus"],
+        "SecondaryButton.qml": ["hovered", "down", "enabled", "activeFocus"],
+        "IconButton.qml": ["hovered", "enabled", "activeFocus"],
+        "TextButton.qml": ["hovered", "enabled", "activeFocus"],
     }
     if name not in spec:
         return

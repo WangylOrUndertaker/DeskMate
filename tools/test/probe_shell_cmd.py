@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""T-288 步骤 1 的一次性探针：验证外壳路径下命令通道真的走 AppShell。
+"""命令通道探针：验证 status / open-* / 提醒真的走 AppShell。
 
-为什么单独写这个而不是直接跑 selftest.ps1：
-selftest 验的是**旧宠物路径**下的 E1~E28。步骤 1 的验收点是
-「外壳下的 status / open-* 由 AppShell 回答」，这必须在对端**实际是
---shell 进程**时才有意义。selftest 起的是宠物进程，验不到这条。
+T-288 步骤 2 起 DeskMate 只有主窗一种形态（宠物路径已删除），所以这个
+脚本不再需要区分"宠物进程 / 外壳进程"——起的就是唯一那个进程。
+保留它是因为 selftest 只做进程内断言，**走不到命名管道**：
+它验不到「对端真的是那个进程」「命令真的从外面能驱动界面」。
 
 用法：python tools/test/probe_shell_cmd.py
 退出码 0 = 全部通过。
@@ -27,7 +27,8 @@ def main():
                    capture_output=True)
     time.sleep(0.5)
 
-    proc = subprocess.Popen([EXE, "--shell"])
+    # T-288 步骤 2：--shell 参数已删除（分流没了，主窗就是默认路径）。
+    proc = subprocess.Popen([EXE])
     # 等管道就绪：单实例守卫要拿锁、QML 要加载，2.5s 是实测的稳妥值。
     time.sleep(3.0)
 
@@ -46,16 +47,19 @@ def main():
         st = r.get("status", {})
         print("status =", json.dumps(st, ensure_ascii=False)[:400])
 
-        # 关键判据 1：status 由外壳回答 —— 必须含 shell 段。
-        # 宠物路径的 statusJson 没有 "shell" 键（它有 bubble/skin/petSize）。
-        check("shell" in st, "status 含 shell 段（证明由 AppShell 回答）",
+        # 关键判据 1：status 必须含 shell 段 —— 证明回答者是 AppShell。
+        # 步骤 1 时这条是"有 shell 段 vs 有 bubble/skin"的二选一判据；
+        # 步骤 2 之后只剩一种宿主，它退化成**存在性**检查，但仍有意义：
+        # 若哪天 AppCore 忘了 setShell，status 会缺整个 shell 段。
+        check("shell" in st, "status 含 shell 段（由 AppShell 回答）",
               f"keys={list(st)}")
         check(st.get("shell", {}).get("trayTip") == "DeskMate",
               "status.shell.trayTip = DeskMate",
               st.get("shell", {}).get("trayTip"))
 
-        # 关键判据 2：宠物时代的字段必须消失。
-        # 这是"真的换宿主了"而不是"两个都报"的证据。
+        # 关键判据 2：宠物时代的字段必须**永远**不回来。
+        # 这条原本证明"真的换宿主了"，现在的作用是防回归：
+        # 有人重新引入皮肤/尺寸时，这里会立刻红。
         for dead in ("bubble", "skin", "petSize"):
             check(dead not in st, f"status 不再报 {dead}")
 
@@ -79,8 +83,9 @@ def main():
               r.get("panelRequestCount"))
 
         # 提醒链路：加一条立即到点的待办，气泡状态必须由外壳记录并进 status。
-        # 这是 T-288 最容易断的一条——PetEngine 删了之后没人订阅 bus 信号
-        # 的话，待办照常存盘、命令照常返回 ok，但永远不会弹。
+        # 这是 T-288 最容易断的一条——PetEngine 删除之后，如果没人订阅
+        # bus 的 reminderPosted/reminderCleared，待办照常存盘、命令照常返回 ok，
+        # 但气泡永远不会弹（数据全对、界面全空）。
         r = ipc("todo-add 探针提醒 | +50")
         tid = r.get("id")
         check(bool(tid), "todo-add 返回 id", r)
@@ -104,6 +109,22 @@ def main():
 
         if tid:
             ipc(f"todo-remove {tid}")
+
+        # ---- 负向验证（T-288 步骤 2）--------------------------------
+        # 随宠物一起删掉的四条命令必须**真的没了**，而不是留个空壳。
+        # 为什么这条重要：如果哪天有人为了"兼容旧脚本"把 open-menu 加回来、
+        # 回一句 {"ok": true}，所有"命令成功即通过"的断言都会绿——
+        # 而那个窗口早就不存在了。命令成功但什么也没发生，最难查。
+        for gone in ("open-menu", "snapshot", "set-clickthrough"):
+            r = ipc(gone)
+            check(r.get("ok") is not True,
+                  f"{gone} 已随宠物删除（不应返回 ok=true）", r)
+
+        # 分类参数在主窗形态下确实没实现——如实回 false 而不是静默忽略。
+        r = ipc("open-features feishu")
+        if "requestedCategory" in r:
+            check(r.get("categoryApplied") is False,
+                  "open-features 指定分类时如实回报未生效", r)
 
     finally:
         try:

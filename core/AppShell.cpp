@@ -299,6 +299,26 @@ void AppShell::setCurrentPage(const QString &page)
 {
     if (m_currentPage == page)
         return;
+
+    // 白名单校验（T-288 步骤 3，E9 的判据）。
+    //
+    // 改之前这里是**裸赋值**：任何字符串都被接受。后果不是崩溃，是
+    //「内容区一片空白」——MainWindow.qml 用 Loader 按页名拼 source，
+    // 拼出 qrc:/qml/pages/__no_such_page__.qml 后 Loader 静默失败，
+    // 而 status 里 page 字段照旧有值、shell 段照旧完整。
+    // 触发途径不止一条：--page 命令行参数、命令通道、以及将来任何
+    // 新增的调用点。
+    //
+    // 校验放在这里而不是 QML：QML 那边只能看到"加载失败了"，看不到
+    //"这个页名本来就不该被设进来"。拦截要在入口。
+    //
+    // 用 pages() 而不是另写一份字符串清单：两份清单必然会在加页时走散，
+    // 那时症状是"新页能显示但切不过去"或反之，都很难联想到这里。
+    if (!pages().contains(page)) {
+        qWarning().noquote() << "[DeskMate][shell] 忽略非法页名：" << page;
+        return;
+    }
+
     m_currentPage = page;
     emit currentPageChanged();
 }

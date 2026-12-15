@@ -4,7 +4,7 @@ import QtQuick.Layouts 1.15
 
 // 设置面板（T-216 视觉重做）。
 // 设计取向：Windows 11 / macOS 系统设置——浅灰窗口底 + 白色分组卡片 + 三级排版 +
-// 统一控件（PetSwitch / PetField / PetPrimaryButton / PetSecondaryButton）。
+// 统一控件（ToggleSwitch / FormField / PrimaryButton / SecondaryButton）。
 // 只换外观，不改任何行为：
 //   · 所有 objectName 原样保留（selftest E11/E15/E16 靠它合成点击/定位）
 //   · 所有 setter 调用、enabled 置灰、onEditingFinished 逻辑不变
@@ -59,12 +59,12 @@ ApplicationWindow {
     //     它们本身就是"此刻的事实"，藏起来等于藏起设置页的核心价值。
     //     这条边界是本轮改动的关键判断，不是偷懒全藏。
     //
-    // 实现为什么自己画气泡、不用 Controls 的 ToolTip：见 PetHintIcon.qml 头注释
+    // 实现为什么自己画气泡、不用 Controls 的 ToolTip：见 HintIcon.qml 头注释
     //（透明圆角窗口 + Overlay 层定位冲突，以及 Basic 样式与软贴纸不兼容）。
     property string hintText: ""
     property var hintAnchorItem: null
 
-    // 由 PetHintIcon 调用。anchorItem 是图标本身，用于定位。
+    // 由 HintIcon 调用。anchorItem 是图标本身，用于定位。
     function showHint(text, anchorItem) {
         hintText = text
         hintAnchorItem = anchorItem
@@ -114,7 +114,7 @@ ApplicationWindow {
         return false
     }
 
-    // 递归按 objectName 找 PetHintIcon。为什么不用 findChild：
+    // 递归按 objectName 找 HintIcon。为什么不用 findChild：
     // 那是 C++ 的接口，QML 侧没有；而 Repeater/Layout 里的子项必须递归才找得到。
     function findHintByName(name) {
         function walk(node) {
@@ -171,13 +171,13 @@ ApplicationWindow {
                     anchors.rightMargin: theme.spaceLg
                     spacing: theme.spaceMd
 
-                    PetSecondaryButton {
+                    SecondaryButton {
                         objectName: "buttonResetAll"
                         text: "恢复默认"
                         Layout.fillWidth: true
                         onClicked: petSettings.resetAll()
                     }
-                    PetPrimaryButton {
+                    PrimaryButton {
                         objectName: "buttonClose"
                         text: "关闭"
                         Layout.fillWidth: true
@@ -290,7 +290,7 @@ ApplicationWindow {
                             font.bold: true
                             color: theme.textPrimary
                         }
-                        PetHintIcon {
+                        HintIcon {
                             objectName: "hintBehavior"
                             host: settingsPanel
                             hint: "任务完成系统通知：长任务结束时弹 Windows 通知。\n"
@@ -303,14 +303,14 @@ ApplicationWindow {
                     // 对应设置项、PetEngine 的响应逻辑、平台层全屏检测器整条链路一并删除。
                     // 两个开关显式声明（不用 Repeater）：E11 用 findChild 按 objectName
                     // 合成点击，Repeater delegate 不在父子树上会找不到。
-                    PetSwitch {
+                    ToggleSwitch {
                         objectName: "toggleTaskNotification"
                         Layout.fillWidth: true
                         text: "任务完成系统通知"
                         checked: petSettings ? petSettings.taskNotification : false
                         onToggled: petSettings.setTaskNotification(checked)
                     }
-                    PetSwitch {
+                    ToggleSwitch {
                         objectName: "toggleAutoStart"
                         Layout.fillWidth: true
                         text: "开机自启"
@@ -345,7 +345,7 @@ ApplicationWindow {
                             font.bold: true
                             color: theme.textPrimary
                         }
-                        PetHintIcon {
+                        HintIcon {
                             objectName: "hintLlm"
                             host: settingsPanel
                             hint: "不开启自定义接口时，用的是内置免费通道（无需配置，但不保证稳定性）。\n"
@@ -385,7 +385,7 @@ ApplicationWindow {
                                 font.pixelSize: theme.fontHint
                             }
                         }
-                        PetHintIcon {
+                        HintIcon {
                             objectName: "hintActiveChannel"
                             host: settingsPanel
                             // 说明文案随通道变化——用户看到"内置免费通道"时想知道的是
@@ -438,7 +438,7 @@ ApplicationWindow {
                             // 和软贴纸语言完全不搭。换成统一的次级按钮。
                             // 但这里它在语义提示框内部（绿/黄底），标准次按钮的白底+描边
                             // 会变成"框套框"→ 用 inlineInHint 变体（规范 §8.1.1）。
-                            PetSecondaryButton {
+                            SecondaryButton {
                                 objectName: "llmCheckButton"
                                 inlineInHint: true
                                 implicitHeight: theme.controlHeightSm
@@ -454,7 +454,7 @@ ApplicationWindow {
 
 
                     // 总开关（默认关闭）
-                    PetSwitch {
+                    ToggleSwitch {
                         id: llmCustomSwitch
                         objectName: "llmCustomSwitch"
                         Layout.fillWidth: true
@@ -489,7 +489,7 @@ ApplicationWindow {
                                 font.pixelSize: theme.fontHint
                             }
                         }
-                        PetHintIcon {
+                        HintIcon {
                             objectName: "hintCustomLocked"
                             host: settingsPanel
                             hint: "自定义接口未开启时，只能使用内置免费通道。\n"
@@ -511,7 +511,7 @@ ApplicationWindow {
                         // 现整块删除，只保留下方三个可直接编辑的输入框。
                         // D-34：地址/模型/密钥都可直接编辑，改完自动保存并立即生效，
                         // 重启后继续沿用（不需要再点"保存"才生效）。
-                        PetField {
+                        FormField {
                             id: llmBaseUrlField
                             objectName: "llmBaseUrlField"
                             Layout.fillWidth: true
@@ -520,7 +520,7 @@ ApplicationWindow {
                             onEditingFinished: if (conversation) conversation.saveApiConfig(
                                                     text, llmModelField.text, llmApiKeyField.text)
                         }
-                        PetField {
+                        FormField {
                             id: llmModelField
                             objectName: "llmModelField"
                             Layout.fillWidth: true
@@ -529,7 +529,7 @@ ApplicationWindow {
                             onEditingFinished: if (conversation) conversation.saveApiConfig(
                                                     llmBaseUrlField.text, text, llmApiKeyField.text)
                         }
-                        PetField {
+                        FormField {
                             id: llmApiKeyField
                             objectName: "llmApiKeyField"
                             Layout.fillWidth: true
@@ -542,7 +542,7 @@ ApplicationWindow {
                                 text = ""
                             }
                         }
-                        PetPrimaryButton {
+                        PrimaryButton {
                             objectName: "llmSaveButton"
                             text: "立即保存"
                             Layout.fillWidth: true
@@ -567,14 +567,14 @@ ApplicationWindow {
                                 font.pixelSize: theme.fontHint
                                 wrapMode: TextEdit.WordWrap
                             }
-                            PetHintIcon {
+                            HintIcon {
                                 objectName: "hintCustomReady"
                                 host: settingsPanel
                                 hint: "地址、模型、密钥三项都填好才会生效。\n"
                                       + "改完自动保存，不用点「立即保存」；密钥留空表示保持已保存的那一份不变。"
                             }
                         }
-                        PetSecondaryButton {
+                        SecondaryButton {
                             objectName: "llmUseDefaultButton"
                             text: "恢复内置免费通道"
                             Layout.fillWidth: true
