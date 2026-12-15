@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(DeskMate VERSION 0.3.0 LANGUAGES CXX)
+# 版本号与 README.md 的「版本」行必须一致（T-291）。
+# 改名前是 SpiritPet 0.3.0；T-288 删宠物后 README 已写 v0.4.0，这里却停在 0.3.0，
+# 于是 `--status` 的 version 字段、安装包名、exe 版本资源三处一起报 0.3.0。
+# 门禁 check-doc-facts.py 只比对文档之间的一致性，不读 CMakeLists，故未拦住。
+project(DeskMate VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

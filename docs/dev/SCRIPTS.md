@@ -37,7 +37,7 @@ python tools/dev/sp.py list        # 有哪些脚本（现算，含一行摘要�
 | 看哪些分支能删 | `python tools\dev\audit-branches.py` | ~1s |
 | 删掉已合并分支 | `python tools\dev\audit-branches.py --delete-merged --yes` | ~2s |
 | 核对远端有没有我的代码 | `python tools\test\check_remote.py` | ~3s |
-| **推 GitHub**（仅用户明确要求，D-38） | `.\tools\dev\sync-github.ps1 -Message "..."` | 4~5 分钟 |
+| **推 GitHub**（仅用户明确要求，D-38） | `.\tools\dev\sync-github.ps1` | **3.5~8 秒**（git push，T-291 起） |
 | 改了 TASKS/DELIVERY/ROADMAP 的表格 | `python tools\dev\gen-html-docs.py` | ~1s |
 | 截图核对主窗四页 | `python tools\test\capture_shell.py` | ~8s |
 | 截图核对提醒横幅 | `python tools\test\capture_reminder.py` | ~10s |

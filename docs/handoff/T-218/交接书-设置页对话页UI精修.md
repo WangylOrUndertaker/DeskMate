@@ -1,55 +1,64 @@
-# 交接任务书 · DeskMate Spirit Pet 设置页 / 对话页 UI 精修（第二轮）
+# 交接任务书 · DeskMate 主窗设置页 / 对话页 UI 精修（第二轮）
 
 > 本文档是给**外部 AI / 外包开发者**的任务书。**读完这一篇就能开工，不需要读项目其他文档。**
-> 提出方：项目负责人（用户）　编写方：项目内 AI　日期：2026-12-10
->
-> **上一轮**（T-215/T-216，宠物图片化 + 设置页卡片化）已完成并合入，本文是**第二轮**：
-> 用户对上一轮结果仍不满意，原话是"设置页面和聊天页面感觉还是很奇怪，比如又标题栏，按钮很丑，你需要有设计感一点"。
+> 提出方：项目负责人（用户）　编写方：项目内 AI
+> 初版：2026-12-10　**全面改写：2026-12-14**（形态从"两个独立窗口"改为主窗四页）
 
-> ## ⚠️ 结构已变更（D-35 / D-36，2026-12-12 更新）
+> ## ⚠️ 这份文档被重写过，请只信这一版
 >
-> 本文最初写于 2026-12-10。**之后两轮改动删掉了设置页的整块内容，动手前务必看这一节**，否则会照着已不存在的控件做设计：
+> 初版写于 2026-12-10，当时 DeskMate 还是**桌面宠物 + 两个独立窗口**的形态。
+> 之后 `T-286`（外壳重构）与 `T-288`（删除宠物）两次改动**把整个交互形态换掉了**：
+> 现在是**一个主窗 + 左侧导航 + 四页内容**，宠物已经不存在。
 >
-> | 已删除 | 说明 | 依据 |
-> |---|---|---|
-> | **宠物尺寸切换（一整块）** | `sizeRepeater` 及三档按钮全部删除。尺寸已固定为单一值（`Main.qml` 的 `petSize = 110`，比原"小"还小）。**不要再设计"小/中/大"三个按钮** | D-36 ① |
-> | **拖入配置文件导入（一整块）** | `llmDropArea` / `llmDropHint` / `llmImportTitle` / `llmImportStatus` / `llmPathField` / `llmImportButton` 全部删除。地址/模型/密钥改由三个**可编辑输入框**直接填写 + `onEditingFinished` 自动落盘 | D-36 ② |
-> | **备用通道卡片（一整块）** | `llmFallbackSwitch` 及整张卡片删除。现在只有「内置免费通道」和「自定义接口」两条 | D-34 |
->
-> **新增**：对话页有图片输入区（待发缩略图预览 + 移除按钮 + 气泡内缩略图），`objectName` 分别为 `chatPendingImages` / `chatPickImage`。设计对话页时请把它一起考虑。
->
-> 本文档其余部分（视觉规范、色板、间距、组件清单、禁忌）**仍然有效**。
+> 初版里描述的 `ChatPanel.qml` / `SettingsPanel.qml`、宠物尺寸、皮肤色块、
+> 拖入配置文件导入等**全部不再是你要改的东西**。若你手上还有旧版文档，丢掉。
 
 ---
 
 ## 〇 一句话说清要做什么
 
-这是 Windows 桌面宠物程序（Qt 5.15.2 + QML），有**两个独立窗口**：
+这是 Windows 桌面 AI 助手 **DeskMate**（Qt 5.15.2 + QML），**一个主窗、左侧导航、右侧四页**：
 
-| 窗口 | 文件 | 用户的话 |
+```
+┌──────────┬──────────────────────────────────┐
+│ DeskMate │  对话                            │
+│          │  ┌────────────────────────────┐  │
+│ ▸ 对话   │  │  消息列表                   │  │
+│   待办   │  │                            │  │
+│   功能   │  └────────────────────────────┘  │
+│   设置   │  ┌────────────────────────────┐  │
+│          │  │  输入框          [发送]     │  │
+│          │  └────────────────────────────┘  │
+└──────────┴──────────────────────────────────┘
+```
+
+| 页 | 文件 | 用户的话 |
 |---|---|---|
-| 设置页 | `ui/qml/SettingsPanel.qml` | "布局、样式都不好，我需要更好的UI，更加真实" |
-| 对话页 | `ui/qml/ChatPanel.qml` | "按钮很丑，需要有设计感一点" |
+| 设置页 | `ui/qml/pages/SettingsPage.qml`（270 行） | "布局、样式都不好，我需要更好的UI，更加真实" |
+| 对话页 | `ui/qml/pages/ChatPage.qml`（233 行） | "按钮很丑，需要有设计感一点" |
 
-**你要做的就是把这两个窗口做得好看、精细、像一个真的桌面产品。功能一个都不能变。**
+**你要做的就是把这两页做得好看、精细、像一个真的桌面产品。功能一个都不能变。**
+
+外壳（`MainWindow.qml`，左侧导航 + 窗口框架）**本轮不在范围内**，但如果导航项看着与你的新页面不搭，可以在交付说明里提出来，不要自己改。
 
 ### 已经替你做掉的部分（你不用管）
 
-- **系统标题栏已去掉**（`Qt.FramelessWindowHint`），窗口拖动/缩放已实现（`startSystemMove` / `startSystemResize`）
-- 主题令牌 `ThemeTokens.qml` 已扩充为完整设计系统
-- 分组卡片结构、浅灰底 + 白卡片的分层已建立
+- **系统标题栏已去掉**（`Qt.FramelessWindowHint`），主窗拖动/缩放已实现（`startSystemMove` / `startSystemResize`）
+- **左侧导航已建成**（`MainWindow.qml`，`ListView` + 四个导航项，含选中态）
+- 主题令牌 `ThemeTokens.qml` **已是一套完整设计系统**（70+ 令牌，见第六节），`check-ui-spec.py` 门禁在守
+- 基础控件封装已有雏形：`PrimaryButton` / `SecondaryButton` / `IconButton` / `TextButton` / `ToggleSwitch` / `FormField` / `HintIcon`
 
 ### 你要解决的核心问题
 
-用户说"按钮很丑、没有设计感"。**上一轮的失败点在于：只换了布局，没换视觉语言。** 具体表现：
+用户说"按钮很丑、没有设计感"。**上一轮的失败点在于：只换了布局，没换视觉语言。** 具体表现（这些在当前代码里仍然存在）：
 
-1. **按钮是 Qt 默认外观**——即便包了一层 `Rectangle`，圆角/字重/内边距/悬停态/禁用态都没做精细，看起来像"积木"
-2. **窗口没有"头"**——去掉系统标题栏后，顶部只剩一行小字，没有视觉重心（专业应用的标题区通常有明确的层级、留白、可能还有图标/品牌色）
-3. **控件之间缺乏呼吸感**——卡片内元素等距堆叠，没有"分组内的子分组"
-4. **对话气泡太素**——纯色圆角矩形，没有尾巴、没有时间戳、没有角色区分度
-5. **输入区是裸的 `TextArea`**——没有"输入框应当有的"聚焦环、发送按钮也没有主次
+1. **按钮是手搓的 `Rectangle` + `MouseArea`** —— `SettingsPage.qml` 里"测试连接"按钮就是 `Rectangle{width:84;height:32}` 套一个 `Text`，没有聚焦环、没有按下态、没有禁用态的视觉区分（只有 `opacity: 0.5`）
+2. **页面没有"头"的层级** —— 页头只有一行 19px 的标题 `Text`，没有副标题、没有与内容区的分隔，视觉重心全无
+3. **控件之间缺乏呼吸感** —— 卡片内元素等距堆叠（`spacing: 12` 一路到底），没有"分组内的子分组"
+4. **对话气泡太素** —— `ChatPage.qml:95` 的 delegate 是纯色圆角 `Rectangle`，没有尾巴、没有角色头像、没有时间戳
+5. **输入区是裸的 `TextArea`** —— 聚焦环靠 `border.color` 硬切，发送按钮是 `Rectangle` 套 `Text`
 
-**你的任务就是把这五条彻底解决。**
+**你的任务就是把这五条彻底解决。** 不要只调间距和颜色——那正是上一轮失败的原因。
 
 ---
 
@@ -61,9 +70,9 @@
 |---|---|
 | Qt | 5.15.2（msvc2019_64），Qt Quick 2.15、Qt Quick Controls 2.15、Qt Quick Layouts 1.15 |
 | 编译器 | MSVC 2019（`D:\product\VC\Tools\MSVC\14.29.30133`） |
-| 构建 | CMake + Ninja（`F:\Qt\Tools\Ninja\ninja.exe`） |
+| 构建 | CMake + Ninja（`F:\Qt\Tools\Ninja\ninja.exe`），**统一走 `tools\dev\build.ps1`** |
 | 构建目录 | `F:\桌面宠物\build-ninja` |
-| 源码 | `F:\桌面宠物\` |
+| 源码 | `F:\桌面宠物\`（⚠ 中文路径，构建脚本已处理，别自己写 ninja 命令） |
 | 语言 | C++17 + QML |
 
 ### 1.2 你会碰到的文件
@@ -71,171 +80,153 @@
 ```
 F:\桌面宠物\
 ├─ ui/qml/
-│  ├─ SettingsPanel.qml      ← 重点 1
-│  ├─ ChatPanel.qml          ← 重点 2
-│  ├─ ThemeTokens.qml        ← 设计令牌（颜色/字号/间距，改视觉优先改这里）
-│  ├─ PetSwitch.qml          ← 开关控件（可重做外观，但不能改对外属性）
-│  ├─ PetField.qml           ← 输入框控件
-│  ├─ PetPrimaryButton.qml   ← 主按钮
-│  ├─ PetSecondaryButton.qml ← 次按钮
-│  ├─ PetMenu.qml            ← 右键菜单（可一并美化）
-│  └─ qml.qrc                ← QML 文件清单（新增 .qml 必须登记）
-└─ ui/assets/                ← 图标等素材
+│  ├─ MainWindow.qml          ← 外壳 + 左侧导航（本轮不改，但要看懂结构）
+│  ├─ pages/
+│  │  ├─ ChatPage.qml         ← 重点 1（对话页）
+│  │  ├─ SettingsPage.qml     ← 重点 2（设置页）
+│  │  ├─ TodoPage.qml         ← 参考：同项目其他页的写法
+│  │  └─ FeaturesPage.qml     ← 参考
+│  ├─ ThemeTokens.qml         ← 设计令牌（改视觉优先改这里）
+│  ├─ PrimaryButton.qml       ← 主按钮封装
+│  ├─ SecondaryButton.qml     ← 次按钮封装
+│  ├─ IconButton.qml          ← 圆形图标按钮（已实现，可直接用）
+│  ├─ TextButton.qml          ← 纯文字按钮
+│  ├─ ToggleSwitch.qml        ← 开关（**未使用**，当前设置页是手搓的开关）
+│  ├─ FormField.qml           ← 输入框封装（**未使用**，当前设置页是手搓的）
+│  ├─ HintIcon.qml            ← 提示图标 + 悬停气泡
+│  └─ qml.qrc                 ← QML 文件清单（新增 .qml 必须登记）
+└─ ui/assets/                 ← 图标等素材
 ```
+
+> **`ChatPanel.qml` / `SettingsPanel.qml` 是旧形态（独立窗口）的死代码**——
+> 仍在 `qml.qrc` 与 `CMakeLists.txt` 里登记，但**没有任何 Loader 加载它们**。
+> 不要改、不要参考、不要照着它们的 objectName 做设计。
 
 ### 1.3 构建（必须能跑通，这是验收前提）
 
 ```powershell
-# 在 PowerShell 里执行（本机 vcvars64.bat 不可用，环境变量必须手动给）
-$env:INCLUDE = "D:\product\VC\Tools\MSVC\14.29.30133\include;D:\Windows Kits\10\Include\10.0.22621.0\ucrt;D:\Windows Kits\10\Include\10.0.22621.0\um;D:\Windows Kits\10\Include\10.0.22621.0\shared;D:\Windows Kits\10\Include\10.0.22621.0\winrt"
-$env:LIB = "D:\product\VC\Tools\MSVC\14.29.30133\lib\x64;D:\Windows Kits\10\Lib\10.0.22621.0\ucrt\x64;D:\Windows Kits\10\Lib\10.0.22621.0\um\x64"
-$env:Path = "D:\product\VC\Tools\MSVC\14.29.30133\bin\Hostx64\x64;" + $env:Path
-& "F:\Qt\Tools\Ninja\ninja.exe" -C "F:\桌面宠物\build-ninja"
+cd F:\桌面宠物
+.\tools\dev\build.ps1
 ```
 
-**改了 `.qml` 必须先删掉 `build-ninja/qrc_qml.cpp` 再构建**（否则 QML 不会重新打包进 exe）：
+脚本会自动处理 MSVC 环境变量、中文路径、`qrc_qml.cpp` 重新生成——**不要手写 `ninja -C` 命令**（手工命令在这台机器上会因缺 `INCLUDE` 报 `C1083 无法打开包括文件: "memory"`）。
 
-```powershell
-Remove-Item "F:\桌面宠物\build-ninja\qrc_qml.cpp" -ErrorAction SilentlyContinue
-```
+产物：`F:\桌面宠物\build-ninja\bin\DeskMate.exe`
 
 ### 1.4 自测（硬门槛，改完必须全绿）
 
 ```powershell
 cd F:\桌面宠物
-powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
+.\tools\dev\selftest.ps1
 ```
 
 必须看到：
 
 ```
-✅ 自测通过：STEP1~5 + E1~E16 全 PASS，退出码 0，文档同步，HTML 文档最新，提交门禁启用
+✅ 自测通过：E1~E20 全 PASS，退出码 0，无控制台窗口，单实例有效，文档同步，UI 规范，HTML 文档最新，提交门禁启用
 ```
 
-**任何一条 FAIL 都不算交付。** 其中：
+**任何一条 FAIL 都不算交付。**
 
-- `E11` 专门测设置页——它用 `findChild(objectName)` 定位控件并**合成鼠标点击**，改 `objectName` 或改变控件层级会让它直接挂
-- `E14` 专门测对话页——它检查消息气泡的几何（行高 ≥ 气泡高度、相邻行不重叠）和按钮路径
+> ⚠️ **关于 E1~E20 的真实覆盖面，初版文档说错了，这里更正**：
+> 现有 20 条断言测的是**主窗行为、托盘、四页导航、待办增删、提醒链路**（见 `app/main.cpp:367-463`），
+> **没有一条测具体控件的 `objectName`**。E11 现在的含义是"新增后出现在待办列表"，不是"设置页"。
+>
+> 也就是说：**自测全绿并不证明你的 UI 没坏**。所以你还要跑 UI 规范门禁 + 人工截图：
+>
+> ```powershell
+> python tools\dev\check-ui-spec.py      # R1~R8：色值字面量、字号、Button、cursorShape、radius、IO
+> ```
+>
+> 这条会拦下这几类常见错误：QML 里直接写 `"#E8833A"`、写 `radius: 8`、写 `font.pixelSize: 15`、
+> 用了裸 `Button {}`、可点击元素漏 `cursorShape`。
 
 ### 1.5 看实际界面（自测过了不代表好看）
 
 ```powershell
 & "F:\桌面宠物\build-ninja\bin\DeskMate.exe"
-# 右键宠物 → 打开设置 / 打开对话
+# 左侧导航点四页各看一遍
 ```
 
-窗口是**无边框**的：拖标题区移动、拖四边缩放。
+主窗是**无边框**的：拖页头移动、拖四边缩放。缩到最小（760×520）再看一遍——**小尺寸最容易露馅**。
 
 ---
 
 ## 二 必须遵守的硬契约（违反了直接打回）
 
-### 2.1 `objectName` 一个都不能改、不能删
+### 2.1 可点击控件的 `objectName` 一个都不能改
 
-自动化靠 `objectName` 定位控件。**下面是当前完整清单，改完必须逐项还在**（新加控件请另起名字，不要复用）：
+自动化脚本靠 `objectName` 定位。**下面是当前真实清单**（2026-12-14 实测 `grep`），改完必须逐项还在：
 
-**设置页 `SettingsPanel.qml`**
-
-| objectName | 类型 | 作用 |
-|---|---|---|
-| `settingsPanel` | ApplicationWindow | 窗口根 |
-| `settingsHeader` | ColumnLayout | 页头容器（T-218 新增） |
-| `settingsTitleText` | Text | 页头标题「DeskMate设置」 |
-| `settingsTitleDrag` | MouseArea | 标题区拖动（调 `startSystemMove()`，**逻辑不能删**） |
-| `settingsResizeLeft` / `settingsResizeRight` / `settingsResizeTop` / `settingsResizeBottom` | MouseArea | 四边缩放（各 4px 细条，调 `startSystemResize()`，**逻辑不能删**） |
-| `buttonResetAll` | Button | 恢复默认 |
-| `buttonClose` | Button | 关闭设置页 |
-| `skinRepeater` | Repeater | 皮肤色块列表（E11 经 `itemAt(index)` 取 delegate） |
-| `skinSwatchMouseArea` | MouseArea | 色块点击接收者（**必须在每个 delegate 内部**） |
-| `toggleHideOnFullscreen` | PetSwitch | 全屏自动隐藏 |
-| `toggleTaskNotification` | PetSwitch | 任务完成通知 |
-| `toggleAutoStart` | PetSwitch | 开机自启 |
-| `llmActiveChannelHint` | Text | 当前通道提示 |
-| `llmCustomSwitch` | PetSwitch | **使用自定义接口** 总开关 |
-| `llmCustomLockedHint` | Text | 未开启提示 |
-| `llmCustomArea` | ColumnLayout | 自定义区域容器（**靠 `enabled` 整体置灰**） |
-| `llmBaseUrlField` | PetField | **可编辑**：接口地址 |
-| `llmModelField` | PetField | **可编辑**：模型名 |
-| `llmKeyField` | PetField | **可编辑**：密钥（`echoMode: Password`，留空=保持原值） |
-| `llmSaveButton` | Button | 立即保存 |
-| `llmCustomReadyHint` | Text | 配置不完整提示 |
-| `llmUseDefaultButton` | Button | 恢复内置免费通道 |
-| `llmFallbackLockedHint` | Text | 备用未开启提示 |
-| `llmFallbackArea` | ColumnLayout | 备用区域容器（靠 `enabled` 置灰） |
-| `llmFallbackBaseUrlField` | PetField | 备用接口地址 |
-| `llmFallbackModelField` | PetField | 备用模型 |
-| `llmFallbackKeyField` | PetField | 备用密钥（密码态） |
-| `llmFallbackReadyHint` | Text | 备用配置不完整提示 |
-
-**对话页 `ChatPanel.qml`**
+**设置页 `pages/SettingsPage.qml`**
 
 | objectName | 类型 | 作用 |
 |---|---|---|
-| `chatPanel` | Window | 窗口根 |
-| `chatResizeLeft` / `chatResizeRight` / `chatResizeTop` / `chatResizeBottom` | MouseArea | 四边缩放（各 4px 细条，调 `startSystemResize()`，**逻辑不能删**） |
-| `chatToolbar` | RowLayout | 顶部工具栏 |
-| `chatTitleText` | Text | 标题文字 |
-| `chatTitleDrag` | MouseArea | 标题区拖动（**逻辑不能删**） |
-| `chatClear` | Button | 清空（两段式确认，逻辑不能改） |
-| `chatMinimize` | Button | 最小化 |
-| `chatClose` | Button | 关闭 |
-| `chatMessageArea` | Item | 消息区容器 |
-| `chatList` | Flickable | 消息滚动区（**必须是 Flickable，不能换回 ListView**，见 4.3） |
-| `messageColumn` | Column | 消息列 |
-| `chatStreamingFooter` | Item | 流式回复临时气泡 |
-| `chatEmptyHint` | Column | 空状态提示（T-250 起为「图标+主句+副句」，不再是单行 Text） |
-| `chatJumpLatest` | Button | 「回到最新消息」 |
-| `chatVBar` | ScrollBar | 竖向滚动条 |
-| `chatDefaultChannelHint` | Text | 免费通道提示 |
-| `chatStatus` | Text | 发送中 / 错误状态行 |
-| `chatInputRow` | RowLayout | 输入区行 |
-| `chatInputScroll` | ScrollView | 输入框滚动容器 |
+| `setBaseUrl` | TextInput | 接口地址（`onEditingFinished` 即落盘） |
+| `setModel` | TextInput | 模型名（同上） |
+| `setApiKey` | TextInput | 密钥（`echoMode: Password`，**留空=保持原值**，保存后清空输入框） |
+
+**对话页 `pages/ChatPage.qml`**
+
+| objectName | 类型 | 作用 |
+|---|---|---|
+| `msgList` | ListView | 消息列表（**必须是 ListView**，见 4.3） |
 | `chatInput` | TextArea | 输入框（**Enter 发送 / Shift+Enter 换行逻辑不能改**） |
-| `chatSend` | Button | 发送 |
-| `chatCancel` | Button | 停止 |
 
-> **自查命令**（提交前自己跑一遍，确认一个都没少）：
+其余三页（`todoList` / `todoInput` / `featureEntryList`）不在本轮范围，**也不许动**。
+
+> **自查命令**（提交前跑一遍，确认一个都没少）：
 > ```bash
-> # 与改造前对比（把 <HEAD> 换成你开工时记下的提交）
-> grep -oE 'objectName: *"[a-zA-Z0-9_]+"' ui/qml/SettingsPanel.qml | sort > /tmp/new.txt
-> git show <HEAD>:ui/qml/SettingsPanel.qml | grep -oE 'objectName: *"[a-zA-Z0-9_]+"' | sort > /tmp/old.txt
-> diff /tmp/old.txt /tmp/new.txt   # 只允许新增行，不允许出现 "<" 开头的删除行
+> # 与开工前的提交对比（把 <BASE> 换成你开工时记下的 commit）
+> git show <BASE>:ui/qml/pages/SettingsPage.qml | grep -oE 'objectName: *"[a-zA-Z0-9_]+"' | sort > /tmp/old.txt
+> grep -oE 'objectName: *"[a-zA-Z0-9_]+"' ui/qml/pages/SettingsPage.qml | sort > /tmp/new.txt
+> diff /tmp/old.txt /tmp/new.txt    # 只允许新增行，不允许出现 "<" 开头的删除行
 > ```
+> 对话页同理。
+
+**新加控件请另起名字**（建议前缀 `ui`），不要复用上表里的名字，也不要复用已删除的旧名字。
 
 ### 2.2 交互逻辑不能变（这些是"行为"，不是"外观"）
 
 **设置页**
 
-- 开关 → `conversation.setCustomEnabled(checked)` / `setFallbackEnabled(checked)`，**默认都是关闭**
-- 未开启时区域必须 `enabled: false`（**真正不可操作**，不只是看着灰）+ `opacity` 降低 + 显示"未开启…"提示
-- 输入框回车（`onEditingFinished`）触发保存
-- "保存"按钮只在 `customDirty` 为真时可用
-- 皮肤色块 → `petSettings.setSkin(modelData)`；尺寸 → `petSettings.setPetSize(modelData)`
+- 三个输入框 `onEditingFinished` 即调 `conversation.saveApiConfig(url, model, key)` —— **不要改成"点保存才生效"**
+- 密钥框保存后**必须清空**（`text = ""`），占位文字随 `conversation.apiKeySet` 在
+  「接口密钥」/「密钥已保存（留空则不变）」之间切换——这是用户判断"我到底存没存上"的唯一依据
+- 自定义开关 → `conversation.setCustomEnabled(!conversation.customEnabled)`
+- 未开启自定义接口时，三个输入框所在区域必须 `enabled: false`（**真正不可操作**）+ `opacity` 降低（现在是 0.45）
+  - **置灰而不是隐藏**——用户需要看到"这里有什么可填"，隐藏会让他以为不支持自定义模型
+- 「测试连接」→ `conversation.checkModelConnection()`，且 `connChecking` 为真时**不可重复点击**
+- 连接结果文字 `conversation.connCheckText` 原样显示，不要自己加工
+- 模型标识必须始终可见：`conversation.configured ? (usingDefault ? "默认通道 · "+defaultModel : apiModel) : "未配置模型"`
+  —— 用户需要随时知道「现在用的是哪个模型」，藏起来会让人怀疑配置没生效
 
 **对话页**
 
-- 清空是**两段式确认**：点一次变"确认清空"，4 秒内再点才真清空（`armed` 属性 + Timer）
-- Enter 发送、Shift+Enter（或 Ctrl+Enter）换行
-- 消息不满一屏时**整体贴底**；超过一屏自动跟随最新；用户上翻时**不打断**并显示「回到最新消息」
+- Enter 发送 / Shift+Enter 换行（`ChatPage.qml:181-190` 的 `Keys.onPressed` 逻辑不能改；TextArea 的 `onAccepted` 只在单行模式触发，所以用 `Keys`）
 - 发送按钮 `enabled` 条件：`conversation.configured && !conversation.busy && 输入非空`
-- 「停止」按钮仅在 `conversation.busy` 时可见
+- 「停止」仅在 `conversation.busy` 时可见
+- 消息列表滚动跟随：新消息到达自动贴底；用户上翻时不打断
+- 页头右侧的模型标识不能删（同上，用户靠它确认通道）
 
 ### 2.3 窗口拖动/缩放逻辑不能删
 
-`settingsTitleDrag` / `chatTitleDrag` 的 `onPressed: xxx.startSystemMove()` 和四条 `*Resize*` 的 `startSystemResize(...)` **是窗口唯一能拖动/缩放的方式**（系统标题栏已去掉）。你可以换外观、挪位置，但**不能删掉这些调用**，否则窗口就变成拖不动的死窗口。
+`MainWindow.qml` 里页头的 `onPressed: xxx.startSystemMove()` 和四条 `*Resize*` 的 `startSystemResize(...)`
+**是窗口唯一能拖动/缩放的方式**（系统标题栏已去掉）。你改页头外观时，**不能删掉这些调用**，否则窗口变成拖不动的死窗口。
 
-> 这两个方法在 Qt 5.15 的 `QtQuick/Window` 插件里已确认存在（`plugins.qmltypes` 的 `startSystemMove` / `startSystemResize`）。**不要改成手工累加 `x/y` 的写法**——那会有抖动和拖出屏幕的问题。
+> 这两个方法在 Qt 5.15 的 `QtQuick/Window` 插件里已确认存在。**不要改成手工累加 `x/y` 的写法**——那会有抖动和拖出屏幕的问题。
 
 ### 2.4 不要新增 Qt 模块依赖
 
-- **`QtQuick.Dialogs`（FileDialog）绝对不能用**——它 `depends QtQuick.PrivateWidgets`（属 Qt Widgets），本项目没链接，运行时报 `module not installed`；引入会让安装包从 16MB 涨到 36MB。选文件用现有 `DropArea` + 路径粘贴。
+- **`QtQuick.Dialogs`（FileDialog）绝对不能用**——它 `depends QtQuick.PrivateWidgets`（属 Qt Widgets），本项目没链接，运行时报 `module not installed`；引入会让安装包从 16MB 涨到 36MB。
 - 新增 `import` 前先确认模块在 `F:\Qt\5.15.2\msvc2019_64\qml\` 下存在。
-- **`QtQuick.Shapes` 可以用**（Qt 5.15 自带，无额外依赖），适合画非矩形装饰。
-- 新增素材/新增 `.qml` 必须登记 `ui/qml/qml.qrc`，否则构建能过、运行白图。
+- **`QtQuick.Shapes` 可以用**（Qt 5.15 自带，无额外依赖），适合画非矩形装饰、气泡尾巴、细线图标。
+- 新增素材/新增 `.qml` **必须登记 `ui/qml/qml.qrc`**，否则构建能过、运行白图。
 
 ### 2.5 不要碰 C++
 
-`core/`、`features/`、`integration/`、`app/` 全部不要动。需要 C++ 配合的写进交付说明，由项目方评估。
+`core/`、`features/`、`integration/`、`app/`、`platform/` 全部不要动。
+需要 C++ 配合的写进交付说明，由项目方评估。
 
 ---
 
@@ -249,129 +240,128 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 **一条硬要求**：所有视觉细节必须**成体系**——同一个"可点击元素"，在设置页和对话页必须长得一致（圆角、内边距、字重、悬停/按下/禁用态行为都一样）。
 
+**第二硬要求**：`check-ui-spec.py` 会拦下色值字面量、裸字号、裸 radius、裸 `Button`、漏 `cursorShape`。
+先把 `ThemeTokens.qml` 读一遍，能复用就复用，确实缺令牌就**扩充令牌 + 同步 `docs/design/UI-DESIGN-SPEC.md`**。
+
 ### 3.2 任务 A：按钮与控件的视觉语言重建（最核心）
 
-用户唯一明确点名的问题就是"**按钮很丑**"。当前四个基础控件（`PetSwitch` / `PetField` / `PetPrimaryButton` / `PetSecondaryButton`）都只是"包了一层 Rectangle"，你要把它们做成真正的设计系统组件。
+用户唯一明确点名的问题就是"**按钮很丑**"。当前两页里的按钮大量是手搓 `Rectangle` + `MouseArea`，而
+`PrimaryButton.qml` / `SecondaryButton.qml` / `IconButton.qml` 已经存在但**没被用起来**。
 
-#### A1 按钮（`PetPrimaryButton` / `PetSecondaryButton`）
+#### A1 把基础控件做成真正的设计系统组件
 
-必须补齐这些状态，缺一不可：
+`PrimaryButton` / `SecondaryButton` 必须补齐这些状态，缺一不可：
 
 | 状态 | 必须的视觉反馈 |
 |---|---|
 | 默认 | 主按钮：品牌橙实心；次按钮：白底 + 1px 描边 |
-| 悬停（hover） | 底色/描边变化，**用 `Behavior on color { ColorAnimation { duration: 120 } }` 平滑过渡** |
+| 悬停（hover） | 底色/描边变化，**用 `Behavior on color { ColorAnimation { duration: theme.animFast } }` 平滑过渡** |
 | 按下（pressed） | 明显下沉：底色加深 + 可选 `scale: 0.98` |
 | 聚焦（activeFocus） | **可见的聚焦环**（外发光或 2px 描边偏移 2px），键盘用户必须看得出来 |
 | 禁用（!enabled） | 底色降到 45% 不透明度 + 文字变灰，**且光标不变手型** |
-| 加载中（可选） | 主按钮内嵌小转圈（`BusyIndicator`）|
 
 细节要求：
 
-- **高度统一 36px**（`theme.controlHeight`），左右内边距 16px
-- **圆角 8px**（不是现在的 10~16 混用），同类控件圆角必须一致
+- **高度统一 `theme.controlHeightSm`（32）或 `controlHeight`（36）**，同一页里不许混
+- **圆角统一 `theme.radiusControlSpec`**（不是现在的 `radiusSmall`/`radiusLarge` 随手用）
 - 字重：主按钮 `Medium`(500)，次按钮 `Normal`(400)
-- **不要用 emoji 当图标**——要图标就用 `QtQuick.Shapes` 画细线图标，或用 `ui/assets/` 里的 PNG
-- 按钮里若有图标，图标与文字的间距固定 6px
+- **不要用 emoji 当图标**——要图标就用 `QtQuick.Shapes` 画细线，或用 `ui/assets/` 里的 PNG
+- 按钮里若有图标，图标与文字间距固定 `theme.spaceSm`（8）
 
-#### A2 开关（`PetSwitch`）
+#### A2 把设置页里的手搓控件换成封装组件
 
-当前是"圆角轨道 + 圆点"，你要做到 iOS/macOS 级：
+`SettingsPage.qml` 里这些要重做：
 
-- 轨道：开 #E8833A / 关 #CDD2D9；**关态也要有 1px 内描边**（否则浅底上看不清边界）
-- 圆点：白色 + **极轻的投影**（用两层 Rectangle 或 `DropShadow` 效果模拟，不要用 Qt5Compat 的 DropShadow——那个模块可能没装）
-- **滑动动画 160ms + `Easing.OutCubic`**，圆点在端点时不能压住轨道圆角
-- 整行可点击（现在是 `Layout.fillWidth` + 文字，确认点文字也能切）
-- 禁用态：轨道降透明度 + 圆点变灰
+1. **自定义接口开关**（`SettingsPage.qml:92-114`）：40×22 的手搓 `Rectangle` 开关 → 换成 `ToggleSwitch` 并做精
+   - 轨道：开 `theme.trackOn` / 关 `theme.trackOff`；**关态也要有 1px 内描边**（否则浅底上看不清边界，用 `theme.knobBorder`）
+   - 圆点：白 `theme.knob` + 极轻投影
+   - **滑动动画 `theme.animFast` + `Easing.OutCubic`**，圆点在端点时不能压住轨道圆角
+   - 整行可点击（点文字也能切）
+   - 禁用态：轨道降透明度 + 圆点变灰
+2. **三个输入框**（`127-225`）：三份几乎一样的 `Rectangle` + `TextInput` + 占位 `Text` → 抽成 `FormField` 并做精
+   - 高度 36px，圆角 `radiusControlSpec`，底色 `fieldBg`，1px 描边 `fieldBorder`
+   - **聚焦时**：描边变 `fieldBorderFocus` + 外扩 3px 的淡色光晕（叠一层 translucent `Rectangle`，或用 `QtQuick.Shapes`）
+   - placeholder 用 `fieldPlaceholder`（比正文浅两档）
+   - **密码态必须是圆点而不是明文**（`echoMode: TextInput.Password`）
+   - ⚠ Qt5 的 `TextInput` **没有 `placeholderText`**（Qt6 才有），必须用兄弟 `Text` 自绘——这个写法要保留
+3. **「测试连接」按钮**（`233-256`）：84×32 手搓 `Rectangle` → 换成 `PrimaryButton`，补全四态
+4. **置灰区域**（`ColumnLayout{enabled:false; opacity:0.45}`）：保留该行为，视觉上可再加"锁"图标或斜纹底提示（可选）
 
-#### A3 输入框（`PetField`）
+#### A3 皮肤/尺寸/导入等设置项已全部删除
 
-- 高度 36px，圆角 8px，底色 #F7F8FA，1px 描边 #DDE1E6
-- **聚焦时**：描边变品牌橙 + 外扩 3px 的淡橙光晕（`Rectangle { color: transparent; border... }` 叠一层，或 `MultiEffect`）
-- placeholder 颜色比正文浅两档
-- **只读态**（`llmBaseUrlField` / `llmModelField` 是只读的）：底色略深 + 文字用次要色 + 光标不变 I 型
-- 密码态（`llmFallbackKeyField`）：确认显示的是圆点而不是明文
+不要再设计下面这些，**它们连同宠物一起没了**：
 
-#### A4 滑块 / 分段控件（尺寸选择现在是三个并排按钮）
+| 已删除 | 现状 | 依据 |
+|---|---|---|
+| **宠物尺寸切换** | 宠物已不存在 | T-288 |
+| **皮肤色块** | 宠物已不存在 | T-288 |
+| **拖入配置文件导入（整块）** | 已删除，改由三个输入框直接填 | D-36 ② |
+| **备用通道卡片（整块）** | 已删除，C++ 侧 `setFallbackEnabled` 也零命中。现在只有「内置免费通道」和「自定义接口」两条 | D-34 |
 
-**建议改成 iOS 风格的「分段控件」（segmented control）**：
+设置页现在只有三块：**AI 模型卡片**、**基础项（开机自启 / 任务通知，在 `MainWindow` 的状态区）**、**飞书配置（在「功能」页）**。
+**若你想扩充设置页的分组，只做"现有内容的重新分组"，不要凭空造设置项。**
 
-- 一个整体胶囊底槽（#F0F2F5），内部三等分
-- 选中项：白色小块 + 轻投影 + 品牌橙文字，**带 160ms 滑动动画**
-- 这样比三个独立按钮更"高级"，也更省空间
+### 3.3 任务 B：页面"头部"设计
 
-> 注意：`sizeRepeater` 的 delegate 必须是**可被合成点击**的元素（E11 会 `itemAt(index)` 后发鼠标事件）。改成动画胶囊时，确保 delegate 根节点仍是可点击的 `QQuickItem`，且 `setPetSize` 在点击时被调用。
+去掉系统标题栏后，页头只有一行标题 —— 没有视觉重心。要求：
 
-#### A5 皮肤色块
+**两页共用的页头规范**
 
-现在是三个带文字的圆。建议升级：
+- 高度约 56px，与内容区有明确分隔（细分割线 `theme.divider` 或底色差异 `theme.surfaceWindow` vs `theme.surfaceCard`）
+- 左侧：标题 `theme.fontPageTitleSpec`(19) 半粗 + **下方一行副标题** `theme.fontCaptionSpec`(11) 次要色
+  - 建议副标题：设置页「所有设置自动保存，关窗即生效」；对话页可放通道说明
+- 右侧：**必须保留现有信息**
+  - 设置页：无（保持干净）
+  - 对话页：**模型标识**（`默认通道 · xxx` / 自定义模型名 / `未配置模型`）—— 这个不能挪走也不能删
+- 页头（除按钮与交互元素外）可拖动
 
-- 圆形色块 + **选中态：外圈 2px 品牌橙 + 内圈留白 3px**（类似 macOS 选色）
-- 悬停：轻微放大 1.05
-- 色块内不要放"橘/灰/粉"文字（太小太挤），把名称放到色块下方小字，或选中时才显示
-
-### 3.3 任务 B：窗口"头部"设计
-
-去掉系统标题栏后，现在顶部只有一行小字 —— 没有视觉重心。要求：
-
-**设置页页头**（`settingsHeader`）
-
-- 高度约 56px，与内容有明确分隔（细分割线或底色差异）
-- 左侧：可选一个小图标（猫爪/齿轮，用 `QtQuick.Shapes` 画）+ 标题「DeskMate设置」17~19px 半粗
-- 右侧：**一个明确的关闭按钮**（现在关闭按钮在底部，用户可能找不到）
-  - **注意**：底部 `buttonClose` 必须保留（E11 会点它），你可以**两处都放**——底部那份是"主操作"（恢复默认 / 完成），顶部那份是"随手关闭"
-- 整个页头（除关闭按钮）可拖动
-
-**对话页页头**（`chatToolbar`）
-
-- 高度约 48px
-- 左侧：宠物头像（42px 圆角方块，可用 `ui/assets/pet/orange/breathing.png` 第一帧裁剪显示）+ 标题「和DeskMate聊聊」+ 下方一行小字（"内置免费通道"或"你的自定义接口"）
-- 右侧：清空 / 最小化 / 关闭三个按钮
-  - **这三个现在是最丑的**（默认 `Button` + 文字 "清空"、"—"、"✕"）
-  - 改成**圆形图标按钮**（28×28，悬停显现浅灰底），图标用 `QtQuick.Shapes` 画细线：
-    - 清空：垃圾桶或"斜线圆圈"
-    - 最小化：一条横线
-    - 关闭：十字
-  - 关闭按钮悬停时**变红**（#E5484D）——这是桌面应用的通用约定
-- 整个页头（除按钮）可拖动
+> `MainWindow.qml` 已经实现了页头拖动与窗口缩放热区。你在 `pages/*.qml` 里改的是**页内标题行**，
+> 不要试图重做窗口边框——那属于外壳，本轮不在范围。
 
 ### 3.4 任务 C：对话气泡重做
 
-现在是纯色圆角矩形，太素。要求：
+`ChatPage.qml:95` 的 delegate 现在是纯色圆角矩形，太素。要求：
 
-1. **区分角色**——自己的消息（右侧，品牌橙）与宠物回复（左侧，浅灰 #F3F4F6）现在只靠颜色区分，可加强：
-   - 宠物侧加一个**小头像**（24px，圆形，用宠物素材裁一帧）
-   - 自己的消息不加头像（微信/iMessage 惯例）
-2. **气泡尾巴**——用 `QtQuick.Shapes` 画一个小三角，或用 3 个重叠圆角矩形叠加模拟。**不要用 `Rectangle` 的 `radius` 拼**（拼不出干净的角）
-3. **最大宽度 78%**（现在是 80%，略宽）
-4. **行距**：气泡内上下内边距 10px、左右 14px；行高（`lineHeight`）1.35
-5. **圆角**：所有角 14px，**靠头像那一侧的角改成 4px**（这是 Telegram/iMessage 的做法，能显著提升精致度）
-6. **消息间距 10px**；同一发送者的连续消息间距 4px
-7. **流式气泡**（`chatStreamingFooter`）——正在打字时显示三个跳动的点，不要只显示一条竖线 `▍`
-8. **可选**：消息时间戳（小字，悬停才显示）——**但不要动 `conversation.messages` 的数据结构**，模型里没有时间字段就不要硬做
+1. **区分角色** —— 用户消息（右侧，`theme.accent` 底 + `theme.textOnAccent` 字）与助手回复（左侧，浅灰 `theme.surfaceSunken` 底 + 正文色）。当前只靠颜色区分，可加强：
+   - 助手侧加一个**小头像**（24px，圆形；用 `QtQuick.Shapes` 画一个品牌色圆 + 首字母，或放 `ui/assets/` 里的图标）
+   - 用户消息不加头像（微信/iMessage 惯例）
+2. **气泡尾巴** —— 用 `QtQuick.Shapes` 画一个小三角，或用 2~3 个重叠圆角矩形叠加模拟。**不要用 `Rectangle` 的 `radius` 拼**（拼不出干净的角）
+3. **最大宽度 78%**（现在是 `width * 0.8` 左右，略宽）
+4. **行距**：气泡内上下内边距 10、左右 14；`lineHeight: theme.lineHeightBubble`
+5. **圆角**：所有角 `theme.radiusLarge`，**靠头像那一侧的角改成 `theme.radiusSmall`**（Telegram/iMessage 的做法，显著提升精致度）
+6. **消息间距** `theme.spaceMd`(12)；同一发送者的连续消息间距 `theme.spaceXs`(4)
+7. **流式回复时**显示三个跳动的点，不要只显示一条竖线 `▍`
+8. **可选**：消息时间戳（小字，悬停才显示）—— **但不要动 `conversation.messages` 的数据结构**，模型里没有时间字段就不要硬做
 
 ### 3.5 任务 D：输入区重做
 
-现在是裸 `TextArea` + 两个默认按钮。
+`ChatPage.qml:159-220` 现在是 `Rectangle` 套裸 `TextArea` + `Rectangle` 套 `Text` 的发送按钮。
 
-- 输入框做成**一体化输入区**：圆角 12px 的容器，内含 `TextArea` + 右侧发送按钮
-- 发送按钮：**圆形 32px**，实心品牌橙，内含向上箭头图标（`QtQuick.Shapes` 画）；输入为空时降为浅灰不可点
-- 聚焦时整个容器描边变橙 + 淡光晕
-- 「停止」按钮（`chatCancel`，仅 busy 时显示）放在发送位置，改成方形"停止"图标
-- 底部一行小字保留（"由内置免费通道提供回复 · 可在设置里换成自己的接口"）
+- 输入框做成**一体化输入区**：圆角容器（`theme.radiusLarge`），内含 `TextArea` + 右侧圆形发送按钮
+- 发送按钮：**圆形 32px**，实心品牌橙，内含向上箭头图标（`QtQuick.Shapes` 画）；输入为空或未配置时降为浅灰不可点
+- 聚焦时整个容器描边变 `fieldBorderFocus` + 淡光晕（**不要只改 `TextArea` 自己的描边**）
+- 「发送 / 停止」是**同一个位置二合一**（现在就是这么做的，`ChatPage.qml:194` 的 `sendBtn`）——忙碌时变「停止」。
+  分开两个按钮会让用户在生成过程中犹豫该点哪个，**保持二合一**
+- 底部一行小字保留（"由内置免费通道提供回复 · 可在设置里换成自己的接口"这类说明）
+
+> **关于图片输入**：C++ 侧 `ConversationExtension` 仍有 `sendMessageWithImages()` / `supportsImages()`，
+> 但**当前 `ChatPage.qml` 没有接任何图片入口**（旧的 `ChatPanel.qml` 里那套 Ctrl+V 粘贴 + 缩略图预览，
+> 在 T-286 迁移到主窗时**没有搬过来**）。
+> **本轮不要求你补这个功能**——那是功能缺失，不是 UI 精修。若你顺手做了很好的粘贴交互，写进交付说明让项目方评估。
 
 ### 3.6 任务 E：细节打磨清单
 
 这些是"高级感"的来源，逐条做：
 
-- [ ] **所有可点击元素都有 `cursorShape: Qt.PointingHandCursor`**（或在 `HoverHandler` 里设）
-- [ ] **所有状态切换都有过渡动画**（120~180ms，`Easing.OutCubic`），不要有生硬的跳变
-- [ ] **卡片之间间距 14px、卡片内边距 16px、卡片内元素间距 12px**（已有令牌 `cardGap` / `cardPadding` / `spaceMd`，统一用）
-- [ ] **滚动条美化**——现在是系统默认粗滚动条。做一个 6px 宽、圆角、半透明、悬停加深的细滚动条
-- [ ] **禁用区域**：整体 `opacity: 0.45` 之外，加一个"锁"图标或斜纹底提示（可选）
-- [ ] **提示条**（琥珀色/绿色/红色那几条）统一：左侧 3px 色条 + 圆角 8px + 内边距 10/12px
-- [ ] 字号严格分三级：页标题 19 / 区块标题 14 / 正文 13 / 辅助 11（令牌已有，**不要再出现 15、12 这种散落值**）
-- [ ] 阴影只用于两处：卡片（极轻）、浮层按钮（如「回到最新消息」）。**不要给每个控件都加阴影**——那会显脏
+- [ ] **所有可点击元素都有 cursorShape**（`cursorShape: Qt.PointingHandCursor`，或用 `HoverHandler`）—— 门禁 R4 会查
+- [ ] **所有状态切换都有过渡动画**（`theme.animFast`~`theme.animNormal`，`Easing.OutCubic`），不要生硬跳变
+- [ ] **卡片间距 `theme.cardGapSpec`、卡片内边距 `theme.cardPadding`、卡片内元素间距 `theme.spaceMd`** —— 全部用令牌
+- [ ] **滚动条美化** —— 现在是系统默认粗滚动条。做 6px 宽、圆角、半透明、悬停加深的细滚动条
+- [ ] **禁用区域**：整体 `opacity` 降低之外，加"锁"图标或斜纹底提示（可选）
+- [ ] **提示条**（琥珀/绿/红那几条）统一：左侧 3px 色条 + `radiusMedium` + 内边距 10/12，颜色用 `hintWarnBg`/`hintOkBg`/`hintErrorBg` 系列
+- [ ] **字号严格走 5 级字阶**：`fontPageTitleSpec` 19 / `fontSectionSpec` 14 / `fontBodySpec` 13 / `fontCaptionSpec` 11 / `fontMicro` 10。**不要再出现 15、12 这种散落值**（门禁 R2/R7 会拦）
+- [ ] **阴影只用于两处**：卡片（`theme.shadowWindow` 极轻）、浮层元素。**不要给每个控件都加阴影**——那会显脏
+- [ ] **空状态**：对话无消息时给一个"图标 + 主句 + 副句"的引导，不要只留一片空白
 
 ---
 
@@ -379,31 +369,39 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 ### 4.1 QML 通用
 
-1. **`Rectangle` 不要自引用 `implicitWidth/implicitHeight`**——无内容时恒为 0，界面空白。尺寸由内部 `Text`/`Column` 的 implicit 尺寸决定。
-2. **控件只设 `objectName` 不够**——别的控件若按 `id` 引用它，必须同时给 `id`，否则 `ReferenceError` **静默失败**（界面莫名空白）。
-3. **`Button` 有默认 `implicitWidth`**——在 `RowLayout` 里不显式限宽会挤掉旁边的标题（本项目实际发生过：标题被压成"和…"）。标题用 `Layout.fillWidth`，按钮用 `Layout.preferredWidth`。
-4. **`context property` 在 `engine.load()` 之前注入**——这是 C++ 侧的事，但要知道：QML 加载时解析标识符，晚注入等于不存在。
-5. **独立窗口 QML（根节点 `Window`/`ApplicationWindow`）必须 `import QtQuick.Window 2.15`**，否则报 `Window is not a type`，且 `QQmlComponent::create()` **静默失败**（连错误都不打印）。
+1. **`Rectangle` 不要自引用 `implicitWidth/implicitHeight`** —— 无内容时恒为 0，界面空白。尺寸由内部 `Text`/`Column` 的 implicit 尺寸决定。
+2. **控件只设 `objectName` 不够** —— 别的控件若按 `id` 引用它，必须同时给 `id`，否则 `ReferenceError` **静默失败**（界面莫名空白）。本项目实际踩过：`chatPendingImages` 只写了 `objectName`，导致选图/发送/移除三个动作全部失效而面板照常打开。
+3. **`Button` 有默认 `implicitWidth`** —— 在 `RowLayout` 里不显式限宽会挤掉旁边的标题（本项目实际发生过：标题被压成"和…"）。标题用 `Layout.fillWidth`，按钮用 `Layout.preferredWidth`。
+4. **`context property` 在 `engine.load()` 之前注入** —— 这是 C++ 侧的事，但要知道：QML 加载时解析标识符，晚注入等于不存在。
+5. **`ScrollView` 的 `contentWidth` 必须钉住** —— 见 4.5，这是本项目最坑的一条。
 
 ### 4.2 窗口相关
 
-6. **去掉 `Qt.FramelessWindowHint` 后，窗口默认拖不动**——本项目的做法是标题区 `onPressed: xxx.startSystemMove()`，四边 MouseArea `startSystemResize(edges)`。**这两个调用不能删**。
-7. **不要手工累加 `x/y` 做拖动**——会抖、会拖出屏幕。用 `startSystemMove()` 交给系统。
-8. **全屏 `MouseArea` 判断"是否命中边缘"行不通**——它会盖住内部控件，`z: -1` 又收不到事件。用四条 4px 细条。
+6. **去掉 `Qt.FramelessWindowHint` 后，窗口默认拖不动** —— 本项目的做法是页头 `onPressed: xxx.startSystemMove()`，四边 MouseArea `startSystemResize(edges)`。**这两个调用不能删**。
+7. **不要手工累加 `x/y` 做拖动** —— 会抖、会拖出屏幕。用 `startSystemMove()` 交给系统。
+8. **全屏 `MouseArea` 判断"是否命中边缘"行不通** —— 它会盖住内部控件，`z: -1` 又收不到事件。用四条 4px 细条。
 
 ### 4.3 对话列表（**改动风险最高，务必读**）
 
-9. **`chatList` 必须是 `Flickable`，不能换回 `ListView`**。原因：本项目需要"消息不满一屏时整体贴底"，`ListView` 的高度绑定会和 `contentHeight` 形成循环（QML 告警）。
-10. **`Flickable` 没有 `count` 属性**——换控件类型后旧属性引用会静默变 `undefined`（本项目曾因此让"回到最新"按钮永不显示）。子项数用 `messageColumn.children.length`。
-11. **`Flickable.contentY` 不能为负**——负值贴底会被边界夹回导致内容区全白。正确写法：`topMargin: Math.max(0, height - contentHeight)` + `contentY = contentHeight - height`。
-12. **delegate 行高必须取气泡的 `height`，不能用 `implicitHeight`**——`Rectangle` 的 `implicitHeight` 无内容时恒为 0，会导致每行只有 8px、所有气泡层叠（本项目实际发生过，用户截图报障）。**E14 就是为了防这个**。
-13. **`Repeater` 的 delegate 不在 QObject 父子树上**——`findChild` 遍历不到，E11 必须经 `Repeater::itemAt(index)` 取。所以你改 delegate 结构时，**`skinRepeater`/`sizeRepeater` 本身必须保持是 `Repeater` 类型**（不能换成 `Column`/`Row` 里手写多个子项）。
+9. **`msgList` 必须是 `ListView`** —— 当前实现就是 `ListView`（`ChatPage.qml:70`）。**不要换成 `Flickable` 或 `Column`**：
+   它是消息区的唯一数据驱动容器，换掉等于重写整页逻辑，而 E1~E20 里没有一条会替你抓到"消息不显示了"。
+10. **`delegate` 行高必须取气泡的 `height`，不能用 `implicitHeight`** —— `Rectangle` 的 `implicitHeight` 无内容时恒为 0，会导致每行只有 8px、所有气泡层叠（本项目实际发生过，用户截图报障）。
+11. **`ListView` 的高度不要绑到 `contentHeight`** —— 会形成循环绑定。本项目曾因此出现"QML 循环绑定 → 160×160 透明方块"（T-280）。
 
 ### 4.4 素材与资源
 
-14. **新增图片必须登记 `ui/qml/qml.qrc`**——否则构建通过、运行时白图。
-15. **Qt 5.15 的 `Image` 没有 `sourceRect`**（Qt6 才有）。要裁 sprite sheet 的一帧，用「clip 视口 + 整张图左移」：`Image.width = viewport.width * 帧数`、`x = -frameIndex * viewport.width`。
-16. **DWM 窗口阴影会成为截图伪影**——`PrintWindow` 抓到左右各 8px 黑边是阴影，不是 UI 缺陷。核验 UI 时裁掉再判断。
+12. **新增图片必须登记 `ui/qml/qml.qrc`** —— 否则构建通过、运行时白图。
+13. **Qt 5.15 的 `Image` 没有 `sourceRect`**（Qt6 才有）。要裁 sprite sheet 的一帧，用「clip 视口 + 整张图左移」：`Image.width = viewport.width * 帧数`、`x = -frameIndex * viewport.width`。
+14. **DWM 窗口阴影会成为截图伪影** —— `PrintWindow` 抓到四周黑边是阴影，不是 UI 缺陷。核验 UI 时裁掉再判断。
+
+### 4.5 QML 布局三连坑（**这三条本项目全踩过，改之前先读**）
+
+15. **`ScrollView` 的 `contentItem` 是 `Flickable`，宽度默认绑到内容的 `implicitWidth`** —— 而里面 `ColumnLayout` 又写 `width: parent.width`，互相依赖成环 → QML **静默放弃绑定**，整张卡片被压成最小宽度。
+    实测症状：卡片只有 ~60px 宽，输入框里的地址/模型名全被截断（截图里显示成 `atiible-mode/v1`），
+    而 11 项断言全绿（它们不检查像素）。
+    **正解：`contentWidth: availableWidth`** —— 把环断掉。（`SettingsPage.qml:37` 已经这么写了，**别删**）
+16. **QML 里写错标识符不会编译报错** —— 对不存在的属性只在运行时变成 `undefined`，表现为"开关点不动""文字不显示"。改完必须点一遍。
+17. **`.qml` 改了但界面没变** —— 先删 `build-ninja\qrc_qml.cpp` 再构建（rcc 有时不感知 QML 内容变化）。`build.ps1` 已处理，但手工构建时要注意。
 
 ---
 
@@ -411,48 +409,41 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 ### 5.1 硬约束
 
-1. **功能不变**：所有 C++ 接口、所有 `objectName`、所有交互行为保持原样。只改 `.qml` 和 `ui/assets/`。
+1. **功能不变**：所有 C++ 接口、2.1 里的 `objectName`、2.2 里的交互行为保持原样。只改 `.qml` 和 `ui/assets/`。
 2. **不新增重依赖**（见 2.4）。
 3. **不动 C++**（见 2.5）。
-4. **不改文件名**，`qml.qrc` 里的别名不变。
-5. **自行验证，附真实证据**（见 5.2）。
+4. **不改文件名、不改 `qml.qrc` 里的别名**。
+5. **不碰 `MainWindow.qml` 的窗口框架逻辑**（页内标题行可以改，窗口拖动/缩放热区不行）。
+6. **自行验证，附真实证据**（见 5.2 / 5.3）。
 
 ### 5.2 自验（不做这一步一律退回）
 
 ```powershell
-# 1) 改了 QML 先删缓存
-Remove-Item "F:\桌面宠物\build-ninja\qrc_qml.cpp" -ErrorAction SilentlyContinue
-
-# 2) 构建
-$env:INCLUDE = "D:\product\VC\Tools\MSVC\14.29.30133\include;D:\Windows Kits\10\Include\10.0.22621.0\ucrt;D:\Windows Kits\10\Include\10.0.22621.0\um;D:\Windows Kits\10\Include\10.0.22621.0\shared;D:\Windows Kits\10\Include\10.0.22621.0\winrt"
-$env:LIB = "D:\product\VC\Tools\MSVC\14.29.30133\lib\x64;D:\Windows Kits\10\Lib\10.0.22621.0\ucrt\x64;D:\Windows Kits\10\Lib\10.0.22621.0\um\x64"
-$env:Path = "D:\product\VC\Tools\MSVC\14.29.30133\bin\Hostx64\x64;" + $env:Path
-& "F:\Qt\Tools\Ninja\ninja.exe" -C "F:\桌面宠物\build-ninja"
-
-# 3) 自测（必须全绿）
 cd F:\桌面宠物
-powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
-```
 
-**再加人工截图**（自测过了不代表好看，这条是给你自己看的）：
+# 1) 构建
+.\tools\dev\build.ps1
 
-```powershell
-& "F:\桌面宠物\build-ninja\bin\DeskMate.exe"
-# 右键宠物 → 打开设置 → 截图（滚到顶 + 滚到底各一张）
-# 右键宠物 → 打开对话 → 截图（有消息的状态）
+# 2) 自测（必须 E1~E20 全 PASS、退出码 0）
+.\tools\dev\selftest.ps1
+
+# 3) UI 规范门禁（必须 0 违规；你的改动最容易被这条拦）
+python tools\dev\check-ui-spec.py
 ```
 
 ### 5.3 必须附的证据（**缺一项即退回**）
 
-> 上一轮（T-215/T-216）的交付方声称附了"设置页改后截图"，实际两张都是**桌面照，设置面板根本不在画面里**。这次请务必确认截图上**确实有你要交付的界面**。
+> 上一轮的交付方声称附了"设置页改后截图"，实际两张都是**桌面照，设置面板根本不在画面里**。这次请务必确认截图上**确实有你要交付的界面**。
 
 | # | 证据 | 要求 |
 |---|---|---|
-| 1 | 设置页截图 | 滚到顶部一张（要能看见页头）+ 滚到中间/底部一张 |
-| 2 | 对话页截图 | **有消息的状态**（至少 3 条来回），能看清气泡与输入区 |
+| 1 | 设置页截图 | 完整一屏（要能看见页头）+ 自定义接口开启状态一张、关闭置灰状态一张 |
+| 2 | 对话页截图 | **有消息的状态**（至少 3 条来回，含用户与助手），能看清气泡与输入区 |
 | 3 | 按钮状态截图 | 悬停态、按下态、禁用态各一张（可拼图） |
-| 4 | `selftest.ps1` 完整输出 | 必须含 `✅ 自测通过：…E1~E16 全 PASS` |
-| 5 | `objectName` diff 结果 | 见 2.1 末尾的自查命令，贴出"无删除行"的结果 |
+| 4 | 最小尺寸截图 | 760×520 下两页各一张（小尺寸最容易露馅） |
+| 5 | `selftest.ps1` 完整输出 | 必须含 `✅ 自测通过：E1~E20 全 PASS` |
+| 6 | `check-ui-spec.py` 输出 | 必须含 0 违规 |
+| 7 | `objectName` diff 结果 | 见 2.1 末尾的自查命令，贴出"无删除行"的结果 |
 
 ### 5.4 交付说明必须写清
 
@@ -460,42 +451,66 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 2. `objectName` 是否有任何增删（**答"无删除"**，若有新增请列出新增项）
 3. 是否新增 `import`、是否新增 qrc 条目、是否新增素材文件
 4. 五个设计任务（A 控件视觉 / B 页头 / C 气泡 / D 输入区 / E 细节）**分别做到什么程度**，逐项说明
-5. 有哪一项没做到 / 有妥协，如实写（**项目方接受"没做完但说清楚"，不接受"声称完成实则没做"**）
+5. 新增/修改了哪些主题令牌，是否已同步 `docs/design/UI-DESIGN-SPEC.md`
+6. 有哪一项没做到 / 有妥协，如实写（**项目方接受"没做完但说清楚"，不接受"声称完成实则没做"**）
 
 ### 5.5 会被打回的做法
 
-- 改了/删了任何 `objectName`
+- 改了/删了 2.1 里任何一个 `objectName`
 - 删掉 `startSystemMove()` / `startSystemResize()` 调用（窗口变死窗口）
-- 把 `chatList` 从 `Flickable` 换成 `ListView`
-- 把 `skinRepeater` / `sizeRepeater` 从 `Repeater` 换成别的类型
+- 把 `msgList` 从 `ListView` 换成别的类型
+- 把设置页的"改完即存"改成"点保存才生效"
+- 把密钥框的"留空=保持原值 + 保存后清空"逻辑改掉
 - 引入 `QtQuick.Dialogs` 或其他重依赖
+- 自作聪明给对话页加回"发送图片按钮"（用户明确不要）
 - 新增素材未登记 `qml.qrc`
-- 只改 `SettingsPanel.qml` 却不跑 selftest
-- 声称"完成"但 E11 / E14 / E15 / E16 有 FAIL
+- 只改 QML 却不跑 `selftest.ps1` + `check-ui-spec.py`
+- 声称"完成"但 `selftest` 有 FAIL 或 `check-ui-spec` 有违规
 - 附了截图但截图里没有目标界面
 - 顺手"重构"了 C++ 逻辑
 
 ---
 
-## 六 附：现有设计令牌（可以直接用，建议扩充而非另起）
+## 六 附：现有设计令牌（直接用，缺了就扩充）
 
-`ui/qml/ThemeTokens.qml` 已有（摘录）：
+`ui/qml/ThemeTokens.qml` 里的核心令牌（共 70+ 个，这里是常用部分）：
 
 ```
-品牌/强调  accent #E8833A   accentHover #F0924B   accentPressed #D4722B   accentSoft #FBEADE
-背景      windowBg #F2F3F5   cardBg #FFFFFF   cardBorder #ECEEF1
-文字      textPrimary #3B3F45   textSecondary #8A9199   textTertiary #A8AEB6
-输入      fieldBg #F7F8FA   fieldBorder #DDE1E6   fieldBorderFocus #E8833A
-开关      trackOn #E8833A   trackOff #CDD2D9   knob #FFFFFF
-提示      hintWarnBg #FBF1DE / hintOkBg #EAF4EC / hintErrorBg #FBEAE9
+品牌/强调  accent #E8833A   accentHover   accentPressed   accentSoft
+           brandOrange / brandBlue / brandGreen
+背景      windowBg   cardBg   cardBorder   surface   surfaceDark
+           surfaceWindow / surfaceCard / surfaceSunken（规范版）
+文字      textPrimary #3B3F45   textSecondary   textTertiary   textOnAccent
+           inkPrimary / inkSecondary / inkTertiary（规范版，同值不同名）
+输入      fieldBg   fieldBgReadOnly   fieldBorder   fieldBorderFocus
+           fieldText   fieldPlaceholder
+开关      trackOn   trackOff   knob   knobBorder
+按钮      btnSecondaryBg / btnSecondaryBorder / btnSecondaryText
+           btnSecondaryHover / btnSecondaryPressed / btnDisabledBg
+           btnDangerText / btnDangerBorder
+提示      hintInfoBg/Text/Surface/Border   hintWarn...   hintOk...   hintError...
+边框      borderWindow / borderCard / borderField / borderControl / borderFocus / borderOnAccent
+           borderWidthWindow / borderWidthCard / borderWidthControl
 间距      spaceXs 4  spaceSm 8  spaceMd 12  spaceLg 16  spaceXl 20
-         cardPadding 16  cardGap 14
-尺寸      controlHeight 36  switchW 42  switchH 25
-字号      fontPageTitle 19  fontSection 14  fontOption 13  fontHint 11  fontBody 13
+           cardPadding 16  cardGap 14  cardGapSpec
+尺寸      controlHeight 36  controlHeightSm  fieldHeight  switchW  switchH
+           iconBtnSize  iconBtnHitSize
+字号      fontPageTitleSpec 19  fontSectionSpec 14  fontBodySpec 13
+           fontCaptionSpec 11  fontMicro 10
+           （历史别名 fontPageTitle / fontSection / fontOption / fontHint / fontBody 同值）
+行高      lineHeightBody   lineHeightBubble
 圆角      radiusSmall 6  radiusMedium 10  radiusLarge 16
+           radiusWindow / radiusCardSpec / radiusControlSpec / radiusPillSpec（规范版）
+动画      animFast  animNormal
+阴影      shadowWindow  shadowSticker  shadowOffsetWindow  shadowOffsetSticker
+交互      hoverOverlay  pressOverlay  closeHover  closeHoverSoft
+分割      divider
 ```
 
-**改视觉请优先扩充这个文件**，不要在控件里散落硬编码色值（本项目已因此出现过配色不一致）。
+**改视觉请优先扩充这个文件，不要在控件里散落硬编码色值** —— 门禁 R1 会直接拦下（本项目已因此出现过配色不一致）。
+
+> ⚠️ **历史别名（`fontPageTitle` / `radiusSmall` 等）不要删**：旧文件还在用，删了会静默变 `undefined`。
+> 新代码请用 `*Spec` 结尾的规范版令牌；同一页里不要两种混用。
 
 ---
 
@@ -503,4 +518,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 本任务书已覆盖：**要做什么 / 不能改什么 / 怎么验证 / 怎么交付 / 哪些坑已踩过**。
 
-若仍有疑问：**先跑一遍 `selftest.ps1` 确认基线全绿**，再带具体问题（附截图或报错原文）来问。不要凭猜测动 C++ 层。
+若仍有疑问：**先跑一遍 `.\tools\dev\selftest.ps1` 确认基线全绿**，再带具体问题（附截图或报错原文）来问。不要凭猜测动 C++ 层。

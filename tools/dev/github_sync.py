@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """通过 GitHub Git Data API 全量同步工作区到仓库。
 
-背景：本机网络策略阻断 git 协议（github.com:443 不通），仅 api.github.com
+背景：本机网络策略曾阻断 git 协议（github.com:443 不通），仅 api.github.com
+经本地代理可达，因此当时不能用 git push，改用 Git Data API 四步上传。
+（T-291 注：2026-12-15 实测 git push 已恢复、秒级完成，默认推送已改回 git push。
+ 本脚本**只推快照、不携带 git 历史**，日常不要再用它——它会制造历史断层。
+ 要带历史地走 API，用 git_push_history.py。）
 经本地代理可达，因此不能用 git push，改用 Git Data API 四步上传：
 收集文件 -> 创建 blobs -> 创建 tree -> 创建 commit -> 更新分支引用。
 
