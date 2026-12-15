@@ -15,8 +15,6 @@ namespace DeskMate {
 class SettingsStore;
 class CapabilityBus;
 class ExtensionManager;
-class PetEngine;
-class PetModel;
 class AppShell;
 class SingleInstanceGuard;
 class TodoExtension;
@@ -32,7 +30,7 @@ class ICredentialStore;
 //
 // 职责：按依赖顺序创建各层对象并连线，是唯一知道“有哪些扩展”的地方。
 // 新增扩展：实现 IFeature 接口后，在 setupExtensions() 中注册一行即可，
-// 内核（PetEngine/窗口/QML）无需任何改动——即“注册即接入”。
+// 内核（AppShell/窗口/QML）无需任何改动——即“注册即接入”。
 class AppCore : public QObject
 {
     Q_OBJECT
@@ -43,7 +41,13 @@ public:
     // 初始化全部组件；返回 false 表示初始化失败（如已有实例在运行）
     bool initialize();
 
-    // QML 根窗口创建后调用：接入置顶/任务栏隐藏等系统能力
+    // 登记主窗（app 层在 QML 根对象建好后调用）。
+    //
+    // ⚠ 这不是可选的：onActivationRequested（第二次启动时把窗口唤回前台）
+    // 靠 m_window 工作，不登记就整条链路静默失效——用户重复双击 exe
+    // 只会"没反应"，日志里却没有任何错。
+    // 它与 AppShell::attachWindow 是**两件事**：那个设窗口标志（管长什么样），
+    // 这个只记下"主窗是谁"（管唤到前台）。main.cpp 两处都要调。
     void attachWindow(QWindow *window);
 
     // 注入凭据读取器（组合根 main.cpp 调用）。内核只持有 std::function，
@@ -57,16 +61,12 @@ public:
     void setScheduler(IScheduler *scheduler);
 
     QWindow *window() const { return m_window; }
-    PetEngine *engine() const { return m_engine; }
-    // T-288：主窗外壳。存在时它才是命令通道的宿主（status / open-* / 提醒），
-    // PetEngine 只在旧宠物路径下被用到。两者互斥：
-    //   · 外壳路径（现在的默认）：m_shell 非空、m_engine 为空
-    //   · 宠物路径（已删除）：只剩 m_engine
-    // 用"哪个非空"而不是加一个 bool，是为了让调用点无法写错——
-    // 有 shell 就必须走 shell，不靠一个可能与实际状态不一致的开关。
+    // 主窗外壳（T-288 起是唯一宿主）。命令通道的 status / open-* / 提醒
+    // 全部经它回答。保留 setShell 而不是把外壳的创建搬到组合根里，
+    // 是因为外壳需要 QQmlApplicationEngine 建好之后才能 attachWindow——
+    // 顺序由 app 层掌握，组合根只持有指针（架构 R1：内核不认识 QML）。
     void setShell(AppShell *shell) { m_shell = shell; }
     AppShell *shell() const { return m_shell; }
-    PetModel *model() const { return m_model; }
     // T-288：外壳需要订阅总线上的到点提醒（原 PetEngine 订阅同一对信号）。
     // 总线归组合根所有，外壳只作订阅方，所以这里只暴露只读指针。
     CapabilityBus *bus() const { return m_bus; }
@@ -90,14 +90,11 @@ signals:
     // 命令通道收到 quit：由 main.cpp 保存设置并结束事件循环
     void quitRequested();
 
-    // 打开功能手册页（T-277）。与 openSettingsRequested 同模式：
-    // 内核只发意图，窗口创建由 app 层负责（内核不认识 QML，架构 R1）。
-    //
-    // category 为空 = 打开时停在默认分类（时间提醒）。
-    // 非空 = 打开并切到该分类，供截图与自测核对"某一类长什么样"。
-    // 为什么参数放在信号里而不是让调用方先开窗再设属性：
-    // 窗口是**懒创建**的，第一次打开时属性还不存在，先开再设需要两次往返且依赖时序。
-    void openFeaturesRequested(const QString &category = QString());
+    // T-288：这里原有的 openFeaturesRequested(category) 已删除。
+    // 它原本连到 app/main.cpp 里那个独立的 FeatureManual 窗口，用来
+    // "打开并切到指定分类"。那个窗口随宠物一起没了，FeaturesPage.qml
+    // 是主窗内的一页、不接受分类参数 → 信号的发送方与接收方都不存在了。
+    // 留着一个永远没人接的信号，会让人以为"分类参数还能用"。
 
 public slots:
     // 处理本地命令通道的一行命令；需要响应时向 client 写一行 JSON。
@@ -131,12 +128,10 @@ private:
     SettingsStore *m_settings = nullptr;
     CapabilityBus *m_bus = nullptr;
     ExtensionManager *m_extensions = nullptr;
-    PetEngine *m_engine = nullptr;
-    // T-288：主窗外壳。与 m_engine 互斥（见上方 setShell 的说明）。
-    // 声明紧邻 m_engine，是为了让读到这里的人一眼看出二者是"二选一"的关系。
+    // 主窗外壳：命令通道的唯一宿主（T-288）。宠物引擎与模型已随 T-288 删除，
+    // 这里不再有"另一个可选宿主"——存在与否只说明 app 层有没有接上外壳。
     AppShell *m_shell = nullptr;
     QWindow *m_window = nullptr;
-    PetModel *m_model = nullptr;
     SingleInstanceGuard *m_guard = nullptr;
     IScheduler *m_scheduler = nullptr;
     TodoExtension *m_todo = nullptr;

@@ -190,7 +190,7 @@ Item {
             // 「稍后」：只收气泡，不动待办数据。
             // 用文字按钮而非次按钮：两个同等重量的按钮会让人犹豫，
             // 次要动作用文字按钮，视觉主次才分得开。
-            PetTextButton {
+            TextButton {
                 text: "稍后"
                 // neutral：紧邻橙色主按钮，退回中性色才分得出主次（T-281）
                 neutral: true
@@ -199,7 +199,7 @@ Item {
             }
 
             // 「完成」：真的把待办标掉（T-281 新增）。
-            PetPrimaryButton {
+            PrimaryButton {
                 text: "完成"
                 implicitHeight: theme.controlHeightSm
                 height: theme.controlHeightSm

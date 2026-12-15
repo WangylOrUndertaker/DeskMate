@@ -1053,3 +1053,19 @@
 | 负向验证（证明判据真的会红） | `x: 0` → `clearsNav=false`，报 `banner.x=0 nav.right=188`；`height: implicitHeight/2` → `notClipped=false`，报 `h=49.275`。两条都按预期变红。 |
 | 新增检测通道 | `tools/test/probe_shell_cmd.py` 对运行中的 `--shell` 进程走真实命名管道（17 项）—— `selftest.ps1` 起的是**宠物进程**，验不到"外壳是不是真的成了宿主"，这是覆盖面缺口不是重复劳动；`tools/test/capture_reminder.py` + `T-288-reminder.png` 真图核验。 |
 | 关联 | `core/AppShell.{h,cpp}`（迁入 18 项能力 + `reminderLayoutJson()`）、`core/AppCore.{h,cpp}`（命令通道双宿主）、`app/main.cpp`（`setShell`/`setBus`/`setSettings`/提醒完成回调）、`ui/qml/MainWindow.qml`（提醒横幅 + 内容区让位）、`ui/qml/ReminderBubble.qml`（属性注入 + `showTail`）、`tools/test/{probe_shell_cmd,capture_reminder}.py`、`docs/dev/requirements/REQ-288-remove-pet.md`、`docs/dev/TASKS.md` T-288 |
+
+### D-68 删掉功能时，命令通道的兜底会藏住假阳性（2026-12-15，T-288 步骤 2+3）
+
+| 项 | 内容 |
+|----|------|
+| 用户原话 | **「真正删文件，A（推荐）外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验），总数可能从 28 降到 20 左右。」** |
+| 用户五项拍板（全部涉及门禁，逐个问过） | ① `check-doc-facts.py` 的右键菜单一致性节 → **整节移除**；② `selftest.ps1` 的 `-SkipHeavy` → **删除该参数**；③ TESTING.md 的 T1/T2/T3 宠物手工用例 → **删三条、补主窗 M1~M4**；④ `check-selftest-restore.py` 兜底还原检查 → **删除该检查**；⑤ `pre-commit` 硬编码标记 → **同步为新字符串**。 |
+| 教训一：**未知命令的兜底会把「已删」变成「成功」** | 命令通道末尾原来是**无差别兜底**：任何不认识的命令都回 `ok=true` 并触发 `onActivationRequested()`。删掉 `open-menu`/`snapshot`/`set-clickthrough` 之后，探针里这三条**全部照旧回 `ok=true`** —— 脚本会以为被测能力还在，而那个窗口早就不存在了。<br>**这类假通过比报错危险得多**：报错会让你去看一眼，假通过不会。修法：兜底只认 `activate`（`SingleInstanceGuard` 发的正是它），其余如实回 `ok=false` 并把命令名带回（便于指出是哪个拼错）。<br>**通用规则：任何"默认成功"的分支都必须被质疑** —— 默认值应当是失败，成功需要被明确命中。 |
+| 教训二：删功能必须**同时**加负向断言 | 只验「现有功能正常」不能证明「已删功能真的没了」。`probe_shell_cmd.py` 新增 4 条负向验证：三条已删命令**必须不返回 `ok=true`**；`open-features feishu` 必须如实回 `categoryApplied=false`（分类参数在主窗形态下确实没实现，静默忽略会让人以为它生效了）。<br>**删掉的东西也需要断言**，否则它在某个 PR 里悄悄回来（"为了兼容旧脚本"）时没有任何信号。 |
+| 教训三：断言行不含编号/不含 PASS = 假 FAIL | 首版写成 `✅ E1 主窗默认可见`，20 条全绿、退出码 0，门禁却报「E1~E20 未 PASS」。`selftest.ps1` 的判据是 `$line -match "E$e\b"` **且** `$joined -match 'PASS'` —— `✅` 图标只是给人看的。<br>**这是最费时的一类失败：产品是对的，报告说全错。** 修法是输出 `"  ✅" << tag << name << "PASS"`，并在代码里把「编号必须进输出行、行尾必须带 PASS」写成注释——下一个改这段代码的人不会再犯。 |
+| 教训四：无差别赋值 = 无限合法输入 | `AppShell::setCurrentPage` 原本是**裸赋值**，任何字符串都接受。后果不是崩溃，是「内容区一片空白」：QML 按页名拼 `qrc:/qml/pages/__no_such_page__.qml`，Loader **静默失败**，而 `status` 里 `page` 字段照旧有值、shell 段照旧完整。<br>**这类缺口的特点：出错的地方（Loader）和看得出问题的地方（status）不在一处。** 校验要加在入口 `setCurrentPage`，而且用 `pages()` 而不是另写一份字符串清单——两份清单必然在加页时走散，那时症状是「新页能显示但切不过去」或反之。 |
+| 教训五：`attachWindow` 是两个不同职责的同名函数 | `AppShell::attachWindow` 设窗口标志（去 Tool/置顶/无边框），管**长什么样**；`AppCore::attachWindow` 只记下"主窗是谁"，管**第二次启动时唤谁到前台**。`main.cpp` 原本只调了前者 → `m_window` 恒为 null → 用户重复双击 exe **只会"没反应"且日志无错**。<br>**两条既有断言都验不到它**，因为断言都在验"第一次启动之后的状态"。同名不同责是这类缺口的温床：看起来"已经调过了"。 |
+| 教训六：死参数就传 `nullptr`，不要为签名硬造实现者 | `TodoExtension` 的 `m_sink` 在 T-281 删掉系统通知后**已经是死的**（全文件只剩构造赋值与 `shutdown` 置空，无任何调用点）。宠物删掉后没有 `INotificationSink` 实现者了，传 `nullptr` 与原来**行为完全一致**。<br>另一种处置同样成立：`AppCore::openFeaturesRequested(category)` 的发送方（独立 FeatureManual 窗口）与接收方都不存在了，于是**整条信号删除**。判据是「还有没有人接/发」，不是「接口看起来该不该在」。 |
+| 教训七：门禁改动的边界 = 只同步事实，不降低强度 | 本轮动了五个门禁相关文件，每一处都是「同步被测对象已删除」这一**事实**：移除失效检查（`PetMenu.qml` 已删 → 菜单一致性节无事实源）、改正文件名清单（`Pet*` 封装层已改名）、删除无对象的检查（自测不再改用户设置 → 没有可"还原"的东西）、同步标记字符串（`restore=ok` 那项随检查一起消失）。<br>**没有一处放宽判据。** 每次涉及门禁都先 AskUserQuestion —— 用户原话「流程不能变，门禁不能变」，改了却不说等于自己给自己放水。 |
+| 教训八：断言 28 → 20 的取舍要能说清"为什么可以少" | 消失的 8 条只对宠物有意义：情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤数、宠物窗尺寸、气泡窗几何、菜单窗几何。**它们不是"太麻烦不测了"，是"被测对象不存在了"。** 而原 `PetEngine` 承载的 18 项业务能力全部有替代覆盖（E1~E20），不是净损失。 |
+| 关联 | `app/main.cpp`（2898→443 行）、`core/AppCore.{h,cpp}`（命令通道兜底 + `attachWindow`）、`core/AppShell.cpp`（`setCurrentPage` 白名单）、`tools/test/probe_shell_cmd.py`（21 项，含 4 条负向）、`tools/dev/selftest.ps1`（E1~E20）、`tools/dev/hooks/pre-commit`（标记字符串）、`tools/dev/check-doc-facts.py`、`docs/test/TESTING.md`（M1~M4）、`docs/dev/requirements/REQ-288-remove-pet.md`、`docs/dev/TASKS.md` T-288 |

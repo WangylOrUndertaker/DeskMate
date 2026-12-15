@@ -31,7 +31,7 @@ import QtQuick.Layouts 1.15
 //
 // ---- 样式约束（规范 §10.1 硬规则 R1~R8）----
 //   · 色值/字号/圆角一律用 theme 令牌，不写字面量
-//   · 不用 Qt 原生 Button（用 PetPrimaryButton / PetSecondaryButton）
+//   · 不用 Qt 原生 Button（用 PrimaryButton / SecondaryButton）
 //   · 每个 MouseArea 都有 cursorShape
 //   · 不做任何网络/文件 IO（QML 零业务逻辑）
 //   · 只用已部署的模块：QtQuick / Window / Layouts / Controls
@@ -57,9 +57,9 @@ ApplicationWindow {
     // 外壳内缩（与设置页一致：窗口透明，可见边界交给内层圆角外壳）
     readonly property int shellMargin: 5
 
-    // ---- hover 提示（与设置页同一机制，供 PetHintIcon 调用）----
+    // ---- hover 提示（与设置页同一机制，供 HintIcon 调用）----
     // 这里的提示内容很少（只有飞书配置区两三个），但机制必须一致，
-    // 否则 PetHintIcon 的 host 契约就分叉了。
+    // 否则 HintIcon 的 host 契约就分叉了。
     property string hintText: ""
     property var hintAnchorItem: null
 
@@ -468,7 +468,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     spacing: theme.spaceMd
                     Item { Layout.fillWidth: true }
-                    PetSecondaryButton {
+                    SecondaryButton {
                         objectName: "featureManualClose"
                         text: "关闭"
                         Layout.preferredWidth: 96

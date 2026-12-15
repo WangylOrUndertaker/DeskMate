@@ -15,7 +15,7 @@ import QtQuick.Layouts 1.15
 //   API key），FeatureManual 里只需换 sourceComponent，结构不动。
 //
 // 本组件与设置页版本的**唯一差别**：
-//   PetHintIcon 的 host 由写死 settingsPanel 改为可注入的 host 属性。
+//   HintIcon 的 host 由写死 settingsPanel 改为可注入的 host 属性。
 //   其余控件、objectName、状态绑定一律原样保留——它们已通过 E2E 与真机验证，
 //   改名或改结构等于把已验证的东西重新引入风险。
 //
@@ -25,7 +25,7 @@ import QtQuick.Layouts 1.15
 Rectangle {
     id: setupCard
 
-    // 宿主面板（FeatureManual），供 PetHintIcon 弹出提示气泡。
+    // 宿主面板（FeatureManual），供 HintIcon 弹出提示气泡。
     // 必须显式传入：Positioner/Repeater 里的隐式作用域查找不可靠（T-239 教训）。
     property var host: null
 
@@ -53,7 +53,7 @@ Rectangle {
                 font.bold: true
                 color: theme.inkPrimary
             }
-            PetHintIcon {
+            HintIcon {
                 objectName: "hintFeishu"
                 host: setupCard.host
                 // 这段话原来是一行常驻正文（"当前方式：xxx"），但它解释的是
@@ -103,7 +103,7 @@ Rectangle {
 
         // 应用凭证（D-33）：DeskMate自己发起 OAuth，用户填一次即可长期有效。
         // 凭证存进 Windows 凭据管理器，不进代码、不进配置文件。
-        // 注意 PetField 就是 TextField，属性名是 placeholderText（没有 label/placeholder）
+        // 注意 FormField 就是 TextField，属性名是 placeholderText（没有 label/placeholder）
         RowLayout {
             Layout.fillWidth: true
             spacing: 5
@@ -114,21 +114,21 @@ Rectangle {
                 color: theme.inkSecondary
                 wrapMode: Text.WordWrap
             }
-            PetHintIcon {
+            HintIcon {
                 objectName: "hintFeishuCred"
                 host: setupCard.host
                 hint: "在飞书开放平台 → 你的企业自建应用 → 「凭证与基础信息」里可以拿到。\n"
                       + "填一次即可长期有效，凭证存进本机 Windows 凭据管理器。"
             }
         }
-        PetField {
+        FormField {
             id: feishuAppIdField
             objectName: "feishuAppIdField"
             Layout.fillWidth: true
             placeholderText: "App ID（cli_ 开头）"
             text: feishu !== null ? feishu.appId : ""
         }
-        PetField {
+        FormField {
             id: feishuAppSecretField
             objectName: "feishuAppSecretField"
             Layout.fillWidth: true
@@ -165,7 +165,7 @@ Rectangle {
                         color: theme.hintWarnText
                         wrapMode: Text.WordWrap
                     }
-                    PetHintIcon {
+                    HintIcon {
                         objectName: "hintFeishuRedirect"
                         host: setupCard.host
                         hint: "在飞书开放平台 → 你的应用 → 安全设置 → 重定向 URL 里添加下面那条地址。\n"
@@ -193,7 +193,7 @@ Rectangle {
             }
         }
 
-        PetSecondaryButton {
+        SecondaryButton {
             objectName: "feishuSaveAppButton"
             Layout.fillWidth: true
             text: "保存凭证"
@@ -217,7 +217,7 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: theme.spaceMd
-            PetPrimaryButton {
+            PrimaryButton {
                 objectName: "feishuConnectButton"
                 // 未授权 → 发起授权（开浏览器）；已授权 → 重新探测连接
                 text: feishu !== null && feishu.connected ? "重新检查连接"
@@ -231,7 +231,7 @@ Rectangle {
                     else feishu.startAuthorization()
                 }
             }
-            PetSecondaryButton {
+            SecondaryButton {
                 objectName: "feishuDisconnectButton"
                 text: "断开"
                 Layout.fillWidth: true

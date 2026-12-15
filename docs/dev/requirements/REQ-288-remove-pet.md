@@ -127,3 +127,159 @@ T-286 交付了主窗外壳（`--shell` 分流），T-287 完成改名 DeskMate�
 | `check-doc-sync.py` | 通过（修了总纲的数字：Markdown 43→44、QML 4100→5600、Markdown 行数 8600→8900） |
 | `check-scripts.py` | 通过（48 脚本可解析、可发现） |
 | `check-ui-spec.py` | 通过（20 个 QML） |
+
+---
+
+## 9. 步骤 2 的验证证据（真正删文件）
+
+### 9.1 删除清单
+
+| 类别 | 文件 | 备注 |
+|------|------|------|
+| 宠物内核 | `core/PetEngine.h` / `.cpp` | 914 行；18 项业务能力已在步骤 1 迁入 `AppShell` |
+| 宠物内核 | `core/EmotionStateMachine.h` / `.cpp` | 情绪叠加态的唯一使用者是 `PetEngine` |
+| 宠物功能 | `features/pet/PetModel.{h,cpp}`、`PetAnimationController.{h,cpp}` | 帧动画时钟、拖拽跟手、点击穿透 |
+| 宠物素材 | `ui/assets/pet/`（8 张帧图 + `generate_pet_assets.py`） | 素材与生成脚本一起删——留着生成器会让人以为"还能重新生成" |
+| 宠物视图 | `ui/qml/`：`Main.qml`、`PetView.qml`、`BubbleWindow.qml`、`OnboardingBubble.qml`、`ProgressBubble.qml`、`PetMenu.qml` | 右菜单改独立窗口的成果随菜单本身消失（`Window` 形态的 `MenuRow` 写法保留在 `FeatureManual.qml` 之外无复用点，一并删） |
+| 门禁脚本 | `tools/dev/check-selftest-restore.py` | 自测已不改任何用户设置，没有可"还原"的东西 |
+
+**改名而非删除**：`ui/qml/` 六个封装层控件 `git mv` 去掉 `Pet` 前缀（`PetPrimaryButton→PrimaryButton`、`PetSecondaryButton→SecondaryButton`、`PetIconButton→IconButton`、`PetTextButton→TextButton`、`PetSwitch→ToggleSwitch`、`PetField→FormField`）。它们在主窗四页里是全量复用的通用控件，**"Pet" 前缀只说明出身、不说明用途**——留着会让后来者以为这是一套宠物专用控件而绕开它另写一套。
+
+### 9.2 `app/main.cpp` 2898 → 443 行的构成
+
+| 切除项 | 行数 | 为什么必须一起删 |
+|--------|------|------------------|
+| 宠物路径整段（`if (!useShell)` 分支 + QML 组件装配） | ~2400 | 宠物窗口、气泡窗、菜单窗、引导窗的创建与摆放 |
+| `useShell` 分流本身 | 1 + 14 | 参数消失后分流只有一个出口，留着会让人以为"另一种形态还在" |
+| `--snapshot` / `--skip-heavy` | ~30 | 前者截的是宠物窗，后者跳的是 E11 的皮肤/尺寸段——**两者指向的对象都已不存在** |
+| `petEngine` / `petModel` 两个 context property | 4 | 见 9.3 |
+
+### 9.3 一个"看起来能用、实际永不生效"的陷阱
+
+`petEngine` / `petModel` 删掉后，QML 里那些 `petEngine ? petEngine.x : fallback` 的写法**不会报错**——它只是对一个永远为 null 的对象求值，永远走 fallback 分支。**这类残留最难查**：没有警告、没有异常，只是某条路径静默失效。
+
+处置：context property 一并删除，并在 `main.cpp` 写明注释。`petSettings` **保留**——`SettingsPanel.qml` 的 178/310/317 行在真实使用它，它服务的是设置页而不是宠物。
+
+### 9.4 真正的缺陷：`AppCore::m_window` 恒为 null
+
+| 项 | 内容 |
+|----|------|
+| 现象 | 用户重复双击 exe，主窗**不会被唤到前台**，日志里没有任何错 |
+| 根因 | `main.cpp` 只调了 `shell->attachWindow(shellWindow)`，没调 `petApp.attachWindow(shellWindow)`。两个函数**同名不同责**：前者设窗口标志（去 Tool / 置顶 / 无边框），管"长什么样"；后者只记下"主窗是谁"，`onActivationRequested` 靠它工作，管"第二次启动唤谁到前台" |
+| 为什么既有断言都验不到 | 所有断言都在验"第一次启动之后的状态"，这条链路的触发条件是"**第二次**启动" |
+| 修复 | `main.cpp` 两处都调，并在两侧写注释说明职责差异 |
+| 为什么宠物路径时代没有这个缺口 | 那时 `main.cpp` 调的就是 `petApp.attachWindow()`——缺口是这次改接线时**新引入**的，不是老 bug |
+
+### 9.5 命令通道的"无差别兜底"（本轮最危险的假阳性）
+
+命令通道末尾原本是：
+
+```cpp
+// 其余命令：一律视为"激活"
+QJsonObject reply;
+reply["ok"] = true;
+replyTo(reply, client);
+onActivationRequested();
+```
+
+后果：`open-menu` / `snapshot` / `set-clickthrough` 三条命令**删掉之后仍然回 `ok=true`**。探针三条全绿，而那三个窗口早就不存在了。
+
+**为什么这类假通过比报错危险**：报错会让人看一眼，假通过不会。脚本会据此认为"被测能力还在"，直到某天有人真的依赖它。
+
+修法：兜底只认 `activate`（`SingleInstanceGuard` 发的正是 `probe.write("activate\n")`），其余如实回 `ok=false` 并把命令名带回。**任何"默认成功"的分支都必须被质疑——默认值应当是失败，成功需要被明确命中。**
+
+---
+
+## 10. 步骤 3 的验证证据（断言与文档收敛）
+
+### 10.1 断言集 28 → 20 的去向
+
+| 消失的断言 | 原判据 | 为什么可以少 |
+|------------|--------|--------------|
+| E1 宠物窗可见 | 宠物窗口 visible | 被测对象不存在 |
+| E2 帧动画在跑 | 帧序号递增 | 帧时钟随 `PetAnimationController` 删除 |
+| E3 情绪叠加态 | `EmotionStateMachine` 输出 | 状态机整文件删除 |
+| E4 拖拽跟手 | 拖后窗口坐标跟随 | 宠物窗是拖拽主体，主窗是标准窗口 |
+| E10 点击穿透 | `WS_EX_TRANSPARENT` | 点击穿透只对无边框宠物窗有意义 |
+| E12 皮肤数 = 1 | `kSkins[]` 长度 | 皮肤在 T-279 已收成一条，素材本次删除 |
+| E26 宠物窗 85×85 + 气泡几何 | 两窗坐标/间距 | 气泡独立窗与宠物窗一起删除 |
+| E28 菜单窗 6 项 | 独立窗 + 项数 + 不遮挡 + 点外关闭 | 菜单随宠物删除 |
+
+**关键点：这不是"太麻烦不测了"，是"被测对象不存在了"。** 同时 `PetEngine` 原本承载的 18 项业务能力**全部有替代覆盖**（见 10.2），所以是等价替换而非净损失。
+
+### 10.2 E1~E20 对原有业务能力的覆盖
+
+| 原能力 | 新断言 |
+|--------|--------|
+| 主窗显示 / 隐藏、托盘往返 | E1 默认可见、E2 托盘创建、E3 提示=DeskMate、E4 内嵌图标、E5 托盘往返 |
+| 四个页面与页面切换 | E6 导航 4 页、E7 默认 chat、E8 切页生效、E9 非法页名被拒 |
+| 待办增删改查 | E10 返回 id、E11 进列表、E12 完成、E13 完成后移除、E14 删除移除 |
+| 提醒链路 | E15 开关不被抑制、E16 空操作、E17 statusJson、E18 弹出、E19 指向正确 id、E20 完成后收起且已完成 |
+| 截图核验 | 由 `capture_shell.py` / `capture_reminder.py` 承担，不进断言编号 |
+
+### 10.3 E9 是本轮唯一一条一上线就红的断言（且是真缺陷）
+
+| 项 | 内容 |
+|----|------|
+| 现象 | `setCurrentPage("__no_such_page__")` 被接受，`status` 里 `page` 字段显示该值，而内容区**一片空白** |
+| 根因 | `AppShell::setCurrentPage` 是**裸赋值**，任何字符串都接受。`MainWindow.qml` 按页名拼 `qrc:/qml/pages/__no_such_page__.qml`，Loader **静默失败** |
+| 为什么难发现 | 出错的地方（Loader）和看得出问题的地方（`status`）**不在一处**——数据全对、界面全空 |
+| 触发途径 | 不止 `--page` 命令行参数，还有命令通道、以及将来任何新增的调用点 |
+| 修复 | 加 `pages().contains(page)` 白名单。**用 `pages()` 而不另写一份字符串清单**——两份清单必然在加页时走散，那时症状是"新页能显示但切不过去"或反之，都很难联想到白名单 |
+
+### 10.4 负向验证（证明"已删"是真的删了）
+
+`probe_shell_cmd.py` 新增 4 条：
+
+| 断言 | 期望 | 实测 |
+|------|------|------|
+| `open-menu` | 不返回 `ok=true` | ✅ `ok=false error=未知命令` |
+| `snapshot` | 不返回 `ok=true` | ✅ 同上 |
+| `set-clickthrough` | 不返回 `ok=true` | ✅ 同上 |
+| `open-features feishu` | `categoryApplied=false` | ✅ 如实回报"分类参数未生效" |
+
+**通用规则：删掉的东西也需要断言**，否则它在某个 PR 里悄悄回来（"为了兼容旧脚本"）时没有任何信号。
+
+### 10.5 最费时的假 FAIL：断言行缺 PASS 字样
+
+| 项 | 内容 |
+|----|------|
+| 现象 | 20 条断言全绿、退出码 0，门禁报「E1~E20 未 PASS」 |
+| 根因 | 断言行写的是 `✅ E1 主窗默认可见`。`selftest.ps1` 的判据是 `$line -match "E$e\b"` **且** `$joined -match 'PASS'`——`✅` 图标只是给人看的 |
+| 危害 | **产品是对的，报告说全错。** 这类失败最耗时，因为排查方向被带偏 |
+| 修复 | 输出改为 `"  ✅" << tag << name << "PASS"`，失败侧 `"FAILED"`；并在 `check` lambda 上方写明「编号必须进输出行、行尾必须带 PASS」 |
+
+### 10.6 门禁同步的边界
+
+本轮动了五个门禁相关文件，每一处都是「**同步被测对象已删除**」这一事实：
+
+| 文件 | 改动 | 性质 |
+|------|------|------|
+| `check-doc-facts.py` | 移除右键菜单一致性整节 | 事实源 `PetMenu.qml` 已删，无事实可查 |
+| `selftest.ps1` | 删 `-SkipHeavy` 参数、删 STEP1~5 检查块 | 前者跳的 E11 段已不存在，后者是宠物路径轨迹 |
+| `check-selftest-restore.py` | 整脚本 `git rm` | 自测不再改用户设置 |
+| `pre-commit` | 标记字符串 `restore=ok console=ok single=ok` → `console=ok single=ok` | 同步标记格式 |
+| `TESTING.md` | T1/T2/T3 → M1~M4 | 宠物用例无对象可验 |
+
+**没有一处放宽判据。** 用户原话「流程不能变，门禁不能变」——改了却不说等于自己给自己放水，所以上述五项全部先经 AskUserQuestion 拍板。
+
+### 10.7 门禁结果（步骤 2+3 完整模式）
+
+| 门禁 | 结果 |
+|------|------|
+| `selftest.ps1`（完整模式，E1~E20） | **20 PASS / 0 FAIL**，退出码 0 |
+| 环境检查（无控制台 / 单实例） | 均 PASS（含负向验证：`cmd.exe` 必须被判为会弹控制台） |
+| `probe_shell_cmd.py` | **21/21 PASS**（含 4 条负向验证） |
+| `check-doc-sync.py` | 10 项全通过（断言编号 E1~E20 在 6 份文档中一致） |
+| `check-doc-facts.py` | 5 项全通过 |
+| `check-ui-spec.py` | 14 个 QML 通过 R1/R2/R3/R4/R6/R7/R8 |
+| `check-scripts.py` | 退出码 0 |
+| `gen-html-docs.py --check` | HTML 文档与数据源一致 |
+
+### 10.8 遗留与后续
+
+| 项 | 状态 |
+|----|------|
+| 131 条候选需求优先级标注 | **等用户标注**，不在本任务范围 |
+| `docs/design/UI-DESIGN-SPEC.md` 里宠物相关章节 | 已随 T-288 清理，剩余内容全部适用主窗 |
+| 截图基线 | `T-286-shell*.png` / `T-288-reminder.png` 保留；宠物截图不再有更新意义 |

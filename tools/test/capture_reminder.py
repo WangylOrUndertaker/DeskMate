@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T-288 提醒链路视觉核验：起 --shell → 加一条立即到点待办 → 截图。
+"""提醒链路视觉核验：起 DeskMate → 加一条立即到点待办 → 截图。
 
 为什么非要截图：探针已经证明 statusJson 报 reminder.visible=true，
 但那只证明**数据到了外壳**，不证明**用户看得见**。
@@ -31,7 +31,7 @@ def main():
     subprocess.run(["taskkill", "/IM", "DeskMate.exe", "/F"], capture_output=True)
     time.sleep(0.5)
 
-    proc = subprocess.Popen([EXE, "--shell"], cwd=ROOT)
+    proc = subprocess.Popen([EXE], cwd=ROOT)
     time.sleep(3.0)
 
     fail = 0
