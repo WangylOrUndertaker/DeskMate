@@ -265,21 +265,18 @@ if (Test-Path $probeScript) {
     }
 }
 
-# 令牌文件候选路径：新名优先，回退旧名（T-287 改名迁移）。
-# 旧名是用户本机**_已存在**的文件（改名不能动用用户的数据文件——
-# 直接改路径等于让脚本找不到令牌，推送当场失败），所以这里做双查而不是硬切。
-$tokenCandidates = @(
-    (Join-Path $env:USERPROFILE '.workbuddy\deskmate-gh-token'),
-    (Join-Path $env:USERPROFILE '.workbuddy\spiritpet-gh-token')
-)
-$tokenFile = $tokenCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $tokenFile) {
+# 令牌文件路径（T-294：只认新名）。
+# T-287 改名时这里曾是"新名优先 + 回退旧名"双查，理由是旧名是用户本机
+# 已存在的文件、硬切会让推送当场失败。T-294 已把旧文件内容复制到新名
+# （sha256 一致）并删除旧文件，所以这里可以硬切。
+$tokenFile = Join-Path $env:USERPROFILE '.workbuddy\deskmate-gh-token'
+if (-not (Test-Path $tokenFile)) {
     if ($DryRun) {
         # -DryRun 只演练到"列出要推什么"为止，不需要真令牌。
         Write-Host "  [DryRun] 未找到令牌文件，但演练模式不需要令牌，继续。" -ForegroundColor DarkYellow
         $env:GH_TOKEN = "dry-run-placeholder"
     } else {
-        throw "未找到令牌文件。请把 GitHub 令牌（repo 权限）写入以下任一文件后重试：`n  $($tokenCandidates -join "`n  ")"
+        throw "未找到令牌文件。请把 GitHub 令牌（repo 权限）写入：`n  $tokenFile"
     }
 } else {
     $token = (Get-Content $tokenFile -Raw).Trim()

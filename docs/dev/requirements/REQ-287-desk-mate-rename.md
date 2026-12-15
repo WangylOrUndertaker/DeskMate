@@ -37,7 +37,7 @@
 |------|------|
 | 不改 `PetEngine` / `PetModel` / `PetAnimationController` / `features/pet/` | 这些是**宠物形态的实现**，T-288 会整体删除。现在改名等于给待拆的墙重新刷漆 |
 | 不改 `~/.workbuddy/pet3d-state.json` 等数据文件路径 | 配置路径不含品牌名（`configPath()` 是硬编码 `pet3d-state.json`），改路径才会真丢配置 |
-| 不改 `%USERPROFILE%\.workbuddy\spiritpet-gh-token` 文件名 | 这是**用户本机已有文件**，改名等于让推送脚本找不到令牌。改为双查（新名优先、旧名回退） |
+| ~~不改 `%USERPROFILE%\.workbuddy\spiritpet-gh-token` 文件名~~ | ⚠️ **T-294 已改**：先把旧文件复制成 `deskmate-gh-token` 并校验 sha256 一致，再删旧文件。当时的顾虑（改路径会让脚本找不到令牌）本身没错，做法错了——**先迁移数据、再改路径**就不会断。 |
 | 不改 GitHub 仓库名 | 仓库改名会变更远端 URL，需用户单独确认 |
 | 不改历史台账里的品牌名叙述 | TASKS.md / DIRECTIVES.md / DELIVERY.md 里的历史记录是当年事实，改了就是篡改历史。只改「当前路径引用」 |
 
@@ -64,9 +64,12 @@
 | 中文 | 「灵宠」→「DeskMate」（48 处） | 全局替换 |
 | 类名 | `PetApplication` → `AppCore`（组合根，不是宠物专属） | `git mv` + 14 文件引用更新 |
 
-### 6.2 故意保留旧名的四处（迁移锚点）
+### 6.2 ~~故意保留旧名的四处（迁移锚点）~~ —— ⚠️ 已被 T-294 推翻，四处已全部删除
 
-这四处**必须留着旧名**，否则老用户会丢数据：
+> **本节结论作废，保留仅为记录当时的判断。** 用户原话：「这些旧名都是故意保留的兼容代码，用于迁移老用户数据……**你提到的这一点不对，没有老用户，所以你可以直接修改，全部都替换为最新的。**」
+> 下面四条共同依赖一个未经核实的前提——「存在需要迁移的存量用户」。判断依据见 DIRECTIVES D-68。
+>
+> 当时的理由（**现在一条也不成立**）：
 
 1. `platform/AutoStart.cpp` 的 `kLegacyValueNames = { L"SpiritPetSpiritPet", L"SpiritPet" }`
 2. `integration/WindowsCredentialStore.cpp` 的 `kLegacyTargetPrefix = "SpiritPet/"`

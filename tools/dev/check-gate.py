@@ -187,7 +187,7 @@ def check_staged_docs():
         say_ok("暂存区与工作区一致，无需额外校验")
         return 0
 
-    tmp = tempfile.mkdtemp(prefix="spiritpet-gate-")
+    tmp = tempfile.mkdtemp(prefix="deskmate-gate-")
     try:
         # 把 index（=将要提交的内容）完整导出到影子目录
         r = subprocess.run(["git", "-C", ROOT, "checkout-index", "-a", f"--prefix={tmp}/"],

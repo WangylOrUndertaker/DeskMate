@@ -45,7 +45,7 @@ from ctypes import wintypes
 
 # 管道名必须与 SingleInstanceGuard.cpp 的 kServerName 一致。
 # T-287 改名时这一处漏了：服务端改成 "DeskMate-app"，脚本还留着
-# "DeskMate-pet3d"（当时只做了 SpiritPet→DeskMate 的前缀替换，
+# "...-pet3d"（当时只做了 SpiritPet→DeskMate 的前缀替换，
 # 后缀 pet3d 没跟着改）→ 所有依赖命令通道的用例都拿到空响应。
 # 表现是 "empty response from pipe"，不是 "连不上"——因为 Windows 会
 # 为不存在的管道名返回 ERROR_PIPE_BUSY 之外的空句柄，读出来就是空。

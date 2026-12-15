@@ -51,16 +51,15 @@ def git(*args):
 
 
 def token():
-    # 令牌文件候选：新名优先，回退旧名（T-287 改名迁移）。
-    # 与 tools/dev/sync-github.ps1 保持一致——那边是双查，这边原来只读旧名，
-    # 于是"按 AI_WORK_GUIDE 新建了 deskmate-gh-token"的用户在这里会读到空串，
-    # 表现为"未认证调用"，而不是报错，很难看出来（T-292 修）。
-    home = os.path.join(os.environ.get("USERPROFILE", ""), ".workbuddy")
-    for name in ("deskmate-gh-token", "spiritpet-gh-token"):
-        path = os.path.join(home, name)
-        if os.path.isfile(path):
-            with open(path, "r", encoding="utf-8") as f:
-                return f.read().strip()
+    # 令牌文件（T-294：只认新名 deskmate-gh-token）。
+    # T-287 改名时这里曾是双查（新名优先、回退旧名），T-294 已把旧文件内容
+    # 复制到新名并删除旧文件，双查的第二个分支成了永远走不到的死代码。
+    # 与 tools/dev/sync-github.ps1 保持一致。
+    path = os.path.join(os.environ.get("USERPROFILE", ""), ".workbuddy",
+                        "deskmate-gh-token")
+    if os.path.isfile(path):
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read().strip()
     return ""
 
 

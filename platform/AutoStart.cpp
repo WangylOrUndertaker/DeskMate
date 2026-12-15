@@ -10,24 +10,11 @@ namespace AutoStart {
 
 static const wchar_t *kRunKeyPath =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-// 自启值名 = 产品名（T-287 起由 SpiritPet 改名为 DeskMate）
+// 自启值名 = 产品名。
+// T-294：T-287 改名时这里曾有一份遗留值名列表（"SpiritPetSpiritPet" /
+// "SpiritPet"）用于迁移老用户。按用户指示删除——没有老用户，
+// 那份列表的存在意义只是每次 setEnabled 多两次无效的 RegDeleteValueW。
 static const wchar_t *kValueName = L"DeskMate";
-// 历史版本遗留值名：两个旧值名都要认，否则老用户升级后开机启动项指向旧 exe
-// （旧 exe 已被卸载/改名 → 开机报错，且用户在新版里看不到"自启已开"）。
-//   · "SpiritPetSpiritPet"：v0.2 之前的双写 bug 产物
-//   · "SpiritPet"：T-287 改名前的值名，**必须迁移**
-static const wchar_t *kLegacyValueNames[] = {
-    L"SpiritPetSpiritPet",
-    L"SpiritPet",
-};
-
-static void removeLegacyValues(HKEY key)
-{
-    for (const wchar_t *legacy : kLegacyValueNames) {
-        // 值本就不存在时返回 ERROR_FILE_NOT_FOUND，属正常情况，忽略
-        RegDeleteValueW(key, legacy);
-    }
-}
 
 static QString currentExePath()
 {
@@ -55,30 +42,6 @@ bool isEnabled()
     return buffer[0] != L'\0';
 }
 
-bool isEnabledOrLegacy()
-{
-    // 过渡期兼容：若新值不存在而旧值存在，视为已启用（随后由 setEnabled 迁移到新值）
-    if (isEnabled())
-        return true;
-    HKEY key = nullptr;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKeyPath, 0, KEY_READ, &key) != ERROR_SUCCESS)
-        return false;
-    bool found = false;
-    for (const wchar_t *legacy : kLegacyValueNames) {
-        wchar_t buffer[MAX_PATH] = {0};
-        DWORD size = sizeof(buffer);
-        DWORD type = 0;
-        if (RegQueryValueExW(key, legacy, nullptr, &type,
-                             reinterpret_cast<LPBYTE>(buffer), &size) == ERROR_SUCCESS
-            && type == REG_SZ && buffer[0] != L'\0') {
-            found = true;
-            break;
-        }
-    }
-    RegCloseKey(key);
-    return found;
-}
-
 bool setEnabled(bool enabled, const QString &exePath)
 {
     HKEY key = nullptr;
@@ -92,9 +55,7 @@ bool setEnabled(bool enabled, const QString &exePath)
             return false;
     }
 
-    // 无论开/关，先清理历史遗留值名（幂等，保证改名后不会残留双份自启项）
-    removeLegacyValues(key);
-
+    // T-294 前这里先调 removeLegacyValues(key) 清遗留值名，随迁移列表一并删除
     bool success = false;
     if (enabled) {
         const QString path = exePath.isEmpty() ? currentExePath() : exePath;

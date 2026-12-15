@@ -10,9 +10,8 @@ namespace DeskMate {
 // 凭据由操作系统加密并绑定当前用户账户，不以明文落盘（架构规则 R7）。
 // key 映射为目标名 "DeskMate/<key>"，避免与其他应用冲突。
 //
-// T-287 改名迁移：读侧兼容旧前缀 "SpiritPet/<key>"（新前缀读不到才回退），
-// 写侧在新值落盘后清掉旧前缀同名条目，remove 侧新旧都删。
-// 这样老用户升级后不需要重新授权，凭据管理器里也不会长期留一份失效旧值。
+// T-294：改名前的兼容逻辑（旧前缀 "SpiritPet/<key>" 双查 + 写后删旧）已删除。
+// 本项目没有老用户，那套迁移代码是纯粹的维护负担——见 TASKS.md T-294。
 class WindowsCredentialStore : public ICredentialStore
 {
 public:

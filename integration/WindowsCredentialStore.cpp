@@ -49,10 +49,6 @@ QString countKey(const QString &key)
 
 } // namespace
 
-// T-287 改名前的目标名前缀。老用户升级后飞书 token / API Key 仍存在旧前缀下，
-// 若只认新前缀，表现是"升级后要重新授权/重填 Key"——数据没丢，但用户会以为丢了。
-// 因此读侧双查：新前缀优先，读不到回退旧前缀。
-static const char *kLegacyTargetPrefix = "SpiritPet/";
 
 // 写单个凭据条目（不分片）。成功返回 true。
 bool writeOne(const QString &target, const QByteArray &utf8, unsigned long *err)
@@ -107,10 +103,10 @@ bool deleteOne(const QString &target)
     return true;
 }
 
-// 以下三个 set/get/remove 的核心逻辑都按"前缀"参数化：
-// 新前缀走 DeskMate/，旧前缀走 SpiritPet/（T-287 改名迁移）。
-// 参数化而不是复制两份，是为了让分片/清残留这些细节只存在一处——
-// 复制两份必然漂移，而漂移点在"删残留"这种只在一处生效的逻辑上最危险。
+// 前缀只有一个：DeskMate/。T-287 改名时曾保留 SpiritPet/ 双查做迁移，
+// T-294 按用户指示删除——本项目**没有老用户**，迁移代码不存在收益，只会是
+// 一处必须维护的死分支。（用户原话："没有老用户，所以你可以直接修改"）
+static const char *const kTargetPrefix = "DeskMate/";
 namespace {
 
 QString nameFor(const QString &prefix, const QString &key)
@@ -182,7 +178,10 @@ std::optional<QString> doGet(const QString &prefix, const QString &key,
         return out;
     }
 
-    // 旧版整块条目（升级前的存量数据）
+    // 没有 #count = 短值，按整块读。
+    // ⚠ 别被历史注释误导：这里**不是**"旧版存量数据"的兼容分支，
+    // 而是所有 ≤kMaxBlob 的值的**主力读路径**（doSet 短值就是整块 writeOne）。
+    // T-294 复查时差点当成迁移代码删掉——删了短 token 就全部读不出来。
     return readOne(nameFor(prefix, key), err);
 }
 
@@ -199,7 +198,7 @@ bool doRemove(const QString &prefix, const QString &key, unsigned long *err)
         if (!deleteOne(nameFor(prefix, countKey(key))))
             ok = false;
     }
-    // 旧版整块条目
+    // 旧版整块条目（未分片的短值）
     if (!deleteOne(nameFor(prefix, key)))
         ok = false;
     if (!ok && err)
@@ -212,49 +211,21 @@ bool doRemove(const QString &prefix, const QString &key, unsigned long *err)
 bool WindowsCredentialStore::set(const QString &key, const QString &secret)
 {
     m_lastError = 0;
-    if (!doSet(QStringLiteral("DeskMate/"), key, secret, &m_lastError))
-        return false;
-
-    // 迁移：新值写成功后，清掉旧前缀的同名条目。否则凭据管理器里长期留一份
-    // 已失效的旧 token —— 用户改过密码后它会成为"看起来还有、实际是旧的"隐患。
-    // 顺序：先写新、后删旧。反过来一旦中途失败，用户就真的没有凭据了。
-    unsigned long legacyErr = 0;
-    doRemove(QString::fromLatin1(kLegacyTargetPrefix), key, &legacyErr);
-    return true;
+    return doSet(QString::fromLatin1(kTargetPrefix), key, secret, &m_lastError);
 }
 
 std::optional<QString> WindowsCredentialStore::get(const QString &key) const
 {
     m_lastError = 0;
-
-    if (auto v = doGet(QStringLiteral("DeskMate/"), key, &m_lastError))
-        return v;
-
-    // 新前缀读不到才回退旧前缀：老用户升级后第一次启动走这条路径，
-    // 拿到值后上层会照常使用，不会察觉改名发生过。
-    // 这里刻意**不在读路径删除旧条目**——读操作有副作用会让并发调用互相干扰，
-    // 清理交给 set()（写新值后删旧）或 remove()。
-    unsigned long legacyErr = 0;
-    if (auto v = doGet(QString::fromLatin1(kLegacyTargetPrefix), key, &legacyErr)) {
-        m_lastError = 0;   // 回退成功不算错误
-        return v;
-    }
-
-    // 两边都没有：错误码以新前缀为准（旧前缀的 NOT_FOUND 不代表异常）
-    return std::nullopt;
+    return doGet(QString::fromLatin1(kTargetPrefix), key, &m_lastError);
 }
 
 bool WindowsCredentialStore::remove(const QString &key)
 {
     m_lastError = 0;
 
-    // 新旧都删。只删新前缀会留下旧条目：用户点了"清除凭据"却还能被旧值读回，
-    // 表现是"清空后重开又自己连上了"——这类"没删干净"最难排查。
-    unsigned long legacyErr = 0;
-    const bool okNew = doRemove(QStringLiteral("DeskMate/"), key, &m_lastError);
-    doRemove(QString::fromLatin1(kLegacyTargetPrefix), key, &legacyErr);
-
-    if (!okNew) {
+    const bool ok = doRemove(QString::fromLatin1(kTargetPrefix), key, &m_lastError);
+    if (!ok) {
         m_lastError = ERROR_NOT_FOUND;
         return false;
     }

@@ -546,7 +546,7 @@ Failed to connect to github.com port 443 after 21094 ms: Couldn't connect to ser
 - **`sync-github.ps1` 会恢复 cwd**（`Exit-Sync`）。它被 `branch.ps1` 用 `&` 调用，
   而 `Set-Location` 是整个 runspace 共享的——不恢复就会把调用者的位置悄悄改掉。
 - **不要在推送后 `reset --hard`**。核对远端用 `git rev-parse origin/main` 与 `git rev-parse HEAD` 对比。
-- **令牌从 `%USERPROFILE%\.workbuddy\deskmate-gh-token` 读取**（仓库之外，绝不入库）；找不到时**回退旧名 `spiritpet-gh-token`**（T-287 改名迁移，旧文件不能硬切路径）。
+- **令牌从 `%USERPROFILE%\.workbuddy\deskmate-gh-token` 读取**（仓库之外，绝不入库）。T-294 起**只认这个名字**——旧名 `spiritpet-gh-token` 的内容已复制过来并删除，没有回退分支。
   注意：`git push` 用的是 `credential.helper=store` 里已有的凭据，**与这个令牌无关**；令牌只给 `-UseApi` 用。
 
 **提交信息格式**：`<类型>(T-###): <描述>`，类型用 feat / fix / docs / refactor / test / chore。
