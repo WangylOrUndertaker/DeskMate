@@ -36,6 +36,14 @@ IGNORED_DIRS = {".git", ".workbuddy", "build-ninja", "build-debug", "build-vs", 
 ASSERT_RANGE_RE = re.compile(r"foreach\s*\(\s*\$e\s+in\s+1\.\.(\d+)\s*\)")
 E_RANGE_RE = re.compile(r"E1~E(\d+)")
 MAX_E_IN_TESTING_RE = re.compile(r"^\|\s*E(\d+)\b", re.M)
+# 断言编号引用：`E<数字>`，但前后都不能紧贴字母/数字/下划线。
+# 加边界的原因（T-296 真抓到）：DELIVERY.md 里写 CRT 库名 `VCRUNTIME140D`，
+# 不设边界时 `E140` 会被抠出来当成"引用了不存在的 E140"——文档明明没错，
+# 是判据在**任意位置**找 `E\d+`。同理 `0xFFFFFFFF`（含 `E` 的十六进制）
+# 后续若跟数字也会中招。断言引用在文档里永远是独立 token（`E13`、`E1~E20`、
+# `E6/E8`），两侧必是空格/标点/行首行尾，因此加 \b 式边界不会漏报真的引用。
+E_REF_RE = re.compile(r"(?<![A-Za-z0-9_])E(\d+)(?![A-Za-z0-9_])")
+E_SPAN_RE = re.compile(r"(?<![A-Za-z0-9_])E(\d+)\s*([~～-])\s*E(\d+)(?![A-Za-z0-9_])")
 LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 # 阅读顺序表的行：`| 序号 | [文档](链接) | 读什么 |`
 # 序号允许 `5` / `5b` / `5c` / `4b` 这类形式（2026-12-13 修：原先只认 `\d+b?`，
@@ -207,14 +215,19 @@ def check_assertion_numbers(root, errors):
     #
     # 判据：DELIVERY.md 里每个 `E<n>`（含 ~ 区间的两端）都必须 <= expected。
     # 区间写法 "E1~E20" 会被拆成 1 和 20 两个端点分别校验。
+    #
+    # T-296 修正：编号两侧必须无字母/数字（见 E_REF_RE 注释）。原来用裸
+    # `E(\d+)`，把 CRT 库名 `VCRUNTIME140D` 里的 `E140` 当成了断言引用，
+    # 报出一个根本不存在的 "E140"——**门禁误报比漏报更消耗信任**，
+    # 因为它要求人去改一段本来正确的文档。
     delivery = os.path.join(root, "docs", "test", "DELIVERY.md")
     if os.path.isfile(delivery):
         body = read(delivery)
         # 先吃掉 "E1~E20" 这类区间，避免把端点当独立引用重复报错
-        spans = re.findall(r"E(\d+)\s*[~～-]\s*E(\d+)", body)
-        body_wo_spans = re.sub(r"E\d+\s*[~～-]\s*E\d+", " ", body)
-        refs = {int(n) for n in re.findall(r"E(\d+)", body_wo_spans)}
-        for lo, hi in spans:
+        spans = E_SPAN_RE.findall(body)
+        body_wo_spans = E_SPAN_RE.sub(" ", body)
+        refs = {int(n) for n in E_REF_RE.findall(body_wo_spans)}
+        for lo, _sep, hi in spans:
             refs.add(int(lo)); refs.add(int(hi))
         bad = sorted(n for n in refs if n > expected)
         if bad:

@@ -175,10 +175,46 @@ if ((-not $needConfigure) -and (Test-Path $buildDir)) {
 
 if ($needConfigure) {
     $ninja = 'F:\Qt\Tools\Ninja\ninja.exe'
-    $extra = if ($Config -eq 'Debug') { '-DCMAKE_BUILD_TYPE=Debug' } else { '' }
-    Write-Host "（重新）配置 CMake：$buildDir" -ForegroundColor DarkGray
-    cmake -S . -B $buildDir -G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" "-DCMAKE_PREFIX_PATH=$qt" $extra
+    # ⚠ T-295 修：这里原本是
+    #     $extra = if ($Config -eq 'Debug') { '-DCMAKE_BUILD_TYPE=Debug' } else { '' }
+    # Release 时**不传 CMAKE_BUILD_TYPE**。这在 CMake 里不等于"默认 Release"——
+    # 单配置生成器（Ninja）会沿用缓存里的值，而本仓库 `build-ninja/CMakeCache.txt`
+    # 里恰好是 `CMAKE_BUILD_TYPE=Debug`（历史遗留）。结果是：
+    #   `build.ps1 -Config Release` 产出的 exe **一直是 Debug 版**
+    #   （链接 MSVCP140D.dll / VCRUNTIME140D.dll / ucrtbased.dll）。
+    #
+    # 而且这个 bug 长期不可见：Debug exe 单独跑没问题，自测也全绿。
+    # 它只在 `build-installer.ps1` 里炸——那边用 `windeployqt --release`
+    # 部署的是 **Release 版 Qt 库**，于是"Debug exe + Release 插件"混合，
+    # 启动时报 `plugin cannot be loaded for module "QtQuick":
+    # 插件…使用了不兼容的Qt库。(不能混合使用库的调试版本和发布版本。)`
+    # 然后 main.cpp 因 QML 加载失败 `return -1`，进程秒退、无控制台输出。
+    #
+    # 修法：**永远显式传** CMAKE_BUILD_TYPE，不依赖缓存。
+    # 判据不是"我传了参数"，而是"缓存里的值等于我传的值"——见下面的一致性检查。
+    Write-Host "（重新）配置 CMake：$buildDir（$Config）" -ForegroundColor DarkGray
+    cmake -S . -B $buildDir -G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" "-DCMAKE_PREFIX_PATH=$qt" "-DCMAKE_BUILD_TYPE=$Config"
     if ($LASTEXITCODE -ne 0) { throw "CMake 配置失败" }
+}
+
+# ── 构建类型一致性检查（T-295）──────────────────────────────────────────
+#
+# 光修上面那行还不够：`$needConfigure` 为假时（目录已存在且 rules.ninja 在）
+# **根本不会重新配置**，缓存里的旧 Debug 会一直生效，改成 -Config Release 也没用。
+# 所以每次构建前都比对一次"缓存里是什么 vs 我要什么"，不一致就重配。
+#
+# 为什么用 CMAKE_BUILD_TYPE 而不是看产物里的 CRT：后者要解析 PE 导入表，
+# 而缓存值是 CMake 自己写的、唯一可信来源。
+if (Test-Path (Join-Path $buildDir 'CMakeCache.txt')) {
+    $btLine = Select-String -Path (Join-Path $buildDir 'CMakeCache.txt') `
+                             -Pattern '^CMAKE_BUILD_TYPE:STRING=(.*)$' | Select-Object -First 1
+    $cachedBT = if ($btLine) { $btLine.Matches[0].Groups[1].Value.Trim() } else { '' }
+    if ($cachedBT -ne $Config) {
+        Write-Host "⚠ $buildDir 的构建类型是 '$cachedBT'，本次要 '$Config' —— 重新配置" -ForegroundColor Yellow
+        cmake -S . -B $buildDir -G Ninja "-DCMAKE_MAKE_PROGRAM=F:\Qt\Tools\Ninja\ninja.exe" `
+              "-DCMAKE_PREFIX_PATH=$qt" "-DCMAKE_BUILD_TYPE=$Config" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "CMake 重新配置失败（构建类型 $cachedBT -> $Config）" }
+    }
 }
 
 cmake --build $buildDir --target $Target
