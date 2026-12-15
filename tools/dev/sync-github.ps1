@@ -48,9 +48,14 @@ param(
     # 差一点就对着远端推了一次没人要求推的东西（D-38：只在用户明说时才推）。
     # 教训与 T-261 同源——"想验证它拒绝坏参数"的手段本身，不该具备执行副作用的能力。
     [switch]$DryRun,
-    # T-291：网络回退。git push 走不通时（代理断流 / 443 被拦 / schannel 报错）
+    # T-291：网络回退。git push 走不通时（代理 502 / 断流 / 443 被拦）
     # 改走 Git Data API（git_push_history.py，已修好增量）。
-    [switch]$UseApi
+    [switch]$UseApi,
+    # T-291：关掉"git push 失败后自动回退 API"的行为。
+    # 默认**开着**——因为实测代理对 github.com 会 502、对 api.github.com 稳定，
+    # 用户要的是"推上去"，不是"必须用某条路推"。
+    # 需要看 git push 的真实失败（排查链路问题时）才加这个开关。
+    [switch]$SkipApiFallback
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -213,14 +218,26 @@ if (-not $tokenFile) {
     $env:GH_TOKEN = $token
 }
 
-# ── T-291：推送主体 ───────────────────────────────────────────────────
-# 默认 `git push`；`-UseApi` 时走 Git Data API（增量）。
+# ── T-291：推送方式 ───────────────────────────────────────────────────
+# 默认 `git push`；`-UseApi` 走 Git Data API（增量）。
 #
-# 为什么默认改成 git push（2026-12-15 实测，见文件头）：
-#   git push 5.27s  vs  API 全量 400s  —— 快约 70 倍，且天然增量、天然带真实历史。
-# 为什么仍保留 API 路径：
-#   这条路在 2026-12-15 之前是唯一能用的，网络再变差时还得靠它。
-#   两个脚本的取舍见 docs/dev/WORKFLOW.md「两个脚本，用途不同」。
+# ⚠ **实话实说：两条路都不稳定，但失败模式不同**（2026-12-15 实测，同一小时）：
+#   · `git push`（走代理 http://127.0.0.1:5279）
+#       快时 4~6 秒；但代理对 github.com 极不稳定——
+#       实测 8 次连续尝试 **0 次成功**，报 `CONNECT tunnel failed, response 502`；
+#       单测 curl 代理对 github.com 三次：200(13.8s) / 200(20.0s) / 000(超时)；
+#       另有 `OpenSSL SSL_read: unexpected eof`（21.9s）。
+#   · `git push` 绕过代理直连
+#       `Failed to connect to github.com:443 after 21094 ms` —— 直连不通。
+#   · `api.github.com` 走同一个代理
+#       0.47s 稳定 200。**同一时刻、同一代理，两个域名的可用性完全不同。**
+#   · Git Data API 增量上传
+#       稳定成功（本次推 2 条提交，数秒完成）。慢的是**全量**那条路（215 文件约 400s），
+#       而增量只需推本地新增的几条。
+#
+# 所以：**默认 git push 是正确的选择——它快一个数量级，但它依赖的 github.com 链路
+# 本机确实不稳**。失败时不要重试超过 2 次（代理 502 是链路层问题，重试无用），
+# 直接转 `-UseApi`。这就是 `-UseApi` 存在的意义，不是摆设。
 #
 # 令牌只给 API 路径用（git push 用 credential.helper=store 里已有的凭据，
 # 与 GH_TOKEN 无关）。所以 API 令牌缺失时不再影响默认路径——旧版是硬失败。
@@ -237,8 +254,19 @@ if ($UseApi) {
     Write-Host "── 推送方式：Git Data API（增量）─────────────────" -ForegroundColor Cyan
     $syncArgs = @((Join-Path $PSScriptRoot 'git_push_history.py'), '.', '-b', 'main')
     if ($DryRun) { $syncArgs += '--dry-run' }
-    python @syncArgs
-    $syncExit = $LASTEXITCODE
+    # 与 Invoke-Git 同一个坑：python 的 traceback 也走 stderr，
+    # 在 $ErrorActionPreference='Stop' 下会被当成致命错误抛出，
+    # 于是"脚本自己打印了清晰的错误原因"变成一个 PowerShell 异常外壳，
+    # 真实报错被埋掉（本轮实际踩到：只看到 NativeCommandError，看不到 traceback 正文）。
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $apiOut = & python @syncArgs 2>&1 | ForEach-Object { "$_" }
+        $syncExit = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $saved
+    }
+    $apiOut | ForEach-Object { Write-Host $_ }
     if ($DryRun) {
         Write-Host "  [DryRun] 流程演练结束（退出码 $syncExit，不做成败判定）。" -ForegroundColor DarkYellow
         $global:LASTEXITCODE = 0
@@ -309,10 +337,75 @@ if ($UseApi) {
     Write-Host ("  耗时 {0:N1}s" -f $sw.Elapsed.TotalSeconds)
 
     if ($pushExit -ne 0) {
+        # ── 自动回退到 API（T-291 实测：代理对 github.com 会 502，对 api.github.com 稳定）──
+        # 判据是**报错文本**而不是"重试几次"：CONNECT tunnel failed / 502 / SSL_read /
+        # schannel / timed out / Could not connect 都是链路层问题，重试 100 次也一样。
+        # 「网络不可达」和「推送被拒（non-fast-forward）」是两件事，必须分开处理——
+        # 后者要人看历史，前者换条路就行。
+        $linkErr = $r.Output -match '(CONNECT tunnel failed|response 502|SSL_read|schannel|timed out|Could not connect|Failed to connect|connection reset)'
+        $rejected = $r.Output -match '(non-fast-forward|\[rejected\]|fetch first)'
         Write-Host ""
+        if ($rejected) {
+            Write-Host "❌ 推送被拒：远端有你本地没有的提交（non-fast-forward）。" -ForegroundColor Red
+            Write-Host "   这不是网络问题，是历史不一致。两种成因，先分清再动手："
+            Write-Host ""
+            # 成因一（本机高发）：远端是 API 重建出来的"影子历史"——
+            # 内容与本地完全一致、只是 SHA 不同（GitHub 剥掉提交信息末尾换行，见 T-290）。
+            # 判据：远端独有与本地独有的提交**tree 逐个相同**。
+            $remoteOnly = @(git log --format='%T' "HEAD..origin/$branch" 2>$null)
+            $localOnly = @(git log --format='%T' "origin/$branch..HEAD" 2>$null)
+            $sameTrees = ($remoteOnly.Count -eq $localOnly.Count) -and
+                         (@(Compare-Object $remoteOnly $localOnly -SyncWindow 0).Count -eq 0)
+            if ($remoteOnly.Count -gt 0 -and $sameTrees) {
+                Write-Host "   成因：远端是 API 重建的「影子历史」——" -ForegroundColor Yellow
+                Write-Host "         $($localOnly.Count) 条提交 tree 逐个相同，内容一致，只是 SHA 不同。" -ForegroundColor Yellow
+                Write-Host "         这是 T-290 记录的现象，不影响代码。对齐方式（会改写远端，需你确认）：" -ForegroundColor Yellow
+                # ⚠ 这里必须用 ${branch}：PowerShell 会把 `$branch:` 里的冒号当成
+                #   变量名的一部分（"后跟 : 但不是合法变量名字符"→ 解析失败）。
+                #   check-scripts.py 的 LINE 363 就是这么报出来的——静态语法门禁有用。
+                $remoteSha = (git rev-parse "origin/$branch").Trim()
+                Write-Host "           git push --force-with-lease=${branch}:$remoteSha origin HEAD:refs/heads/$branch"
+                Write-Host "         或继续用 API 路径（不碰历史，但每次推完 SHA 又不同）："
+                Write-Host "           .\tools\dev\sync-github.ps1 -UseApi"
+            } else {
+                Write-Host "   成因：两边历史真的分叉了（有对方没有的提交）。先看差异："
+                Write-Host "     git log --oneline HEAD..origin/$branch    # 远端独有"
+                Write-Host "     git log --oneline origin/$branch..HEAD    # 本地独有"
+                Write-Host "   确认要合并就 merge/rebase；确认要用本地覆盖远端才 force。"
+            }
+            throw "推送被拒（历史不一致）"
+        }
+        if ($linkErr -and -not $SkipApiFallback) {
+            Write-Host "⚠ git push 链路失败（代理对 github.com 不稳，实测 502 / SSL_read / 连不上）。" -ForegroundColor DarkYellow
+            Write-Host "  自动回退到 Git Data API（增量）：同代理下 api.github.com 实测稳定（0.47s）。" -ForegroundColor DarkYellow
+            Write-Host ""
+            if (-not $token) {
+                throw "回退需要令牌，但未找到。请写入：`n  $($tokenCandidates -join "`n  ")"
+            }
+            $env:GH_TOKEN = $token
+            $fbArgs = @((Join-Path $PSScriptRoot 'git_push_history.py'), '.', '-b', $branch)
+            $saved2 = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                $fbOut = & python @fbArgs 2>&1 | ForEach-Object { "$_" }
+                $fbExit = $LASTEXITCODE
+            } finally {
+                $ErrorActionPreference = $saved2
+            }
+            $fbOut | ForEach-Object { Write-Host $_ }
+            if ($fbExit -eq 3) {
+                Write-Host "❌ 远端与本地历史完全分叉，API 路径拒绝覆盖（需人工确认）。" -ForegroundColor Red
+                throw "同步被拒绝（历史分叉）"
+            }
+            if ($fbExit -ne 0) { throw "API 回退也失败（退出码 $fbExit）" }
+            Write-Host ""
+            Write-Host "✅ 已通过 API 回退推送完成。⚠ 注意：API 重建的提交 SHA 与本地不同" -ForegroundColor Yellow
+            Write-Host "   （GitHub 剥掉提交信息末尾换行，见 T-290），内容一致但下次 git push 会报" -ForegroundColor Yellow
+            Write-Host "   non-fast-forward。届时二选一：git push --force-with-lease 对齐，或继续用 -UseApi。" -ForegroundColor Yellow
+            $global:LASTEXITCODE = 0
+            exit 0
+        }
         Write-Host "❌ git push 失败（退出码 $pushExit）。" -ForegroundColor Red
-        Write-Host "   若报错含 schannel / SSL_read / timed out / connection reset，属链路问题，可改用 API 路径："
-        Write-Host "     .\tools\dev\sync-github.ps1 -UseApi"
         throw "推送失败"
     }
     Write-Host "✅ 已推送到 origin/$branch" -ForegroundColor Green
