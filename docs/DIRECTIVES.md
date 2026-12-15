@@ -1004,3 +1004,19 @@
 | 附带教训二 | 排查时我为了确认密钥格式，把**完整密钥打印到了终端**（去敏规则只覆盖了 `sk-` 前缀，漏了 `ark-`），它因此进入了会话记录。**去敏规则必须覆盖所有已知前缀，否则等于没去敏。** 该 key 用户已确认弃用。 |
 | 附带教训三 | 该脚本自身藏了一个 `time.sleep` 却未 `import time` 的 bug，只在撞上 502 时才炸（`NameError`）。**`ast.parse` 查不出运行期未定义名**——`check-scripts.py` 只做语法解析，语法层面完全合法。语法能过不等于跑得通。 |
 | 关联 | `tools/dev/git_push_history.py`（新增）、`docs/dev/WORKFLOW.md` §2.1/§4、`docs/dev/TASKS.md` T-285 |
+
+### D-65 形态改为「常驻主窗 + 托盘」，宠物形态整体删除（2026-12-15，用户要求大改版）
+
+| 项 | 内容 |
+|----|------|
+| 用户原话 | **「我们需要进行一个大改版，我们不要宠物形态了，我们就做成类似workbuddy的这种，在托盘里面可以，任务列表也可以，需要一个主界面，然后自定义模型，以及聊天功能都要，功能列表也需要，功能一样，只是集成在一个窗口内了……灵宠这个名字也不要了，起名，DeskMate，所有场景代码啊，github啊，都用这个名字」** |
+| 三项决策（追问确认） | ① 宠物**完全删掉**，不是留作可选；② **常驻主窗 + 托盘常驻**（关窗=最小化到托盘，不退出）；③ 节奏=**先出能跑的壳，再搬功能**。 |
+| 判定一：这不是换皮，是换形态 | 宠物形态的核心不是"有个猫图"，而是**无边框、置顶、点击穿透、拖拽、任务栏隐藏**这一整套窗口行为。正经应用窗口恰好相反：有系统标题栏、可最大化、可吸附、关窗后驻留托盘。**两者不能共用一套窗口集成**——这解释了为什么 `PetEngine` 那 906 行大部分要重写，而不是改几个属性。 |
+| 判定二：能复用的比想象中多 | `CapabilityBus` / `ExtensionManager` / 6 个 feature / 集成层（LLM、飞书、HTTP）/ `SettingsStore` / 凭据管理 / 单实例 / 自启动——**全部与"形态"无关，一行不用改**。新外壳只是换了一个"承载这些能力的窗口"。这说明当初的分层是对的。 |
+| 判定三：分流期必须并存，不能一把替换 | `main.cpp` 里住着 E1~E28 全部断言（2600+ 行），它们全部建立在「根窗口是宠物窗」这个前提上。直接换掉根窗口 = **把回归测试全删了**。因此加 `--shell` 参数分流：默认走旧宠物路径（断言照跑），`--shell` 走新外壳。删宠物是独立任务（T-288），届时连断言一起改写。 |
+| 为什么托盘不用 QSystemTrayIcon | 它属于 **Qt Widgets** 模块，本项目只链接 Core/Gui/Quick/QuickControls2/Qml/Network/Sql，**刻意不链接 Widgets**（+5.5MB，且 `check-ui-spec.py` 把相关模块列为禁用）。改用 `Shell_NotifyIconW` + `QAbstractNativeEventFilter` 自己接 `WM_APP+1`，零新增依赖。注意：`PetEngine` 里那段托盘代码**只用来弹通知气泡，从未处理过点击**——新外壳是第一次真正实现托盘交互。 |
+| 教训一：断言全绿不等于界面是对的 | T-286 实测踩到两次，都是**11 项断言全绿、界面完全坏掉**：<br>① 页面因 QML import 错误（`TextArea is not a type` / `ThemeTokens is not a type`）**根本没渲染**；<br>② 对话消息气泡因**循环绑定**（`width` 读子项 `implicitWidth`，子项又 `anchors.fill: parent`）被 QML 静默放弃，所有消息**叠在同一点**。<br>断言只检查 C++ 状态与 objectName 可达性，**不检查像素**。只有 `capture_shell.py` 真图能发现。**"能跑"和"看起来对"是两件事，必须分开验。** |
+| 教训二：ScrollView 的宽度环 | 设置页卡片被压成 ~60px、地址被截断成 `atiible-mode/v1`。根因是 `ScrollView.contentItem` 宽度默认绑到内容 `implicitWidth`，而内容又写 `width: parent.width` → 成环 → QML 静默放弃。修法是 `contentWidth: availableWidth`。与 T-280「160×160 透明方块」是同一类坑的第三次复发。 |
+| 教训三：原始 ISO 串不能直接给人看 | 待办时间原本直接显示 `2026-12-16T09:00:00`。格式化放在**适配层**（C++），不在 QML——日期语义要统一，且时区处理在 QML 里容易错。同时给一个 `overdue` 布尔，而不是让 QML 靠字符串前缀判断"是否逾期"（那是脆弱隐式契约，改文案就静默失效）。 |
+| 改名范围（T-287） | 排除构建目录后 100 个源文件、169 处 `SpiritPet`、31 处「灵宠」。**但不是机械替换**：类名（`PetEngine`/`PetModel`/`PetApplication`）要连带重构，`app.rc`、installer、单实例 key、凭据键、自启动注册表项都要变，**老用户配置会读不到**——需要迁移逻辑。 |
+| 关联 | `core/AppShell.h/.cpp`（新增）、`ui/qml/MainWindow.qml`、`ui/qml/pages/*.qml`（新增 4 页）、`tools/test/capture_shell.py`（新增）、`docs/design/screenshots/T-286-shell*.png`、`docs/dev/TASKS.md` T-286 |
