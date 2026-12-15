@@ -41,6 +41,8 @@
 | `github_sync.py` | 工作区**快照**：全部文件打包成 1 条 commit 挂到分支头，**不携带历史** | 只在「不在乎历史、只想备份当前状态」时用 |
 
 > ⚠ `github_sync.py` 是历史断层的老根因：它每次只产出一条快照，远端 46 条与本地 131 条 `git merge-base` 找不到共同祖先。2026-12-15 已用 `git_push_history.py --allow-force` 覆盖为真实历史。
+>
+> ⚠ **不要再用 `--allow-force` 作为常规手段**（T-290）：它会把 148 条提交全部重建，实测要 1~3 小时，而且下次推送又重来。那个「每次都要 force」的死循环根因已修——GitHub 会剥掉提交信息末尾换行，使远端 sha 永远不等于本地，旧的 `sha == head` 判断因此从未命中过。现在改用内容指纹，正常推送只需推新增的几条（实测 6 条、秒级；没有任何新提交时 3 秒返回）。
 
 ### 2.2 两档方案
 
@@ -76,8 +78,14 @@
 .\tools\dev\branch.ps1 -Action Merge -Id T-205 -Slug calendar-summary
 
 # 推远端：**只在用户说"推 GitHub"时才做**（D-38），平时合并完就结束
-# 默认：按真实 git 历史推送（推荐）
-python tools\dev\git_push_history.py . --allow-force
+# 默认：按真实 git 历史推送（推荐）。会自动识别已同步位置，只推新增的
+python tools\dev\git_push_history.py .
+
+# 推之前想看会推哪些条（零网络写入）
+python tools\dev\git_push_history.py . --dry-run
+
+# 只核对远端与本地内容是否一致，不推送
+python tools\dev\git_push_history.py . --verify
 
 # 只想备份当前状态、不在乎历史时：
 python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
@@ -155,7 +163,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `check-gate.py` | 流程门禁强限制：`branch` 拦 main 直提、`staged-docs` 校验暂存区内容、`selftest` 要求改产品代码时**自测覆盖的正是这份代码**（按内容指纹比对，不再按 HEAD/时效）、`digest` 输出当前工作区产品代码指纹 | `python tools\dev\check-gate.py {branch\|staged-docs\|selftest\|digest\|all}` |
 | `check-ui-spec.py` | **UI 设计规范 R1~R8**（T-256）：色值/字号/圆角字面量、原生 Button、缺光标、禁用模块、QML 网络 IO。零例外硬判（豁免只能写在代码行内 `// ui-spec-allow R<n>: 理由`） | `python tools\dev\check-ui-spec.py` |
 | `check-scripts.py` | **脚本语法可解析**（T-260）：`tools/` 与 `installer/` 下全部 `.py`（`ast.parse`）/ `.ps1`（PowerShell `Parser::ParseFile`）/ `.sh`（`bash -n`）。只解析、不执行。为什么要它：`sync-github.ps1` 只在推 GitHub 时才跑，它语法坏了要等推的时候才知道——本轮真实踩过（PowerShell 双引号字符串里 `\"` 会提前结束字符串，后续 `<` 变成重定向符 → ParseException → 推送直接失败，而 12 项门禁全绿） | `python tools\dev\check-scripts.py` |
-| `git_push_history.py` | **按真实 git 历史推送**（T-285，推荐）：逐条重建提交，保留信息/作者/时间，可增量。靠本地 blob sha 去重上传，建 tree 时若缺 blob 会自然报错，因此**不做存在性探测** | `GH_TOKEN=... python tools\dev\git_push_history.py . --allow-force` |
+| `git_push_history.py` | **按真实 git 历史推送**（T-285，推荐；T-290 修好增量）：逐条重建提交，保留信息/作者/时间。**同步位置按内容指纹判断**（tree + 去末尾换行的信息 + 归一到 UTC 的时间），不再依赖 sha——GitHub 会剥掉提交信息末尾换行，导致远端 sha 永远不等于本地。靠本地 blob sha 去重上传，建 tree 时若缺 blob 会自然报错，因此**不做存在性探测** | `GH_TOKEN=... python tools\dev\git_push_history.py .`（加 `--verify` 只核对不推送、`--dry-run` 看清单） |
 | `github_sync.py` | Git Data API 同步远端（底层）。**⚠ 只推快照、不带历史**，与上一行不要混用 | `GH_TOKEN=... python tools\dev\github_sync.py . -b main -m "..."` |
 | `sync-github.ps1` | 一键同步 GitHub（自动读仓库外令牌）。**仅在用户明确要求推送时执行**（D-38） | `.\tools\dev\sync-github.ps1 -Message "feat: ..."` |
 | `tools/test/e2e_test.py` | E2E 黑盒测试（需沙箱外执行） | `python tools\test\e2e_test.py` |
