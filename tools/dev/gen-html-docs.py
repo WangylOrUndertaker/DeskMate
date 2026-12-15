@@ -50,10 +50,10 @@ FEATURE_GROUPS = [
         ("A1", "默认 980×680", "打开就是 980×680，占屏幕不大不小；拖到最小 760×520 仍能完整显示左侧导航和内容区", "—"), ("A2", "统一的视觉基调", "背景、字号、圆角都走同一套设计令牌，换主题时一处改、全局生效", "—"), ("A3", "四页内容区完整", "对话 / 待办 / 功能 / 设置四页切换后内容完整，没有空白和裁切", "点左侧导航切换"), ("A4", "提醒横幅不被裁切", "到点提醒的横幅贴在内容区顶部，标题、按钮都完整，也不会压住左边的导航", "有待办到点时自动出现"), ("A5", "关闭只是收起来", "点右上角关闭，窗口收进托盘、程序还在；点托盘图标就能唤回来", "点关闭 → 点托盘图标"), ]), ("托盘驻留", "收起来之后它还在，随时能叫回来", [
         ("B1", "托盘里有它", "启动后系统托盘出现 DeskMate 图标，任务栏里不占位置", "看屏幕右下角"), ("B2", "悬停显示名字", "鼠标停在托盘图标上，提示文字就是 DeskMate", "鼠标悬停托盘图标"), ("B3", "图标不是白板", "exe 里真的带了品牌图标，不会显示成 Windows 默认的空白方块", "—"), ("B4", "收放自如", "收进托盘再点回来，窗口位置和当前页都还在", "点托盘图标"), ("B5", "开机自启", "可选开关；打开后开机自动出现，关掉就移除自启项。老版本的旧自启项会自动迁移，不会变成两份", "设置页 → 开机自启"), ]), ("窗口交互", "它怎么响应你", [
         ("C1", "左侧四项导航", "对话 / 待办 / 功能 / 设置，点哪项切哪页；默认停在对话", "点左侧导航"), ("C2", "切页真的生效", "切到待办、功能、设置后，内容区确实换成了对应页面，不是只高亮导航", "点左侧导航"), ("C3", "乱传页名不会白屏", "万一程序内部传了个不存在的页名，它会保持当前页并记一条告警，而不是把内容区变成空白", "—"), ("C4", "不认识就说不认识", "收到不认识的命令时如实回「失败」并带上命令名，不会假装成功——假装成功会让排查彻底失去线索", "—"), ("C5", "退出就真的退出", "托盘菜单点退出，进程完全结束、退出码 0，不留后台残留", "托盘右键 → 退出"), ]), ("设置页", "偏好集中在一页里", [
-        ("D1", "设置是主窗的一页", "不再是弹出的小窗口，就是左侧导航的第四项", "点左侧导航「设置」"), ("D2", "两个行为开关", "任务完成系统通知 / 开机自启，各自独立、改完即存", "设置页 → 行为"), ("D3", "一键恢复默认", "把所有设置重置回初始状态，磁盘上不留旧值", "设置页 → 恢复默认"), ("D4", "AI 接口配置", "地址 / 模型 / 密钥三栏改完即存；「检查连接」会真发一次最小请求，并显示「上次连接成功：X 前」，重启后仍看得到", "设置页 → AI 对话接口"), ("D5", "飞书接入", "填 App ID / Secret → 连接 → 浏览器里完成授权。查不到时它会区分「没填凭证」「没授权」「网络问题」，而不是笼统说一句失败", "功能页 → 飞书办公"), ]), ("整页形态的对话", "点开就能直接问它", [
+        ("D1", "设置是主窗的一页", "不再是弹出的小窗口，就是左侧导航的第四项", "点左侧导航「设置」"), ("D2", "两个行为开关", "任务完成系统通知 / 开机自启，各自独立、改完即存", "设置页 → 行为"), ("D3", "一键恢复默认", "把所有设置重置回初始状态，磁盘上不留旧值", "设置页 → 恢复默认"), ("D4", "AI 接口配置", "地址 / 模型 / 密钥三栏改完即存；「检查连接」会真发一次最小请求并显示结果。<br><b>⚠ 与旧窗口的差异</b>：改主窗后「上次连接成功：X 前」不再常驻显示，只在点「检查连接」时出现", "设置页 → AI 对话接口"), ("D5", "飞书接入（当前无配置入口）", "填 App ID / Secret → 连接 → 浏览器里完成授权。查不到时它会区分「没填凭证」「没授权」「网络问题」，而不是笼统说一句失败。<br><b>⚠ 但那个填写卡片现在打不开</b>：它只挂在 `FeatureManual.qml` 这个独立窗口里，而该窗口在改主窗后没有任何实例化点——见下方 I9", "⚠ 功能待补齐"), ]), ("整页形态的对话", "点开就能直接问它", [
         ("J1", "大模型接入（流式）", "回复一个字一个字地出现，不用等整段生成完；生成中可以随时停", "对话页输入 → Enter"), ("J2", "换用自己的 AI", "默认走内置免费通道；想用自己的接口，在设置页填地址 / 模型 / 密钥三项即可。密钥只存在 Windows 凭据管理器里", "设置页 → 使用自定义接口 → 填三项 → 保存"), ("J3", "对话页", "消息列表 + 输入框 + 发送 / 停止。（发图、清空、滚动跟随、「回到最新消息」这些还在老窗口里，尚未搬进新对话页）", "左侧导航「对话」"), ("J5", "对话历史留得住", "最近 50 条消息存本地，重启后对话页还在。（清空按钮在老窗口里，那个窗口已不再打开，所以当前界面没有清空入口）", "—"), ("J6", "备用通道", "这个功能整体删除了：主通道额度用尽时只给你一句中文提示，不会切到任何计费接口", "—"), ]), ("办公助手", "它不只是聊天", [
         ("F1", "任务进度气泡", "进度还在采（读进度文件、查数据库都能跑），但显示它的界面随宠物一起删掉了，当前四个页面没有一处显示 WorkBuddy 任务", "—"), ("F2", "两次刷新之内跟上", "进度文件一变，2 秒内反映到界面", "—"), ("F3", "任务完成通知", "通知函数还在，但没有任何地方调用它——任务跑完不会有系统通知", "—"), ("F5", "读不到进度就查数据库", "没有进度文件时，退回读 SQLite 快照，尽量不给你一个空界面", "—"), ("I8", "到点提醒你", "待办到点会弹提醒；重启后未到期的待办不会丢", "待办页新增，或直接对它说"), ("I11", "说不清楚它会问", "「提醒我喝水」这种缺时间的，它会反问」什么时候「，而不是自己猜一个时间就去建——猜错的代价是你以为办成了、到点却没反应", "对话页说」提醒我…」"), ]), ("飞书与查询", "把飞书上的事拿到这里问", [
-        ("I9", "连上飞书并查询", "连上后可以直接问考勤、待办、日程；没连上时它会明确拒绝，而不是回一句「没查到数据」让你以为真没有", "功能页 → 飞书办公 → 连接"), ("I10", "不乱猜你的意思", "说「连接」不会自动被当成」要连飞书「，说」我今天的任务好多」也不会被拽去查飞书——必须先真的提到飞书", "—"), ("J14", "功能手册", "四个分类（时间提醒 / 网络查询 / 飞书办公 / 对话 AI）的表格，写清每条能怎么说。飞书那几条是跟着程序能力自动生成的，手册教的词和程序认的词天然一致", "左侧导航 → 功能"), ]), ("工程", "看不见但重要的部分", [
+        ("I9", "连上飞书并查询", "连上后可以直接问考勤、待办、日程；没连上时它会明确拒绝，而不是回一句「没查到数据」让你以为真没有。<br><b>⚠ 注意</b>：填写 App ID / Secret 的那个卡片挂在一个已不再打开的独立窗口里，所以<b>新用户当前没有地方能填凭证</b>；已配过的用户凭证在凭据管理器里，照常可用", "⚠ 当前无配置入口（功能待补齐）"), ("I10", "不乱猜你的意思", "说「连接」不会自动被当成」要连飞书「，说」我今天的任务好多」也不会被拽去查飞书——必须先真的提到飞书", "—"), ("J14", "功能手册", "四个分类（时间提醒 / 网络查询 / 飞书办公 / 对话 AI）的表格，写清每条能怎么说。飞书那几条是跟着程序能力自动生成的，手册教的词和程序认的词天然一致", "左侧导航 → 功能"), ]), ("工程", "看不见但重要的部分", [
         ("G1", "两套构建都能用", "Ninja 和 VS2019 的 sln 都能构建，换台机器不至于卡在环境上", "—"), ("G2", "逻辑在 C++、界面在 QML", "QML 只负责画和绑定，不藏业务规则——这样界面改版不会顺手改坏逻辑", "—"), ("G3", "不会开出第二个", "已经在跑时再启动一次，新进程会把旧窗口叫到前面然后自己退出，不会出现两个 DeskMate", "重复双击图标"), ("G4", "第一次打开有引导", "首次启动会给一段引导，告诉你从哪开始", "—"), ("F6", "任务联动可拆卸", "WorkBuddy 联动是独立模块，拿掉它本体照常工作", "—"), ]), ("已经不做了的能力", "不是藏起来，是代码和素材都不存在了", [
         ("E1", "情绪状态机", "空闲 / 工作中 / 困倦 / 入睡那套状态机删掉了，连同它的唯一使用者一起", "—"), ("E2", "八种逐帧动画", "呼吸、敲键盘、打哈欠、蜷缩睡觉……这些动画和素材目录都不在了", "—"), ("E3", "皮肤切换", "原来三套外观先收成一套，后来连那一套素材也随宠物形态删除", "—"), ("E4", "宠物尺寸切换", "大中小三档尺寸没有了——已经没有「宠物」这个东西可以调大小", "—"), ]),
 ]
@@ -118,6 +118,42 @@ def read(path):
 
 def esc(s):
     return html.escape(s, quote=True)
+
+
+_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+
+
+def inline(s):
+    """把台账里的 Markdown 行内语法转成 HTML：`**粗体**` → `<strong>`，`code` → `<code>`。
+
+    ## 为什么必须做这一步
+
+    数据源是 Markdown（TASKS.md / DELIVERY.md / ROADMAP.md），它们的正文里
+    大量使用 `**强调**`。原先这些文本经 `esc()` 直接塞进 HTML，于是页面上
+    显示的是字面的星号（实测路线图页 24 处、功能介绍页 1 处）。
+
+    这不算"排版不好看"，而是**生成器对外承诺失守**：页面自称"由项目数据源
+    自动生成，始终与代码状态一致"，但连最基本的行内强调都没渲染出来，
+    读者自然怀疑其余内容的可信度。
+
+    ## 顺序不能反
+
+    必须先 `esc()` 再替换 Markdown —— 反过来会把用户数据里的 `<` 当成标签。
+    这里 `esc()` 之后输入里的尖括号已变成 `&lt;`，`**` 是安全的纯文本标记。
+    """
+    # 先处理 `code`：它可能出现在 **粗体** 内部，先转掉可避免嵌套解析打架。
+    s = re.sub(r"`([^`\n]+)`", r"<code>\1</code>", s)
+    return _BOLD_RE.sub(r"<strong>\1</strong>", s)
+
+
+def plain(s):
+    """剥掉 Markdown 行内标记，返回纯文本——给**徽章/标题栏**这类不该有强调的位置用。
+
+    台账里状态列写成 `**待确认（用户暂缓）**`（TASKS.md 用粗体表示"被打断的状态"）。
+    这类字段要塞进 `<span class="badge">`，而徽章本身已经是视觉强调，
+    里面再套一层 `<strong>` 只会让同一行里出现两种强调强度。
+    """
+    return s.replace("**", "").replace("`", "")
 
 
 def parse_delivery_status(text):
@@ -264,11 +300,11 @@ def render_features(deliv_status, task_status):
                 badge = '<span class="badge gone">已删除</span>'
             else:
                 badge = '<span class="badge plan">规划中</span>'
-            how_html = f'<div class="how">{esc(how)}</div>' if how != "—" else ""
+            how_html = f'<div class="how">{inline(esc(how))}</div>' if how != "—" else ""
             rows.append(f'<div class="card"><div class="id">{esc(fid)}</div>'
-                        f'<div class="title">{esc(title)}{badge}</div>'
-                        f'<div class="desc">{esc(desc)}</div>{how_html}</div>')
-        cards.append(f'<h2>{esc(group)}<small>{esc(subtitle)}</small></h2>'
+                        f'<div class="title">{inline(esc(title))}{badge}</div>'
+                        f'<div class="desc">{inline(esc(desc))}</div>{how_html}</div>')
+        cards.append(f'<h2>{esc(group)}<small>{inline(esc(subtitle))}</small></h2>'
                      f'<div class="grid">{"".join(rows)}</div>')
     return cards
 
@@ -296,7 +332,7 @@ def render_roadmap(tasks, milestones, pool=None):
         label = "已交付" if delivered else "进行中 / 规划"
         ms_rows.append(f'<tr><td><b>{esc(name)}</b><span class="badge {tag}">{label}</span>'
                        f'<div class="how" style="margin-top:4px">{len([r for r in related if r in done_ids])}/{len(related)} 项任务已交付</div></td>'
-                       f'<td>{esc(goal)}</td><td>{esc(includes)}</td></tr>')
+                       f'<td>{inline(esc(goal))}</td><td>{inline(esc(includes))}</td></tr>')
 
     # 未完成任务按优先级分组
     open_tasks = [t for t in tasks if t["status"] != "已交付"]
@@ -322,10 +358,10 @@ def render_roadmap(tasks, milestones, pool=None):
             if "T-201" in t["dep"]:
                 blocked = '<div class="how">需要您提供飞书应用凭证</div>'
             rows.append(f'<div class="card"><div class="id">{esc(t["id"])} · {esc(t["type"])} · {esc(t["layer"])}层</div>'
-                        f'<div class="title">{esc(t["title"])}<span class="badge plan">{esc(t["status"])}</span></div>'
-                        f'<div class="desc">{esc(t["accept"])}</div>'
+                        f'<div class="title">{inline(esc(t["title"]))}<span class="badge plan">{esc(plain(t["status"]))}</span></div>'
+                        f'<div class="desc">{inline(esc(t["accept"]))}</div>'
                         f'<div class="how">前置：{dep}</div>{blocked}</div>')
-        sections.append(f'<h2><span class="prio">{esc(prio)}</span> {esc(prio_label(prio))}'
+        sections.append(f'<h2><span class="prio">{esc(plain(prio))}</span> {esc(prio_label(prio))}'
                         f'<small>{len(groups[prio])} 项</small></h2><div class="grid">{"".join(rows)}</div>')
 
     return f"""
@@ -368,11 +404,11 @@ def render_pool(groups):
         rows = []
         for code, title, desc, prio in items:
             badge = ('<span class="badge plan">待定</span>' if prio == "待定"
-                     else f'<span class="badge wait">{esc(prio)}</span>')
+                     else f'<span class="badge wait">{esc(plain(prio))}</span>')
             rows.append(f'<div class="card"><div class="id">{esc(code)}</div>'
-                        f'<div class="title">{esc(title)}{badge}</div>'
-                        f'<div class="desc">{esc(desc)}</div></div>')
-        out.append(f'<h3 style="margin:26px 0 0;font-size:15px">{esc(name)}'
+                        f'<div class="title">{inline(esc(title))}{badge}</div>'
+                        f'<div class="desc">{inline(esc(desc))}</div></div>')
+        out.append(f'<h3 style="margin:26px 0 0;font-size:15px">{inline(esc(name))}'
                    f'<small style="margin-left:8px;font-weight:400">{len(items)} 条</small></h3>'
                    f'<div class="grid">{"".join(rows)}</div>')
     out.append('<div class="note" style="margin-top:20px">怎么告诉我：可以逐条 '
@@ -396,7 +432,7 @@ def build_features_html(deliv_status, task_status):
 <div class="note">说明：<span class="badge ok">可用</span> 表示已通过自动化验证；
 <span class="badge wait">已实现 · 待最终验证</span> 表示功能已实现，但有一项验证需要在您的电脑上手动跑一次脚本；
 <span class="badge plan">规划中</span> 表示尚未开始；
-<span class="badge gone">已删除</span> 表示这个能力**曾经有过、现在代码和素材都已不存在**——把它列出来是为了说明"这里不是漏了，是刻意没有"，不是待办。
+<span class="badge gone">已删除</span> 表示这个能力<strong>曾经有过、现在代码和素材都已不存在</strong>——把它列出来是为了说明"这里不是漏了，是刻意没有"，不是待办。
 想了解接下来会做什么，请打开 <a href="需求路线图.html">需求路线图</a>。</div>
 </div></body></html>
 """
