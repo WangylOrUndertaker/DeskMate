@@ -495,7 +495,7 @@ QJsonObject AppShell::statusJson() const
 {
     QJsonObject root;
     root[QStringLiteral("app")] = QStringLiteral("DeskMate");
-    root[QStringLiteral("version")] = QStringLiteral("0.3.0");
+    root[QStringLiteral("version")] = QStringLiteral("0.4.0");
 
     // 窗口事实：几何 / 可见 / 原生句柄。
     // hwnd 供测试脚本用 Win32 API 断言窗口样式（E1/E2 原本靠它查 WS_EX_TOPMOST 等）。
