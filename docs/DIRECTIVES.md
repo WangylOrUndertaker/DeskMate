@@ -364,9 +364,9 @@
 | 分类 | **E 交付同步** + **D 流程改进**（知识交接） |
 | Plan | ① 先排查所有"旧内容"：README 数字与实际不符、AI_WORK_GUIDE 仍留 3D 时期操作手册、预览图为旧形象；② 写一份自包含总纲，覆盖"项目是什么/现在到哪/怎么干/什么不能碰/坑在哪"；③ 总纲必须自身可执行——给出命令、给出判断标准、给出返工红线，而不是罗列文档链接；④ 把总纲接进阅读顺序与三处文档地图（铁律 17）。 |
 | 独立评估 | 用户真正的痛点不是"文档不存在"，而是**文档散在 10 份里、接手者不知道该读哪份、读完了仍不知道哪些是禁区**。所以总纲不能是目录页，必须是"读这一篇就能开工"的入口：把最容易违反的 5 条铁律提到最前面，把"用户划过的边界"单独成章，把"已经踩过的坑"按失败模式分类（静默失败 / 渲染 / 环境），并明确写"UI 视觉你不要动"。同时必须把发现的**旧内容**一起修掉——否则总纲本身就在引用错误信息（用户第一句就是"README 现在就是旧的呀"）。 |
-| 落地 | ✅ 新增 `docs/handoff/AI-接手总纲.md`（10 章 + 3 附录：必读 5 条红线 → 项目是什么 → 当前状态 → 必读顺序 → 七阶段流程 → 测试体系 → 提交与同步 → 已知坑 → 用户边界 → 疑问处理 → 接手后第一件事 → 一键命令/文档地图/一句话交接）。✅ **修正旧内容**：README 交付数字 36→58 项（实际 58 项、49 项纯自动化通过、9 项 🤖）、测试耗时 55s→52s、功能列表补 AI 对话与子窗口拖动、`preview-final.png` 换成当前超人猫截图；`AI_WORK_GUIDE` 删除 3D 时期「改形象/配色」（`DirectionalLight` 已不存在）与「加一种动画」（`NumberAnimation` 方案已废弃），改为逐帧素材流程；自验表删除 `eulerRotation` 那段已失效内容。✅ **接入**：`AI_WORK_GUIDE` 阅读顺序加第 0 行、README 文档地图、PROCESS-CHECKLIST 文档地图三处同步。 |
+| 落地 | ✅ 新增 `docs/handoff/AI-接手总纲.md`（10 章 + 3 附录：必读 5 条红线 → 项目是什么 → 当前状态 → 必读顺序 → 七阶段流程 → 测试体系 → 提交与同步 → 已知坑 → 用户边界 → 疑问处理 → 接手后第一件事 → 一键命令/文档地图/一句话交接）。✅ **修正旧内容**：README 交付数字 36→58 项（实际 58 项、49 项纯自动化通过、9 项 🤖）、测试耗时 55s→52s、功能列表补 AI 对话与子窗口拖动、`preview-final.png` 换成当前超人猫截图（**该文件已于 T-292 删除**——"当前形象"当时指宠物，宠物已不存在）；`AI_WORK_GUIDE` 删除 3D 时期「改形象/配色」（`DirectionalLight` 已不存在）与「加一种动画」（`NumberAnimation` 方案已废弃），改为逐帧素材流程；自验表删除 `eulerRotation` 那段已失效内容。✅ **接入**：`AI_WORK_GUIDE` 阅读顺序加第 0 行、README 文档地图、PROCESS-CHECKLIST 文档地图三处同步。 |
 | 验收结论 | `check-doc-sync.py` 全通过（阅读顺序 10 行链接均有效、断言编号一致、目录树完整、门禁已启用、42 条任务可追溯）；`gen-html-docs.py --check` 通过 |
-| 关联 | `docs/handoff/AI-接手总纲.md`（新）、`README.md`、`preview-final.png`、`docs/dev/AI_WORK_GUIDE.md`、`docs/dev/PROCESS-CHECKLIST.md`、`docs/dev/TASKS.md`、`docs/test/DELIVERY.md` |
+| 关联 | `docs/handoff/AI-接手总纲.md`（新）、`README.md`、`preview-final.png`（T-292 已删）、`docs/dev/AI_WORK_GUIDE.md`、`docs/dev/PROCESS-CHECKLIST.md`、`docs/dev/TASKS.md`、`docs/test/DELIVERY.md` |
 
 ---
 
@@ -942,7 +942,7 @@
 | A 的边界 | 只删 `onDue` 里的 `m_sink->notify` 那一行。**`m_sink` 保留**——「任务完成系统通知」走 `PetEngine::notify`，那是另一条语义（后台任务收尾），不在本次范围。 |
 | C 的形态 | 竖排卡片：圆点+标题 → 正文（最多 3 行）→「稍后」（中性文字按钮，只收气泡）+「完成」（主按钮，真标掉待办）。**为何竖排**：横排时正文被按钮挤到 180px，稍长的待办标题就 elide 成「…」，用户看不到自己在被提醒什么。 |
 | 必须补的回传链路 | 架构上提醒原本只能**单向发布**（`postReminder`），没有「用户处置了这条提醒」的回传通道。新增 `TodoExtension::complete(id)` → `PetEngine::setReminderCompleteHandler`（回调注入，引擎不 include features/todo，保持架构 R5）→ `PetEngine::completeReminder()`（Q_INVOKABLE）→ QML 按钮。 |
-| 落地实况（T-281，2026-12-14） | 已完成。E27 实测 `完成[显示=1 前在=1 后删=1 气泡收=1] 稍后[显示=1 数据留=1 气泡收=1]` PASS，全量 E1~E27 全 PASS、退出码 0。真图 `docs/design/screenshots/T-280-bubble-near-pet.png`（宽 228px、gap 4px）。 |
+| 落地实况（T-281，2026-12-14） | 已完成。E27 实测 `完成[显示=1 前在=1 后删=1 气泡收=1] 稍后[显示=1 数据留=1 气泡收=1]` PASS，全量 E1~E27 全 PASS、退出码 0。真图 `docs/design/screenshots/history/T-280-bubble-near-pet.png`（宽 228px、gap 4px）。该图 T-292 归档（气泡当时贴宠物，宠物已删） |
 | 四条只能靠真图发现的教训 | ① **卡片宽度被按钮绑架**——`Column.implicitWidth` 取最宽子项，正文设了 width 后不参与计算，于是一个 320 的卡片被两个按钮压成 162。修法：用不可见测量副本量正文自然宽度（不能直接读正文 `implicitWidth`，它受自身 width 影响会成环）+ `minWidth` 兜底。<br>② **正文 `width: parent.width` 与卡片宽度互相依赖会成环**——改读结果值 `reminderBubble.width - padH*2`，单向。<br>③ **两个橙色并排分不出主次**——`PetTextButton` 固定 accent，紧邻橙色主按钮时视觉打架。给它加 `neutral`（默认 false，零影响既有调用点）。<br>④ **尾巴朝向是摆放的结果，不是独立参数**——放上方就必须朝下，否则尾巴指着天空而气泡在宠物头顶。方向由 C++ 写入 `bubbleAbovePet`，QML 只读。 |
 | 两条断言判据的教训 | ① E9 原来把 `!lastNotificationSuppressed()` 当「提醒是否触发」的主判据，而那是 `notify()` 的**副作用字段**。删掉 notify 后它永远停在上一次的值 → 恒假（实测 fired=0）。**错的是判据不是产品**：改为直接验气泡 title/body。<br>② 新增 E27 时第一版把 `remove(idB)` 写在 `inList(idB)` 之前，读到的是「刚被我删掉」的状态，且仍判 PASS。**清场与判据互相掩盖会制造永远绿的空断言**——这类错误不会让断言变红，只会让它变成装饰。 |
 | 关联 | `features/todo/TodoExtension.cpp/.h`、`core/PetEngine.cpp/.h`、`core/AppCore.cpp`、`ui/qml/ReminderBubble.qml`、`ui/qml/BubbleWindow.qml`、`ui/qml/PetTextButton.qml`、`app/main.cpp`（E9 判据 + E27） （T-288 删宠物后上述 Pet* 文件已删除，此处保留为**当时的改动范围**记录） |
@@ -958,7 +958,7 @@
 | 职责划分 | 摆放、显隐、失焦关闭**全部在 C++**（`attachMenuWindow` / `layoutMenuWindow` / `notifyMenuClosed`），QML 只负责画（铁律 4）。失焦关闭用 `onActiveChanged` 而不是 `visibleChanged`——前者才反映「用户把注意力移开了」。 |
 | 三个踩到的坑 | ① **`Window` 没有 `implicitWidth/implicitHeight`**（那是 `Item`/`Popup` 才有的）。从 `Menu` 迁移时照抄会让 QML **拒绝加载**。<br>② **这个加载失败最初是静默的**——`main.cpp` 把失败降级成告警，界面上完全看不出来。只有把 `QQmlError` 写进临时文件才看见，现场表现是 `open-menu` 返回 `ok=false`、`menu` 字段为空。**降级成告警的加载失败必须留下可查证据**，否则排查全靠猜。<br>③ QML 里**不能**写 `visible: false`——会被 C++ 的 `setVisible(false)` 抢占。改为在 `attachMenuWindow` 里关。 |
 | 判据滞后也要修 | `check-doc-facts.py` 的 `fact_menu_items()` 写死解析 `MenuItem { text: }`，菜单改成 `MenuRow { label: }` 后报「未解析到任何菜单项」。**报告的是脚本落后，不是产品出问题**——判据描述产品，不规定产品，不能让实现退回去迎合脚本。已改为两种形态都认，并用「本项起点→下一项起点」取区间：原 `[^}]*` 遇到嵌套的 `onActivated: {...}` 会在第一个 `}` 截断，且**不报错**（D-44 的老毛病）。 |
-| 落地实况（T-282，2026-12-14） | 已完成。E28 实测 `独立=1(pet=12388308 menu=15532086) 项数=4/4 尺寸=168x157 不遮挡=1 在屏内=1` PASS；全量 E1~E28 全 PASS、退出码 0。真图 `docs/design/screenshots/T-282-menu-beside-pet.png`（277×173）目视确认：4 项完整、位于宠物左侧、完全不遮挡。 |
+| 落地实况（T-282，2026-12-14） | 已完成。E28 实测 `独立=1(pet=12388308 menu=15532086) 项数=4/4 尺寸=168x157 不遮挡=1 在屏内=1` PASS；全量 E1~E28 全 PASS、退出码 0。真图 `docs/design/screenshots/history/T-282-menu-beside-pet.png`（277×173）目视确认：4 项完整、位于宠物左侧、完全不遮挡。该图 T-292 归档（宠物与 `PetMenu` 均已删） |
 | 关联 | `ui/qml/PetMenu.qml`（40 → 186 行，`Menu` → `Window`）、`ui/qml/Main.qml`、`core/PetEngine.cpp/.h`、`core/AppCore.cpp`（`open-menu` 命令）、`app/main.cpp`（E28）、`tools/dev/check-doc-facts.py`、`tools/test/capture_menu.py` （T-288 删宠物后上述 Pet* 文件已删除，此处保留为**当时的改动范围**记录） |
 
 ### D-62 弹窗显隐只有一个真相，且「点别处」按坐标判定（2026-12-14，用户实测报两个交互缺陷）

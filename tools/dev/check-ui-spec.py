@@ -267,7 +267,21 @@ def main():
         print(f"❌ 找不到 QML 目录：{qml_dir}")
         return 2
 
-    files = sorted(f for f in os.listdir(qml_dir) if f.endswith(".qml"))
+    # T-292：原来只扫 os.listdir(qml_dir) 的**顶层** qml，于是
+    #   ui/qml/pages/{Chat,Todo,Features,Settings}Page.qml —— 也就是现在
+    #   真正在跑的那四页 —— **从来没被检查过**；被检查的 14 个里倒有 3 个
+    #   （ChatPanel / SettingsPanel / FeatureManual）已无实例化点。
+    #   结果就是门禁全绿，却守着一批死代码，放着现役页面不管。
+    #   改为递归收 ui/qml 下**全部** qml，rel 用相对 ui/ 的路径。
+    files = []
+    for dirpath, dirnames, filenames in os.walk(qml_dir):
+        dirnames[:] = sorted(d for d in dirnames if d not in ("__pycache__",))
+        for f in filenames:
+            if f.endswith(".qml"):
+                full = os.path.join(dirpath, f)
+                files.append((os.path.relpath(full, os.path.join(root, "ui")).replace(os.sep, "/"),
+                              full, f))
+    files.sort()
     if not files:
         print(f"❌ {qml_dir} 下没有 .qml 文件")
         return 2
@@ -276,9 +290,8 @@ def main():
     theme_file = "ThemeTokens.qml"
     print("[UI 规范] R1~R8 静态检查（docs/design/UI-DESIGN-SPEC.md）")
 
-    for fn in files:
-        path = os.path.join(qml_dir, fn)
-        rel = f"ui/qml/{fn}"
+    for rel, path, fn in files:
+        rel = f"ui/{rel}"
         lines = read(path)
 
         check_imports(rel, lines, errors)

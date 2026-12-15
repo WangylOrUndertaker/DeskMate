@@ -272,7 +272,7 @@ onActivationRequested();
 | `probe_shell_cmd.py` | **21/21 PASS**（含 4 条负向验证） |
 | `check-doc-sync.py` | 10 项全通过（断言编号 E1~E20 在 6 份文档中一致） |
 | `check-doc-facts.py` | 5 项全通过 |
-| `check-ui-spec.py` | 14 个 QML 通过 R1/R2/R3/R4/R6/R7/R8 |
+| `check-ui-spec.py` | 18 个 QML 通过 R1/R2/R3/R4/R6/R7/R8（当时只扫顶层 14 个；`pages/` 四页是 T-292 才纳入的，见该任务记录） |
 | `check-scripts.py` | 退出码 0 |
 | `gen-html-docs.py --check` | HTML 文档与数据源一致 |
 
