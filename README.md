@@ -3,7 +3,9 @@
 > 一个 Windows 桌面办公助手。常驻一个主窗（托盘常驻），左侧导航切换四页：对话、待办、功能、设置。
 > 产品定位是**办公助手**；后期会连接飞书等办公系统，提供消息提醒、待办提醒等能力。
 
-![DeskMate预览](preview-final.png)
+![DeskMate 主窗：左侧导航四页，右侧对话](docs/design/screenshots/T-286-shell.png)
+
+<sub>上图由 `tools/test/capture_shell.py` 从真实进程截取（996×719）。四页真图见 `docs/design/screenshots/T-286-shell-{chat,todo,features,settings}.png`，提醒横幅见 `T-288-reminder.png`。</sub>
 
 ## 它现在能做什么
 

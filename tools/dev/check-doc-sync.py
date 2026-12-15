@@ -767,6 +767,60 @@ def check_requirement_fields(root, errors):
         print(f"  ✅ {checked} 份需求单均含背景/目标/验收/边界/风险五类信息")
 
 
+def check_image_refs(root, errors):
+    """[11] 文档里的图片引用必须真的存在（T-292 新增）。
+
+    为什么要有这一项（真实缺口）：
+      上一轮已经"全量核对过文字"，README 里却还挂着一张 260×300 的**超人猫**图
+      ——那是宠物形态的产物，而宠物在 T-288 已整体删除。文字查完了、图片没查，
+      所以用户一眼就看出来了。
+
+      同类问题不止一处：`docs/design/screenshots/` 里还躺着 13 张
+      「灵宠设置」「右键菜单浮在宠物旁」的图，被 UI-DESIGN-SPEC 的验收标准
+      当证据引用着。**这些引用全都能"解析成功"**（文件确实在），
+      所以原来的链接校验一条都不会报——问题不是死链，是**活链指向过时内容**。
+
+      后者没法机械判定（得看图、得知道产品现状），但前者的反面可以做：
+      **文件不存在时必须报错**。
+
+      覆盖范围说清楚（不夸大）：`[3b]` 已经用 `LINK_RE` 查了 7 份核心文档的
+      相对链接，README 的图片本身也在其中——所以这一项**对 README 是重复的**，
+      负向测试里同一处会报 3 条（[3] [3b] 各一条，我这里一条）。
+      真正新增的是**其余全部 md**：`docs/dev/TASKS.md`、`DIRECTIVES.md`、
+      `DELIVERY.md` 这些台账不在 `[3b]` 的 CORE 列表里，图片删了、改名了，
+      原来的门禁一条都不会响。本次归档 13 张截图，正是靠这一项才能守住
+      台账里那些 `docs/design/screenshots/xxx.png` 的路径。
+
+    判据：全仓 md 里每个 `![alt](src)` 的 src（跳过 http/#/data），
+    按该 md 所在目录解析，必须存在。html 暂不查（本项目 html 由脚本生成，无 img）。
+    """
+    print("[11] 文档图片引用存在性")
+    IMG_RE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)")
+    checked = broken = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in IGNORED_DIRS]
+        for fn in sorted(filenames):
+            if not fn.endswith(".md"):
+                continue
+            path = os.path.join(dirpath, fn)
+            rel_doc = os.path.relpath(path, root).replace(os.sep, "/")
+            text = read(path)
+            for src in IMG_RE.findall(text):
+                if src.startswith(("http://", "https://", "data:", "#")):
+                    continue
+                src = src.split("#", 1)[0]
+                if not src:
+                    continue
+                checked += 1
+                full = os.path.normpath(os.path.join(dirpath, src))
+                if not os.path.exists(full):
+                    broken += 1
+                    fail(errors, f"{rel_doc}：图片不存在 → {src}"
+                                 f"（文档挂着一张打不开的图，读者只会以为产品坏了）")
+    if broken == 0:
+        print(f"  ✅ {checked} 处图片引用全部可达")
+
+
 def main():
     bad = _cliargs.reject_unknown(sys.argv, script_name="check-doc-sync.py")
     if bad:
@@ -785,6 +839,7 @@ def main():
     check_todo_lean(root, errors)
     check_requirement_fields(root, errors)
     check_entry_doc(root, errors)
+    check_image_refs(root, errors)
     print()
     if errors:
         print(f"❌ 发现 {len(errors)} 处文档失同步：")
@@ -792,7 +847,7 @@ def main():
             print(f"   - {e}")
         return 1
     print("✅ 关联文档同步检查通过：断言编号、目录树、文档地图链接、门禁状态、任务可追溯性、"
-          "文档事实、孤儿文档、待办精简、需求单完整性均一致")
+          "文档事实、孤儿文档、待办精简、需求单完整性、图片引用均一致")
     return 0
 
 
