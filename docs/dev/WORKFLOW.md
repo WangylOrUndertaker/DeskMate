@@ -158,7 +158,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 
 ## 四、脚本工具链
 
-全部脚本零第三方依赖（PowerShell + Python 标准库）；唯 `build-installer.ps1` 需要本机装有 Inno Setup 6 与 Pillow（生成图标）。
+全部脚本零第三方依赖（PowerShell + Python 标准库）；唯 `build-installer.ps1` 需要本机装有 Inno Setup 6（打包工具，非 Python 包）。图标校验脚本 `gen-icon.py` 在 T-297 改为只校验后**不再需要 Pillow**。
 
 > **脚本清单不在本文维护。** 唯一的全量清单是 `python tools/dev/sp.py list`——它**运行时扫描** `tools/` 下的 38 个脚本并各取一行摘要，永不腐化。
 > 本节只列**需要知道用法细节的高频脚本**，不追求覆盖全部。
@@ -182,7 +182,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 |---|---|---|
 | `build.ps1` | 设置 MSVC 环境 + cmake 构建 | `.\tools\dev\build.ps1 [-Config Release\|Debug]` |
 | `build-installer.ps1` | 构建 Release → windeployqt 部署 → 裁剪无用组件 → Inno Setup 打包，产出 `dist\DeskMate-Setup-<版本>.exe` | `.\tools\dev\build-installer.ps1 [-SkipBuild]` |
-| `gen-icon.py` | 按品牌色矢量绘制猫头，生成 `ui/assets/deskmate.ico`（7 尺寸）与 `deskmate.png` | `python tools\dev\gen-icon.py` |
+| `gen-icon.py` | **只校验、不生成**（T-297 改职责）：检查 `ui/assets/deskmate.ico` 的尺寸档是否齐全（16/20/24/32/48/256），并打印各场景实际取哪一档。图标本体由设计稿直接替换，脚本不再绘制 | `python tools\dev\gen-icon.py`（退出码 1 = 缺档） |
 | `selftest.ps1` | 构建 + 运行 `--selftest` + 断言。日志经 `--log <file>` 落盘（exe 是 GUI 子系统，stdout 无承载）。支持分级，见下节 | `.\tools\dev\selftest.ps1 [-Quick] [-Only E9,E11]`（`-SkipHeavy` 已于 T-288 删除） |
 | `plan-tests.py` | **按改动推导该测什么**：读 git 改动 → 匹配 `RULES` 表 → 输出命中的断言与可复制命令。未命中规则的产品代码保守升级为全跑 | `python tools\dev\plan-tests.py` |
 | `branch.ps1` | 创建/合并分支。脚本要求工作区**完全干净**（含未跟踪文件）。**Merge 成功后自动推送 GitHub**（D-71，见 2.3） | `-Action New -Id <T-###> -Slug <slug>` / `-Action Merge -Id <T-###> -Slug <slug> [-NoPush -NoPushReason "<理由>"]`（完整示例见[二、分支策略](#二分支策略)） |
@@ -217,5 +217,24 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 - [ ] 涉及交互的改动：`e2e_test.py` 对应用例 PASS（或 🤖 脚本就绪 + 拦截原因）
 - [ ] TASKS.md 状态 → 已交付；DELIVERY.md 新增/更新条目
 - [ ] 关联文档已同步，提交门禁通过（pre-commit 自动执行 check-deps + check-doc-sync + HTML 文档一致性，铁律 17/18 + D-16）
+- [ ] **`build-ninja\bin\` 是最新的**（构建过一次、可运行即可，见下方 §5.1）
 - [ ] **开发分支已删除，本地只剩 `main`**（`branch.ps1 -Action Merge` 会自动删；手工合并时补跑 `python tools\dev\audit-branches.py --delete-merged --yes`）
 - [ ] **已推送到 GitHub 且远端 main 与本地一致**（`branch.ps1 -Action Merge` 自动完成；`-NoPush` 跳过时必须在交付说明里写明原因与补推命令）
+
+### 5.1 交付物口径：`build-ninja` 最新即可，**不每次打安装包**（D-72，用户 2026-12-15 明确）
+
+用户原话：
+
+> 「另外，不用每次打安装包啊，只需要每次将 `F:\桌面宠物\build-ninja` 产物变成最新的就行。」
+
+| 场合 | 要做的事 | 不做的事 |
+|---|---|---|
+| **每次任务交付**（常规） | `.\tools\dev\build.ps1` 保证 `build-ninja\bin\DeskMate.exe` 与当前源码一致 | **不打安装包**（不跑 `build-installer.ps1`） |
+| **用户要看效果** | 直接跑 `build-ninja\bin\DeskMate.exe` | 不需要为了"好看"去装一遍 |
+| **发版 / 用户明确要求安装包** | 才跑 `.\tools\dev\build-installer.ps1`，并按 DELIVERY 的安装-卸载闭环复验 | — |
+
+**为什么过去每次都打**：`build-installer.ps1` 里含 `windeployqt` + 裁剪 + Inno Setup，一轮 2~4 分钟，而它验证的是"装到别人机器上能不能跑"——这件事实测过一次（T-294/T-296 的完整安装→卸载闭环）就已经证明，**每次重复只是在重复证明同一个结论**。真正的日常风险是"代码改了但 `build-ninja` 里的 exe 还是旧的"，那只要构建就能消除。
+
+**这条规则有执行点吗**：有——`build.ps1` 是每个任务的必跑步骤（阶段 4 门禁"编译通过"就是它），
+而安装包只在发版时列入清单。**没有把"不打安装包"做成门禁**，因为它是否定式规则（管"没做什么"），
+硬拦会产生"该发版却被拦"的假阳性；改为在本文档与 README 写明口径，交付汇报里如实说明用了哪种。

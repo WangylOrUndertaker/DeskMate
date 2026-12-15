@@ -142,7 +142,7 @@ public:
 | 新的内核事件 | `core/CapabilityBus` 加信号 + `interfaces/` 加类型 | `notificationPosted`、`reminderPosted`（T-204） |
 | 新的扩展点 | `interfaces/` 加纯虚接口 | `IFeature.h`（功能扩展）、`ITaskSource.h`（任务源）、`INotificationSink.h`（通知出口） |
 | 新的视觉组件 | `ui/qml/`（顶层通用组件）或 `ui/qml/pages/`（主窗内嵌页） | `ui/qml/ReminderBubble.qml`、`ui/qml/pages/TodoPage.qml` |
-| 图标等静态资源 | `ui/assets/`（图标经 `app.rc` 内嵌进 exe，改图标改 `gen-icon.py` 后重新生成） | `deskmate.ico`、`design-tokens.json` |
+| 图标等静态资源 | `ui/assets/`（图标经 `app.rc` 内嵌进 exe）。**改图标要直接替换 `deskmate.ico`**，然后跑 `gen-icon.py` 校验尺寸档是否齐（该脚本**只校验、不生成**，T-297 起职责已改） | `deskmate.ico`、`design-tokens.json` |
 | 动画素材（序列帧） | ~~`ui/assets/pet/<skin>/`~~ **已随宠物形态整体删除（T-288）**：帧图、生成脚本、`PetView.qml` 的 `stateDefs` 全部不存在。当前无逐帧动画素材，界面元素用 QML 属性动画 | —（已删除） |
 | 需要定时能力的扩展 | 构造注入 `IScheduler*`；调度器实例由 `app/main.cpp` 创建并经 `AppCore::setScheduler()` 注入 | `features/todo/TodoExtension` |
 | 需要调用大模型的扩展 | 构造注入 `ILlmClient*` + `ICredentialStore*`；两者由 `app/main.cpp` 创建并经 `AppCore::setLlmClient()` / `setCredentialStore()` 注入；**必须在 `petApp.initialize()` 之前注入**（扩展在 initialize 内注册）。~~情绪联动用 `setMoodTrigger(std::function)`~~（情绪与宠物一同删除，T-288） | `features/conversation/ConversationExtension` |

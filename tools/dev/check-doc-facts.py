@@ -383,6 +383,130 @@ def check_delivery(root, errors):
 
 
 
+def check_pool_count(root, errors):
+    """候选需求条数：`待您处理.md` 里写的「N 条候选需求」必须等于 ROADMAP 第六节的实际条数。
+
+    ## 为什么加这一项（T-298）
+
+    2026-12-15 全仓审计时发现 `docs/todo/待您处理.md` 写的是「127 条候选需求」，
+    而 `ROADMAP.md` 第六节与生成的 `需求路线图.html` 实际都是 **131 条**。
+    这个数字是用户唯一的行动入口（"要不要标注优先级"），报小了会让人以为
+    "快标完了"，报大了又显得收不完——两种都错，而且**没有任何门禁在看它**。
+
+    判据只认「第六节里首列是 R-\\d+ 的表格行」——这和 `gen-html-docs.py` 的
+    `parse_pool()` 用的是同一形状，两处口径必须一致，否则页面和文档会各说各话。
+    """
+    print("[7] 候选需求条数")
+    roadmap = os.path.join(root, "docs/dev/ROADMAP.md")
+    if not os.path.isfile(roadmap):
+        fail(errors, "docs/dev/ROADMAP.md 不存在")
+        return
+    text = read(roadmap)
+    sec = re.search(r"^##\s*六、候选需求池[^\n]*\n(.*?)(?=^##\s|\Z)",
+                    text, re.M | re.S)
+    if not sec:
+        fail(errors, "ROADMAP.md 里找不到「## 六、候选需求池」小节")
+        return
+    ids = re.findall(r"^\|\s*(R-\d+)\s*\|", sec.group(1), re.M)
+    actual = len(set(ids))
+    groups = re.findall(r"^###\s+([A-Z])\s*组", sec.group(1), re.M)
+    print(f"  事实源：ROADMAP 第六节 = {actual} 条（{len(groups)} 组）")
+    if actual == 0:
+        fail(errors, "ROADMAP 第六节解析出 0 条候选需求，解析口径可能坏了")
+        return
+
+    decls = [
+        ("docs/todo/待您处理.md",
+         r"第六节有\s*(\d+)\s*条候选需求"),
+    ]
+    for rel, pattern in decls:
+        path = os.path.join(root, rel)
+        if not os.path.isfile(path):
+            fail(errors, f"{rel} 不存在")
+            continue
+        m = re.search(pattern, read(path))
+        if not m:
+            print(f"  · {rel} 未声明条数，跳过")
+            continue
+        declared = int(m.group(1))
+        if declared != actual:
+            fail(errors, f"{rel} 写的是 {declared} 条候选需求，ROADMAP 实际 {actual} 条")
+        else:
+            ok(f"{rel} = {declared} 条")
+
+
+def check_version(root, errors):
+    """版本号：文档里写的 `vX.Y.Z` 必须等于 `CMakeLists.txt` 的 `project(VERSION)`。
+
+    ## 为什么加这一项（T-298）
+
+    2026-12-15 全仓审计时发现：`CMakeLists.txt` 已是 **0.4.0**，而
+    `AI_WORK_GUIDE.md` 与 `docs/handoff/AI-接手总纲.md` 两份核心文档都还写着 **v0.3.0**，
+    总纲的安装包字段也还是 `Setup-0.3.0.exe`（13.8 MB）。这两份恰好是"接手者最先读、
+    也最信"的文档——版本号错了，后面所有"当前状态"的可信度都要打折。
+
+    原有 `check-doc-facts.py` 覆盖了任务数 / 代码规模 / 交付条目 / 阅读项数，
+    **唯独漏了版本号**，所以这个漂移一路无人拦。
+
+    ## 判据只认一个形状
+
+    只校验「`| 版本 | **vX.Y.Z**...`」这种表格行（README / 指南 / 总纲用的都是它）。
+    不扫描全文所有 `X.Y.Z`——那样会把 Windows SDK `10.0.22621.0`、
+    Qt `5.15.2` 之类的**环境版本**误判成产品版本。**宁可只查一处，也不能查错**。
+    """
+    print("[6] 产品版本号")
+    cmake = os.path.join(root, "CMakeLists.txt")
+    if not os.path.isfile(cmake):
+        fail(errors, "CMakeLists.txt 不存在，无法取版本事实源")
+        return
+    m = re.search(r"project\s*\(\s*DeskMate\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)",
+                  read(cmake))
+    if not m:
+        fail(errors, "CMakeLists.txt 里找不到 project(DeskMate VERSION x.y.z)")
+        return
+    actual = m.group(1)
+    print(f"  事实源：CMakeLists.txt = {actual}")
+
+    # 声明处：表格行「| 版本 | **vX.Y.Z** ...」
+    checks = [
+        ("README.md", r"\|\s*版本\s*\|\s*[^|]*?v([0-9]+\.[0-9]+\.[0-9]+)"),
+        ("AI_WORK_GUIDE.md", r"\|\s*版本\s*\|\s*[^|]*?v([0-9]+\.[0-9]+\.[0-9]+)"),
+        ("docs/handoff/AI-接手总纲.md", r"\|\s*版本\s*\|\s*[^|]*?v([0-9]+\.[0-9]+\.[0-9]+)"),
+    ]
+    for rel, pattern in checks:
+        path = os.path.join(root, rel)
+        if not os.path.isfile(path):
+            fail(errors, f"{rel} 不存在")
+            continue
+        mm = re.search(pattern, read(path))
+        if not mm:
+            # 不强制每份文档都写版本（T-245 的同类放宽）：写了就必须对。
+            print(f"  · {rel} 未声明版本，跳过")
+            continue
+        declared = mm.group(1)
+        if declared != actual:
+            fail(errors, f"{rel} 写的是 v{declared}，CMakeLists.txt 实际 {actual}")
+        else:
+            ok(f"{rel} = v{declared}")
+
+    # 安装包文件名里也带版本号，是同一类漂移的第二个落点。
+    pkg_checks = [
+        ("README.md", r"DeskMate-Setup-([0-9]+\.[0-9]+\.[0-9]+)\.exe"),
+        ("docs/handoff/AI-接手总纲.md", r"DeskMate-Setup-([0-9]+\.[0-9]+\.[0-9]+)\.exe"),
+    ]
+    for rel, pattern in pkg_checks:
+        path = os.path.join(root, rel)
+        if not os.path.isfile(path):
+            continue
+        for ver in set(re.findall(pattern, read(path))):
+            if ver != actual:
+                fail(errors,
+                     f"{rel} 提到安装包 Setup-{ver}.exe，"
+                     f"与当前版本 {actual} 不一致（旧产物应标注为历史）")
+            else:
+                ok(f"{rel} 安装包名 = Setup-{ver}.exe")
+
+
 def check_read_order(root, errors):
     """阅读顺序项数：**任何**声明「共 N 项」的地方都必须等于实际行数。
 
@@ -494,7 +618,8 @@ def main():
 
     errors = []
     for fn in (check_tasks, check_cpp_files, check_scale_numbers,
-               check_delivery, check_read_order, check_ledger_prose):
+               check_delivery, check_version, check_pool_count,
+               check_read_order, check_ledger_prose):
         fn(root, errors)
 
     print()
