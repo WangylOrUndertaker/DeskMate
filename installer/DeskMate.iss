@@ -1,4 +1,4 @@
-; DeskMate Spirit Pet 安装包脚本（Inno Setup 6，T-904）
+; DeskMate 安装包脚本（Inno Setup 6，T-904；T-292 去掉残留的 "Spirit Pet"）
 ; 由 tools\dev\build-installer.ps1 调用编译，不要手工编译——版本号与文件清单由脚本从
 ; CMakeLists.txt 和构建产物动态生成后传给本脚本（见下方 #define 的预定义处理）。
 ;
@@ -25,13 +25,13 @@
 
 [Setup]
 AppId={{B7E3F2A1-5C4D-4E8F-9A6B-1D2C3E4F5A6B}
-AppName=DeskMate Spirit Pet
+AppName=DeskMate
 AppVersion={#AppVersion}
-AppPublisher=DeskMate Spirit Pet
-AppPublisherURL=https://github.com/WangylOrUndertaker/Spirit-Pet
-AppSupportURL=https://github.com/WangylOrUndertaker/Spirit-Pet
+AppPublisher=DeskMate
+AppPublisherURL=https://github.com/WangylOrUndertaker/DeskMate
+AppSupportURL=https://github.com/WangylOrUndertaker/DeskMate
 DefaultDirName={localappdata}\Programs\DeskMate
-DefaultGroupName=DeskMate Spirit Pet
+DefaultGroupName=DeskMate
 DisableProgramGroupPage=yes
 ; 安装包输出：单个 Setup.exe，压缩率高
 OutputDir={#OutputDir}
@@ -52,10 +52,10 @@ CloseApplications=yes
 RestartApplications=no
 ; 卸载时保留用户数据——不勾选"删除应用程序数据"
 Uninstallable=yes
-UninstallDisplayName=DeskMate Spirit Pet
+UninstallDisplayName=DeskMate
 ; 版本信息写入安装包属性
 VersionInfoVersion={#AppVersion}
-VersionInfoProductName=DeskMate Spirit Pet
+VersionInfoProductName=DeskMate
 VersionInfoProductVersion={#AppVersion}
 
 [Languages]
@@ -73,10 +73,10 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 
 [Icons]
 ; 开始菜单
-Name: "{group}\DeskMate Spirit Pet"; Filename: "{app}\DeskMate.exe"; WorkingDir: "{app}"
-Name: "{group}\卸载 DeskMate Spirit Pet"; Filename: "{uninstallexe}"
+Name: "{group}\DeskMate"; Filename: "{app}\DeskMate.exe"; WorkingDir: "{app}"
+Name: "{group}\卸载 DeskMate"; Filename: "{uninstallexe}"
 ; 桌面快捷方式（可选任务）
-Name: "{autodesktop}\DeskMate Spirit Pet"; Filename: "{app}\DeskMate.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autodesktop}\DeskMate"; Filename: "{app}\DeskMate.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Registry]
 ; 开机自启不在这里写——见 [Code] 的 CurStepChanged。
