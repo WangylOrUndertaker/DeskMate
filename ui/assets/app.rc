@@ -1,5 +1,16 @@
 // 应用图标资源（Windows）：给 DeskMate.exe 加文件图标，并提供 IDI_APPICON 供托盘使用。
-// 图标由 tools/dev/gen-icon.py 生成（品牌色矢量猫头），不要手工替换。
+//
+// 图标来源：外部设计稿（渐变紫蓝猫头 + 圆角深色底），2026-12-15 起。
+// 原始分档 PNG 在仓库外（桌面 DeskMate-图标/App主图标/），入库的只有合并好的
+// deskmate.ico（10 档：16/20/24/32/40/48/64/96/128/256，全部 32bpp）。
+//
+// 要换图标：直接替换 deskmate.ico，再跑 `python tools/dev/gen-icon.py` 校验档位齐全。
+// 那个脚本**只校验、不生成**——历史上它负责用几何图形画猫头，但设计稿换掉之后
+// 再跑它会把成品覆盖成简笔图，所以职责已改为校验（详见脚本头部注释）。
+//
+// ⚠ 别用 MAKEINTRESOURCEW(1) 找这个图标：本文件没有 #define IDI_APPICON，
+// 于是 rc.exe 把 IDI_APPICON 当**字符串名**编进资源表，RT_GROUP_ICON 的 ID
+// 就是名称 "IDI_APPICON"。必须按名称 LoadImage，详见 core/AppShell.cpp 的注释。
 #include <windows.h>
 
 IDI_APPICON ICON "deskmate.ico"
