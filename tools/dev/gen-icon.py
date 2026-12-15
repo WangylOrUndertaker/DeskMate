@@ -1,91 +1,112 @@
 #!/usr/bin/env python3
-"""生成应用图标：从矢量绘制 -> ui/assets/deskmate.png（512 源图）+ deskmate.ico（多尺寸）。
+"""校验应用图标资源（ui/assets/deskmate.ico）的完整性。
 
-为什么不用截图：宠物预览图只有 160x160 且白底，放大做图标会模糊；这里用几何图形
-按品牌色（design-tokens.json 的 brandOrange）绘制一只简笔猫头，任何尺寸都清晰。
+## 这个脚本的历史：为什么从「生成」改成「校验」
+
+原名 `gen-icon.py`，作用是用几何图形按品牌色画一只简笔猫头，产出
+`ui/assets/deskmate.png`（512 源图）+ `deskmate.ico`（7 档）。
+2026-12-15 品牌图标由外部重新设计（渐变紫蓝猫头 + 圆角深色底），
+成品比脚本画的几何图精细得多，`deskmate.ico` 因此换成了设计稿。
+
+**为什么不直接删掉脚本**：`ui/assets/app.rc` 的注释写着
+「由 tools/dev/gen-icon.py 生成，不要手工替换」。换图标之后那句注释会误导人——
+下一个人看到图标不对，很可能真去跑这个脚本，于是把设计稿覆盖成几何简笔图，
+而且**不会有任何报错**（脚本本来「就该」产出图标）。删掉脚本则让注释里的
+命令变成死链接，后续没人知道图标该从哪来。
+
+所以保留文件名、改掉职责：现在跑它不写任何文件，只检查现有 ico 是否合规，
+并打印图标从哪来。「误跑导致覆盖」这条路径由此彻底消失。
 
 用法：python tools/dev/gen-icon.py
-依赖：Pillow（pip install pillow）
+依赖：仅标准库（不再需要 Pillow）
 """
-import json
 import os
+import struct
 import sys
-
-from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ASSETS = os.path.join(ROOT, "ui", "assets")
+ICO = os.path.join(ASSETS, "deskmate.ico")
+
+# Windows 各场景实际会取的尺寸档。缺档不是致命错（系统会拿最近的一档缩放），
+# 但托盘 16/20、任务栏 24/32、桌面 48、资源管理器大图 256 是每天都看得到的，
+# 缺了必然糊，按 FAIL 处理。
+REQUIRED = [16, 20, 24, 32, 48, 256]
+
+# 各场景分别取哪一档，仅用于打印说明；改图标时能一眼看出哪些档最要紧。
+SCENES = [
+    (16, "系统托盘 100%"),
+    (20, "系统托盘 125%"),
+    (24, "系统托盘 150% / 任务栏 100%"),
+    (32, "任务栏 133% / Alt+Tab"),
+    (48, "桌面中图标 / 开始菜单"),
+    (256, "资源管理器超大图标"),
+]
 
 
-def brand_color(key, fallback):
-    try:
-        with open(os.path.join(ASSETS, "design-tokens.json"), encoding="utf-8") as f:
-            return json.load(f)["colors"][key]
-    except (OSError, KeyError, ValueError):
-        return fallback
-
-
-def draw_icon(size):
-    """在 size x size 透明画布上画猫头图标。所有坐标按 1024 基准缩放。"""
-    k = size / 1024.0
-    im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-
-    orange = brand_color("brandOrange", "#E8833A")
-    white = "#FFFFFF"
-    dark = "#3B3F45"
-    pink = "#F2A0A0"
-
-    def P(pts):
-        return [(x * k, y * k) for x, y in pts]
-
-    # 圆形底衬（白色）：小尺寸下让橙色主体在深浅背景上都有轮廓
-    d.ellipse(P([(40, 40), (984, 984)]), fill=white)
-    # 外圈橙色描边
-    d.ellipse(P([(40, 40), (984, 984)]), outline=orange, width=int(36 * k) or 1)
-    # 耳朵（三角形，在头的后面）
-    d.polygon(P([(210, 470), (235, 160), (470, 350)]), fill=orange)
-    d.polygon(P([(814, 470), (789, 160), (554, 350)]), fill=orange)
-    # 耳内侧
-    d.polygon(P([(268, 400), (282, 235), (410, 352)]), fill=pink)
-    d.polygon(P([(756, 400), (742, 235), (614, 352)]), fill=pink)
-    # 头（橙色圆）
-    d.ellipse(P([(150, 300), (874, 900)]), fill=orange)
-    # 脸颊白色斑（下半脸）
-    d.ellipse(P([(330, 560), (694, 880)]), fill=white)
-    # 眼睛
-    d.ellipse(P([(300, 500), (400, 610)]), fill=dark)
-    d.ellipse(P([(624, 500), (724, 610)]), fill=dark)
-    # 眼睛高光
-    d.ellipse(P([(365, 515), (395, 545)]), fill=white)
-    d.ellipse(P([(689, 515), (719, 545)]), fill=white)
-    # 鼻子
-    d.polygon(P([(472, 640), (552, 640), (512, 700)]), fill=pink)
-    # 嘴（两条弧线）
-    d.arc(P([(412, 660), (512, 760)]), start=0, end=90, fill=dark, width=int(18 * k) or 1)
-    d.arc(P([(512, 660), (612, 760)]), start=90, end=180, fill=dark, width=int(18 * k) or 1)
-    # 胡须
-    w = max(int(14 * k), 1)
-    d.line(P([(60, 590), (300, 620)]), fill=dark, width=w)
-    d.line(P([(70, 700), (300, 680)]), fill=dark, width=w)
-    d.line(P([(964, 590), (724, 620)]), fill=dark, width=w)
-    d.line(P([(954, 700), (724, 680)]), fill=dark, width=w)
-    return im
+def read_ico_entries(path):
+    """解析 ICO 目录，返回 [(宽, 高, bpp, 字节数)]。宽高为 0 表示 256。"""
+    with open(path, "rb") as f:
+        data = f.read()
+    if len(data) < 6:
+        raise ValueError("文件太小，不是 ICO")
+    reserved, kind, count = struct.unpack("<HHH", data[:6])
+    if reserved != 0 or kind != 1:
+        raise ValueError(f"不是 ICO 格式（reserved={reserved}, type={kind}）")
+    entries = []
+    for i in range(count):
+        off = 6 + i * 16
+        if off + 16 > len(data):
+            raise ValueError(f"目录项 {i} 越界，文件可能被截断")
+        w, h, _cc, _res, _planes, bpp, size, _offset = struct.unpack(
+            "<BBBBHHII", data[off:off + 16]
+        )
+        entries.append((w or 256, h or 256, bpp, size))
+    return entries
 
 
 def main():
-    sizes = [16, 24, 32, 48, 64, 128, 256]
-    base = draw_icon(1024)
-    os.makedirs(ASSETS, exist_ok=True)
+    if not os.path.isfile(ICO):
+        print(f"❌ 找不到 {ICO}")
+        print("   图标资源缺失 → exe 会退回系统默认白方块（托盘与任务栏都是）")
+        return 1
 
-    png_path = os.path.join(ASSETS, "deskmate.png")
-    base.resize((512, 512), Image.LANCZOS).save(png_path, optimize=True)
-    print("写入", png_path)
+    try:
+        entries = read_ico_entries(ICO)
+    except (OSError, ValueError) as exc:
+        print(f"❌ 无法解析 {ICO}：{exc}")
+        return 1
 
-    ico_path = os.path.join(ASSETS, "deskmate.ico")
-    # Pillow 的 ICO 保存只保留 <= 传入图像尺寸的条目，所以必须用 1024 源图作为主图
-    base.save(ico_path, format="ICO", sizes=[(s, s) for s in sizes])
-    print("写入", ico_path, "尺寸", sizes)
+    have = sorted({w for w, _h, _bpp, _size in entries})
+    print(f"图标：{os.path.relpath(ICO, ROOT)}")
+    print(f"  共 {len(entries)} 个尺寸档：{have}")
+    for w, h, bpp, size in sorted(entries):
+        print(f"    {w:>3}x{h:<3} {bpp}bpp {size:>7}B")
+
+    print("  各场景取档：")
+    for size, scene in SCENES:
+        pick = min(have, key=lambda s: abs(s - size)) if have else 0
+        exact = "精确" if pick == size else f"取 {pick}px 缩放"
+        print(f"    {size:>3}px {scene:<26} {exact}")
+
+    bad = [s for s in REQUIRED if s not in have]
+    if bad:
+        print(f"❌ 缺少必需尺寸档：{bad}")
+        print("   那些场景会拿相邻档缩放，边缘发糊。请补齐后重试。")
+        return 1
+
+    non_32bpp = [(w, bpp) for w, _h, bpp, _s in entries if bpp != 32]
+    if non_32bpp:
+        print(f"⚠ 非 32bpp 的档位（半透明会丢失）：{non_32bpp}")
+
+    print()
+    print("✅ 图标资源完整")
+    print()
+    print("图标来源：外部设计稿（渐变紫蓝猫头 + 圆角深色底），2026-12-15 起。")
+    print("  原始分档 PNG 在仓库外（桌面 DeskMate-图标/App主图标/，含 16~256 共 12 档）。")
+    print("  入库的只有合并好的 deskmate.ico；要换图标就替换这个文件，")
+    print("  再用本脚本校验档位齐全——**本脚本不会再生成或覆盖任何文件**。")
+    return 0
 
 
 if __name__ == "__main__":

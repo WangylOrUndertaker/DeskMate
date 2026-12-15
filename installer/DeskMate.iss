@@ -84,6 +84,8 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Name: "{group}\DeskMate"; Filename: "{app}\DeskMate.exe"; WorkingDir: "{app}"
 Name: "{group}\卸载 DeskMate"; Filename: "{uninstallexe}"
 ; 桌面快捷方式（可选任务）
+; 全部场景（桌面 / 任务栏 / 托盘 / 开始菜单）统一用 exe 内嵌的同一个图标，
+; 这里不单独指定 IconFilename。
 Name: "{autodesktop}\DeskMate"; Filename: "{app}\DeskMate.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Registry]
