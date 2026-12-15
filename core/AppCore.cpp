@@ -3,7 +3,7 @@
 #include "SettingsStore.h"
 #include "CapabilityBus.h"
 #include "ExtensionManager.h"
-#include "PetEngine.h"
+#include "AppShell.h"
 #include "platform/SingleInstanceGuard.h"
 
 #include <QLocalSocket>
@@ -13,7 +13,6 @@
 #include <QDateTime>
 #include <memory>
 
-#include "features/pet/PetModel.h"
 #include "features/workbuddy/WorkBuddyLinkExtension.h"
 #include "features/todo/TodoExtension.h"
 #include "features/todo/TodoIntent.h"
@@ -65,12 +64,9 @@ bool AppCore::initialize()
     m_bus = new CapabilityBus(this);
     m_extensions = new ExtensionManager(m_bus, m_settings, this);
 
-    // 4. 宠物本体（模型 + 引擎；窗口由 QML 创建后经 attachWindow 接入）
-    m_model = new PetModel(this);
-    m_engine = new PetEngine(m_bus, m_extensions, m_settings, this);
-    m_engine->setModel(m_model);
-
-    // 5. 注册扩展（新功能在此注册即接入）
+    // 4. 注册扩展（新功能在此注册即接入）
+    // T-288：原来这里先造 PetModel + PetEngine（宠物本体），现已删除。
+    // 主窗的宿主是 AppShell，由 app 层在 QML 引擎建好后注入（setShell）。
     setupExtensions();
 
     m_initialized = true;
@@ -97,35 +93,26 @@ void AppCore::setupExtensions()
     // 先以裸指针引用再移入 unique_ptr：扩展由 ExtensionManager 独占生命周期，
     // 命令通道（todo-add/list/remove）经 m_todo 访问同一实例。
     if (m_scheduler) {
-        auto todo = std::make_unique<TodoExtension>(m_bus, m_scheduler, m_engine);
+        // T-288：通知出口传 nullptr。
+        //
+        // 这个参数在 T-281 之后**已经是死的**——那时删掉了「到点同时发系统通知」，
+        // 改成只走自绘气泡（见 TodoExtension::onDue），全文件只剩构造赋值与
+        // shutdown 置空，没有任何一处调用 m_sink。
+        // 原来传的是 PetEngine（它实现 INotificationSink 是为了系统通知），
+        // 宠物删掉后没有实现者了，传 nullptr 与原来的行为**完全一致**。
+        // 保留形参是为了不动 features/todo 的接口；真要清掉属于另一个任务。
+        auto todo = std::make_unique<TodoExtension>(m_bus, m_scheduler, nullptr);
         m_todo = todo.get();
         m_extensions->registerExtension(std::move(todo));
-
-        // T-281：把"完成待办"的处理者交给引擎，供气泡上的「完成」按钮调用。
-        // 依赖方向是 组合根 → 引擎（引擎不 include features/todo，架构 R5）。
-        // 用 m_todo 而非捕获 todo：扩展已移交给 ExtensionManager，裸指针仍指向同一实例。
-        if (m_engine) {
-            TodoExtension *todoPtr = m_todo;
-            m_engine->setReminderCompleteHandler([todoPtr](const QString &id) {
-                if (todoPtr)
-                    todoPtr->complete(id);
-            });
-        }
     }
 
     // AI 对话（D-19 / T-205 + T-206）：LLM 客户端与凭据存储由组合根注入。
-    // 情绪联动经 std::function 回调，扩展不直接依赖 PetEngine。
+    // T-288：原来这里给对话扩展接了一个 moodTrigger，把"开心/困惑"转成宠物的
+    // 叠加动画（simulateClickInteraction / triggerConfusedOverlay）。宠物已删除，
+    // 叠加态无处表现，回调随之去掉——不是"忘了接"，是目标不存在了。
     if (m_llm && m_credentialStore) {
         auto conv = std::make_unique<ConversationExtension>(m_llm, m_credentialStore);
         m_conversation = conv.get();
-        m_conversation->setMoodTrigger([this](const QString &mood) {
-            if (m_engine) {
-                if (mood == QLatin1String("happy"))
-                    m_engine->simulateClickInteraction();   // 复用点击互动的 Happy 叠加态
-                else if (mood == QLatin1String("confused"))
-                    m_engine->triggerConfusedOverlay();
-            }
-        });
         m_extensions->registerExtension(std::move(conv));
     }
 
@@ -350,12 +337,18 @@ void AppCore::setScheduler(IScheduler *scheduler)
     m_scheduler = scheduler;
 }
 
+// 登记主窗。**这不是可选的**：onActivationRequested（第二次启动时把窗口
+// 唤回前台）靠 m_window 工作，不登记就整条链路静默失效——
+// 用户双击两次 exe，第二次只会"没反应"，而日志里什么错都没有。
+//
+// T-288 修正：宠物路径时代 main.cpp 调的是本函数（它会顺带把窗口交给
+// PetEngine 做置顶/任务栏隐藏）。迁到主窗后 main.cpp 改调 shell->attachWindow()，
+// 于是这里再没人调用，m_window 恒为 null——而两条断言都验不到它
+//（外壳断言只查 isWindowVisible，"从托盘恢复"走的是 showWindow()）。
+// 现在由 main.cpp 同时调用两处：shell 管窗口标志，AppCore 管"记下它是谁"。
 void AppCore::attachWindow(QWindow *window)
 {
     m_window = window;
-    // QML 根窗口就绪后接入系统能力（置顶 + 任务栏隐藏 + 交互信号）
-    if (m_engine)
-        m_engine->attachWindow(window);
 }
 
 void AppCore::onActivationRequested()
@@ -474,35 +467,36 @@ void AppCore::handleCommand(const QString &line, QLocalSocket *client)
         QJsonObject reply;
         reply["ok"] = true;
         reply["cmd"] = cmd;
-        if (m_engine)
-            reply["status"] = m_engine->statusJson();
+        // T-288：外壳是唯一业务宿主，status 由它回答。
+        // 外壳未注入（app 层还没走到 setShell）时**不报 status 字段**：
+        // 原来这里有个 else if (m_engine) 兜底，宠物删掉后兜底不存在了。
+        // 宁可少一个字段，也不要编一份"看起来正常"的空状态——
+        // 读这份 JSON 的脚本会因为字段缺失立刻发现时序问题。
+        if (m_shell) {
+            reply["status"] = m_shell->statusJson();
+            // 提醒横幅的实际几何单独一段：它不是"状态"，是**布局结果**，
+            // 只有提醒可见时才有意义。混进 status 会让 status 的字段
+            // 随有无提醒而变形，读的人要处理两种形状。
+            if (m_shell->reminderVisible())
+                reply["reminderLayout"] = m_shell->reminderLayoutJson();
+        } else {
+            reply["ok"] = false;
+            reply["error"] = QStringLiteral("外壳未就绪");
+        }
         replyTo(reply, client);
         return;
     }
 
-    if (cmd == QStringLiteral("set-clickthrough")) {
-        const bool on = (arg == QLatin1String("1") || arg.compare(QLatin1String("true"), Qt::CaseInsensitive) == 0);
-        if (m_engine)
-            m_engine->setClickThrough(on);
-        QJsonObject reply;
-        reply["ok"] = true;
-        reply["cmd"] = cmd;
-        reply["clickThrough"] = m_engine ? m_engine->isClickThrough() : false;
-        replyTo(reply, client);
-        return;
-    }
-
-    if (cmd == QStringLiteral("snapshot")) {
-        bool ok = false;
-        if (m_engine)
-            ok = m_engine->snapshotTo(arg);
-        QJsonObject reply;
-        reply["ok"] = ok;
-        reply["cmd"] = cmd;
-        reply["path"] = arg;
-        replyTo(reply, client);
-        return;
-    }
+    // ---- 以下四条命令随宠物窗一起消失（T-288）--------------------------
+    // set-clickthrough / snapshot / open-menu / 以及 status 里的 bubble/skin/petSize：
+    // 它们操作的对象是**宠物窗**——点击穿透、窗口截图、右键菜单、气泡窗几何。
+    // 主窗是普通应用窗口，没有这些概念：没有"穿透"因为它能被正常点击，
+    // 没有"右键菜单"因为导航就在窗口里，截图改用 tools/test/capture_shell.py
+    //（走 PrintWindow，不依赖进程内命令）。
+    //
+    // 删掉而不是留空实现：留着 `reply["ok"]=true` 的空壳会让
+    // probe_shell_cmd.py 里那类"命令成功即通过"的断言永远绿——
+    // 命令成功但什么也没发生，是最难发现的一类假通过。
 
     if (cmd == QStringLiteral("quit")) {
         QJsonObject reply;
@@ -513,41 +507,19 @@ void AppCore::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
-    // open-menu：打开右键菜单（T-282，自动化截图/验证用；等价于右键宠物）。
-    // 与 open-settings / open-features 同一模式：命令通道只转调引擎，
-    // 菜单窗口的创建在 app/main.cpp（内核不认识 QML，架构 R1）。
-    if (cmd == QStringLiteral("open-menu")) {
-        if (m_engine)
-            m_engine->toggleMenuWindow();
-        QJsonObject reply;
-        reply["ok"] = m_engine && m_engine->isMenuVisible();
-        reply["cmd"] = cmd;
-        // 回传菜单的实际几何：截图脚本与自测都要能核对"菜单是否完整显示在屏幕内、
-        // 是否盖住了宠物"，这些用肉眼核对截图不可靠（菜单可能被其他窗口遮挡）。
-        if (m_engine) {
-            QJsonObject m = m_engine->menuGeometryJson();
-            if (!m.isEmpty())
-                reply["menu"] = m;
-        }
-        replyTo(reply, client);
-        return;
-    }
-
-    // open-settings：打开设置面板（自动化截图/验证用；等价于右键菜单"打开设置"）
+    // open-settings：打开设置页（自动化截图/验证用；等价于导航栏点「设置」）
     if (cmd == QStringLiteral("open-settings")) {
         QJsonObject reply;
-        reply["ok"] = true;
+        reply["ok"] = m_shell != nullptr;
         reply["cmd"] = cmd;
         replyTo(reply, client);
-        if (m_engine)
-            m_engine->openSettings();
+        if (m_shell)
+            m_shell->openSettings();
         return;
     }
 
     // open-features：打开功能手册页（T-277 / REQ-277）。
-    // 与 open-settings / open-chat 同一模式：命令通道只发信号，窗口创建由 app/main.cpp 负责。
-    // 不直接在这里创建窗口，是因为内核不认识 QML（架构 R1），
-    // 而窗口创建需要 QQmlEngine——那是 app 层的事。
+    // 与 open-settings / open-chat 同一模式：命令通道只切页，窗口由主窗持有。
     if (cmd == QStringLiteral("open-features")) {
         QJsonObject reply;
         reply["ok"] = m_manual != nullptr;
@@ -565,23 +537,44 @@ void AppCore::handleCommand(const QString &line, QLocalSocket *client)
             }
             reply["categories"] = cats;
             reply["totalEntries"] = FeatureManual::totalCount();
-            // arg 非空 = 顺带切到该分类（截图脚本用它拍"飞书办公"长什么样）。
-            // 空 arg 是菜单的正常路径，停在默认分类。
-            // 不校验 arg 是否合法：非法值会被 QML 的 categoryIndex 回退到第 0 类，
-            // 而静默回退在这里是可接受的——它只是个展示参数，不影响任何数据。
-            emit openFeaturesRequested(arg.trimmed());
+            // T-288：arg（指定分类）在主窗形态下**没有实现**。
+            //
+            // 原先它走 `emit openFeaturesRequested(category)` → app/main.cpp 里
+            // 那个独立的 FeatureManual 窗口按分类打开。宠物删掉后那个窗口没了，
+            // FeaturesPage.qml 也不接受分类参数（只有一页滚动列表）。
+            // 这里如实回一个 applied=false，而不是默默忽略：
+            // 默默忽略的话，截图脚本传 --category feishu 会拿到 ok=true、
+            // 拍出一张"默认分类"的图，然后被当成"飞书办公页长这样"。
+            if (!arg.isEmpty()) {
+                reply["requestedCategory"] = arg;
+                reply["categoryApplied"] = false;
+            }
+            if (m_shell)
+                m_shell->openFeatures();
         }
         replyTo(reply, client);
         return;
     }
 
-    // open-chat：打开对话面板（自动化验证用；等价于右键菜单"打开对话"）。
-    // T-213 之后单击宠物不再弹对话卡片，E14 改走这条与菜单项等价、又不依赖 GUI 点击的路径。
+    // open-chat：打开对话页（自动化验证用；等价于导航栏点「对话」）。
     if (cmd == QStringLiteral("open-chat")) {
         QJsonObject reply;
-        reply["ok"] = m_conversation != nullptr;
+        reply["ok"] = m_shell != nullptr || m_conversation != nullptr;
         reply["cmd"] = cmd;
-        if (m_conversation) {
+        if (m_shell) {
+            // 「打开对话」= 切到对话页（对话页本身就是主窗的一页，
+            // 不需要再开一个独立面板）。仍然转调一次 conversation->openPanel()：
+            // 那是页面内"聚焦输入框"的动作，且 panelRequestCount 是
+            // 「QML→C++ 调用链是否通畅」的诊断计数器，探针靠它判活。
+            m_shell->openChat();
+            if (m_conversation) {
+                m_conversation->openPanel();
+                reply["panelRequestCount"] = m_conversation->panelRequestCount();
+            }
+            reply["page"] = m_shell->currentPage();
+        } else if (m_conversation) {
+            // 外壳没就绪但对话扩展在：仍然转调，便于定位是"外壳没接上"
+            // 还是"对话扩展没起来"——两种情况都会让 ok=true 但页面不动。
             m_conversation->openPanel();
             reply["panelRequestCount"] = m_conversation->panelRequestCount();
         }
@@ -1157,12 +1150,29 @@ void AppCore::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
-    // activate 及任何未知命令：保持旧行为——激活窗口
+    // activate：把窗口唤到前台。第二次启动 exe 时 SingleInstanceGuard 发的就是它。
+    //
+    // T-288 修正：原来这里是**无差别兜底**——任何不认识的命令都走这条，
+    // 并回 ok=true。后果是删掉一条命令后它仍然"成功"：
+    // probe 里 open-menu / snapshot / set-clickthrough 全部回 ok=true，
+    // 而实际什么都没做（那三个窗口早就不存在了）。
+    // 这类假通过比报错危险得多——脚本会以为被测能力还在。
+    // 现在只认 activate 本身，其余未知命令如实报 ok=false。
+    if (cmd.isEmpty() || cmd == QStringLiteral("activate")) {
+        QJsonObject reply;
+        reply["ok"] = true;
+        reply["cmd"] = QStringLiteral("activate");
+        replyTo(reply, client);
+        onActivationRequested();
+        return;
+    }
+
+    // 未知命令：明确失败，并把命令名原样带回（便于脚本指出是哪个拼错了）。
     QJsonObject reply;
-    reply["ok"] = true;
-    reply["cmd"] = cmd.isEmpty() ? QStringLiteral("activate") : cmd;
+    reply["ok"] = false;
+    reply["cmd"] = cmd;
+    reply["error"] = QStringLiteral("未知命令");
     replyTo(reply, client);
-    onActivationRequested();
 }
 
 } // namespace DeskMate

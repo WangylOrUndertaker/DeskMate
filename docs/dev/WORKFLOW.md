@@ -15,9 +15,9 @@
 | 2 评审 | AI 独立评估 | 需求单"评审记录"节；复杂任务另写 `PLAN-D-xx.md` | 评估完整性、遗漏风险、副作用；结论登记 DIRECTIVES.md |
 | 3 分支 | AI | `feature/T-###-<slug>` 分支 | 基于最新 main；`tools/dev/branch.ps1 -Action New` |
 | 4 开发 | AI | 代码 + 单元自测 + 文档更新 | 编译通过；`check-deps.py` 通过 |
-| 5 自测 | AI | `--selftest` 日志 | E1~E28 全 PASS；**退出码 0** |
+| 5 自测 | AI | `--selftest` 日志 | E1~E20 全 PASS；**退出码 0** |
 | 6 测试 | AI | `e2e_test.py` 报告 | 无 FAIL（SKIP 需说明原因） |
-| 7 提交 | AI | 合并到 main + DELIVERY/TASKS 更新 + 关联文档同步 | 本地 commit 已产生；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行 check-deps + check-doc-sync + HTML 一致性 + 三项环境检查） |
+| 7 提交 | AI | 合并到 main + DELIVERY/TASKS 更新 + 关联文档同步 | 本地 commit 已产生；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行 check-deps + check-doc-sync + HTML 一致性 + 两项环境检查） |
 
 **门禁规则**：任一阶段不通过，回到阶段 4 修复；不得跳过任何阶段。
 
@@ -96,7 +96,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 
 不确定该跑哪几条：`python tools\dev\plan-tests.py` 按 git 改动自动推导（规则表在脚本的 `RULES`）。
 
-**底线：不删断言。** 分级只砍"环境检查"的重复执行，行为断言（E1~E28）在任何模式下都完整执行。`-Quick` 通过时会明确提示"提交前请跑完整模式"。
+**底线：不删断言。** 分级只砍"环境检查"的重复执行，行为断言（E1~E20）在任何模式下都完整执行。`-Quick` 通过时会明确提示"提交前请跑完整模式"。
 
 > `-SkipHeavy` 参数仍保留，但**尺寸切换已从产品中删除**（D-36），它现在只跳过皮肤切换段的部分断言。日志会标注「已跳过」，**不当作通过**；断言代码完整保留，去掉该参数即恢复全量。
 
@@ -146,12 +146,11 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `check-deps.py` | 分层依赖规则检查 | `python tools\dev\check-deps.py` |
 | `check-invariants.py` | **代码不变量**（铁律 4/5/6 的机械门禁）：① 注册表只写 HKCU（写 HKLM 在开发机上照样成功、装到普通用户机器才失败）；② 无空 catch 块（吞异常的形状）；③ QML 无 `XMLHttpRequest`/`fetch`/`require`/`process.*`/`createQmlObject`（R8 只查 `http` 字面量，这些写法绕过它）。三条均可 100% 静态判定 | `python tools\dev\check-invariants.py` |
 | `check-doc-sync.py` | 关联文档同步（断言编号 / 目录树 / 文档地图链接 / 门禁启用 / 任务可追溯 / 文档事实 / **孤儿文档** / **待办精简** / **需求单完整性**，共 9 项）。第 7 项是反向校验：`docs/` 下每个 md 必须被主手册引用，防"新文档写进仓库却没人知道"；第 8 项管 `待您处理.md` 不许写开发过程（≤60 行 + 禁止词）；第 9 项管需求单必须具备背景/目标/验收/边界/风险五类信息（按语义判，不按标题格式）；**[1] 还校验断言编号连续性**——只比最大值会漏掉"中间少登一条"（E18 曾漏登而门禁全绿） | `python tools\dev\check-doc-sync.py` |
-| `check-doc-facts.py` | 文档事实校验：散文里的数字与右键菜单项，逐项比对台账/代码实况。由 `check-doc-sync.py` [6] 调用 | `python tools\dev\check-doc-facts.py` |
+| `check-doc-facts.py` | 文档事实校验：散文里的数字（任务数/代码规模/交付条目/阅读项数）逐项比对台账与代码实况。由 `check-doc-sync.py` [6] 调用 | `python tools\dev\check-doc-facts.py` |
 | `gen-html-docs.py` | 从 DELIVERY / TASKS / ROADMAP 生成根目录 `功能介绍.html` 与 `需求路线图.html`（D-16） | `python tools\dev\gen-html-docs.py [--check]` |
 | `check-no-console.py` | 验证不弹控制台：PE 头 `Subsystem` 静态判据 + `conhost.exe` 子进程判据 | `python tools\dev\check-no-console.py` |
 | `check-single-instance.py` | 验证单实例：启两个实例，断言第二个 8s 内退出、首实例存活 | `python tools\dev\check-single-instance.py` |
-| `check-selftest-restore.py` | 验证自测不污染用户数据：强杀 selftest 后再启动，断言用户设置完整还原 | `python tools\dev\check-selftest-restore.py` |
-| `hooks/pre-commit` | **提交门禁**（铁律 18）：check-deps + check-doc-sync + **check-ui-spec** + HTML 一致性 + 禁止入库文件 + 三项环境检查（读自测标记，**按内容指纹校验**）+ 暂存区文档校验 / 自测证据 | 自动；启用 `git config core.hooksPath tools/dev/hooks` |
+| `hooks/pre-commit` | **提交门禁**（铁律 18）：check-deps + check-doc-sync + **check-ui-spec** + HTML 一致性 + 禁止入库文件 + 两项环境检查（读自测标记，**按内容指纹校验**）+ 暂存区文档校验 / 自测证据 | 自动；启用 `git config core.hooksPath tools/dev/hooks` |
 | `hooks/commit-msg` | **分支约束门禁**：禁止在 main 直提（`MERGE_HEAD` 时放行合并）。**必须独立成钩子**——pre-commit 运行时提交信息尚未生成，无法识别 `[direct-main]` 豁免标记 | 自动 |
 | `check-gate.py` | 流程门禁强限制：`branch` 拦 main 直提、`staged-docs` 校验暂存区内容、`selftest` 要求改产品代码时**自测覆盖的正是这份代码**（按内容指纹比对，不再按 HEAD/时效）、`digest` 输出当前工作区产品代码指纹 | `python tools\dev\check-gate.py {branch\|staged-docs\|selftest\|digest\|all}` |
 | `check-ui-spec.py` | **UI 设计规范 R1~R8**（T-256）：色值/字号/圆角字面量、原生 Button、缺光标、禁用模块、QML 网络 IO。零例外硬判（豁免只能写在代码行内 `// ui-spec-allow R<n>: 理由`） | `python tools\dev\check-ui-spec.py` |
@@ -169,7 +168,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 
 - [ ] 编译通过（Release + Debug 双配置）
 - [ ] `check-deps.py` 退出码 0
-- [ ] `--selftest` E1~E28 全 PASS，退出码 0
+- [ ] `--selftest` E1~E20 全 PASS，退出码 0
 - [ ] 涉及交互的改动：`e2e_test.py` 对应用例 PASS（或 🤖 脚本就绪 + 拦截原因）
 - [ ] TASKS.md 状态 → 已交付；DELIVERY.md 新增/更新条目
 - [ ] 关联文档已同步，提交门禁通过（pre-commit 自动执行 check-deps + check-doc-sync + HTML 文档一致性，铁律 17/18 + D-16）

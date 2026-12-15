@@ -44,6 +44,47 @@ LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 # 不可能因为格式微调就漏行，宽到"漏了"只可能是真的没写。）
 READ_ORDER_RE = re.compile(r"^\|\s*\d+[a-z]?\s*\|\s*\[([^\]]+)\]\(([^)]+)\)", re.M)
 
+
+def split_md_row(line):
+    """按 Markdown 语义拆分表格行：`\\|` 是转义竖线，不是列分隔符。
+
+    T-288 修：追溯检查原本直接 `line.split("|")`，而 T-288 的描述里有
+    ``banner.isEmpty() \\|\\| 条件``（一段 C++ 代码）——两个转义竖线被当成
+    两个列分隔符，于是**后面的所有列整体错位**：状态列读到描述里、
+    来源列读到描述里的一句中文，报出「来源列 = '条件`，QML 没建好时…'」
+    这种看不懂的错误。
+
+    这个坑之前一直没暴露，是因为 T-288 当时状态是「开发中（步骤 1/3）」，
+    不在 STRICT_STATUS 里，整行被跳过。**判据没覆盖到的格式错误，
+    等于没有检查。**
+
+    check-doc-facts.py 里早已有同样语义的 split_md_row（T-237 的
+    `conv-set-api <baseUrl>\\|<model>\\|<key>` 踩过），同一份文件两套切法
+    必然对不上——所以这里是**复制而不是重写**，两边行为必须一致。
+    不去 import 它：check-doc-facts 有 argparse 副作用，import 会抢当前
+    进程的命令行参数。
+    """
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|") and not s.endswith("\\|"):
+        s = s[:-1]
+    parts, cur, i = [], "", 0
+    while i < len(s):
+        if s[i] == "\\" and i + 1 < len(s) and s[i + 1] == "|":
+            cur += "|"          # 转义竖线，归入当前列的内容
+            i += 2
+            continue
+        if s[i] == "|":
+            parts.append(cur.strip())
+            cur = ""
+            i += 1
+            continue
+        cur += s[i]
+        i += 1
+    parts.append(cur.strip())
+    return parts
+
 # [7] 反向校验用：doc 目录下哪些子目录由台账索引、不要求在文档地图里逐条登记
 #   requirements/ —— 需求单，由 TASKS.md 的来源列（REQ-xxx）索引
 #   handoff/      —— 交接书，由 TASKS.md / DIRECTIVES.md 按任务号索引
@@ -331,10 +372,17 @@ def check_task_traceability(root, errors):
     for line in read(tasks_path).split("\n"):
         if not line.startswith("| T-"):
             continue
-        parts = [x.strip() for x in line.split("|")]
-        if len(parts) < 10:
+        # 用 split_md_row 而非 line.split("|")：描述里合法地含有转义竖线，
+        # 裸切会让后面的列整体错位（详见该函数注释）。列数不足时报错而不是
+        # continue —— 静默跳过的行等于没检查，而"没检查"和"检查通过"
+        # 在输出上长得一模一样（D-44 老问题）。
+        parts = split_md_row(line)
+        if len(parts) < 9:
+            fail(errors, f"TASKS.md {parts[0] if parts else '?'} 表格列数不足"
+                         f"（{len(parts)} 列，至少 9 列：任务号/名称/类型/优先级/层/状态/"
+                         f"描述/依赖/来源），无法校验可追溯性")
             continue
-        tid, status, source = parts[1], parts[6], parts[9]
+        tid, status, source = parts[0], parts[5], parts[8]
         d_refs = re.findall(r"D-\d+", source)
         req_refs = re.findall(r"REQ-(\d+)", source)
         if status in STRICT_STATUS:

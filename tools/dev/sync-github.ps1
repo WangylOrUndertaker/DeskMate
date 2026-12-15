@@ -113,16 +113,9 @@ if (-not $SkipGate) {
         Write-Host "  ⏭  跳过控制台检查（exe 未构建）"
     }
 
-    # [6] 自测不污染用户数据（T-219）：强杀后必须能在下次启动还原用户设置
-    if (Test-Path "build-ninja\bin\DeskMate.exe") {
-        python tools/dev/check-selftest-restore.py 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "  ❌ 自测兜底还原失效（python tools/dev/check-selftest-restore.py 查看详情）"
-            $gateFailed += "兜底还原"
-        } else {
-            Write-Host "  ✅ 自测不污染用户数据"
-        }
-    }
+    # [6] T-288 步骤 3：原「自测不污染用户数据」检查已删除。
+    # 它验证「自测改皮肤/尺寸 → 写备份 → 强杀后下次启动还原」，而皮肤、尺寸
+    # 与备份还原代码都随 PetModel 删除了。现在的自测不改用户任何设置。
 
     # [7] 单实例有效（T-220）：Windows 上 removeServer() 是空实现 + 管道允许多实例，
     # 旧逻辑导致第二个实例也能启动。坏了的症状极隐蔽（自测偶发 E9 fired=0）。

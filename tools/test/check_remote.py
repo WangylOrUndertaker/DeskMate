@@ -36,7 +36,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 # 复制一份过去——复制就是第二处要同步的地方，而"四处口径不一致"正是 T-266 的成因。
 sys.path.insert(0, os.path.join(ROOT, "tools", "dev"))
 import _cliargs  # noqa: E402
-REPO = "WangylOrUndertaker/Spirit-Pet"
+REPO = "WangylOrUndertaker/DeskMate"
 BRANCH = "main"
 
 # 不上传到远端的路径（与 github_sync.py 的收集规则一致）

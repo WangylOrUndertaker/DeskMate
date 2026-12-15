@@ -7,12 +7,16 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QDateTime>
+#include <QJsonObject>
 
 #include <functional>
 
 class QWindow;
 
 namespace DeskMate {
+
+class CapabilityBus;
+class SettingsStore;
 
 // 应用外壳：主窗口 + 托盘 + 导航状态。
 //
@@ -56,6 +60,19 @@ public:
     // 绑定 QML 根窗口。必须在窗口创建后调用一次。
     void attachWindow(QWindow *window);
 
+    // T-288：接入能力总线。到点提醒走的是 bus→表现层 的信号
+    // （CapabilityBus::reminderPosted），原来由 PetEngine 订阅。
+    // 删宠物后改由外壳订阅——**提醒是业务，不是宠物行为**：
+    // 到点了必须弹出来，跟宿主长什么样无关。
+    //
+    // 传裸指针而不是在构造里 new：总线归 AppCore（组合根）所有，
+    // 外壳只是订阅方（架构 R3：不自行 new 内核/集成层对象）。
+    void setBus(CapabilityBus *bus);
+
+    // T-288：接入设置存储，用于读取「勿扰 / 任务通知」开关。
+    // 通知被抑制时 notify() 返回 false，不产生任何视觉与声音。
+    void setSettings(SettingsStore *settings);
+
     // 创建托盘图标。窗口必须先 attach。
     void setupTray();
 
@@ -77,7 +94,64 @@ public:
     // 真正退出（托盘菜单项 / 导航底部退出按钮）
     Q_INVOKABLE void requestQuit();
 
-    // ---- 供自测断言读取的实况（避免断言去猜 QML 内部状态）----
+    // ---- T-288：从 PetEngine 迁入的业务能力 -------------------------
+    //
+    // 为什么迁到这里：PetEngine 原本同时管"宠物窗行为"（置顶/穿透/拖拽/弹跳）
+    // 和"通用业务"（打开设置页、打开功能手册、待办提醒、通知出口、状态快照）。
+    // 删宠物后前者整体消失，后者一项都不能丢——主窗一样需要"能打开设置、
+    // 能弹提醒、能被命令通道查询"。
+    //
+    // 迁入的原则：**只搬能力，不搬窗口知识**。这些方法只发信号/写数据，
+    // 具体窗口怎么创建仍由 app/main.cpp 决定（内核不认识 QML，架构 R1）。
+    Q_INVOKABLE void openSettings();
+    Q_INVOKABLE void openFeatures();
+    Q_INVOKABLE void openChat();
+
+    // 待办提醒气泡（原 PetEngine 的 ReminderBubble 链路）。
+    // 提醒是**业务**不是宠物：到点了必须弹出来，不管宿主长什么样。
+    Q_PROPERTY(QString reminderTitle READ reminderTitle NOTIFY reminderChanged)
+    Q_PROPERTY(QString reminderBody READ reminderBody NOTIFY reminderChanged)
+    Q_PROPERTY(QString reminderId READ reminderId NOTIFY reminderChanged)
+    Q_PROPERTY(bool reminderVisible READ reminderVisible NOTIFY reminderChanged)
+    QString reminderTitle() const { return m_reminderTitle; }
+    QString reminderBody() const { return m_reminderBody; }
+    QString reminderId() const { return m_reminderId; }
+    bool reminderVisible() const { return m_reminderVisible; }
+    Q_INVOKABLE void dismissReminder();
+    Q_INVOKABLE void completeReminder();
+    // 由 app 层注入"完成待办"的真实实现（外壳不知道待办怎么算完成）
+    void setReminderCompleteHandler(std::function<void(const QString &)> handler);
+
+    // ---- 状态快照（命令通道 status 与被测脚本共用）------------------
+    // 只报**宿主无关**的事实：窗口几何、设置项、任务进度。
+    // 原来还报 bubble/skin/petSize，那些随宠物一起删除。
+    QJsonObject statusJson() const;
+
+    // ---- 提醒横幅的布局契约（T-288）----------------------------------
+    // 为什么布局结果要由 C++ 报出来：横幅的三个真故障（跑到窗口最左盖住导航、
+    // 被内容区压住只剩半个、压住第一条消息）都**不影响任何数据**——
+    // reminderVisible 照旧 true、title/body 照旧正确。
+    // 只有真图能看出来，而真图不能进 CI 断言。
+    //
+    // 因此 C++ 从 QML 根对象上读回实际几何（by objectName），
+    // 把"摆在哪"变成可断言的数字。QML 侧的定位规则改坏了，这里立刻变红。
+    // 注意：这不是把布局逻辑搬到 C++——**规则仍在 QML**，这里只读取结果。
+    QJsonObject reminderLayoutJson() const;
+
+    // ---- INotificationSink 的替代（T-288）----------------------------
+    // 原来 PetEngine 同时实现 INotificationSink，托盘图标在它手上，
+    // 系统通知以它为载体。删宠物后托盘归外壳，通知也归外壳。
+    //
+    // 注意：**外壳不实现 INotificationSink 接口**。那个接口是给 TodoExtension
+    // 注入的"通知出口"，而 TodoExtension 拿到的是 AppCore 传的指针；
+    // 如果外壳也实现它，会让人以为「外壳是通知出口」，实际待办早已改成
+    // 只走自绘气泡（T-281）。这里只留一个自用的 notify()，语义单一。
+    bool notify(const QString &title, const QString &body);
+
+    // 最近一次 notify 是否被抑制（勿扰/穿透）。供自测断言抑制规则生效。
+    bool lastNotificationSuppressed() const { return m_lastNotificationSuppressed; }
+
+public:
     Q_INVOKABLE bool isWindowVisible() const;
     Q_INVOKABLE bool isTrayCreated() const;
     Q_INVOKABLE QStringList pages() const;
@@ -118,6 +192,11 @@ signals:
     void currentPageChanged();
     void quitRequested();
     void todosChanged();
+    // T-288：业务能力迁入后新增的三个"请求打开"信号
+    void openSettingsRequested();
+    void openFeaturesRequested();
+    void openChatRequested();
+    void reminderChanged();
 
 protected:
     // QAbstractNativeEventFilter：托盘图标的点击是以 Windows 消息
@@ -130,8 +209,19 @@ private:
     void showTrayMenu();
     void removeTrayIcon();
 
+    // 总线转发：到点提醒 / 提醒被清除（原 PetEngine::onReminderPosted/Cleared）
+    void onReminderPosted(const QString &id, const QString &title, const QString &body);
+    void onReminderCleared(const QString &id);
+
+    void showSystemNotification(const QString &title, const QString &body);
+
     QWindow *m_window = nullptr;
     QString m_currentPage;
+
+    // T-288：订阅方指针（不持有所有权，总线与设置归 AppCore）
+    CapabilityBus *m_bus = nullptr;
+    SettingsStore *m_settings = nullptr;
+    bool m_lastNotificationSuppressed = false;
 
     // 托盘状态（Win32 原生，故意不用 QSystemTrayIcon，理由见类注释）
     void *m_trayData = nullptr;   // NOTIFYICONDATAW*
@@ -143,6 +233,13 @@ private:
     std::function<QString(const QString &, const QDateTime &)> m_todoAdd;
     std::function<bool(const QString &)> m_todoComplete;
     std::function<bool(const QString &)> m_todoRemove;
+
+    // T-288 提醒状态（原 PetEngine）
+    QString m_reminderTitle;
+    QString m_reminderBody;
+    QString m_reminderId;
+    bool m_reminderVisible = false;
+    std::function<void(const QString &)> m_reminderComplete;
 };
 
 } // namespace DeskMate

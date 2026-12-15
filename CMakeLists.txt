@@ -26,9 +26,7 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 set(PET_SOURCES
     app/main.cpp
     core/AppCore.cpp
-    core/PetEngine.cpp
     core/AppShell.cpp
-    core/EmotionStateMachine.cpp
     core/SettingsStore.cpp
     core/CapabilityBus.cpp
     core/ExtensionManager.cpp
@@ -44,8 +42,6 @@ set(PET_SOURCES
     integration/FeishuCapabilities.cpp
     integration/FeishuOAuthBackend.cpp
     integration/FeishuConnector.cpp
-    features/pet/PetModel.cpp
-    features/pet/PetAnimationController.cpp
     features/workbuddy/WorkBuddyLinkExtension.cpp
     features/workbuddy/ProgressFileReader.cpp
     features/workbuddy/DatabaseSnapshotReader.cpp
@@ -59,9 +55,7 @@ set(PET_SOURCES
 
 set(PET_HEADERS
     core/AppCore.h
-    core/PetEngine.h
     core/AppShell.h
-    core/EmotionStateMachine.h
     core/SettingsStore.h
     core/CapabilityBus.h
     core/ExtensionManager.h
@@ -86,8 +80,6 @@ set(PET_HEADERS
     integration/FeishuCapabilities.h
     integration/FeishuOAuthBackend.h
     integration/FeishuConnector.h
-    features/pet/PetModel.h
-    features/pet/PetAnimationController.h
     features/workbuddy/WorkBuddyLinkExtension.h
     features/workbuddy/ProgressFileReader.h
     features/workbuddy/DatabaseSnapshotReader.h
@@ -98,7 +90,7 @@ set(PET_HEADERS
     features/manual/FeatureManual.h
 )
 
-# 可执行文件名 = 仓库名 Spirit-Pet（去掉连字符，Windows exe 命名惯例）
+# 可执行文件名 = 产品名 DeskMate（T-287 改名；Windows exe 命名惯例）
 add_executable(DeskMate ${PET_SOURCES} ${PET_HEADERS})
 
 target_link_libraries(DeskMate PRIVATE
@@ -130,15 +122,29 @@ target_include_directories(DeskMate PRIVATE
 )
 
 # QML 资源
+# QML 源文件清单（供 IDE 索引与增量构建）。
+# ⚠ **真正的打包清单是 ui/qml/qml.qrc**，不是这个变量：
+# rcc 只读 qrc，这里漏一个文件不会导致构建失败，只会让 IDE 里看不到它。
+# 两处必须同步——T-288 删宠物时就是靠 qml.qrc 才发现 ProgressBubble 还挂着。
 set(PET_QML
-    ui/qml/Main.qml
-    ui/qml/PetView.qml
-    ui/qml/ProgressBubble.qml
-    ui/qml/PetMenu.qml
+    ui/qml/MainWindow.qml
+    ui/qml/pages/ChatPage.qml
+    ui/qml/pages/TodoPage.qml
+    ui/qml/pages/FeaturesPage.qml
+    ui/qml/pages/SettingsPage.qml
     ui/qml/SettingsPanel.qml
-    ui/qml/OnboardingBubble.qml
-    ui/qml/ThemeTokens.qml
+    ui/qml/FeatureManual.qml
+    ui/qml/FeishuSetupCard.qml
     ui/qml/ChatPanel.qml
+    ui/qml/ThemeTokens.qml
+    ui/qml/ReminderBubble.qml
+    ui/qml/ToggleSwitch.qml
+    ui/qml/FormField.qml
+    ui/qml/PrimaryButton.qml
+    ui/qml/SecondaryButton.qml
+    ui/qml/IconButton.qml
+    ui/qml/TextButton.qml
+    ui/qml/HintIcon.qml
     ui/qml/qmldir
 )
 

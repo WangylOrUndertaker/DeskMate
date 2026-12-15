@@ -73,7 +73,7 @@ QtObject {
     readonly property color trackOn: "#E8833A"
     readonly property color trackOff: "#CDD2D9"
     readonly property color knob: "#FFFFFF"
-    // T-256：滑块内描边。原本直接写在 PetSwitch 里当魔数（`#00000012`），
+    // T-256：滑块内描边。原本直接写在 ToggleSwitch 里当魔数（`#00000012`），
     // 规范 §9.2 要求这个内描边，但"规范要求"不等于"允许 QML 里出现色值字面量"——
     // R1 的判据是"UI 配色必须集中在一处"，不是"哪些魔数算合法"。
     // 归到令牌后 R1 可以做成零例外的硬门禁（不再需要例外清单）。
