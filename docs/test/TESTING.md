@@ -69,9 +69,9 @@ $log = "$env:TEMP\sp.log"
 Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 
-**通过标准**：日志里 E1~E20 全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）：
+**通过标准**：日志里 E1~E24 全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E20）：
+[DeskMate][selftest] 主窗行为断言（E1~E24）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -79,10 +79,10 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E20 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E24 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E20 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E24 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
 > 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20：
@@ -112,6 +112,10 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E18 到点待办弹出提醒 | I8 / T-281 | 加一条 `dueAt = now-1s` 的待办 → `reminderVisible()==true`。<br>**这是删宠物时最容易断的一条**：没人订阅 `CapabilityBus::reminderPosted` 时，待办照常存盘、命令照常回 `ok`，但气泡永远不弹——**数据全对、界面全空** |
 | E19 提醒指向正确的待办 | T-281 | `reminderId()==rid`。拿错 id 的话按「完成」会把**别的**待办标记完成，而气泡内容看着完全正常 |
 | E20 完成后收起气泡且待办已完成 | T-281 | `completeReminder()` 后气泡不可见，**且该待办真的不在 `todos()` 里**。<br>判据必须是「数据真的变了」而不是「气泡消失了」——`dismissReminder()` 也能让气泡消失，只验可见性无法区分「完成」与「稍后」，两个按钮就白做了 |
+| E21 窗口大图标已设置（标题栏/任务栏） | T-917 | `WM_GETICON(ICON_BIG)` 非 0。**E4 不能替代它**：E4 只查「exe 里有没有图标资源」，不查「窗口有没有用它」。不设 `QWindow::setIcon` 时 E4 照样 PASS，而任务栏显示通用默认图标 |
+| E22 窗口小图标已设置（Alt+Tab） | T-917 | `WM_GETICON(ICON_SMALL)` 非 0。大小图标是两个独立槽位，只设一个时窗口在任务栏正确、Alt+Tab 列表里却是默认图标 |
+| E23 任务栏可见（无 WS_EX_TOOLWINDOW） | T-917 | `GetWindowLongW(GWL_EXSTYLE) & WS_EX_TOOLWINDOW == 0`。Tool 窗口是「辅助浮窗」，**Windows 不给它任务栏按钮**——宠物形态用 `Qt::Tool` 是对的（那时是贴桌面小窗），换成常驻主窗后必须去掉，否则用户切走就找不回来 |
+| E24 托盘图标尺寸=系统小图标度量（不发虚） | T-917 | `trayIconWidth() == GetSystemMetrics(SM_CXSMICON)`。挡的是"图标在、但尺寸错"：`LR_DEFAULTSIZE` 取的是 **32×32**（窗口图标度量），托盘要的却是 `SM_CXSMICON`（16/20/24）。传 32 进去 Explorer 会缩到 16，**缩放必然发虚**，而 E2「托盘图标已创建」照样 PASS。判据写成"等于系统度量"与机器 DPI 无关，换屏也成立 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。

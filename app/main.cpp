@@ -333,7 +333,7 @@ int main(int argc, char *argv[])
     //   「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、
     //     提醒往返、待办往返、页面切换、截图核验），总数可能从 28 降到 20 左右」
     //
-    // 编号仍是 E<n> 且连续到 E20——tools/dev/selftest.ps1 与 check-doc-sync.py
+    // 编号仍是 E<n> 且连续到 E23——tools/dev/selftest.ps1 与 check-doc-sync.py
     // 按 `E<n>\b` 从日志里抓编号（铁律 17）。门禁不能变，所以要改的是
     // 断言本身，不是它读日志的方式。
     //
@@ -364,7 +364,7 @@ int main(int argc, char *argv[])
                 }
             };
 
-            qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E20）：";
+            qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E24）：";
 
             // ---- 窗口与托盘（E1~E5）----------------------------------
             check(1, shell->isWindowVisible(), "主窗默认可见");
@@ -384,6 +384,33 @@ int main(int argc, char *argv[])
                                                   0, 0, LR_DEFAULTSIZE | LR_SHARED))
                         != nullptr,
                   "exe 内嵌品牌图标可加载");
+
+            // ---- 窗口图标 / 任务栏可见（T-917）-----------------------------
+            // E4 只查"exe 里有没有图标资源"，**不查窗口有没有用它**。
+            // 两件事完全不同：不设 QWindow::setIcon 时 E4 照样 PASS，
+            // 而任务栏显示的是通用默认图标。
+            QWindow *mw = shell->window();
+            HWND mainHwnd = mw ? reinterpret_cast<HWND>(mw->winId()) : nullptr;
+            check(21, mainHwnd
+                          && SendMessageW(mainHwnd, WM_GETICON, ICON_BIG, 0) != 0,
+                  "窗口大图标已设置（标题栏/任务栏）");
+            check(22, mainHwnd
+                          && SendMessageW(mainHwnd, WM_GETICON, ICON_SMALL, 0) != 0,
+                  "窗口小图标已设置（Alt+Tab）");
+            // 任务栏可见的判据是**没有** WS_EX_TOOLWINDOW：
+            // Tool 窗口是"辅助浮窗"，Windows 不给它任务栏按钮。
+            // 宠物形态用 Qt::Tool 是对的（那时是贴桌面小窗），
+            // 换成常驻主窗后必须去掉，否则用户切走就找不回来。
+            check(23, mainHwnd
+                          && (GetWindowLongW(mainHwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) == 0,
+                  "任务栏可见（无 WS_EX_TOOLWINDOW）");
+            // 托盘图标尺寸（T-917）。这条挡的是"图标在、但尺寸错"——
+            // LR_DEFAULTSIZE 会取 32×32（窗口图标度量），而托盘要的是
+            // SM_CXSMICON（16/20/24）。传 32 进去 Explorer 会缩到 16，
+            // **缩放必然发虚**，而 E2「托盘图标已创建」照样 PASS。
+            // 判据写成"等于系统小图标度量"，与机器 DPI 无关，换屏也成立。
+            check(24, shell->trayIconWidth() == GetSystemMetrics(SM_CXSMICON),
+                  "托盘图标尺寸=系统小图标度量（不发虚）");
             // 托盘显隐往返：关窗=收进托盘、再点回来。这是"常驻主窗"形态的
             // 核心交互（用户决策：关窗不退出，托盘常驻）。
             shell->hideToTray();

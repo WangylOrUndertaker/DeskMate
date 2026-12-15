@@ -61,6 +61,11 @@ public:
 
     // 绑定 QML 根窗口。必须在窗口创建后调用一次。
     void attachWindow(QWindow *window);
+    // 主窗指针（未 attach 时为 nullptr）。供 --selftest 断言核对窗口级属性
+    // （图标、WS_EX_TOOLWINDOW 这类只能从原生句柄读的东西）。
+    // 不给访问器的话，测试只能反向"猜"窗口——那正是 E4 当年只查资源、
+    // 漏掉"窗口到底用没用"的原因。
+    QWindow *window() const { return m_window; }
 
     // T-288：接入能力总线。到点提醒走的是 bus→表现层 的信号
     // （CapabilityBus::reminderPosted），原来由 PetEngine 订阅。
@@ -166,6 +171,12 @@ public:
     // isTrayCreated() 只证明 NIM_ADD 返回成功，不证明提示里是新品牌名——
     // 而托盘提示恰恰是用户唯一能在图形界面里看到产品名的地方。
     Q_INVOKABLE QString trayTip() const;
+    // 托盘图标的实际像素尺寸（T-917）。
+    // 存在的理由：托盘图标**必须**按 SM_CXSMICON 取（16/20/24），
+    // 用 LR_DEFAULTSIZE 会拿到 32×32 再被 Explorer 缩到 16——
+    // 缩放必然发虚，而"图标存在"这类断言完全发现不了它。
+    // 判据必须落在"尺寸对不对"上，不是"有没有"。
+    Q_INVOKABLE int trayIconWidth() const;
 
     // ---- 待办的 QML 适配（T-286）------------------------------------
     // 为什么适配放在外壳而不是让 QML 直接读 TodoExtension：
@@ -216,6 +227,14 @@ private:
     void onReminderCleared(const QString &id);
 
     void showSystemNotification(const QString &title, const QString &body);
+
+    // 品牌图标的**唯一取用处**（T-917）。
+    // 窗口图标、任务栏图标、托盘图标必须来自同一份资源——三处各写一遍加载，
+    // 迟早出现"换了 ico 但某处还是旧图"的情况，而那种不一致在界面上很难发现
+    // （托盘和任务栏显示在不同位置，平时不会并排看）。
+    // 返回 void* 而不是 HICON：本头文件不引入 <windows.h>（它会污染
+    // min/max 等宏，与 STL 打架），实际类型由 .cpp 内部转换。
+    static void *loadAppHIcon();
 
     QWindow *m_window = nullptr;
     QString m_currentPage;

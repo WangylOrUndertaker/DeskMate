@@ -73,6 +73,17 @@ Item {
                             anchors.rightMargin: 10
                             spacing: 8
 
+                            // T-917：分类图标。modelData.id 是 C++ 表里的分类 id
+                            // （reminder / web / feishu / ai），与字体码点表里
+                            // cat-* 一一对应，所以按前缀拼即可，不写死 4 个分支。
+                            IconGlyph {
+                                Layout.preferredWidth: theme.fontOption
+                                Layout.preferredHeight: theme.fontOption
+                                Layout.alignment: Qt.AlignVCenter
+                                name: "cat-" + modelData.id
+                                size: theme.fontOption
+                                color: sel ? theme.accent : theme.inkSecondary
+                            }
                             Text {
                                 Layout.fillWidth: true
                                 text: modelData.title + " (" + modelData.count + ")"

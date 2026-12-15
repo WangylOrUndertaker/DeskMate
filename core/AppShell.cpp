@@ -37,6 +37,21 @@ constexpr UINT kTrayCallbackMsg = WM_APP + 1;
 constexpr UINT kMenuShow = 40001;
 constexpr UINT kMenuHide = 40002;
 constexpr UINT kMenuQuit = 40003;
+
+// 窗口/任务栏用的 QIcon。做成匿名命名空间的自由函数而不是成员：
+// 返回类型 QIcon 是 QtGui 的类，写成成员就得在 AppShell.h 里 include <QIcon>
+// 或前向声明（而前向声明的返回类型在调用点仍需完整定义，等于绕一圈又绕回来）。
+QIcon appIconForWindow()
+{
+    // 走 qrc 里的 ico，而不是把 HICON 转 QIcon：
+    // ① HICON → QIcon 需要 QtWinExtras（Qt5::WinExtras），本项目没链接它，
+    //    为一处图标多引一个模块不值得；
+    // ② QIcon 直接加载 .ico 会读**全部 10 档**并按 DPI 挑最合适的一档，
+    //    比手工挑尺寸正确——任务栏在 125%/150% 缩放下要找 20/24/40 那些档。
+    // 文件与 app.rc 里编进 exe 的是同一个 ui/assets/deskmate.ico。
+    return QIcon(QStringLiteral(":/assets/deskmate.ico"));
+}
+
 } // namespace
 
 AppShell::AppShell(QObject *parent)
@@ -58,13 +73,32 @@ void AppShell::attachWindow(QWindow *window)
     if (!m_window)
         return;
 
-    // 主窗用普通系统标题栏（不是无边框）。
-    // 宠物窗那种自绘标题栏 + 拖动热区是为「透明小窗」设计的，
-    // 正经应用窗口交给系统画标题栏更符合预期：用户能双击最大化、
-    // 能用 Win+方向键吸附、能用系统菜单。这些都是自绘要重写一遍的东西。
-    m_window->setFlag(Qt::Tool, false);
-    m_window->setFlag(Qt::WindowStaysOnTopHint, false);
-    m_window->setFlag(Qt::FramelessWindowHint, false);
+    // 主窗的窗口类型**只在 QML 里声明**（MainWindow.qml 的 flags 属性）。
+    //
+    // ⚠ 这里曾经有三行 setFlag(Qt::Tool, false) / setFlag(Qt::WindowStaysOnTopHint, false)
+    // / setFlag(Qt::FramelessWindowHint, false)，**它们是有害的**（T-917 实测）：
+    // 本函数在 engine.load() 之后调用，此时原生窗口已创建；Qt 对
+    // QWindow::setFlag 的处理是「标记 flags 变化 → 销毁旧原生窗口 → 重建」。
+    // 实测后果是进程里出现**两个 DeskMate 窗口**：
+    //   hwnd=A exstyle=0x0    可见=0   ← 重建后的真窗口，但没被显示
+    //   hwnd=B exstyle=0x80   可见=1   ← 残留的旧窗口，带 WS_EX_TOOLWINDOW
+    // 于是任务栏里什么都没有（Tool 窗口不进任务栏），而界面上看着一切正常。
+    //
+    // 结论：**窗口显示之后不要再改 flags**。要改就改 QML 声明。
+
+    // 窗口图标 = 任务栏图标 = 左上角标题栏图标（T-917）。
+    //
+    // 这三处**全都由 QWindow::setIcon 决定**：Qt 把 QIcon 交给平台层，
+    // Windows 后端转成 WM_SETICON 的 ICON_BIG / ICON_SMALL 两个尺寸。
+    // 不调用它时窗口**不会**自动沿用 exe 的文件图标——任务栏会显示
+    // 一个通用默认图标，而 exe 在资源管理器里看着是对的，很容易以为没问题。
+    //
+    // 数据源与托盘共用同一份内嵌资源（ui/assets/app.rc），见 appIconForWindow()。
+    m_window->setIcon(appIconForWindow());
+
+    // 图标与 flags 都就位后再显示（QML 里是 visible: false）。
+    // 这样不会出现"先按默认图标显示一帧、再换成品牌图标"的闪烁。
+    m_window->show();
 }
 
 void AppShell::setBus(CapabilityBus *bus)
@@ -147,6 +181,49 @@ void AppShell::showSystemNotification(const QString &title, const QString &body)
     Shell_NotifyIconW(NIM_MODIFY, &notify);
 }
 
+void *AppShell::loadAppHIcon()
+{
+    // 品牌图标资源（ui/assets/app.rc → deskmate.ico）。
+    //
+    // ⚠ 必须按名称 "IDI_APPICON" 加载，不能用 MAKEINTRESOURCEW(1)（T-287 实测踩到）：
+    // app.rc 写的是 `IDI_APPICON ICON "deskmate.ico"`，而 app.rc 没有 #define
+    // IDI_APPICON —— 于是 rc.exe 把 IDI_APPICON 当成**字符串名**编进资源表。
+    // 实际资源表里：RT_ICON 的 ID 是 1..N（各尺寸位图，由 .ico 自动展开），
+    // 而 **RT_GROUP_ICON 的 ID 是名称 "IDI_APPICON"**，不是数字 1。
+    // LoadImage 找 IMAGE_ICON 时查的是 RT_GROUP_ICON，所以 MAKEINTRESOURCEW(1)
+    // 永远失败 → 静默退回系统默认图标 → 界面上是个白方块，而所有相关断言
+    // 照样通过（它们只查"图标对象存在"，不查"是不是品牌图"）。
+    //
+    // ⚠ 尺寸必须按**托盘**的实际大小取，不能用 LR_DEFAULTSIZE（T-917 修）：
+    // LR_DEFAULTSIZE 取的是 SM_CXICON/SM_CYICON = **32×32**（这是窗口图标
+    // 和大图标的度量），而托盘图标要的是 SM_CXSMICON/SM_CYSMICON = 16×16
+    // （高 DPI 下 20/24）。传 32×32 的 HICON 给 Shell_NotifyIconW 时，
+    // Explorer 会自己把它缩到 16px——**缩放必然发虚**，而且这个模糊
+    // 在 125%/150% 缩放的机器上更明显。
+    // ico 里有 10 档（16/20/24/32/40/48/64/96/128/256），按度量取是精确命中，
+    // 不缩放。
+    const int trayCx = GetSystemMetrics(SM_CXSMICON);
+    const int trayCy = GetSystemMetrics(SM_CYSMICON);
+    HICON h = static_cast<HICON>(
+        LoadImageW(GetModuleHandle(nullptr), L"IDI_APPICON", IMAGE_ICON,
+                   trayCx, trayCy, LR_SHARED));
+    if (!h) {
+        // 名称没命中时再退一步试数字 ID：将来若给 app.rc 补上 #define，
+        // 资源会变成数字 ID，那时两条路径都能命中。两种情况都试，
+        // 避免"改了 rc 之后静默退回默认图标"。
+        h = static_cast<HICON>(
+            LoadImageW(GetModuleHandle(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON,
+                       trayCx, trayCy, LR_SHARED));
+    }
+    if (!h) {
+        // 托盘尺寸取不到时再退到系统度量：宁可模糊也不要白方块。
+        h = static_cast<HICON>(
+            LoadImageW(GetModuleHandle(nullptr), L"IDI_APPICON", IMAGE_ICON,
+                       0, 0, LR_DEFAULTSIZE | LR_SHARED));
+    }
+    return h;
+}
+
 void AppShell::setupTray()
 {
     if (m_trayCreated || !m_window)
@@ -172,16 +249,7 @@ void AppShell::setupTray()
     // 永远失败 → 静默退回系统默认图标 → 托盘里是个白方块，而
     // isTrayCreated() 依然返回 true（NIM_ADD 用的是回退图标，照样成功）。
     // 这个 bug 之前一直存在，是 T-287 新加的"内嵌图标可加载"断言才暴露出来的。
-    HICON appIcon = static_cast<HICON>(
-        LoadImageW(GetModuleHandle(nullptr), L"IDI_APPICON", IMAGE_ICON, 0, 0,
-                   LR_DEFAULTSIZE | LR_SHARED));
-    if (!appIcon) {
-        // 名称没命中时再退一步试数字 ID：将来若给 app.rc 补上 #define，资源会变成
-        // 数字 ID，那时两条路径都能命中。两种情况都试，避免又静默退回默认图标。
-        appIcon = static_cast<HICON>(
-            LoadImageW(GetModuleHandle(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0,
-                       LR_DEFAULTSIZE | LR_SHARED));
-    }
+    const HICON appIcon = static_cast<HICON>(loadAppHIcon());
     icon->hIcon = appIcon ? appIcon : LoadIcon(nullptr, IDI_APPLICATION);
 
     wcscpy_s(icon->szTip, L"DeskMate");
@@ -376,6 +444,33 @@ QString AppShell::trayTip() const
     if (!icon)
         return QString();
     return QString::fromWCharArray(icon->szTip);
+}
+
+int AppShell::trayIconWidth() const
+{
+    // 从 NOTIFYICONDATAW 里存的 HICON 反查实际像素宽度。
+    // 为什么用 GetIconInfo 而不是"记一个成员变量"：
+    // 记变量只能证明"我想要多大"，GetIconInfo 读的是**系统里那枚图标
+    // 实际有多大**——两者不一致时（比如 LoadImage 静默挑错档位），
+    // 只有后者能发现。
+    auto *icon = static_cast<NOTIFYICONDATAW *>(m_trayData);
+    if (!icon || !icon->hIcon)
+        return 0;
+    ICONINFO info{};
+    if (!GetIconInfo(icon->hIcon, &info))
+        return 0;
+    BITMAP bmp{};
+    int w = 0;
+    if (info.hbmColor && GetObjectW(info.hbmColor, sizeof(bmp), &bmp))
+        w = static_cast<int>(bmp.bmWidth);
+    else if (info.hbmMask && GetObjectW(info.hbmMask, sizeof(bmp), &bmp))
+        w = static_cast<int>(bmp.bmWidth);
+    // 这两个位图是 GetIconInfo 新建的，必须自己删，否则每次调用漏两个 GDI 对象
+    if (info.hbmColor)
+        DeleteObject(info.hbmColor);
+    if (info.hbmMask)
+        DeleteObject(info.hbmMask);
+    return w;
 }
 
 QStringList AppShell::pages() const

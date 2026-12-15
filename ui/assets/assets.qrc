@@ -1,0 +1,25 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+    <!--
+      非 QML 的 UI 资产（字体等）。
+
+      为什么不并进 ui/qml/qml.qrc：那份的语义是"QML 源文件清单"，
+      CMake 里的 PET_QML 变量也逐条列着它们。字体不是 QML，混进去会让
+      "哪些是视图代码、哪些是二进制资产"分不清——而 T-288 删宠物时正是靠
+      qml.qrc 才发现有 QML 还挂着，这个分辨能力值得保住。
+
+      前缀用 /assets，QML 里按 "qrc:/assets/fonts/deskmate-icons.ttf" 取。
+
+      ⚠ 字体是矢量、可任意染色（Text { color: ... }），这是选它而不是 SVG 的
+        唯一原因：打包时裁掉了 Qt5Svg（build-installer.ps1），SVG 运行时渲染不出来。
+        详见 docs/dev/ICONS.md。
+    -->
+    <qresource prefix="/assets">
+        <file>fonts/deskmate-icons.ttf</file>
+        <!-- 窗口/任务栏图标用（QWindow::setIcon 吃 QIcon）。
+             与 app.rc 里编进 exe 的是**同一个文件**，不是两份图：
+             app.rc 供 exe 文件图标与托盘（Win32 HICON），这里的 qrc 副本
+             供 Qt 侧 QIcon。两者都指向 ui/assets/deskmate.ico，改一处即可。 -->
+        <file>deskmate.ico</file>
+    </qresource>
+</RCC>

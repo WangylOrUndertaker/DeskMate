@@ -252,7 +252,15 @@ $exePath = Join-Path $buildDir "bin\$Target.exe"
 if (-not (Test-Path $exePath)) { throw "构建声称成功，但产物不存在：$exePath" }
 
 $srcDirs = @('app', 'core', 'platform', 'integration', 'features', 'interfaces', 'ui')
-$srcExts = @('.cpp', '.h', '.qml', '.js', '.qrc', '.rc')
+# ⚠ T-917 修：**必须包含 .ico**。
+# 这条检查原本只扫 .cpp/.h/.qml/.js/.qrc/.rc，漏了 .ico，于是出现过这种事：
+#   `ui/assets/deskmate.ico` 21:39 换成了新版图标，
+#   `build-ninja/CMakeFiles/DeskMate.dir/ui/assets/app.rc.res` 却还是 19:57 编的旧对象，
+#   产物 mtime（22:11）晚于 .rc 但早于 .ico，检查判"新鲜"，实际图标是旧的。
+# 结果是用户从 build-ninja/bin 打开的程序，任务栏/托盘/exe 三处都还是旧图，
+# 而自测全绿、门禁全过——**没有任何一处会报警**。
+# 教训：新鲜度判据必须覆盖"参与编译的**全部**输入"，rc 的输入不只是 .rc，还有它引用的图标。
+$srcExts = @('.cpp', '.h', '.qml', '.js', '.qrc', '.rc', '.ico', '.ttf')
 $newestSrc = Get-ChildItem -Path ($srcDirs | ForEach-Object { Join-Path $root $_ }) -Recurse -File -ErrorAction SilentlyContinue |
              Where-Object { $srcExts -contains $_.Extension } |
              Sort-Object LastWriteTime -Descending | Select-Object -First 1

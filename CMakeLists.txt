@@ -107,6 +107,23 @@ if(WIN32)
     # （Qt5Widgets 方案只多 5.5MB，并非"安装包翻倍"——那句话是 AI 自己在风险表里写的
     #   评估被误当成用户约束引用，已订正。这里选 Win32 是因为它 0 成本，不是因为禁止 Widgets。）
     target_link_libraries(DeskMate PRIVATE shell32 advapi32 comdlg32)
+
+    # ⚠ T-917 修：**必须显式声明 app.rc 对 deskmate.ico 的依赖**。
+    #
+    # CMake 不解析 .rc 文件内容，它只知道"这个 .rc 要编"，**不知道 .rc 里
+    # `IDI_APPICON ICON "deskmate.ico"` 引用了哪个文件**。于是生成的 ninja 规则是：
+    #     build app.rc.res: RC_COMPILER__DeskMate … F:\…\ui\assets\app.rc
+    # ——输入只有 app.rc 一个。换图标后 rc.exe **不会重跑**，旧的 .res 被直接链进 exe。
+    #
+    # 实测后果（2026-12-15）：`deskmate.ico` 21:39 换成新版，
+    # `build-ninja/…/app.rc.res` 停在 19:57，exe 22:11 链接完成 —— 
+    # 用户从 build-ninja\bin 打开，任务栏/托盘/exe 三处**全是旧图标**，
+    # 而自测 24/24 全绿、静态门禁 8 项全过，没有任何一处报警。
+    # 这不是"忘了构建"，是构建系统**不知道图标变了**，比忘记构建危险得多。
+    #
+    # `OBJECT_DEPENDS` 是 CMake 给这种情况的正规入口：只影响该源文件的增量判定。
+    set_source_files_properties(ui/assets/app.rc PROPERTIES
+        OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ui/assets/deskmate.ico")
     target_sources(DeskMate PRIVATE ui/assets/app.rc)
 
     # GUI 子系统（T-217）：CMake 默认给 add_executable 用 CONSOLE 子系统，
@@ -149,11 +166,17 @@ set(PET_QML
     ui/qml/IconButton.qml
     ui/qml/TextButton.qml
     ui/qml/HintIcon.qml
+    ui/qml/IconGlyph.qml
     ui/qml/qmldir
 )
 
 qt5_add_resources(PET_QRC_SOURCES "ui/qml/qml.qrc")
 target_sources(DeskMate PRIVATE ${PET_QRC_SOURCES})
+
+# 非 QML 的 UI 资产（图标字体）。单独一份 qrc：语义上不属于"QML 源文件清单"，
+# 混进 qml.qrc 会让"哪些是视图代码、哪些是二进制资产"分不清。
+qt5_add_resources(ASSETS_QRC_SOURCES "ui/assets/assets.qrc")
+target_sources(DeskMate PRIVATE ${ASSETS_QRC_SOURCES})
 
 # ============ 模拟进度工具 ============
 add_executable(mock-progress tools/test/mock-progress.cpp)

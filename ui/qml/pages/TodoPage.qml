@@ -137,11 +137,14 @@ Item {
 
                         HoverHandler { id: delHover; cursorShape: Qt.PointingHandCursor }
 
-                        Text {
+                        // T-917：改用图标字体字形，替换原先的字符 "×"。
+                        // 理由：字符 "×" 在不同字体下宽高比和粗细都不同，
+                        // 而它旁边就是自绘的"完成"圆圈，两者风格对不上。
+                        IconGlyph {
                             anchors.centerIn: parent
-                            text: "×"
-                            font.pixelSize: theme.fontSection
-                            color: theme.textTertiary
+                            name: "action-delete"
+                            size: 14
+                            color: delHover.hovered ? theme.error : theme.textTertiary
                         }
 
                         MouseArea {

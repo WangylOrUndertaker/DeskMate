@@ -32,9 +32,26 @@ Window {
     height: 680
     minimumWidth: 760
     minimumHeight: 520
-    visible: true
+    // ⚠ 不在这里写 visible: true。
+    // 由 C++ 在 attachWindow 完成后显式 show()：QML 自己 visible: true 时
+    // 窗口在 load() 期间就显示了，那时 C++ 还没来得及把图标、flags 设好，
+    // 用户会看到一帧"默认图标 + 错误窗口类型"的闪烁。
+    visible: false
     title: qsTr("DeskMate")
     color: theme.windowBg
+
+    // ---- 窗口类型（T-917）----
+    // 必须是 Qt.Window：它对应 Win32 的"普通应用窗口"，
+    // **会在任务栏出现一个按钮**。用 Qt.Tool（宠物形态当年用的）时
+    // Windows 会打上 WS_EX_TOOLWINDOW，窗口**不进任务栏**——用户
+    // 最小化或切走之后就找不回来了，只能从托盘再点一次。
+    //
+    // ⚠ 这里**必须**在 QML 声明，不能只靠 C++ 的 setFlag：
+    // QQuickWindow 在 visible 变 true 时会按 QML 的 flags 属性重新应用
+    // 一遍窗口标志，把 C++ 里改过的覆盖掉。C++ 侧那句 setFlag 仍然留着
+    // （双保险 + 说明意图），但真正生效的是这一行。
+    flags: Qt.Window | Qt.WindowMinMaxButtonsHint
+           | Qt.WindowCloseButtonHint
 
     // 关闭按钮 = 隐藏到托盘，不退出（用户明确要求常驻）。
     // ⚠ 这里必须走 C++：QML 直接 visible=false 会让「窗口是否可见」
@@ -85,12 +102,11 @@ Window {
                     height: 26
                     radius: theme.radiusSmall
                     color: theme.accent
-                    Text {
+                    IconGlyph {
                         anchors.centerIn: parent
-                        text: "D"
+                        name: "brand-mark"
+                        size: 17
                         color: theme.textOnAccent
-                        font.pixelSize: theme.fontSection
-                        font.bold: true
                     }
                 }
                 Text {
@@ -103,15 +119,16 @@ Window {
             }
 
             // ---- 导航项 ----
-            // 每项 = 图标字 + 文字。这里用字符图标而不是图片资源：
-            // 当前没有图标字体依赖，加一套 SVG 资源会让打包多一层，
-            // 而导航项只有四个，字符足够区分。
+            // 图标走 IconGlyph（图标字体），不再用 emoji：
+            // emoji 在 Windows 上是彩色字形，**染不了色**——选中态想变橙也变不了，
+            // 而且不同系统字体回退差异大（💬 有的机器渲染成方块）。
+            // 字体字形是单色矢量，color 直接生效，与选中态配色天然一致。
             Repeater {
                 model: [
-                    { key: "chat",     glyph: "💬", label: qsTr("对话") },
-                    { key: "todo",     glyph: "☑",  label: qsTr("待办") },
-                    { key: "features", glyph: "▦",  label: qsTr("功能") },
-                    { key: "settings", glyph: "⚙",  label: qsTr("设置") }
+                    { key: "chat",     icon: "nav-chat",     label: qsTr("对话") },
+                    { key: "todo",     icon: "nav-todo",     label: qsTr("待办") },
+                    { key: "features", icon: "nav-features", label: qsTr("功能") },
+                    { key: "settings", icon: "nav-settings", label: qsTr("设置") }
                 ]
 
                 delegate: Rectangle {
@@ -137,9 +154,9 @@ Window {
                         anchors.leftMargin: 12
                         anchors.rightMargin: 12
                         spacing: 10
-                        Text {
-                            text: modelData.glyph
-                            font.pixelSize: theme.fontBody
+                        IconGlyph {
+                            name: modelData.icon
+                            size: 17
                             color: navItem.selected ? theme.accent : theme.textSecondary
                         }
                         Text {
@@ -178,9 +195,9 @@ Window {
                     anchors.fill: parent
                     anchors.leftMargin: 12
                     spacing: 10
-                    Text {
-                        text: "⏻"
-                        font.pixelSize: theme.fontBody
+                    IconGlyph {
+                        name: "nav-quit"
+                        size: 16
                         color: theme.textTertiary
                     }
                     Text {

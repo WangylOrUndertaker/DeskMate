@@ -40,25 +40,21 @@ Item {
     implicitWidth: 14
     implicitHeight: 14
 
-    Rectangle {
+    // T-917：字形本身就是一个"圆圈 + i"（设计稿的 hint-info），
+    // 所以不再需要"画圆环 + 填字符 i"两步。原实现还有个隐性问题：
+    // 圆环 border 1px + 内部 14px 字符，两者居中基准不同，字会看着偏。
+    // objectName 后缀 "Glyph" 保留——虽当前没有断言引用它，
+    // 但它是这个文件唯一可被自测定位的锚点，删了以后想加断言就没抓手。
+    IconGlyph {
         id: ring
-        anchors.fill: parent
-        radius: width / 2
-        color: "transparent"
-        border.width: 1
-        border.color: mouse.containsMouse ? theme.borderFocus : theme.inkTertiary
-        Behavior on border.color { ColorAnimation { duration: theme.animFast } }
-
-        Text {
-            objectName: control.objectName + "Glyph"
-            anchors.centerIn: parent
-            text: "i"
-            color: mouse.containsMouse ? theme.accent : theme.inkTertiary
-            font.pixelSize: theme.fontMicro
-            font.bold: true
-            // 字形本身偏上，视觉上要往下挪一点才居中（1px 足够，多了会掉出圆）
-            y: -0.5
-        }
+        objectName: control.objectName + "Glyph"
+        // 不用 anchors.fill：IconGlyph 内部 width 绑定 size，两者同时给会冲突。
+        // 这里本来就只要 14×14 居中，直接给尺寸更明确。
+        anchors.centerIn: parent
+        name: "hint-info"
+        size: 14
+        color: mouse.containsMouse ? theme.accent : theme.inkTertiary
+        Behavior on color { ColorAnimation { duration: theme.animFast } }
     }
 
     MouseArea {

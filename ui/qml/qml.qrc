@@ -28,5 +28,7 @@
         <file>TextButton.qml</file>
         <!-- T-257 设置页 hover 提示图标（减少常驻说明文字） -->
         <file>HintIcon.qml</file>
+        <!-- T-917 图标字形的唯一渲染入口（字体见 ui/assets/assets.qrc） -->
+        <file>IconGlyph.qml</file>
     </qresource>
 </RCC>

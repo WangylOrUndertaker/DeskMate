@@ -203,11 +203,27 @@ Item {
 
                 HoverHandler { id: sendHover; cursorShape: Qt.PointingHandCursor }
 
-                Text {
+                // T-917：图标 + 文字。原来是纯文字"发送"，加图标是因为
+                // 这是整个界面唯一的主动作（primary action），按 Material 与
+                // Windows 11 的惯例都带图形。忙碌态换成"停止"文字并隐藏图标——
+                // 停止没有对应字形（设计稿只给了 24 个），且"停止"二字已经够清楚。
+                Row {
                     anchors.centerIn: parent
-                    text: conversation && conversation.busy ? qsTr("停止") : qsTr("发送")
-                    font.pixelSize: theme.fontOption
-                    color: theme.textOnAccent
+                    spacing: 6
+
+                    IconGlyph {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "action-send"
+                        size: 14
+                        color: theme.textOnAccent
+                        visible: !(conversation && conversation.busy)
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: conversation && conversation.busy ? qsTr("停止") : qsTr("发送")
+                        font.pixelSize: theme.fontOption
+                        color: theme.textOnAccent
+                    }
                 }
 
                 MouseArea {

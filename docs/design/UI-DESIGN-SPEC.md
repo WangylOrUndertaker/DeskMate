@@ -607,7 +607,7 @@ T-250 这一轮靠截图抓到三个自测全绿却真实存在的缺陷：
 2. 所有按钮 4 种状态肉眼可辨 ✅（截图见 `docs/design/screenshots/`）
 3. 窗口有 1px 可见描边 + 12px 圆角 ✅
 4. `grep 'color: *"#' ChatPanel.qml` 为空 ✅
-5. **E1~E23 自测全 PASS**（`objectName` 一个不丢）✅ ← ~~编号已失效~~
+5. **E1~E24 自测全 PASS**（`objectName` 一个不丢）✅ ← ~~编号已失效~~
 6. 截图里**能看到目标界面** ✅（`T-250-chat-empty/with-messages/settings-panel.png` ← 已归档）
 
 **现状对应（T-292，判断当前界面是否满足本规范看这几条）**：
@@ -618,7 +618,7 @@ T-250 这一轮靠截图抓到三个自测全绿却真实存在的缺陷：
 | 2 按钮四态可辨 | `docs/design/screenshots/T-286-shell-*.png`（四页真图） | ✅ 可见 |
 | 3 描边 + 圆角 | 同上，主窗 1px 描边在图上可辨；**圆角仍不适用**——主窗保留系统标题栏，四角由 Windows 画 | ⚠ 圆角不适用 |
 | 4 无硬编码色值 | `check-ui-spec.py` 的 R1（含 `pages/` 四页） | ✅ 0 处 |
-| 5 断言全 PASS | `.\tools\dev\selftest.ps1`，当前 **E1~E20** | ✅ 20 PASS / 0 FAIL |
+| 5 断言全 PASS | `.\tools\dev\selftest.ps1`，当前 **E1~E24** | ✅ 24 PASS / 0 FAIL |
 | 6 截图能看到界面 | `T-286-shell{,-chat,-todo,-features,-settings}.png` + `T-288-reminder.png`，均由脚本从真实进程截取 | ✅ |
 
 ---
