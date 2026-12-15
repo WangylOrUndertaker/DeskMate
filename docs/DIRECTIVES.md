@@ -1036,3 +1036,20 @@
 | 教训三：被自己加的等待条件骗了一次 | 改名后首次全量自测 E14 FAIL（几何全 `y=0`），单跑三次全 PASS —— 竞态。修法是"读几何前再转 300ms 事件循环"。<br>**负向验证时发现：把等待条件换成永不满足（`seen>=999`）结果仍然 PASS** —— 因为 `processEvents` 本身就把布局做完了，条件只是顺带满足。据此把注释改成「**不要写成等某个条件成立**」，而不是留一个看起来像判据、实际不起作用的假条件。**假判据比没有判据更坏：它让后来者以为这里在做事。** |
 | 边界：给待拆的墙刷漆是浪费 | `PetEngine` / `PetModel` / `PetAnimationController` / `features/pet/` **全部不改名** —— 它们是宠物形态的实现，T-288 会整体删除。同理配置路径 `pet3d-state.json` 不改（它本就不含品牌名，改了才真丢配置）。 |
 | 关联 | `platform/AutoStart.cpp`、`integration/WindowsCredentialStore.{h,cpp}`、`platform/SingleInstanceGuard.cpp`、`tools/dev/sync-github.ps1`、`core/AppCore.{h,cpp}`（原 PetApplication）、`core/AppShell.{h,cpp}`（`trayTip()`）、`app/main.cpp`（两条新断言 + E14 竞态修复）、`ui/assets/{app.rc,deskmate.ico,deskmate.png}`、`installer/DeskMate.iss`、`docs/dev/requirements/REQ-287-desk-mate-rename.md`、`docs/dev/TASKS.md` T-287 |
+
+### D-67 迁移业务能力时「只搬能力，不搬窗口知识」，且判据必须能失败（2026-12-15，T-288 步骤 1）
+
+| 项 | 内容 |
+|----|------|
+| 用户原话 | **「T-288 删宠物，需要保证所有文档都是最新的，把无用的东西都删掉，历史信息你可以评估…但是我们流程不能变，门禁不能变。不确定的内容需要与我讨论，不要擅自都决定了。」** |
+| 用户三项拍板 | ① 8 条宠物专属断言 → **接受减少，但要有替代覆盖**；② `PetEngine` → **业务能力迁 AppShell、删 Engine**；③ 删除范围 → **全选**，并补充「文档里的内容也可以调整或删除」。 |
+| 迁移原则：只搬能力，不搬窗口知识 | `PetEngine` 914 行混着两类东西：**业务能力**（打开设置/功能/对话、提醒出口、statusJson、系统通知）与**宠物行为**（动画帧时钟、情绪状态机、拖拽、点击穿透）。删宠物只该带走后者。<br>迁入 `AppShell` 时**不让它认识窗口**：`openSettings()` 只做 `showWindow()` + `setCurrentPage()` + 发信号，窗口怎么建仍归 `app/main.cpp`（内核不认识 QML，架构 R1）。若在外壳里直接 `new QQmlComponent`，架构 R1 当场破。 |
+| 宿主互斥用「哪个非空」而非 bool 开关 | 命令通道改成 `if (m_shell) … else if (m_engine) …`。**不加 `bool useShell`** —— 开关是一个可能与实际状态不一致的第二份真相，而"哪个指针非空"无法写错。同 D-14 的"两份真相"母题。 |
+| 教训一：改名遗留在**非代码文件**里 | `e2e_test.py` / `verify_persist.py` 的管道名写的是 `DeskMate-pet3d`，服务端早已是 `DeskMate-app`。T-287 只替换了 `SpiritPet→DeskMate` 前缀，**后缀 `pet3d` 没跟着改**。<br>症状特别容易误判：不是"连不上"，而是**空响应** —— Windows 对不存在的管道名返回空句柄，`ReadFile` 得到 0 字节。于是所有依赖命令通道的用例都失败在一个与改名毫无关系的位置上。**改名的检查清单必须包含测试脚本里的字面量。** |
+| 教训二：QML 硬编码宿主 = 数据全对界面全空 | `ReminderBubble.qml` 直接读 `petEngine.reminderTitle`。删宠物后外壳路径下 `petEngine` 为 null → **卡片内容永远空白**，而 `statusJson` 照旧报 `reminder.visible=true`。<br>改为属性注入（`title`/`body`/`dismissed`/`completed`），组件不再猜宿主是谁。**"谁提供数据"应该是调用方的决定，不是组件写死的假设。** |
+| 教训三：三个布局故障只有真图能发现 | ① 卡片只见标题正文、**按钮行消失** —— 横幅写在 `contentArea` 之前，同 z 时后声明者画在上面；② 横幅跑到窗口最左、**盖住品牌名与导航** —— 用 `root.horizontalCenter` 居中，而 root 是整窗（996 宽），中心落在导航一侧；③ 卡片里**凭空多一个菱形** —— `pointingUp:false` 只改尾巴朝向不改存在，主窗没有宠物可指。<br>三条的共同点：**数据全部正确**（title/body/visible 都对），断言全绿，只有人眼看截图才知道坏了。修法：横幅保持默认层序 + 内容区按横幅高度**让位**（不用 `z: 10` 压 —— 压上去等于遮住对话内容，提醒应当插进来把内容往下挤）；x 用 `nav.width + (contentArea.width - width)/2` 显式算（不引用会成环的 `contentArea.horizontalCenter`）；新增 `showTail` 开关。 |
+| 教训四：两次写出假判据（D-65 同类） | ① 三个判据原本写成 `banner.isEmpty() \|\| 条件`。QML 还没建好时 `available=false`，三条判据**全报 true** —— 探针显示三个 ✅，实际一个数都没读到。<br>② 读几何用 `QQuickWindow::contentItem()` 递归**找不到任何 `objectName`**：`contentItem()` 返回 `QQuickRootItem`，视觉子项的挂载方式与 QObject 父子链不是一回事。退一层取 `childItems()[0]` 仍是 0 个。最终改在 **window 对象**上按 QObject 树找（`QQuickWindow` 不是 `QQuickItem`，但 `findChildren` 只要求 `QObject`）。<br>**判据必须能失败，否则不构成证据** —— 与 D-66 教训三（永不满足的等待条件仍然 PASS）是同一条。 |
+| 做法：把"摆在哪"变成可断言数字 | 布局规则留在 QML，但由 C++ 从 QML 根对象**读回实际几何**（by `objectName`），报 `clearsNav` / `aboveContent` / `notClipped` 三个派生判据。<br>**规则仍只有一份（在 QML）**，C++ 只读结果。若在 C++ 里重写一遍 anchors 规则，两套算出不同结果时无法判断谁错。判据定义也只留一份（在 C++），不让脚本各写一遍慢慢漂移。 |
+| 负向验证（证明判据真的会红） | `x: 0` → `clearsNav=false`，报 `banner.x=0 nav.right=188`；`height: implicitHeight/2` → `notClipped=false`，报 `h=49.275`。两条都按预期变红。 |
+| 新增检测通道 | `tools/test/probe_shell_cmd.py` 对运行中的 `--shell` 进程走真实命名管道（17 项）—— `selftest.ps1` 起的是**宠物进程**，验不到"外壳是不是真的成了宿主"，这是覆盖面缺口不是重复劳动；`tools/test/capture_reminder.py` + `T-288-reminder.png` 真图核验。 |
+| 关联 | `core/AppShell.{h,cpp}`（迁入 18 项能力 + `reminderLayoutJson()`）、`core/AppCore.{h,cpp}`（命令通道双宿主）、`app/main.cpp`（`setShell`/`setBus`/`setSettings`/提醒完成回调）、`ui/qml/MainWindow.qml`（提醒横幅 + 内容区让位）、`ui/qml/ReminderBubble.qml`（属性注入 + `showTail`）、`tools/test/{probe_shell_cmd,capture_reminder}.py`、`docs/dev/requirements/REQ-288-remove-pet.md`、`docs/dev/TASKS.md` T-288 |
