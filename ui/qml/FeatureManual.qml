@@ -39,7 +39,8 @@ ApplicationWindow {
     id: featureManual
     objectName: "featureManualRoot"
 
-    // petEngine / petSettings / feishu / featureManualModel 来自 C++ context property
+    // petSettings / feishu / featureManualModel 来自 C++ context property
+    // （T-288：这里原本还列了 petEngine，已随宠物删除，不要再写它）
 
     width: 520
     height: 620

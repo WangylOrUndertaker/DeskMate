@@ -14,7 +14,9 @@ ApplicationWindow {
     id: settingsPanel
     objectName: "settingsPanel"
 
-    // petSettings / petEngine / conversation 来自 C++ context property（全局注入）
+    // petSettings / conversation 来自 C++ context property（全局注入）
+    // （T-288：petEngine 已随宠物删除。petSettings 名字虽带 pet 前缀，
+    //   但它是本页真正在用的对象，见下方 178/310/311/317/318 行）
 
     width: 360
     height: 640
