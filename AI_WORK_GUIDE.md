@@ -108,7 +108,7 @@
 9. **Plan 先行，独立评估，再执行**。用户指令可能考虑不全面。任何非平凡任务（新功能/重构/改名/架构调整）必须：① 先写 Plan（步骤、影响面、验证方式）；② 以独立视角评估 Plan 的合理性（完整性、遗漏风险、副作用），把评估结论写进 DIRECTIVES.md 对应条目；③ 再执行。禁止拿到指令直接动手。
 10. **改动必须完整**。一个改名/重构必须覆盖所有涉及面：代码标识、配置、文档、用户机器上的持久化状态（注册表/配置文件）、历史遗留值。以"不区分大小写 grep 清零"作为完整性证据，不以肉眼检查为准。
 11. **测试自动化，零人工测试**。用户只负责体验和提建议，不承担测试劳动。所有验证场景必须想方设法自动化（自检模式、快照、E2E 脚本、Win32 API 断言）。"人工确认"不是可接受的交付状态——确实无法在开发沙箱内自动化的项（如外部进程输入注入被安全策略拦截）必须在 DELIVERY.md 中以 🤖 标注**脚本已就绪 + 被拦截的具体原因 + 用户一键执行命令**，不得回退为"待人工确认"。
-12. **析构顺序即正确性**。QObject 子对象按**创建顺序**销毁（`deleteChildren` 正序遍历），不是逆序。任何持有其他子对象裸指针的对象，都必须在 `AppCore::~AppCore()`（派生类析构体，子对象尚未销毁时）显式解除引用。扩展必须实现 `IFeature::shutdown()`。验证标准：`--selftest` / `--snapshot` 退出码必须为 0，非 0 即为缺陷。
+12. **析构顺序即正确性**。QObject 子对象按**创建顺序**销毁（`deleteChildren` 正序遍历），不是逆序。任何持有其他子对象裸指针的对象，都必须在 `AppCore::~AppCore()`（派生类析构体，子对象尚未销毁时）显式解除引用。扩展必须实现 `IFeature::shutdown()`。验证标准：`--selftest` 退出码必须为 0，非 0 即为缺陷。
 13. **对用户只汇报三件事**。用户只对需求负责，不对过程负责。汇报只包含：响应了哪条需求、交付结果（做成什么 + 验证结论 + 产物位置）、无法解决的疑问。过程、调试细节、改动清单留在 docs 与 git 记录中，不向用户展开。（铁律 15 补充：交付后另附"验收步骤"，见下。）
 14. **流程文档自动产出，不等用户开口**。每个开发阶段必须同步产出对应文档（需求单、评审记录、架构变更、测试断言、交付条目），文档是流程的副产物而非用户的请求。用户"一般不看文档"不等于"不需要文档"——文档的受众是接手的 AI。每个阶段结束前对照 [PROCESS-CHECKLIST.md](docs/dev/PROCESS-CHECKLIST.md) 第三章自检，缺一不得进入下一阶段。
 15. **认领即告知，交付附验收**。AI 认领任何新任务（含缺陷）时，须先用一行告知用户：认领了哪个任务、标题、验收标准是什么——用户不应在事后才知道 AI 在做什么。交付汇报在"需求 / 交付结果 / 疑问"三段之外，**必须附"验收步骤"段**：用户按步骤操作即可亲眼确认结果（例如"点右上角关闭，窗口应缩进托盘；再点托盘图标，应回到前台且还是刚才那一页"），不以自动化证据替代用户体验。
@@ -251,12 +251,12 @@ cmake --build "F:\桌面宠物\build-ninja" --target DeskMate
 | 交互/设置逻辑 | 构建 → `--selftest` → 核对 **E1~E20 全 PASS + 退出码 0**。**新增/删除设置项时必须 grep 确认有读取方**：只有 setter 没有 getter 调用的开关是死开关（T-911 教训） |
 | 用户可感知的行为（动画/反馈/交互） | 自动化只能证明"状态变了"，证明不了"用户看得见"。交付汇报的验收步骤里必须写明"用户应在几秒内看到什么"，并把该项如实标为待用户确认 |
 | 窗口样式/系统能力 | 在 `--selftest` 的 E 断言区新增进程内 Win32 断言（GetWindowLongPtrW 读自己的窗口样式） |
-| 任务数据链路 | `mock-progress` 写入 → `--snapshot` → 核对气泡 |
+| 任务数据链路 | `mock-progress` 写入 → 经命令通道查 `allTasks()`。⚠ **当前没有界面出口**（进度气泡已删），只能验数据侧；要验"用户能看见"必须先做界面（见 DELIVERY F 节） |
 | 开机自启/注册表 | 开启后用 PowerShell 查注册表实际值，再关闭验证删除 |
 | 输入注入/全屏/性能 | `tools/test/e2e_test.py`（需沙箱外普通 PowerShell 执行）→ 看 `e2e-report.json` |
-| 新功能无自检覆盖 | 先补 `--selftest` 步骤/断言或 `--snapshot` 场景，再交付。**禁止把验证留给用户** |
+| 新功能无自检覆盖 | 先补 `--selftest` 断言（`app/main.cpp` 的断言区），再交付。**禁止把验证留给用户**。⚠ `--snapshot` 参数已随宠物删除（T-288），不存在了 |
 
-**自验的退出码红线**：`--selftest` 和 `--snapshot` 的进程退出码必须为 0。非 0 一律视为缺陷，用 docs/test/TESTING.md 2b 节的 cdb 方法定位后再交付。
+**自验的退出码红线**：`--selftest` 与 `selftest.ps1` 的进程退出码必须为 0。非 0 一律视为缺陷，用 docs/test/TESTING.md 2b 节的 cdb 方法定位后再交付。
 
 ### 第 5 步：更新交付清单 + 关联文档 + 提交
 
@@ -305,23 +305,30 @@ cmake --build "F:\桌面宠物\build-ninja" --target DeskMate
 
 ## 四、常见任务操作手册
 
-### 加一个新的右键菜单项
+### 加一个新的托盘菜单项
 
-1. `ui/qml/PetMenu.qml` 加 `MenuItem`，`onTriggered` 调 `petEngine` 的方法
-2. `core/PetEngine.h` 声明 `Q_INVOKABLE void xxx();`，`.cpp` 实现
-3. 涉及持久化的状态走 `SettingsStore`（加 Q_PROPERTY + Q_INVOKABLE setter）
-4. 自验：`--selftest` 加一步或人工确认 → 更新 docs/test/DELIVERY.md
+1. `core/AppShell.cpp` 的 `showTrayMenu()` 里加一行 `AppendMenuW(menu, MF_STRING, kMenuXxx, L"...")`
+2. 同步加 `kMenuXxx` 常量（和既有三个放在一起），并在 `TrackPopupMenu` 返回后分发
+3. 常量表与菜单项**必须一一对应**——漏一个的表现是"菜单能点但什么都不发生"
+4. 自验：`--selftest` E2/E5（托盘图标存在、托盘往返）保证托盘本身没坏；
+   菜单项本身靠人工点一次确认（没有自动化覆盖，如实写在 DELIVERY）
 
-### 加一种动画
+> ⚠ **不存在自绘右键菜单**（`PetMenu.qml` 已随宠物删除）。窗口右键菜单由 Windows 原生提供。
 
-> 当前是**逐帧图片**方案（T-215）。代码里已没有 Qt Quick 3D，`NumberAnimation` 那套是 3D 时期的做法，不要再照着加。
+### 加一个导航页面
 
-1. 素材：`ui/assets/pet/<skin>/<state>.png`，横向 sheet，单帧 512×512，总宽 = 帧数 × 512
-2. 生成脚本 `ui/assets/pet/tools/generate_pet_assets.py` 的 `STATES` 加该状态的帧数/帧时长
-3. `ui/qml/PetView.qml` 的 `stateDefs` 加同名条目（**帧数、帧时长必须与第 2 步一致**）
-4. `features/pet/PetAnimationController.cpp` 在情绪→动画名映射中注册（若由情绪驱动）
-5. `ui/qml/qml.qrc` 登记新素材（alias `pet/<skin>/<state>.png`）
-6. 自验：`--snapshot` **连拍多帧**比对像素差异——单张静态截图证明不了动画在动
+1. `ui/qml/pages/` 下新建 `XxxPage.qml`，根节点用 `Item`（**不要用 `Window`**——
+   外壳要的是嵌进内容区的一页，独立窗口会和导航栏重复）
+2. `ui/qml/MainWindow.qml` 的 `pageLoader` 里 `case` 加一条映射
+3. **`core/AppShell.cpp` 的 `pages()` 必须同步加页名**——`setCurrentPage()` 用
+   `pages().contains(page)` 做白名单，漏了这一步的表现是"页能显示但切不过去"
+4. 需要 QML 读数据时用 `engine.rootContext()->setContextProperty`（在 `main.cpp`），
+   且**必须在 `engine.load()` 之前**注入
+5. 自验：`--selftest` E6（导航 4 页 → 数字要跟着改）+ E8（切页生效）；
+   `capture_shell.py` 截图核验布局
+
+> ⚠ **改页数必须同时改 E6 的断言数字**（`shell->pages().size() == 4`），
+> 否则自测会红——这是好事，它保证了"加页时不会忘记登记"。
 
 ### 接入新的任务数据源（新扩展）
 
@@ -329,17 +336,24 @@ cmake --build "F:\桌面宠物\build-ninja" --target DeskMate
 2. 在 `setEnabled(true)` 时向 `CapabilityBus::registerTaskSource()` 注册 provider
 3. **必须实现 `shutdown()`**：在其中调用 `setEnabled(false)` 并把 `m_bus` 等内核指针置空。原因：CapabilityBus 比 ExtensionManager 先创建即先销毁，若不在 bus 销毁前解除引用，扩展析构时会访问悬空总线导致退出崩溃（铁律 12）
 4. `core/AppCore.cpp` 的 `setupExtensions()` 注册一行
-5. 内核和 QML 零改动——任务自动流经总线到气泡
-6. 自验：造该数据源的一条数据 → 确认气泡显示；`--selftest` 退出码为 0
+5. ⚠ **注意：任务数据目前没有界面出口**。`CapabilityBus::allTasks()` 零调用方，
+   进度气泡与进度环控件已随宠物删除。新接入的数据源同样只在内存里，
+   **要显示必须先在主窗里做出入口**（当前没有，见 DELIVERY F 节）
+6. 自验：`--selftest` 退出码为 0；数据侧用 `mock-progress.exe` 造一条再查 `allTasks()`
 
-### 换肤 / 改配色
+### 改配色 / 加设计令牌
 
-1. 皮肤标识与元数据在 `features/pet/PetModel.cpp` 的 `kSkins[]`（`id`/显示名）
-2. **颜色已烘焙进素材**：改毛色/围巾色要重出该皮肤的 8 张 sheet，不是改代码色值。运行时 QML 不再调色（`MultiEffect`/`ColorOverlay` 已移除）
-3. 新增一整套皮肤：`ui/assets/pet/<新皮肤>/` 放 8 张 sheet → `PetModel.cpp` 的 `kSkins[]` 加一行 → `qml.qrc` 登记 → `SettingsPanel.qml` 加色块（含 `objectName`，E11 靠它点击）
-4. 自验：`--snapshot` 截图确认不裁切；`--selftest` E11 覆盖皮肤切换持久化
+1. **所有颜色只在 `ui/qml/ThemeTokens.qml` 一个文件里定义**，别处一律写 `theme.xxx`。
+   `check-ui-spec.py` 的 R1 零例外硬判：`color: "#..."` 出现在别的文件里直接失败
+2. 加新令牌：`ThemeTokens.qml` 加 `readonly property color xxx`，
+   再在 `UI-DESIGN-SPEC.md` 的令牌表登记（两侧不一致会被门禁比对出来）
+3. 字号只用 5 级、圆角只用 7 个既有令牌（R2/R6）；`radius: width / 2` 这类
+   **可推导的表达式**合法，裸字面量 `radius: 9` 违规
+4. 自验：`python tools\dev\check-ui-spec.py`（约 0.1s，`-Quick` 也会跑）
 
-> **尺寸不可切换**（D-36）：产品固定单一尺寸（`Main.qml` 的 `petSize = 110`）。`PetModel::setSize()` 强制落回 small 而非空实现，因为旧存档里存着 medium/large，空实现会让旧值生效。
+> ⚠ **没有皮肤切换这回事**（皮肤随宠物删除，D-36 之后本就只有一套）。
+> 也没有逐帧动画素材（`ui/assets/pet/` 已删）——界面动效一律用 QML 属性动画实现。
+
 
 ### 全量改名（标识符 / 产品名 / 可执行文件名）
 
@@ -348,7 +362,7 @@ cmake --build "F:\桌面宠物\build-ninja" --target DeskMate
 3. **批量替换**代码与配置（`sed`），文档单独处理：**当前事实必改，历史指令原文不改**（`docs/DIRECTIVES.md` 中的引用是台账记录）
 4. **整删 build 目录重建**（目标名变了，旧产物会干扰）
 5. **清零验证**：不区分大小写 grep 代码层必须为 0；文档层只允许历史引用
-6. **回归**：Release + Debug 双配置 `--selftest` / `--snapshot`，退出码必须均为 0
+6. **回归**：Release + Debug 双配置 `--selftest`，退出码必须均为 0
 7. 更新 docs/test/DELIVERY.md 变更记录 + DIRECTIVES.md 登记
 
 ---
