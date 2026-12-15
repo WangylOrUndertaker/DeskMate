@@ -4,7 +4,7 @@
 #include <QString>
 #include <QObject>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 扩展清单：描述一个扩展的元信息（对应需求单 11.4 manifest）
 struct FeatureManifest {
@@ -39,6 +39,6 @@ public:
     virtual void shutdown() {}
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // IFEATURE_H

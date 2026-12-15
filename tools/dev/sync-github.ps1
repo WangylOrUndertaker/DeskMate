@@ -101,7 +101,7 @@ if (-not $SkipGate) {
 
     # [5] 不弹控制台（T-217）：CMakeLists 的 WIN32_EXECUTABLE 若被误删，
     # exe 会退回 CONSOLE 子系统，用户双击就见到黑窗。
-    if (Test-Path "build-ninja\bin\SpiritPet.exe") {
+    if (Test-Path "build-ninja\bin\DeskMate.exe") {
         python tools/dev/check-no-console.py 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) {
             Write-Host "  ❌ 控制台窗口检测失败（python tools/dev/check-no-console.py 查看详情）"
@@ -114,7 +114,7 @@ if (-not $SkipGate) {
     }
 
     # [6] 自测不污染用户数据（T-219）：强杀后必须能在下次启动还原用户设置
-    if (Test-Path "build-ninja\bin\SpiritPet.exe") {
+    if (Test-Path "build-ninja\bin\DeskMate.exe") {
         python tools/dev/check-selftest-restore.py 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) {
             Write-Host "  ❌ 自测兜底还原失效（python tools/dev/check-selftest-restore.py 查看详情）"
@@ -126,7 +126,7 @@ if (-not $SkipGate) {
 
     # [7] 单实例有效（T-220）：Windows 上 removeServer() 是空实现 + 管道允许多实例，
     # 旧逻辑导致第二个实例也能启动。坏了的症状极隐蔽（自测偶发 E9 fired=0）。
-    if (Test-Path "build-ninja\bin\SpiritPet.exe") {
+    if (Test-Path "build-ninja\bin\DeskMate.exe") {
         python tools/dev/check-single-instance.py 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) {
             Write-Host "  ❌ 单实例机制失效（python tools/dev/check-single-instance.py 查看详情）"
@@ -168,9 +168,16 @@ if (-not $SkipGate) {
         -ForegroundColor DarkYellow
 }
 
-$tokenFile = Join-Path $env:USERPROFILE '.workbuddy\spiritpet-gh-token'
-if (-not (Test-Path $tokenFile)) {
-    throw "未找到令牌文件：$tokenFile。请把 GitHub 令牌（repo 权限）写入该文件后重试。"
+# 令牌文件候选路径：新名优先，回退旧名（T-287 改名迁移）。
+# 旧名是用户本机**_已存在**的文件（改名不能动用用户的数据文件——
+# 直接改路径等于让脚本找不到令牌，推送当场失败），所以这里做双查而不是硬切。
+$tokenCandidates = @(
+    (Join-Path $env:USERPROFILE '.workbuddy\deskmate-gh-token'),
+    (Join-Path $env:USERPROFILE '.workbuddy\spiritpet-gh-token')
+)
+$tokenFile = $tokenCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $tokenFile) {
+    throw "未找到令牌文件。请把 GitHub 令牌（repo 权限）写入以下任一文件后重试：`n  $($tokenCandidates -join "`n  ")"
 }
 $token = (Get-Content $tokenFile -Raw).Trim()
 if (-not $token) { throw "令牌文件为空：$tokenFile" }
@@ -183,7 +190,7 @@ if ($LASTEXITCODE -ne 0) { throw "同步失败（退出码 $LASTEXITCODE）" }
 #
 # 先说结论：**这是本机环境对"后台任务启动过 GUI 子系统进程"的判定，不是脚本缺陷。**
 # 脚本本身是好的；`exit 0` 也确实被执行了。**没有任何脚本改动能让它在带门禁时变成
-# completed**——唯一能让它 completed 的办法是不启动 `SpiritPet.exe`，而那正是门禁要做的事。
+# completed**——唯一能让它 completed 的办法是不启动 `DeskMate.exe`，而那正是门禁要做的事。
 #
 # 证据链（每条都是可复现的对照实验，不是推测）：
 #   ① 后台 `exit 0` → completed；后台 `exit 1` → failed。
@@ -194,13 +201,13 @@ if ($LASTEXITCODE -ne 0) { throw "同步失败（退出码 $LASTEXITCODE）" }
 #      把 `$LASTEXITCODE` 归零、用 Start-Job 隔离 runspace。
 #   ④ **A/B 单变量对照（决定性）**：两个探针脚本其余完全相同（都 `exit 0`、
 #      都不改 `$LASTEXITCODE`、都后台跑）——
-#        A 组启动一次 `SpiritPet.exe` → **failed**
+#        A 组启动一次 `DeskMate.exe` → **failed**
 #        B 组不启动任何 exe       → **completed**
 #      A 组的标准输出完整打印了"=== exit 0 ==="，即 `exit 0` 确实执行了。
 #
 # 所以根因是：**调用侧对"进程树里出现过 GUI 子系统进程"的任务判 failed**，
 # 与脚本退出码无关。这同时解释了自测那次"STEP1~5 + E1~E23 全 PASS 却被标 failed"
-# （`selftest.ps1` 同样启动 SpiritPet.exe）——**同一个根因，不是两个 bug**。
+# （`selftest.ps1` 同样启动 DeskMate.exe）——**同一个根因，不是两个 bug**。
 #
 # 已经排除的错误假设（写下来，免得下次重走）：
 #   ✗ `$LASTEXITCODE` 残留门禁退出码 → 门禁段末尾归零后仍 failed；

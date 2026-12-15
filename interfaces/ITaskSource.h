@@ -5,7 +5,7 @@
 #include <QVariantMap>
 #include <QDateTime>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 任务状态枚举（需求单 8.2）：与气泡/卡片图标一一对应
 enum class TaskStatus {
@@ -39,6 +39,6 @@ public:
     virtual QList<TaskInfo> tasks() const = 0;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // ITASKSOURCE_H

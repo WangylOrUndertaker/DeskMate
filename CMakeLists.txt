@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(SpiritPet VERSION 0.3.0 LANGUAGES CXX)
+project(DeskMate VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,7 +25,7 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
 set(PET_SOURCES
     app/main.cpp
-    core/PetApplication.cpp
+    core/AppCore.cpp
     core/PetEngine.cpp
     core/AppShell.cpp
     core/EmotionStateMachine.cpp
@@ -58,7 +58,7 @@ set(PET_SOURCES
 )
 
 set(PET_HEADERS
-    core/PetApplication.h
+    core/AppCore.h
     core/PetEngine.h
     core/AppShell.h
     core/EmotionStateMachine.h
@@ -99,9 +99,9 @@ set(PET_HEADERS
 )
 
 # 可执行文件名 = 仓库名 Spirit-Pet（去掉连字符，Windows exe 命名惯例）
-add_executable(SpiritPet ${PET_SOURCES} ${PET_HEADERS})
+add_executable(DeskMate ${PET_SOURCES} ${PET_HEADERS})
 
-target_link_libraries(SpiritPet PRIVATE
+target_link_libraries(DeskMate PRIVATE
     Qt5::Core Qt5::Gui Qt5::Quick Qt5::QuickControls2 Qt5::Quick3D Qt5::Qml Qt5::Sql Qt5::Network
 )
 
@@ -110,18 +110,18 @@ if(WIN32)
     # comdlg32：T-240 用纯 Win32 的 GetOpenFileName 弹选图对话框，零新增体积。
     # （Qt5Widgets 方案只多 5.5MB，并非"安装包翻倍"——那句话是 AI 自己在风险表里写的
     #   评估被误当成用户约束引用，已订正。这里选 Win32 是因为它 0 成本，不是因为禁止 Widgets。）
-    target_link_libraries(SpiritPet PRIVATE shell32 advapi32 comdlg32)
-    target_sources(SpiritPet PRIVATE ui/assets/app.rc)
+    target_link_libraries(DeskMate PRIVATE shell32 advapi32 comdlg32)
+    target_sources(DeskMate PRIVATE ui/assets/app.rc)
 
     # GUI 子系统（T-217）：CMake 默认给 add_executable 用 CONSOLE 子系统，
     # 双击运行时系统会为它分配一个黑色控制台窗口——用户不需要也关不掉。
     # 设 WIN32_EXECUTABLE 后 PE 头 Subsystem 变为 2(WINDOWS)，不再出现控制台。
     # 代价：stdout 没有控制台承载 → 自测/排查日志改由 --log <file> 落盘（见 app/main.cpp）。
     # 校验方法：python -c "…读 PE 头 0x5c 处 2 字节，应为 2"
-    set_target_properties(SpiritPet PROPERTIES WIN32_EXECUTABLE TRUE)
+    set_target_properties(DeskMate PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 
-target_include_directories(SpiritPet PRIVATE
+target_include_directories(DeskMate PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/core
     ${CMAKE_CURRENT_SOURCE_DIR}/platform
@@ -143,7 +143,7 @@ set(PET_QML
 )
 
 qt5_add_resources(PET_QRC_SOURCES "ui/qml/qml.qrc")
-target_sources(SpiritPet PRIVATE ${PET_QRC_SOURCES})
+target_sources(DeskMate PRIVATE ${PET_QRC_SOURCES})
 
 # ============ 模拟进度工具 ============
 add_executable(mock-progress tools/test/mock-progress.cpp)
@@ -162,7 +162,7 @@ target_link_libraries(todo-intent-test PRIVATE Qt5::Core)
 
 # Windows 特有设置
 if(WIN32)
-    target_compile_definitions(SpiritPet PRIVATE
+    target_compile_definitions(DeskMate PRIVATE
         WIN32_LEAN_AND_MEAN
         NOMINMAX
         _WIN32_WINNT=0x0A00
@@ -171,7 +171,7 @@ if(WIN32)
 endif()
 
 # 输出目录
-set_target_properties(SpiritPet PROPERTIES
+set_target_properties(DeskMate PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
 set_target_properties(mock-progress PROPERTIES

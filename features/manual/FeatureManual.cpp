@@ -2,7 +2,7 @@
 
 #include "integration/FeishuCapabilities.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 namespace {
 
@@ -270,4 +270,4 @@ QVariantMap FeatureManual::entryById(const QString &id) const
     return {};
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

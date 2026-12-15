@@ -5,7 +5,7 @@
 #include <QDateTime>
 #include <QVector>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 待办解析层（T-276 / D-56）。
 //
@@ -60,6 +60,6 @@ bool hasTodoActionWord(const QString &text);
 // 从"事由"文本里剥掉时间词与动作词，留下真正要做的事。
 QString stripTimeAndAction(const QString &text);
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // TODOINTENT_H

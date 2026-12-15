@@ -47,7 +47,7 @@ Window {
     height: 520
     minimumWidth: 300
     minimumHeight: 360
-    title: "和灵宠聊聊"
+    title: "和DeskMate聊聊"
 
     // T-250：窗口必须透明，圆角外壳由内部 Rectangle 画。
     // Window 本身不支持 radius，若保留不透明底色，四角永远是方的。
@@ -197,7 +197,7 @@ Window {
                         objectName: "chatTitleText"
                         Layout.fillWidth: true
                         Layout.minimumWidth: 80
-                        text: "和灵宠聊聊"
+                        text: "和DeskMate聊聊"
                         color: theme.inkPrimary
                         font.pixelSize: theme.fontSectionSpec
                         font.weight: Font.Medium
@@ -718,7 +718,7 @@ Window {
                         // 原先这里读 conversation.fallbackUsed，属性删掉后成了 undefined，
                         // 属漏改：QML 会报 "Unable to assign [undefined]"，且提示永远停在"思考中"。
                         if (conversation.busy)
-                            return "⏳ 已发送，灵宠正在思考…"
+                            return "⏳ 已发送，DeskMate正在思考…"
                         if (conversation.lastError.length > 0)
                             return "⚠ " + conversation.lastError
                         return ""
@@ -868,7 +868,7 @@ Window {
                                     id: chatInput
                                     objectName: "chatInput"
                                     width: inputScroll.width
-                                    placeholderText: "跟灵宠说点什么…"
+                                    placeholderText: "跟DeskMate说点什么…"
                                     placeholderTextColor: theme.inkTertiary
                                     selectByMouse: true
                                     wrapMode: TextEdit.Wrap

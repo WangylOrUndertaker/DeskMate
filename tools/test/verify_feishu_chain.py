@@ -34,7 +34,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.dirname(__file__))
 from e2e_test import ipc  # noqa: E402
 
-EXE_CANDIDATES = ("build-ninja/bin/SpiritPet.exe", "build-debug/bin/SpiritPet.exe")
+EXE_CANDIDATES = ("build-ninja/bin/DeskMate.exe", "build-debug/bin/DeskMate.exe")
 FAKE_APP_ID = "cli_verify_chain_only"
 FAKE_APP_SECRET = "verify_chain_secret_not_real"
 
@@ -87,10 +87,10 @@ def http_get(url):
 def main():
     exe = find_exe()
     if not exe:
-        print("未找到 SpiritPet.exe，请先构建")
+        print("未找到 DeskMate.exe，请先构建")
         return 2
 
-    subprocess.run(["taskkill", "/F", "/IM", "SpiritPet.exe"], capture_output=True)
+    subprocess.run(["taskkill", "/F", "/IM", "DeskMate.exe"], capture_output=True)
     time.sleep(1.0)
 
     # 备份用户真实的凭证，结束时必须原样写回。

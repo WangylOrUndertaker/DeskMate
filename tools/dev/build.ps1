@@ -1,12 +1,12 @@
 ﻿# 构建：设置 MSVC 环境变量 + CMake 构建（无需 vcvars，适用于沙箱环境）
-# 用法：.\tools\dev\build.ps1 [-Config Release|Debug] [-Target SpiritPet]
+# 用法：.\tools\dev\build.ps1 [-Config Release|Debug] [-Target DeskMate]
 [CmdletBinding()]
 # 位置有讲究：[CmdletBinding()] 必须在 param(...) 之前。写在之后时
 # PowerShell 静默忽略它（不报错、不生效），未声明的参数照样被丢弃。
 # 证据不是"门禁跑完了"，而是"未知参数被拒绝"（T-261 / D-48）。
 param(
     [ValidateSet('Release','Debug')][string]$Config = 'Release',
-    [string]$Target = 'SpiritPet'
+    [string]$Target = 'DeskMate'
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)

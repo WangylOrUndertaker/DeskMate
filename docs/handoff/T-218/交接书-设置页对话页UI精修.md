@@ -1,4 +1,4 @@
-# 交接任务书 · 灵宠 Spirit Pet 设置页 / 对话页 UI 精修（第二轮）
+# 交接任务书 · DeskMate Spirit Pet 设置页 / 对话页 UI 精修（第二轮）
 
 > 本文档是给**外部 AI / 外包开发者**的任务书。**读完这一篇就能开工，不需要读项目其他文档。**
 > 提出方：项目负责人（用户）　编写方：项目内 AI　日期：2026-12-10
@@ -120,7 +120,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 ### 1.5 看实际界面（自测过了不代表好看）
 
 ```powershell
-& "F:\桌面宠物\build-ninja\bin\SpiritPet.exe"
+& "F:\桌面宠物\build-ninja\bin\DeskMate.exe"
 # 右键宠物 → 打开设置 / 打开对话
 ```
 
@@ -140,7 +140,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 |---|---|---|
 | `settingsPanel` | ApplicationWindow | 窗口根 |
 | `settingsHeader` | ColumnLayout | 页头容器（T-218 新增） |
-| `settingsTitleText` | Text | 页头标题「灵宠设置」 |
+| `settingsTitleText` | Text | 页头标题「DeskMate设置」 |
 | `settingsTitleDrag` | MouseArea | 标题区拖动（调 `startSystemMove()`，**逻辑不能删**） |
 | `settingsResizeLeft` / `settingsResizeRight` / `settingsResizeTop` / `settingsResizeBottom` | MouseArea | 四边缩放（各 4px 细条，调 `startSystemResize()`，**逻辑不能删**） |
 | `buttonResetAll` | Button | 恢复默认 |
@@ -317,7 +317,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 **设置页页头**（`settingsHeader`）
 
 - 高度约 56px，与内容有明确分隔（细分割线或底色差异）
-- 左侧：可选一个小图标（猫爪/齿轮，用 `QtQuick.Shapes` 画）+ 标题「灵宠设置」17~19px 半粗
+- 左侧：可选一个小图标（猫爪/齿轮，用 `QtQuick.Shapes` 画）+ 标题「DeskMate设置」17~19px 半粗
 - 右侧：**一个明确的关闭按钮**（现在关闭按钮在底部，用户可能找不到）
   - **注意**：底部 `buttonClose` 必须保留（E11 会点它），你可以**两处都放**——底部那份是"主操作"（恢复默认 / 完成），顶部那份是"随手关闭"
 - 整个页头（除关闭按钮）可拖动
@@ -325,7 +325,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 **对话页页头**（`chatToolbar`）
 
 - 高度约 48px
-- 左侧：宠物头像（42px 圆角方块，可用 `ui/assets/pet/orange/breathing.png` 第一帧裁剪显示）+ 标题「和灵宠聊聊」+ 下方一行小字（"内置免费通道"或"你的自定义接口"）
+- 左侧：宠物头像（42px 圆角方块，可用 `ui/assets/pet/orange/breathing.png` 第一帧裁剪显示）+ 标题「和DeskMate聊聊」+ 下方一行小字（"内置免费通道"或"你的自定义接口"）
 - 右侧：清空 / 最小化 / 关闭三个按钮
   - **这三个现在是最丑的**（默认 `Button` + 文字 "清空"、"—"、"✕"）
   - 改成**圆形图标按钮**（28×28，悬停显现浅灰底），图标用 `QtQuick.Shapes` 画细线：
@@ -437,7 +437,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 **再加人工截图**（自测过了不代表好看，这条是给你自己看的）：
 
 ```powershell
-& "F:\桌面宠物\build-ninja\bin\SpiritPet.exe"
+& "F:\桌面宠物\build-ninja\bin\DeskMate.exe"
 # 右键宠物 → 打开设置 → 截图（滚到顶 + 滚到底各一张）
 # 右键宠物 → 打开对话 → 截图（有消息的状态）
 ```

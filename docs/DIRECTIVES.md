@@ -12,7 +12,7 @@
 
 | 项 | 内容 |
 |----|------|
-| 原始指令 | 开发 3D 桌面宠物「灵宠」：Windows 桌面悬浮、始终置顶、可拖动互动，展示 WorkBuddy 任务进度。**架构必须解耦**：WorkBuddy 联动与独立功能分模块，通过接口/能力总线通信，扩展"注册即接入"，删除 WorkBuddy 扩展后其余功能照常运行。技术栈 Qt 5.15.2 msvc2019_64 + QML（仅视图层，业务逻辑全在 C++ 便于断点调试）。代码放 `F:\桌面宠物\`，支持 VS2019 和 Qt Creator。执行流程：先输出 P0 测试指南放桌面 → 分两批交付 P0 → 遗留事项记录成文档放桌面 |
+| 原始指令 | 开发 3D 桌面宠物「DeskMate」：Windows 桌面悬浮、始终置顶、可拖动互动，展示 WorkBuddy 任务进度。**架构必须解耦**：WorkBuddy 联动与独立功能分模块，通过接口/能力总线通信，扩展"注册即接入"，删除 WorkBuddy 扩展后其余功能照常运行。技术栈 Qt 5.15.2 msvc2019_64 + QML（仅视图层，业务逻辑全在 C++ 便于断点调试）。代码放 `F:\桌面宠物\`，支持 VS2019 和 Qt Creator。执行流程：先输出 P0 测试指南放桌面 → 分两批交付 P0 → 遗留事项记录成文档放桌面 |
 | 落地 | ✅ 架构按需求单 11 章实现（core/ 内核 + features/ 扩展 + CapabilityBus）；双通道构建可用；测试指南与待跟进文档已交付 |
 | 关联 | docs/REQUIREMENTS.md 第 11 章 |
 
@@ -29,7 +29,7 @@
 | 项 | 内容 |
 |----|------|
 | 原始指令 | "这些功能我怎么验收啊，我咋感觉你这些功能都没有做啊，你自己验收过吗？你交付给我之前，你自己需要验证啊。而且这些退出啊，打开设置啊，这些功能都是无效的，你至少要保证基本功能可用啊" |
-| 落地 | ✅ 修复退出/设置全链路（信号无响应者、setter 未暴露 QML、context property 被同名属性遮蔽三个根因）；建立 `--selftest` 自动化自检；交付前逐项自验并出《灵宠-自验报告.md》 |
+| 落地 | ✅ 修复退出/设置全链路（信号无响应者、setter 未暴露 QML、context property 被同名属性遮蔽三个根因）；建立 `--selftest` 自动化自检；交付前逐项自验并出《DeskMate-自验报告.md》 |
 | 影响 | **确立"交付前必须自验"为项目铁律**，已写入 AI_WORK_GUIDE.md |
 
 ### D-04 五项新增任务（2026-12-09 14:00）
@@ -64,8 +64,8 @@
 | 原始指令 | "执行的修改，需要完整，比如我现在让你将 lingchong 改为仓库同名，你需要将所有涉及的地方全部修改好" |
 | Plan | P1 盘点变体（命名空间 / exe 名 / 注册表值 / 管道名 / 日志标签 / QML 模块名）→ P2 定映射 → P3 批量替换 → P4 运行时语义点单独处理（注册表遗留值迁移）→ P5 不区分大小写 grep 清零 + 重建回归 |
 | 独立评估 | ① 完整性靠 `grep -ri` 清零验证而非肉眼；② 注册表值名变更涉及用户机器状态，需遗留值清理+迁移而非仅改名；③ 文档中"历史指令原文"不可改（本台账 D-06 引用）；④ 旧 build 目录含旧目标名产物，需整删重建；⑤ `.gitignore` 中 `qmldir` 规则误排除了源文件 `ui/qml/qmldir`，顺带修正 |
-| 落地 | ✅ 映射：`LingChong`→`SpiritPet`（命名空间）、`lingchong`→`SpiritPet`（exe/目标/应用名/日志）、`lingchong-pet3d`→`SpiritPet-pet3d`（管道）、`lingchong_snapshot`→`SpiritPet_snapshot`（数据库连接）、`LingChongSpiritPet`→`SpiritPet`（注册表）；✅ 35 个 C++ 文件 + CMakeLists + qmldir + 4 份文档，代码层残留 0；✅ `AutoStart` 新增遗留值数组、`removeLegacyValues()`、`isEnabledOrLegacy()`，启动时自动迁移；✅ Release/Debug 双配置 selftest/snapshot 均 exit=0 |
-| 附带发现 | 回归时发现**改名前即存在**的退出崩溃（Release `0xC0000374`、Debug `0xC0000005`）：QObject `deleteChildren` 按创建顺序销毁，CapabilityBus 先于 ExtensionManager 销毁，扩展析构中 `unregisterTaskSource` 访问悬空总线。用改名前代码（git HEAD）同配置对照实验确认为既有 bug。修复：新增 `IFeature::shutdown()` + `ExtensionManager::shutdownAll()`，由 `PetApplication::~PetApplication()` 在子对象销毁前调用；托盘图标在 `aboutToQuit` 时 `NIM_DELETE`。DELIVERY.md 已知限制 #1 关闭 |
+| 落地 | ✅ 映射：`LingChong`→`DeskMate`（命名空间）、`lingchong`→`DeskMate`（exe/目标/应用名/日志）、`lingchong-pet3d`→`DeskMate-pet3d`（管道）、`lingchong_snapshot`→`DeskMate_snapshot`（数据库连接）、`LingChongDeskMate`→`DeskMate`（注册表）；✅ 35 个 C++ 文件 + CMakeLists + qmldir + 4 份文档，代码层残留 0；✅ `AutoStart` 新增遗留值数组、`removeLegacyValues()`、`isEnabledOrLegacy()`，启动时自动迁移；✅ Release/Debug 双配置 selftest/snapshot 均 exit=0 |
+| 附带发现 | 回归时发现**改名前即存在**的退出崩溃（Release `0xC0000374`、Debug `0xC0000005`）：QObject `deleteChildren` 按创建顺序销毁，CapabilityBus 先于 ExtensionManager 销毁，扩展析构中 `unregisterTaskSource` 访问悬空总线。用改名前代码（git HEAD）同配置对照实验确认为既有 bug。修复：新增 `IFeature::shutdown()` + `ExtensionManager::shutdownAll()`，由 `AppCore::~AppCore()` 在子对象销毁前调用；托盘图标在 `aboutToQuit` 时 `NIM_DELETE`。DELIVERY.md 已知限制 #1 关闭 |
 | 关联 | DELIVERY.md 变更记录、TESTING.md 2b 节、AI_WORK_GUIDE.md 铁律 10 |
 
 ### D-08 测试全面自动化：E2E 黑盒驱动（2026-12-09 16:40，由 D-06⑤ 触发）
@@ -197,18 +197,18 @@
 | 分类 | **功能 + 流程**：T-904 平台层缺陷修复；同时是一条交付流程要求——打包不是一次性动作，必须脚本化、可重复 |
 | 独立评估 | ① 选 **Inno Setup 6**（Windows 桌面软件打包的事实标准，免费、脚本可入库、命令行编译）；不选 MSIX（需要签名证书才能安装）和 NSIS（脚本语法维护成本高）。② **用户级安装**（`{localappdata}\Programs`，`PrivilegesRequired=lowest`）：不需要管理员权限，且与程序的开机自启（写 HKCU）处于同一权限层级，避免"装在 Program Files 却写 HKCU"的不一致。③ **卸载保留用户数据**：设置与待办都在 `~/.workbuddy/`，安装包从不触碰。④ **自启与桌面图标默认不勾选**：这是用户的决定，安装包不替用户打开。⑤ 顺带解决 T-903（托盘是系统默认图标）——根因是程序没有 .ico 资源，而安装包的 `SetupIconFile` 也需要图标，两者同一处解决 |
 | 过程中的关键发现 | ① **Inno Setup 6.7 安装包不再自带简体中文语言文件**：从官方仓库 `jrsoftware/issrc` 的 `Files/Languages/ChineseSimplified.isl` 取得并随项目放在 `installer/`，保证任何机器编译结果一致。② **`[Registry]` 节会进入卸载日志**：卸载时无论注册表值当前指向哪里都会被删除/还原——实测会误删用户已有的、指向开发版的自启项。改为由 `[Code]` 写入（不进卸载日志），卸载时先判断"值是否仍指向本安装目录"再决定删不删。③ **旧卸载日志会残留**：修复 `.iss` 后必须先卸载旧版再安装，否则旧版 `unins000.exe` 记录的删除动作仍会执行——验证时曾因此误判修复无效。④ **windeployqt 按"可能用到"部署**：默认带虚拟键盘、3 套 Controls 样式、QtSvg 等，裁掉 251 个文件后安装包从 18.6 MB 降到 15.8 MB。⑤ **顺带发现一个潜伏缺陷**：`EmotionStateMachine::onDragStarted` 没有任何调用方，拖拽叠加态从未进入过——E12 因此增加 `dragged/cleared` 子断言 |
-| 状态 | ✅ 2026-12-10 完成：新增 `installer/SpiritPet.iss`、`tools/dev/build-installer.ps1`（构建 → 部署 → 裁剪 → 编译，产出 `dist\SpiritPet-Setup-<版本>.exe`）、`tools/dev/gen-icon.py`（矢量生成 7 尺寸图标）、`ui/assets/app.rc`（图标内嵌 exe）。**验证**：静默安装后从安装目录运行 `--selftest` E1~E12 全 PASS；三种自启场景（不勾选时不覆盖已有他指向 / 卸载时保留他指向 / 勾选后写入并在卸载时清除）均通过；卸载后安装目录与快捷方式清空、用户数据保留。**未做**：代码签名（SmartScreen 首次运行会提示"未知发布者"），登记为 DELIVERY 已知限制 6 |
+| 状态 | ✅ 2026-12-10 完成：新增 `installer/DeskMate.iss`、`tools/dev/build-installer.ps1`（构建 → 部署 → 裁剪 → 编译，产出 `dist\DeskMate-Setup-<版本>.exe`）、`tools/dev/gen-icon.py`（矢量生成 7 尺寸图标）、`ui/assets/app.rc`（图标内嵌 exe）。**验证**：静默安装后从安装目录运行 `--selftest` E1~E12 全 PASS；三种自启场景（不勾选时不覆盖已有他指向 / 卸载时保留他指向 / 勾选后写入并在卸载时清除）均通过；卸载后安装目录与快捷方式清空、用户数据保留。**未做**：代码签名（SmartScreen 首次运行会提示"未知发布者"），登记为 DELIVERY 已知限制 6 |
 
 ---
 
-### D-19 飞书连接器 + 直接与灵宠对话 + 接入 AI（2026-12-10 用户提出，方案已评估通过；第一步已交付）
+### D-19 飞书连接器 + 直接与DeskMate对话 + 接入 AI（2026-12-10 用户提出，方案已评估通过；第一步已交付）
 
 | 项 | 内容 |
 |----|------|
-| 原始指令 | "第四个，飞书连接器（T-201）— 要不要现在做？现在做吧，你可以支持对话框，或者其他形式，我们可以直接和灵宠对话，我们这个桌面宠物后面就直接接入 AI，你自己看一下形式吧，这个需要我来评估，你先给我方案" |
+| 原始指令 | "第四个，飞书连接器（T-201）— 要不要现在做？现在做吧，你可以支持对话框，或者其他形式，我们可以直接和DeskMate对话，我们这个桌面宠物后面就直接接入 AI，你自己看一下形式吧，这个需要我来评估，你先给我方案" |
 | 分类 | **产品决策**：办公助手 M2 的切入点从"飞书消息提醒"扩展为"AI 对话"——用户明确桌面宠物后续直接接入 AI，对话是核心交互形式 |
-| 独立评估 | ① **对话形式**：用户说"对话框或其他形式，你自己看"。独立评估——独立聊天窗（像 QQ/微信）与"桌面宠物"的形态冲突：用户养宠物是为了陪伴感，不是再开一个窗口；而只用气泡（无输入框）又无法支撑多轮长回复。**推荐折中：点击宠物在它旁边弹出"侧边对话卡片"**（贴着宠物、圆角、宽约 320px），有输入框 + 消息流 + 逐字输出；`Esc` 或点空白处收起，不产生独立窗口、不占任务栏。纯语音（T-504）留作后续。② **飞书的角色**：原计划 T-201~T-203 是"飞书→灵宠"单向提醒。用户要"直接对话"后，飞书可以是**对话的另一个入口**（在飞书里 @机器人 也能和同一只灵宠聊），但这是 P2 增强，不应阻塞桌面端对话。③ **技术选型**：大模型走 **OpenAI 兼容接口**（`/v1/chat/completions`，SSE 流式），事实上的行业标准，可接 DeepSeek/通义/智谱/本地 Ollama，换模型只改配置；桌面端 UI 用现有 QML 栈即可，无需引入 Qt WebEngine。④ **与现有架构的关系**：完全复用既有分层——`integration/` 加 `ILlmClient` + 实现（R8 注入，内核不依赖具体厂商）；`features/conversation/` 做对话扩展（实现 `IFeature`）；凭据复用 T-103 的 Windows 凭据管理器；"对话里下指令"复用 T-204 的待办与命令通道。⑤ **风险**：(a) 用户机器上没配任何大模型密钥 → 对话功能必须有清晰的引导与降级提示，不能白屏；(b) 回复内容不可控 → 需要系统提示词约束人格与工具范围；(c) 流式回复期间用户关闭面板/退出程序 → 请求必须可取消，不能卡住退出；(d) 飞书长连接要求"3 秒内处理完事件"，消息处理必须异步，不能在回调里同步等大模型。 |
-| 推荐方案 | **分三步走，每步独立可用**：**第一步（T-205 + T-206，桌面端对话，约需用户配合 1 次）**：设置面板新增"AI 助手"分组（接口地址 / 密钥 / 模型名，密钥存凭据管理器）；点击宠物弹出侧边对话卡片；流式逐字显示；回复时宠物根据情绪词做 Happy/Confused/Celebrate 动画；对话历史存 `~/.workbuddy/`（最近 50 轮）。**第二步（T-201 + T-202 + T-203，飞书连接器）**：需要用户在飞书开放平台建企业自建应用并提供 App ID/Secret；采用**长连接模式**（无需公网 IP/域名/内网穿透，本机即可收事件）；飞书消息 → 灵宠气泡 + 系统通知；点击气泡跳转会话。**第三步（T-207 + T-208，对话带工具 + 飞书双向）**：对灵宠说"30 分钟后提醒我喝水"直接建待办；在飞书里 @机器人 与同一只灵宠对话。 |
+| 独立评估 | ① **对话形式**：用户说"对话框或其他形式，你自己看"。独立评估——独立聊天窗（像 QQ/微信）与"桌面宠物"的形态冲突：用户养宠物是为了陪伴感，不是再开一个窗口；而只用气泡（无输入框）又无法支撑多轮长回复。**推荐折中：点击宠物在它旁边弹出"侧边对话卡片"**（贴着宠物、圆角、宽约 320px），有输入框 + 消息流 + 逐字输出；`Esc` 或点空白处收起，不产生独立窗口、不占任务栏。纯语音（T-504）留作后续。② **飞书的角色**：原计划 T-201~T-203 是"飞书→DeskMate"单向提醒。用户要"直接对话"后，飞书可以是**对话的另一个入口**（在飞书里 @机器人 也能和同一只DeskMate聊），但这是 P2 增强，不应阻塞桌面端对话。③ **技术选型**：大模型走 **OpenAI 兼容接口**（`/v1/chat/completions`，SSE 流式），事实上的行业标准，可接 DeepSeek/通义/智谱/本地 Ollama，换模型只改配置；桌面端 UI 用现有 QML 栈即可，无需引入 Qt WebEngine。④ **与现有架构的关系**：完全复用既有分层——`integration/` 加 `ILlmClient` + 实现（R8 注入，内核不依赖具体厂商）；`features/conversation/` 做对话扩展（实现 `IFeature`）；凭据复用 T-103 的 Windows 凭据管理器；"对话里下指令"复用 T-204 的待办与命令通道。⑤ **风险**：(a) 用户机器上没配任何大模型密钥 → 对话功能必须有清晰的引导与降级提示，不能白屏；(b) 回复内容不可控 → 需要系统提示词约束人格与工具范围；(c) 流式回复期间用户关闭面板/退出程序 → 请求必须可取消，不能卡住退出；(d) 飞书长连接要求"3 秒内处理完事件"，消息处理必须异步，不能在回调里同步等大模型。 |
+| 推荐方案 | **分三步走，每步独立可用**：**第一步（T-205 + T-206，桌面端对话，约需用户配合 1 次）**：设置面板新增"AI 助手"分组（接口地址 / 密钥 / 模型名，密钥存凭据管理器）；点击宠物弹出侧边对话卡片；流式逐字显示；回复时宠物根据情绪词做 Happy/Confused/Celebrate 动画；对话历史存 `~/.workbuddy/`（最近 50 轮）。**第二步（T-201 + T-202 + T-203，飞书连接器）**：需要用户在飞书开放平台建企业自建应用并提供 App ID/Secret；采用**长连接模式**（无需公网 IP/域名/内网穿透，本机即可收事件）；飞书消息 → DeskMate气泡 + 系统通知；点击气泡跳转会话。**第三步（T-207 + T-208，对话带工具 + 飞书双向）**：对DeskMate说"30 分钟后提醒我喝水"直接建待办；在飞书里 @机器人 与同一只DeskMate对话。 |
 | 用户决定 | **2026-12-10 评估通过**：① 对话形式认可"点击宠物弹出侧边对话卡片"；② **功能必须与 WorkBuddy 无关联**（"WorkBuddy 本身也是配置其他 AI 的"），不使用 WorkBuddy 云服务方案；③ 大模型由用户提供配置：接口地址 `https://ark.cn-beijing.volces.com/api/plan/v3`、模型 `glm-5.3-flash`、API Key（已存入凭据管理器），**要求支持后期重新配置**；④ 飞书凭证已提供（App ID `cli_aa21c10e64f99ccc` / Secret，已存入凭据管理器），同意接入飞书 |
 | 状态 | ✅ **第一步（T-205 + T-206）2026-12-10 已交付**：`integration/ILlmClient.h` + `OpenAiLlmClient`（OpenAI 兼容 SSE 流式，可取消，错误转中文）；`features/conversation/ConversationExtension`（IFeature 扩展，历史持久化最近 50 条，密钥只进凭据管理器）；`ui/qml/ChatPanel.qml`（点击宠物弹出，逐字输出，Esc 关闭）；设置面板新增"AI 对话接口"三输入框，改完立即生效；情绪联动（回复含正向词→Happy，含负向词/出错→Confused）；`--selftest` 新增 E13（本地 mock 四路径 + 负向验证）。**待办**：第二步 T-201~T-203 飞书连接器（凭证已就位）；用户接口当前返回额度用尽（2026-12-12 重置），恢复后实测对话 |
 
@@ -421,7 +421,7 @@
 | 落地③：自测标记 | `selftest.ps1` **完整模式**通过后写 `build-ninja\.selftest-passed`（含时间与 HEAD）；`-Quick` 不写（它跳过三项环境检查，`WORKFLOW §2.4` 明确不足以作提交依据） |
 | 落地④：接入门禁 | `pre-commit` 新增暂存区校验与自测证据两项；**分支约束独立为 `commit-msg` 钩子**——因为 git 的 pre-commit 运行时本次提交信息尚未生成（`COMMIT_EDITMSG` 里是上一条提交的内容），"提交信息含 `[direct-main]` 即豁免"这条规则在 pre-commit 里永远判不出来。**这是本任务开发中实际踩到的坑**：先写成 pre-commit 内判断，结果带标记仍被拒；改为 commit-msg 后正反向均正确 |
 | 踩坑记录（避免下一个人重犯） | ① 暂存区校验初版"手工复制部分文件造影子树"→ 缺文件导致 23 条假错误，改为 `git checkout-index -a --prefix` 完整导出 index；② `[direct-main]` 豁免初版放在 pre-commit → 永远读不到本次提交信息，移到 commit-msg；③ `check-gate.py` 内用中文引号包裹含中文引号的字符串 → Python 语法错误，改用单引号 |
-| 放行与豁免（防止门禁过严反被 `--no-verify` 绕过） | ① main 上存在 `MERGE_HEAD` 时放行合并提交（否则 `branch.ps1 -Action Merge` 直接失效）；② 直提 main 可用提交信息 `[direct-main]` 或 `SPIRITPET_ALLOW_MAIN_COMMIT=1` 豁免，**但必须留痕**以便事后审计；③ 纯文档改动不要求自测 |
+| 放行与豁免（防止门禁过严反被 `--no-verify` 绕过） | ① main 上存在 `MERGE_HEAD` 时放行合并提交（否则 `branch.ps1 -Action Merge` 直接失效）；② 直提 main 可用提交信息 `[direct-main]` 或 `DESKMATE_ALLOW_MAIN_COMMIT=1` 豁免，**但必须留痕**以便事后审计；③ 纯文档改动不要求自测 |
 | 为什么不做阶段 1/2/6 的自动判定 | 这三项是"内容质量判断"，脚本无法可靠判定。硬做只能检查文件存在性，会诱导用补空 REQ 的方式通过——把规则变成形式主义，比不做更坏。已明确写入 `REQ-229` §5 范围外并说明理由 |
 | 验证（正反向各实测） | **反向**：main 直提 → 拒绝并输出 `checkout -b` 修复命令（历史首次）；暂存区 99 项 + 工作区 58 项 → 拒绝，精确报「README.md 声明 99 项，DELIVERY 实际 58 行」；改 `core/PetEngine.cpp` 无标记 → 拒绝并提示跑 selftest。**正向**：干净状态 → "✅ 无需额外校验"放行；纯文档提交 → 放行；`branch.ps1 -Action Merge` → 合并提交被放行（以本任务合作为回归） |
 | 状态 | ✅ 2026-12-11 交付 |
@@ -433,7 +433,7 @@
 
 | 项 | 内容 |
 |----|------|
-| 原始指令 | "A 飞书 那你先做这个事情吧，我觉得你需要向指定plan和需求，然后再执行。其中一个功能是，我们需要在灵宠上面可以自定义访问飞书内容，比如我需要查询工时等。" |
+| 原始指令 | "A 飞书 那你先做这个事情吧，我觉得你需要向指定plan和需求，然后再执行。其中一个功能是，我们需要在DeskMate上面可以自定义访问飞书内容，比如我需要查询工时等。" |
 | 分类 | **A 功能**：飞书接入从"被动消息提醒"扩展为"主动数据查询"；首个落地场景为工时/考勤统计。**C 流程**：用户明确要求"先出 plan 和需求，再执行"，即阶段 1/2 必须先于编码完成并可见 |
 | 关键技术核实（均为实测，非推测） | ① **飞书无 C++ SDK**（官方仅 Python/Go/Java/Node）；② 长连接是**未公开文档的 protobuf 私有帧**（`/callback/ws/endpoint` 换一次性 wss、`PbFrame` 编解码、3 秒 ACK、分片重组、心跳参数由服务端下发），多份开源实现均靠对照 Go SDK 逆向——**故 T-202 消息提醒本期不做**；③ 考勤接口 `POST /open-apis/attendance/v1/user_tasks/query` **实测可用**（`lark-cli --as user` 返回真实打卡数据）；④ **应用身份实测缺 scope**（code 99991672 `app_scope_not_applied`），用户身份 scope 齐全；⑤ `Qt5WebSockets` 已安装；⑥ `HttpClient`/`ICredentialStore`/`IConnector` 已存在可复用；⑦ `OpenAiLlmClient` **当前不发 `tools` 字段**，自然语言调工具需扩展 |
 | 重要发现（资产） | 用户此前已做过工时统计，`F:\workbuddyCache\2026-10-29-14-51-39\工时统计规则.md` 含完整口径（午休固定 11:45–13:00 扣 1.25h、只扣交集；周均 = 总工时÷工作日天数×5；差额 = 9.3×工作日天数−总工时）**且带 §7 校验样本与标准答案**（145.92h / 5.59h / 151.51h / 周均 47.35h / 差额 −2.71h）。该样本直接作为自动化验收基准，避免"算出来但算错了" |
@@ -441,7 +441,7 @@
 | 因决策 ③ 的方案调整 | 免费通道大概率不支持 function calling，若只依赖它则该功能在主通道不可用 → 对话入口内部**双路径并联**：优先模型 `tool_call`，未命中时走**本地意图规则兜底**（识别"工时/打卡/还差多少小时"等关键词）。两条路径共用同一查询与计算实现，验收标准第 8 条改为"本地兜底必须生效" |
 | Plan（阶段 1/2 产出） | 需求单 `docs/dev/requirements/REQ-201-feishu-connector.md`（含评审记录与替代方案对比）。五部件开发顺序：① `core/WorkHoursCalculator`（纯算法、零 IO，先做——口径有标准答案能立刻验证）→ ② `integration/FeishuAuth`（App ID+Secret 换 tenant token，到期前重取）→ ③ `integration/FeishuConnector`（实现 `IConnector`，区间 ≤30 天校验、按天缓存）→ ④ `features/feishu/FeishuExtension`（装配 + 气泡呈现）→ ⑤ `OpenAiLlmClient` 加 `tools` + 本地意图兜底 |
 | 新增断言计划 | **E19** 工时计算（§7 五项数值 + 午休三边界 + 单边打卡不计入）；**E20** 连接器（状态切换 / token 重取 / 无权限错误分类）；**E21** 工具调用（mock tool_call 命中 + 无 tool_call 时本地兜底生效） |
-| 台账不一致（需订正） | D-19 记录"飞书凭证已存入凭据管理器"，**实测凭据管理器只有 `SpiritPet/llm.apiKey`，无飞书凭证**。实现时首次写入，并在本条与 `待您处理.md` 更正该描述 |
+| 台账不一致（需订正） | D-19 记录"飞书凭证已存入凭据管理器"，**实测凭据管理器只有 `DeskMate/llm.apiKey`，无飞书凭证**。实现时首次写入，并在本条与 `待您处理.md` 更正该描述 |
 | 状态 | 🔄 阶段 1/2 完成，**等用户完成飞书后台权限申请后进入阶段 3 开发** |
 | 关联 | `docs/dev/requirements/REQ-201-feishu-connector.md`（新）、`docs/dev/TASKS.md`（T-201/T-230/T-231）、`docs/todo/待您处理.md`、`工时统计规则.md`（外部资产） |
 
@@ -455,7 +455,7 @@
 | 分类 | **B 缺陷修正（认知层）** + **产品功能推进**（不等阻塞项，先做可做部分） |
 | 核实结论 | **用户的 221 项属"用户身份权限"页签，与"应用身份权限"是两个独立页签，互不覆盖**。同一条命令只换身份：`--as user` → ✅ 返回 4 天真实打卡；`--as bot` → ❌ 99991672 `app_scope_not_applied`（缺 `attendance:task:readonly`）。反向交叉验证坐实"两套独立"：`im +chat-list` 用 `--as bot` ✅ 成功，用 `--as user` ❌ `missing_scope: im:chat:read`——**同一权限码一边有一边没有**，排除"配置延迟"解释 |
 | 关键纠正① | `lark-cli auth check --scope attendance:task:readonly` 返回 `granted`，**但它只检查当前 token（用户身份）**，不能用于判断应用身份是否已开通。判据只能用 `--as bot` 实际调用结果。已在 REQ-201 §6.1 写成表格 |
-| 关键纠正② | 用户给的 `lark-cli auth login --scope ...` 命令是**给 CLI 自己用的**，无法给灵宠（C++ 进程）用。C++ 自行实现 Device Flow 需 `client_secret`：实测 `POST https://accounts.feishu.cn/oauth/v1/device_authorization` 不带 secret 返回 `401 invalid_client / code 20140`；且 lark-cli 的 secret 存于 keychain（`{source:keychain,id:...}`），无法被外部进程复用。**故走用户身份路径时，设置页必须提供 App Secret 输入框** |
+| 关键纠正② | 用户给的 `lark-cli auth login --scope ...` 命令是**给 CLI 自己用的**，无法给DeskMate（C++ 进程）用。C++ 自行实现 Device Flow 需 `client_secret`：实测 `POST https://accounts.feishu.cn/oauth/v1/device_authorization` 不带 secret 返回 `401 invalid_client / code 20140`；且 lark-cli 的 secret 存于 keychain（`{source:keychain,id:...}`），无法被外部进程复用。**故走用户身份路径时，设置页必须提供 App Secret 输入框** |
 | 落地①：工时算法（T-230） | 不等权限，先做唯一零外部依赖的部分：`core/WorkHoursCalculator`（纯算法、零 IO、不依赖网络与 token）。**实测命中黄金样本全部五项**：工作日 145.92 / 周末 5.59 / 天数 16 / 合计 151.51 / 周均 47.35 / 差额 −2.71。样本取自真实历史快照 `attendance_nov4.json`（2026-11-01~11-24，24 天），精简为 `tools/test/data/e19-attendance-2026-11.json`（2.9KB） |
 | 数据时点教训 | 初版用同一天（11/24）但更晚的快照 `attendance_nov5.json` 算出 153.80/17 天，与基准差 1 天 7.88h。**不是算法错，是快照时点不同**（nov5 是 20:08 拉的，多了一天完整打卡）。跨 9 份快照逐一跑，只有 nov4（14:22）精确复现基准——印证口径文档 §6.1"必须用当下最新拉取数据，不得用历史缓存"的必要性，也说明**样本必须锁定到具体快照文件**，否则断言不稳定 |
 | 落地②：E19 断言 | 三段：① 黄金样本五项数值；② 午休三边界（09–18→7.75h、07–11:30→4.50h、08–12:30→3.75h）；③ 单边卡不计入（返回失败 + `workdayCount==0` + 进 `incomplete` 清单）。**负向验证两组均精确 FAIL**：午休改固定扣 1.25h → `sample=0 lunch=0`，周均 46.57（期望 47.35）；周末计入工作日天数 → `天数=18(期望16)`，周均 42.09 差额 15.89 |
@@ -471,18 +471,18 @@
 
 | 项 | 内容 |
 |----|------|
-| 原始指令 | "你没懂我意思，我不是让你算工时，我是需要你支持连接飞书，我直接通过灵宠连接上飞书后，我让他来查看工时，工时什么规则你跟不要关，你需要保证的是，我可以在灵宠上面配置飞书连接就行了，最好的是通过对话，如果通过设置也行，其他功能不需要，工时规则你也不需要保留" |
-| 追问后用户补充 | ① 认证方式：**"哪种方式都行，别让我在管理员那里重复授权了，之前授权规则就行，到时候如何连接飞书，灵宠自己支持就行，你也不需要预先给我配置"**；② 查询范围：**"一次做通用飞书查询"** |
+| 原始指令 | "你没懂我意思，我不是让你算工时，我是需要你支持连接飞书，我直接通过DeskMate连接上飞书后，我让他来查看工时，工时什么规则你跟不要关，你需要保证的是，我可以在DeskMate上面配置飞书连接就行了，最好的是通过对话，如果通过设置也行，其他功能不需要，工时规则你也不需要保留" |
+| 追问后用户补充 | ① 认证方式：**"哪种方式都行，别让我在管理员那里重复授权了，之前授权规则就行，到时候如何连接飞书，DeskMate自己支持就行，你也不需要预先给我配置"**；② 查询范围：**"一次做通用飞书查询"** |
 | 分类 | **B 缺陷修正（方向性错误，最高级别）**。这是本项目第二次被用户指方向错误（第一次是 D-02 形象），共同点：**我把"用户当下举的一个例子"当成了"产品要交付的能力"** |
-| 我错在哪 | D-30/D-31 把"工时"当产品功能，做了三件多余的事：① 把用户私人口径（午休 11:45–13:00、周均=总工时÷工作日×5、差额=9.3×天数）**硬编码进产品代码**；② 花了大量精力做 `WorkHoursCalculator` + 黄金样本 + 负向验证；③ 因为"算得准不准"去跟权限申请纠缠。用户真实需要只有一句：**灵宠能连上飞书，然后我能在对话里问任何飞书上的事**。口径是**他的知识，不是我的代码** |
+| 我错在哪 | D-30/D-31 把"工时"当产品功能，做了三件多余的事：① 把用户私人口径（午休 11:45–13:00、周均=总工时÷工作日×5、差额=9.3×天数）**硬编码进产品代码**；② 花了大量精力做 `WorkHoursCalculator` + 黄金样本 + 负向验证；③ 因为"算得准不准"去跟权限申请纠缠。用户真实需要只有一句：**DeskMate能连上飞书，然后我能在对话里问任何飞书上的事**。口径是**他的知识，不是我的代码** |
 | 关键认知 | "支持查询" ≠ "内置查询结果的计算规则"。产品职责边界是：**把飞书数据取回来、说清取到了什么、查不到时说清为什么**。算成什么样，由用户在对话里当场交代，模型按交代算。产品一旦替用户假设规则，就会给出"看起来很确定但其实错的数字"——这比查不到更糟 |
 | 落地①：删代码 | 删 `core/WorkHoursCalculator.h/.cpp`、`tools/test/data/e19-attendance-2026-11.json`、`app/main.cpp` 里 E19 工时断言（106 行）、`CMakeLists.txt` 条目。**断言范围保持 E1~E20 不变**（旧 E19 腾出的编号给新 E19 用） |
-| 落地②：认证（免用户操作） | 不自建 OAuth、不要求填 App Secret、不要求后台申请权限。**直接借本机 `lark-cli` 已有的登录态**（用户"之前授权规则就行"）→ 用户点一下"连接"或说"连一下飞书"即可，零配置。代价：lark-cli 由 WorkBuddy 安装、不随灵宠分发 → 用 `IFeishuBackend` 接口隔离，后端可替换（将来换自建 token 或别的 CLI 只加实现） |
+| 落地②：认证（免用户操作） | 不自建 OAuth、不要求填 App Secret、不要求后台申请权限。**直接借本机 `lark-cli` 已有的登录态**（用户"之前授权规则就行"）→ 用户点一下"连接"或说"连一下飞书"即可，零配置。代价：lark-cli 由 WorkBuddy 安装、不随DeskMate分发 → 用 `IFeishuBackend` 接口隔离，后端可替换（将来换自建 token 或别的 CLI 只加实现） |
 | 落地③：通用查询而非单点 | 能力表 `FeishuCapability` 数据驱动，非 if 链。本期三项：`attendance`（考勤/打卡/上下班/出勤/加班）、`todo`（待办）、`calendar`（日程）。加能力 = 加一行表项 + 后端一个分支 |
-| 落地④：对话入口 | `FeishuBridge`（`std::function` 由 `PetApplication` 注入，避免 feature 直接依赖 integration）。用户说"查下我上周打卡"→ 本地关键词意图识别（**不用 function calling**：免费通道不支持 tools，本地匹配零依赖可测）→ 真实查询 → 结果作为系统消息注入上下文 → 模型组织人话。设置页同时提供卡片（用户说"通过设置也行"） |
+| 落地④：对话入口 | `FeishuBridge`（`std::function` 由 `AppCore` 注入，避免 feature 直接依赖 integration）。用户说"查下我上周打卡"→ 本地关键词意图识别（**不用 function calling**：免费通道不支持 tools，本地匹配零依赖可测）→ 真实查询 → 结果作为系统消息注入上下文 → 模型组织人话。设置页同时提供卡片（用户说"通过设置也行"） |
 | 落地⑤：产品不给口径（写进提示词） | 对话里若用户问工时但未交代规则，系统消息要求模型**必须先问清规则再算，绝不能自行假设一套规则并给出看起来很确定的数字** |
 | 断言调整 | E19 改为**飞书连接器**六项：状态机完整 / 未连接拒查询 / 能力表可枚举 / 未知能力报错 / 权限错误分类 / 失败态可读。新增 **E20 对话入口**：意图命中 + 未连接引导 |
-| 环境限制（**如实记录，不掩盖**） | 在 WorkBuddy 代理进程内**任何子进程都无法启动**（实测连 `cmd.exe /c echo hi` 都 exit=5 且 stdout/stderr 全空），故**无法在代理里端到端验证真实飞书查询**。代码按正常桌面环境编写，并在检测到"子进程无输出且非 0 退出"时明确提示"环境禁止启动子进程"，不误报成"lark-cli 版本不匹配"。真实验证须由用户在正常桌面会话中跑灵宠完成 |
+| 环境限制（**如实记录，不掩盖**） | 在 WorkBuddy 代理进程内**任何子进程都无法启动**（实测连 `cmd.exe /c echo hi` 都 exit=5 且 stdout/stderr 全空），故**无法在代理里端到端验证真实飞书查询**。代码按正常桌面环境编写，并在检测到"子进程无输出且非 0 退出"时明确提示"环境禁止启动子进程"，不误报成"lark-cli 版本不匹配"。真实验证须由用户在正常桌面会话中跑DeskMate完成 |
 | 教训（写进交接） | ① 用户举例 ≠ 产品需求，先问"这是举例还是要求"；② 用户改方向时，**先删掉按旧方向写的代码**再写新的，别想着"留着也许有用"；③ 找不到根因时不要连续换假设去试，要做**最小可判定实验**（这次是 `cmd.exe /c echo hi`，一测就定性了） |
 | 验证 | 自测 E1~E20 全 PASS；`check-deps` / `check-doc-sync` / `check-doc-facts` 三项 exit 0；grep 全仓 `WorkHoursCalculator` / 工时口径常量 = 0 命中 |
 | 状态 | ✅ 2026-12-11 交付 |
@@ -490,20 +490,20 @@
 
 ---
 
-### D-33 灵宠是独立程序：授权必须自己完成（2026-12-11 **推翻 D-32 的"借 CLI"方案**）
+### D-33 DeskMate是独立程序：授权必须自己完成（2026-12-11 **推翻 D-32 的"借 CLI"方案**）
 
 | 项 | 内容 |
 |----|------|
-| 原始指令 | "我这个灵宠和 workdbuddy 本身没有任何关联，他是一个独立的程序，所以数据本身和 workbuddy 是不互通的，另外我们这个程序不光运行在我电脑上，其他人也可以使用，所有我们只需要提供一个飞书连接授权通道就行，可以参考 workbuddy 连接飞书功能，我记得 workbuddy 连接飞书是扫个二维码，还是打开连接直接授权。然后员工号这些也不需要，只要授权成功后。授权需要它自己做，你需要给他开发这个连接飞书能力，是否授权使它自己决定的" |
+| 原始指令 | "我这个DeskMate和 workdbuddy 本身没有任何关联，他是一个独立的程序，所以数据本身和 workbuddy 是不互通的，另外我们这个程序不光运行在我电脑上，其他人也可以使用，所有我们只需要提供一个飞书连接授权通道就行，可以参考 workbuddy 连接飞书功能，我记得 workbuddy 连接飞书是扫个二维码，还是打开连接直接授权。然后员工号这些也不需要，只要授权成功后。授权需要它自己做，你需要给他开发这个连接飞书能力，是否授权使它自己决定的" |
 | 分类 | **A 需求澄清 + B 缺陷修正（方案性错误）**。用户第二次指出同一类问题：我把开发机上"恰好能用"的东西当成了产品能力 |
-| 我错在哪（必须记住） | D-32 我选了"借本机 lark-cli 授权"——**lark-cli 是 WorkBuddy 装的，灵宠是独立分发给别人的程序**。在开发机上看似能跑，在用户机器上必然回你"我没有接入飞书"。用户截图里那句话就是这个方案错误导致的，**不是"没验证就提交"能解释掉的**。更深一层的错：我当时明知"lark-cli 不随灵宠分发"却只在文档风险表里记了一笔就继续做——**明知不成立还做 = 主动选择交付一个跑不通的东西** |
+| 我错在哪（必须记住） | D-32 我选了"借本机 lark-cli 授权"——**lark-cli 是 WorkBuddy 装的，DeskMate是独立分发给别人的程序**。在开发机上看似能跑，在用户机器上必然回你"我没有接入飞书"。用户截图里那句话就是这个方案错误导致的，**不是"没验证就提交"能解释掉的**。更深一层的错：我当时明知"lark-cli 不随DeskMate分发"却只在文档风险表里记了一笔就继续做——**明知不成立还做 = 主动选择交付一个跑不通的东西** |
 | 关键认知 | 判断一个依赖能不能进产品，问一句：**"别人的电脑上有没有这个东西？"** 只要答案是"我碰巧装了"，就不能作为产品依赖。开发机环境 ≠ 用户环境 |
 | 落地①：自建 OAuth | 新建 `integration/FeishuOAuthBackend`，走飞书 OAuth 2.0 授权码模式 + **本地回环回调**（`QTcpServer` 只监听 `127.0.0.1`）。用户点"连接飞书"→ 系统浏览器打开飞书授权页（已登录则点一下同意）→ 回调拿 code → 换 `user_access_token` → 存 Windows 凭据管理器。**不依赖任何外部程序** |
 | 落地②：删 lark-cli | 删除 `integration/LarkCliBackend.h/.cpp`。保留 `IFeishuBackend` 抽象（换后端仍然只加实现） |
 | 落地③：去掉员工号 | 用户明确"员工号这些也不需要"。改按授权用户的 `open_id` 查询（OAuth 拿到的就是"我是谁"，不需要用户填）。删除 `employeeNo` 属性/设置项/持久化 |
 | 落地④：端口必须固定 | **实测**：飞书要求 `redirect_uri` 事先登记在应用「安全设置 → 重定向 URL」白名单，随机端口无法登记，授权页直接报 `20029 redirect_uri 请求不合法`。故回调端口固定为 `38217`（占用则顺延 38218~38220），并在设置页把**要登记的完整地址**直接显示给用户 |
 | 落地⑤：错误必须说清原因 | **实测发现两个真缺陷**：① `HttpClient::send()` 遇到 HTTP 4xx 直接丢弃响应体 → 永远拿不到飞书的业务错误码；② `describeApiError()` 只读 `msg` 字段，而飞书 OAuth 端点用的是 `error`/`error_description` → 所有 OAuth 错误都退化成"无法识别的内容"。两处都已修：先读响应体再判错，两套格式都解析，并按 20003/20029/20002/99991672 等给出可操作中文 |
-| 实测验证（**这次真跑了，不是推测**） | ① 设备码 `POST accounts.feishu.cn/oauth/v1/app/registration`（form + `action=begin&archetype=PersonalAgent&auth_method=client_secret`）→ 真实返回 `user_code` 与授权链接；② `POST /oauth/v1/device_authorization` 存在（假 secret 返回 20002 而非 404）；③ 考勤/任务/日历三个 OpenAPI 路径均正确（假 token 返回 99991668 而非 404）；④ 换 token 假 code 返回 `{"code":20003,"error_description":"The authorization code is not found..."}`；⑤ 授权页对未登记 redirect_uri 返回 20029；⑥ **真机驱动灵宠**：`feishu-auth-url` 生成正确链接、回调端口真实可连、state 不匹配被拒、state 匹配走换 token 并给出准确中文原因 |
+| 实测验证（**这次真跑了，不是推测**） | ① 设备码 `POST accounts.feishu.cn/oauth/v1/app/registration`（form + `action=begin&archetype=PersonalAgent&auth_method=client_secret`）→ 真实返回 `user_code` 与授权链接；② `POST /oauth/v1/device_authorization` 存在（假 secret 返回 20002 而非 404）；③ 考勤/任务/日历三个 OpenAPI 路径均正确（假 token 返回 99991668 而非 404）；④ 换 token 假 code 返回 `{"code":20003,"error_description":"The authorization code is not found..."}`；⑤ 授权页对未登记 redirect_uri 返回 20029；⑥ **真机驱动DeskMate**：`feishu-auth-url` 生成正确链接、回调端口真实可连、state 不匹配被拒、state 匹配走换 token 并给出准确中文原因 |
 | 断言调整 | E19 保留六项（状态机/拒未连接/能力表/未知能力/权限分类/失败态）；E20 未连接引导文案改为"App ID/App Secret + 去授权"两步引导 |
 | 用户需配合的一步 | 在飞书开放平台 → 应用 → 安全设置 → 重定向 URL 添加 `http://127.0.0.1:38217/callback`。**这一步无法由代码完成**（是飞书侧的安全策略），已写进设置页提示与 `待您处理.md` |
 | 状态 | 🔄 代码已交付并真机验证到"换 token"环节；完整闭环等用户登记回调地址后跑一次 |
@@ -523,7 +523,7 @@
 | 落地④：E16 断言改写 | 原 E16 验证"备用通道在免费通道下不可用"，备用通道删掉后**这个断言会变成永远 PASS 的空断言**（比没有更糟）。改写为 **E16 通道唯一性**：断言可切换通道只有免费/自定义两条且切换语义正确，防的是"以后又悄悄加回第三条" |
 | 副作用修复 | 新增卡片让设置页内容变高，`buttonResetAll` 可能被 `ScrollView` 裁到可视区外 → 合成点击 `mapToGlobal` 得到屏幕外坐标而落空，E11 假 FAIL。**这是测试手法问题不是产品缺陷**（已用"直接调 resetAll"双向判定证实产品正常）。改法：点之前先把按钮滚入可视区 |
 | 验证 | 自测 E1~E20 全 PASS（含改写后的 E16、修好的 E11）；`check-deps` 通过 |
-| 关联 | `features/conversation/ConversationExtension.h/.cpp`、`ui/qml/SettingsPanel.qml`、`app/main.cpp`（E11/E16）、`core/PetApplication.cpp`（命令通道）、`~/.workbuddy/pet-conversation.json`（清理旧字段） |
+| 关联 | `features/conversation/ConversationExtension.h/.cpp`、`ui/qml/SettingsPanel.qml`、`app/main.cpp`（E11/E16）、`core/AppCore.cpp`（命令通道）、`~/.workbuddy/pet-conversation.json`（清理旧字段） |
 
 ---
 
@@ -539,7 +539,7 @@
 | 落地④：验证脚本自身的两个错误（同样要记） | ① 断言把飞书参数名写成 `app_id`，实际是 `client_id` → 误报"缺 App ID"，而 URL 一直是对的。**教训：断言前先看真实返回，别照记忆写参数名。** ② 脚本文档写"结束会清除假凭证"，代码根本没实现 → 假 App ID 真的留在了用户机器上。**教训：脚本声称的清理动作必须真写代码，否则那句注释就是在骗自己。** |
 | 落地⑤：检查脚本误诊的修法 | 门禁 `check-selftest-restore.py` 报 FAIL「用户设置未被测试改动」，单跑 2 秒就 PASS。真因：前面单实例检查留下的实例占着单实例管道 → `--selftest` 新进程启动即退 → 自测根本没跑。修法：前置 `taskkill` 清残留，并在"设置没变"时补**进程存活证据**（已退=环境问题 / 活着但没改=覆盖问题），不再把环境问题伪装成产品缺陷。 |
 | 验证 | E1~E20 全 PASS；`verify_persist.py` PASS；`verify_feishu_chain.py` 13/13 PASS 且假凭证已清除（`appCredentialsReady=False`）；`check-doc-facts` 抓到我漏改的任务数 64→65 并已订正 |
-| 关联 | `tools/test/verify_persist.py`（新）、`tools/test/verify_feishu_chain.py`（新）、`tools/dev/check-selftest-restore.py`、`integration/FeishuOAuthBackend.*`、`features/feishu/FeishuExtension.*`、`core/PetApplication.cpp` |
+| 关联 | `tools/test/verify_persist.py`（新）、`tools/test/verify_feishu_chain.py`（新）、`tools/dev/check-selftest-restore.py`、`integration/FeishuOAuthBackend.*`、`features/feishu/FeishuExtension.*`、`core/AppCore.cpp` |
 
 ---
 
@@ -555,7 +555,7 @@
 | 落地④：对话支持图片 | 三层都改：`ChatMessage` 加 `imagePaths`；`OpenAiLlmClient` 构造多模态 content 数组（`{"type":"text"}` + `{"type":"image_url","image_url":{"url":"data:image/png;base64,..."}}`）；QML 加待发缩略图预览、移除按钮、气泡缩略图。<br>**图片走 base64 内联，不走图床**——用户发的图不该被上传到第三方。体积代价 ×1.37，单图上限 10MB。<br>**"先拦"而不是"假装支持"**：实测免费通道 `text.pollinations.ai` 对图片返回 `{"error":{"message":"This model does not support image input"}}`，所以 `sendMessageWithImages` 在免费通道下直接拒绝并说明"要发图请换成支持图片的接口"，选图按钮也按 `supportsImages()` 置灰 + ToolTip 说明原因。**不让人点了才被拒。** |
 | 落地④-1：选图对话框的三条路（**我在这里犯过一次错**） | ① `Qt.labs.platform`：需 windeployqt 部署，开发目录没有 → 运行时 `module "Qt.labs.platform" is not installed`，**整个 ChatPanel 加载失败、对话面板打不开**（E14 `bubbles=0`、E18 `chat=0` 真 FAIL，自测抓到）。② `QtQuick.Dialogs`：14MB。③ C++ `QFileDialog`：只多 `Qt5Widgets.dll` 5.5MB。最终用④**纯 Win32 `GetOpenFileNameW`：0 新增体积**。 |
 | 落地④-2：**代价判断的归属必须写清** | 我曾在 `REQ-210` 风险表、`DIRECTIVES.md` D-210、两份交接书里写过"避免引入 Widgets 让安装包翻倍"。用户质问 **"这个是谁定的，我没定啊"**。查实：这四处全是我自己在"风险/评估"栏写的**评估**，用户从未表态；且我把 `QtQuick.Dialogs` 的 14MB **错误套用**到 C++ 方案的 5.5MB 上（安装包实数 14.4MB，加 5.5MB 是约 20MB，不是翻倍）。已在代码注释与 `CMakeLists.txt` 明确标注"这是 AI 自己的评估，不是用户决定，不要当产品约束引用"。**教训：把自己的评估写成"项目既有约束"，再用它去否决方案，等于自己给自己造了一道假的墙。** |
-| 落地⑤：体检与清理 | 183M → 85M（-54%）。**156M 是构建产物**（`build-debug`/`installer-staging`/`CMakeFiles`，可再生），已清；`bin/SpiritPet.exe` 按用户选择保留。<br>**但真正让"任务变慢"的不是仓库体积，是本会话历史 18MB**——每轮请求都全量带上。按用户要求"教我怎么做，我自己决定"，只给方法，**不擅自删个人会话数据**。 |
+| 落地⑤：体检与清理 | 183M → 85M（-54%）。**156M 是构建产物**（`build-debug`/`installer-staging`/`CMakeFiles`，可再生），已清；`bin/DeskMate.exe` 按用户选择保留。<br>**但真正让"任务变慢"的不是仓库体积，是本会话历史 18MB**——每轮请求都全量带上。按用户要求"教我怎么做，我自己决定"，只给方法，**不擅自删个人会话数据**。 |
 | 落地⑥：校验前置 | 实测三项慢检查合计 46s（`check-selftest-restore` 33.9s + `check-no-console` 6.3s + `check-single-instance` 5.6s），而这三项**在 `selftest.ps1` 完整模式里已经跑过**，门禁再跑一遍是纯重复。改为：自测通过时写 `build-ninja/.selftest-passed` 标记（含时间戳 + HEAD + 三项结论），门禁读标记 + 校验时效（`tools/dev/stamp-age.py`）。**门禁 52s → 6.6s（-87%）**，且"标记过期/HEAD 不匹配"会强制重跑，不会放过脏状态。 |
 | 落地⑦：本轮自查出的自身缺陷 | ① QML `conversation.fallbackUsed` 引用了 D-34 已删属性 → `Unable to assign [undefined]`，"思考中"文案永远走不到备用分支（E16 只数通道数量，抓不到渲染文案）。② `Flow { objectName: "chatPendingImages" }` **只写了 objectName、没写 id**，而全文件 8 处按 id 引用 → `ReferenceError`，选图/发送/移除三个动作全部静默失效。③ 同类问题在 `Repeater.model` 上又出一次（隐式作用域查找时好时坏）→ 统一改成显式 `id.property` 路径。④ 历史消息里图片文件已不在时，气泡留一块空白 + 一直刷 `QML Image: Cannot open` 警告 → 改为显示"图片已不在本地"占位。 |
 | 验证 | E1~E20 全 PASS（含改写后的 E10 越界恢复负向用例、E11 尺寸固定三重断言）；`verify_images.py` 4 项 PASS；`verify_persist.py` PASS；`verify_feishu_chain.py` 13/13 PASS；`check-deps` 通过；门禁耗时 6.6s |
@@ -570,14 +570,14 @@
 | 原始指令 | 用户附截图："第一个问题是，目前聊天界面文字提示模型超时，我感觉是异常的，有时候正常他还是会报错。你需要做到的是，可以在设置页面，直观的知道是否连接成功模型，比如上一次连接成功模型，或者是飞书，下一次打开软件还是需要保持连接。如果需要授权可以跟我说。<br>另一个问题是，设置页面你提示飞书连接很成功，但是我对话时候，还是提示不支持飞书。你判断一下问题原因，我感觉飞书也链接成功了，啥都成功了，结果聊天提示是失败，你可以在聊天本身试一下" |
 | 分类 | 缺陷（**两处都是"界面显示与实际能力不一致"**） |
 | 问题一：超时误报 | 根因不是网络慢，是**计时器没归位**。`m_connectTimer`（连接 10s）与 `m_idleTimer`（空闲 30s）在 `chat()` 里同时启动，`onReadyRead()` 只刷新 idleTimer，**从不停止 connectTimer**——于是"连接超时"和"等首包"两个计时器在请求建立后同时跑，慢首包（几秒才出第一个字）的请求会被连接计时器误杀成"连接模型服务超时"。<br>修法：① 首包一到就 `connectTimer->stop()`（首包到达本身就证明连接成功了）；② 超时改成三段语义——`kConnectMs=15s` 连不上 / `kFirstTokenMs=90s` 一个字都不出（推理型模型思考 20~60s 是常态）/ `kIdleMs=30s` 已开讲却卡住；③ 失败文案区分"没开始回答"与"回答中途停住"，不再一律说"模型响应超时"。 |
-| 问题二：飞书"说已连接但对话说不支持" | 根因有**两层**，都不是飞书接口本身的问题：<br>① **连接状态没有跨进程持久化**。`FeishuConnector::m_state` 只活在内存里，每次启动都是 `Disconnected`；设置页显示"已连接"读的是另一套东西（token 是否存在 / authorizedUser）。两套状态各说各话，于是出现"设置页绿点、一对话说没接入"。修法：启动时若本地有 token，`restoreSessionOnStartup()` **静默**探一次并恢复状态（后端本就支持 refresh_token 续期，只是从没在启动时被调用过）。静默的含义是失败不留红字——没网/被撤销时就是"未连接"，具体原因等用户点「重新检查连接」再给。<br>② **"飞书连上了吗"这类问法压根没被识别**。这类话不含"考勤/待办/日历"任何关键词 → `matchFeishuIntent` 返回空 → bridge 不触发 → **问题被当普通聊天原文丢给模型**。模型不知道灵宠有飞书能力，就按通用知识编了一句"我本身不支持接入飞书，你可以打开飞书 App 去打卡"。**那句话是模型编的，不是程序写的**——但它看起来像官方答复，用户就信了，还照着做了。<br>修法：新增 `isFeishuStatusQuery()` 独立判定（**不塞进能力表**——能力表描述"能查什么数据"，要 scopes 要 API 调用；"你连上了吗"没有数据可查，也不该占一条权限），命中则用 `describeStatus()` 由程序如实作答，并在 system 提示里明确告知模型"你已接入飞书，不要声称不能接入"。 |
+| 问题二：飞书"说已连接但对话说不支持" | 根因有**两层**，都不是飞书接口本身的问题：<br>① **连接状态没有跨进程持久化**。`FeishuConnector::m_state` 只活在内存里，每次启动都是 `Disconnected`；设置页显示"已连接"读的是另一套东西（token 是否存在 / authorizedUser）。两套状态各说各话，于是出现"设置页绿点、一对话说没接入"。修法：启动时若本地有 token，`restoreSessionOnStartup()` **静默**探一次并恢复状态（后端本就支持 refresh_token 续期，只是从没在启动时被调用过）。静默的含义是失败不留红字——没网/被撤销时就是"未连接"，具体原因等用户点「重新检查连接」再给。<br>② **"飞书连上了吗"这类问法压根没被识别**。这类话不含"考勤/待办/日历"任何关键词 → `matchFeishuIntent` 返回空 → bridge 不触发 → **问题被当普通聊天原文丢给模型**。模型不知道DeskMate有飞书能力，就按通用知识编了一句"我本身不支持接入飞书，你可以打开飞书 App 去打卡"。**那句话是模型编的，不是程序写的**——但它看起来像官方答复，用户就信了，还照着做了。<br>修法：新增 `isFeishuStatusQuery()` 独立判定（**不塞进能力表**——能力表描述"能查什么数据"，要 scopes 要 API 调用；"你连上了吗"没有数据可查，也不该占一条权限），命中则用 `describeStatus()` 由程序如实作答，并在 system 提示里明确告知模型"你已接入飞书，不要声称不能接入"。 |
 | 落地③：设置页直观显示连通性 | 用户要"直观知道是否连接成功、上次什么时候成功"。做法是两个卡片各加一块：<br>· AI 接口卡：`checkModelConnection()` 发一次**最小真实请求**（一句"在吗"，限定只回一个字），因为**配置齐 ≠ 能用**——密钥过期、地址写错、模型名不存在、额度用尽，只有真请求才知道。结果显示"上次连接成功：刚刚 / 3 小时前"，并持久化到 `~/.workbuddy/pet-conn-state.json`，重启后仍能看到。<br>· 飞书卡：显示上次连接成功的时间（`feishu-session.json`），与"此刻状态"分开——只有此刻状态的话，用户没法区分"从来没配好"和"临时断网"。 |
 | 落地④：自检请求不得污染对话 | 自检也是一次 `chat()`，会走同一套 `onDelta/onFinished/onFailed`。若不区分，自检内容会出现在对话气泡里、还会触发宠物情绪动画。用 `m_connCheckRequestId` 单独标记：命中时不进历史、不触发情绪，只记结果。另加一条判断——**接口通了但一个字都没回，不算成功**（多半被限流或模型拒答），否则用户拿去对话一样是空的。 |
 | 落地⑤：状态说明要分清"三种没连上" | 原先只有一句"没连接"。现在 `describeStatus()` 区分：没填凭证 / 填了没授权 / 有 token 但失效（过期或被撤销），三种给三种不同的下一步。实测用户当前正是第二种——App 凭证已填好、但从未完成浏览器授权，本地没有 token。**这也解释了截图里"设置页绿点"的由来**：绿点看的是 `connected`，而它当时确实短暂为 Connected，之后失效/重启丢失。 |
 | 验证（全部真机驱动） | `verify_conn_state.py`（新）8/8 PASS：自检记录成功时间、结论跨重启保留、飞书状态两次重启一致。<br>`verify_feishu_chat_reply.py`（新）6/6 PASS：用用户实际打过的三句话（"飞书连接成功了吗""连接好了吗""飞书能连上吗"）真实发送，断言回复里**不得出现**"不支持接入飞书/没有接入飞书/打开飞书 App"这类编造，且必须落到真实状态。修复后回答变为"App 凭证已填好，但还没完成授权，请到设置页点「连接飞书」"——这才是实情。<br>新增断言 **E21**（识别/不误判/如实作答三项），并同步 selftest 范围与 5 处文档。 |
 | 落地⑥：**我又犯了同一类错**（必须记下来） | 本轮跑 `verify_feishu_chain.py` 做回归验证时，它的收尾逻辑是**无条件** `feishu-clear-app`，把用户真实填好的 App ID / App Secret 一起清掉了。App ID 已写回（`cli_aa21c10e64f99ccc`），**App Secret 无法恢复**（凭据管理器不给明文回读，这是设计如此）。<br>这与 D-35 记的"脚本声称的清理动作没写代码"是**同一类错误的两面**：上次是"说了没做"，这次是"做了但做过头"。<br>共同点：**把收尾当成"清空"而不是"恢复原状"**。已改为运行前备份、结束时原样写回，并在 secret 无法恢复时明确提示用户重填——而不是假装恢复成功。<br>**追加更正（同一天）**：我随后直接读 Windows 凭据管理器核实，发现 **App Secret 其实没丢**（长度 32、非测试假值）。真相是清理顺序为"先 signOut 再删 App 凭证"，而 `signOut` 只删 token、不删 App Secret；我恢复时只写了 App ID 没写 secret，界面显示"凭证不完整"，我就断言"secret 恢复不了"。<br>**这是同一类错误的第二次**：第一次是"做了过头的清理"，第二次是"没核实就下结论"。两次都发生在同一个 finally 块上。<br>记下来是因为它和 D-36 那条同源：**说"做不到"之前必须先验证做不到**。用户会照着我说的去重填一次 secret，而这件事根本不需要他做。 |
 
-| 关联 | `integration/OpenAiLlmClient.{h,cpp}`（三段超时 + 停表）、`integration/FeishuCapabilities.{h,cpp}`（isFeishuStatusQuery）、`features/feishu/FeishuExtension.{h,cpp}`（restoreSessionOnStartup / describeStatus / checkConnection / 时间戳）、`features/conversation/ConversationExtension.{h,cpp}`（连通性自检 + status 分支）、`core/PetApplication.cpp`（启动恢复 + conv-check-model/conn-check-state/feishu-check）、`ui/qml/SettingsPanel.qml`、`app/main.cpp`（E21）、`tools/test/verify_conn_state.py`（新）、`tools/test/verify_feishu_chat_reply.py`（新） |
+| 关联 | `integration/OpenAiLlmClient.{h,cpp}`（三段超时 + 停表）、`integration/FeishuCapabilities.{h,cpp}`（isFeishuStatusQuery）、`features/feishu/FeishuExtension.{h,cpp}`（restoreSessionOnStartup / describeStatus / checkConnection / 时间戳）、`features/conversation/ConversationExtension.{h,cpp}`（连通性自检 + status 分支）、`core/AppCore.cpp`（启动恢复 + conv-check-model/conn-check-state/feishu-check）、`ui/qml/SettingsPanel.qml`、`app/main.cpp`（E21）、`tools/test/verify_conn_state.py`（新）、`tools/test/verify_feishu_chat_reply.py`（新） |
 
 ---
 
@@ -647,7 +647,7 @@
 | 项 | 内容 |
 |----|------|
 | 触发 | 用户附截图："为什么我连接飞书成功，但是提示这个"——对话气泡显示 `飞书返回错误：Invalid request param.（错误码 99992402）`。**设置页显示已连接，实际查询却失败**，又一次"看着成功、实际不通"。 |
-| 排查方法（先取证再改） | 不照文档猜，也不照记忆改，全部走真实返回：① 读运行中程序的 `feishu-status`，确认 `state=2 已连接` 但 `lastError` 就是 99992402；② 枚举 Windows 凭据管理器里 `SpiritPet/` 开头的条目，发现 **`accessToken`/`refreshToken` 两个条目根本不存在**，而 `appId`/`appSecret`/`scope`/两个 `*ExpireAt` 都在；③ 重启程序 → `state=0 未连接`，证明 token 只活在进程内存；④ 用真实 App 凭证打 `auth/v3/tenant_access_token/internal` 能拿到 token，说明网络与凭证都没问题；⑤ 打真实考勤接口，飞书自己吐出了根因（见下）。 |
+| 排查方法（先取证再改） | 不照文档猜，也不照记忆改，全部走真实返回：① 读运行中程序的 `feishu-status`，确认 `state=2 已连接` 但 `lastError` 就是 99992402；② 枚举 Windows 凭据管理器里 `DeskMate/` 开头的条目，发现 **`accessToken`/`refreshToken` 两个条目根本不存在**，而 `appId`/`appSecret`/`scope`/两个 `*ExpireAt` 都在；③ 重启程序 → `state=0 未连接`，证明 token 只活在进程内存；④ 用真实 App 凭证打 `auth/v3/tenant_access_token/internal` 能拿到 token，说明网络与凭证都没问题；⑤ 打真实考勤接口，飞书自己吐出了根因（见下）。 |
 | 根因一：`employee_type` 用了非法值 | 代码传 `employee_type=open_id`。飞书返回的 `field_violations` 原文：<br>`{"field":"employee_type","value":"open_id","description":"employee_type is optional, options: [employee_id,employee_no]"}`<br>这个接口**只收** `employee_id` / `employee_no`。`open_id` 在本产品其他接口到处都用，唯独这里不收——所以"复用同一个 ID"这个直觉是错的。 |
 | 根因二：`user_ids` 塞了 open_id | 旧代码把 `m_userOpenId` 放进 `user_ids`。即使 `employee_type` 改对，拿 `ou_` 开头的东西当工号也查不到人。正解是传**空数组**＝查当前授权用户自己，顺带绕开"该取哪个 ID"这个结构性难题（`user_id`/`employee_no` 在 `user_info` 里都是要额外字段权限才返回的敏感字段）。 |
 | 根因三：身份选错 | 飞书文档请求头写的是 `tenant_access_token`，照抄会得到 `99991672`：应用身份要**另在后台开通** `attendance:task:readonly` 并发布版本。而用户身份在授权时 scope 里就带着这个权限，直接可用。**文档没说清"仅自建应用 + 应用身份"与"用户身份"两条路的差别，这是最容易踩的一脚。** |
@@ -655,7 +655,7 @@
 | 修法 | ① 考勤参数改为 `employee_type=employee_no` + `user_ids: []`；② 凭据层实现**透明分片**：超 2560 字节的值按 512 字符切块存成 `<key>#<i>`，再存 `<key>#count` 记块数，读取时拼回；旧整块条目仍能读（升级不丢凭证），覆盖写会先清旧分片防残留；③ `saveTokens()` 逐项检查返回值，失败就 `qWarning` 出 key 与 errno，并把原因存进 `m_persistError` 供上层提示；④ `describeApiError()` 补 99992402，把 `field_violations` 里的字段名与合法值挖出来给人看，而不是只回一句英文。 |
 | 验证（全部真机） | ① `verify_cred_chunking.py` **11/11 PASS**：2560 可写 / 2561 报 1783 / 4000 与 8000 字节分片后读写一致 / 覆盖写不残留 / 删除干净；② 新增 `feishu-cred-selftest` 命令直接调**真实 C++ 凭据层**：2561 字符（UTF-8 3165 字节）与 8000 字符（9884 字节）均 `writeOk=True roundTrip=True`，对照旧代码这两个尺寸必然报 1783；③ 新增断言 **E22**，用捕获型 `IHttpClient` + 真实 `FeishuOAuthBackend` 断言 URL 含 `employee_type=employee_no`、`user_ids` 是空数组、body 无 `ou_` 前缀、日期为 `yyyyMMdd` 整数；④ **负向验证**：把 `employee_no` 改回 `open_id` → E22 立刻 FAIL 并打印出错 URL，改回后恢复 PASS。 |
 | 教训 | 与 D-35/D-36/D-37/D-40 同一类：**"程序说连上了"和"真的能用"是两件事**，而这次还多一层——**"能连"和"下次开机还能连"也是两件事**。判断凭据是否真的持久化，唯一可靠的办法是**重启后再读一次**，不是看当次会话的表象。另外：丢掉返回值等于丢掉唯一的失败信号，凡是返回 bool 的写入操作都不该静默。 |
-| 关联 | `integration/FeishuOAuthBackend.cpp`（考勤参数 / saveTokens / describeApiError）、`integration/WindowsCredentialStore.{h,cpp}`（分片）、`integration/ICredentialStore.h`（lastError）、`core/PetApplication.cpp`（`feishu-cred-selftest` 命令）、`app/main.cpp`（E22）、`docs/test/TESTING.md`、`tools/test/verify_cred_chunking.py` |
+| 关联 | `integration/FeishuOAuthBackend.cpp`（考勤参数 / saveTokens / describeApiError）、`integration/WindowsCredentialStore.{h,cpp}`（分片）、`integration/ICredentialStore.h`（lastError）、`core/AppCore.cpp`（`feishu-cred-selftest` 命令）、`app/main.cpp`（E22）、`docs/test/TESTING.md`、`tools/test/verify_cred_chunking.py` |
 
 ---
 
@@ -674,7 +674,7 @@
 | 自查抓到的第二个缺陷（更严重，直接抵消本诉求） | 验证"飞书别每次都授权"时发现：**自测每跑一次就把用户的飞书授权删了**。E20 要验"未连接时的引导文案"，做法是调 `disconnectFeishu()`——而它按语义会连 token 一并清掉（用户点"断开"就是不希望再拿他的身份查数据，这个行为是对的，不该改）。问题是自测借用它造状态却从不还原。<br>**危害正好是这次要解决的反面**：用户装好、授权完，我跑一遍自测，他的授权就没了——而我还在报告"修好了，以后不用重新授权"。<br>**为什么一直没暴露**：E20 只看"给没给引导文案"，删 token 是副作用，没有任何断言盯着它；而 D-42 修的是"token 存不进去"，一个存不进、一个跑一次就删，两种缺陷表现相同（重启要重新授权），很容易被当成同一个问题。<br>修法：断言前 `exportAuthState()` 快照、断言后 `importAuthState()` 原样写回，**并把"还原成功"纳入 E20 判定** |
 | 验证方法自身的坑（值得单独记） | 第一次修完就发现验不了：本机真实授权已被上一条删掉，E20 只打印「无需还原」——**自测全绿，却什么都没证明**。这正是 D-35 那个坑，但这次犯错的是验证者：把"我没验"当成了"我验过了"。<br>解法是不依赖用户状态自己造条件：· `verify_auth_snapshot.py` 注入假 token，验"快照→清空→还原"逐字段一致；· `verify_selftest_keeps_auth.py` 注入假 token 后**跑一遍完整自测**，再从凭据管理器独立读回。<br>**只有"跑之前有、跑之后还在"才算数**——E20 自己的日志不能作为证据，它正是嫌犯 |
 | 连带修掉的测试脆弱点 | 完整模式跑自测时 E11 偶发 `toggles=0/2 skinSize=0`——而 `-Quick -Only E11` 连跑 5 次全过，说明不是产品问题。根因：E11 打开设置面板后只 `processEvents(100)` 就去合成点击，本次新增的启动自检会真发一次网络请求，叠加时 100ms 不够——**控件 findChild 拿到了、几何还没布局完**，`mapRectToScene` 的中心点落在窗口外，点击全部落空。改为等"窗口可见 + 关键控件有非零尺寸"再点（上限 2s），不再赌固定毫秒。<br>**判据没错、采样时机错**，与 D-35「自测通过 ≠ 真能用」同源：这次是反过来——产品是对的、自测是错的，而错的方式会让下一个人以为是自己改坏了 |
-| 关联 | `core/PetApplication.cpp`（setupExtensions 末尾两处 restore）、`app/main.cpp`（E11 等待逻辑）、`features/conversation/ConversationExtension.{h,cpp}`（restoreModelConnectionOnStartup）、`tools/test/verify_autoconnect.py`（新）、`tools/test/verify_startup_guard.py`（新）、`tools/test/verify_auth_snapshot.py`（新）、`tools/test/verify_selftest_keeps_auth.py`（新）、`features/feishu/FeishuExtension.{h,cpp}`（exportAuthState/importAuthState）、`integration/FeishuOAuthBackend.{h,cpp}`（同上）、`features/feishu/FeishuExtension.cpp`（restoreSessionOnStartup，未改） |
+| 关联 | `core/AppCore.cpp`（setupExtensions 末尾两处 restore）、`app/main.cpp`（E11 等待逻辑）、`features/conversation/ConversationExtension.{h,cpp}`（restoreModelConnectionOnStartup）、`tools/test/verify_autoconnect.py`（新）、`tools/test/verify_startup_guard.py`（新）、`tools/test/verify_auth_snapshot.py`（新）、`tools/test/verify_selftest_keeps_auth.py`（新）、`features/feishu/FeishuExtension.{h,cpp}`（exportAuthState/importAuthState）、`integration/FeishuOAuthBackend.{h,cpp}`（同上）、`features/feishu/FeishuExtension.cpp`（restoreSessionOnStartup，未改） |
 
 ---
 
@@ -720,12 +720,12 @@
 | 为什么把"合法例外"全部消灭而不是列个白名单 | 原计划给 R1 留 5 处例外（`PetSwitch` 的 `#00000012`、`PetView` 的 4 处皮肤兜底色），理由是"规范 §9.2 要求这个内描边"、"这是皮肤缺失兜底不是 UI 配色"。**这个理由站不住**：R1 的判据是"UI 配色必须集中在一处"，不是"哪些魔数算合法"。<br>**例外清单会腐化**：今天 4 处，三个月后 15 处，而且没人记得第 5 处是什么时候加的、为什么加。所以 5 处全部收进令牌（`theme.knobBorder`、`theme.petFallback*`），R1 因此可**零例外硬判**。代价是令牌表多 5 行，收益是这张表永远只有一处需要维护。 |
 | R1~R8 逐条判据（写清"什么算违规"才不会误伤） | **R1 色值字面量**：禁 `color: "#..."` / `border.color: "#..."`，也禁 `Qt.rgba(...)` 之类内联色；令牌文件本身豁免。<br>**R2 字号**：只允许 `theme.font*` 系列；规范版与 T-216 遗留版两套令牌**同值视作合法**（否则一次性改名会误伤 40 处）。<br>**R3 原生控件**：禁 `import QtQuick.Controls` 后直接用 `Button`/`TextField`/`Switch`，封装层自身（`PetPrimaryButton` 等 4 个文件）例外——它们本来就是包装。<br>**R4 光标**：`MouseArea` 必须有 `cursorShape`，且点得动的用手型、只是 hover 的用 `WhatsThis`、拖动用 `SizeAll`。<br>**R5 状态**：派生按钮必须有四态 + `activeFocus` 处理。**ℹ 这一条只判结构，"看起来对不对"必须看截图**（规范 §10.4）——如实标注局限，不假装它管了外观。<br>**R6 圆角**：只禁**裸字面量**（`radius: 3`），允许一切表达式与令牌（判据见下一行）。<br>**R7 禁用模块**：`QtQuick.Shapes`/`QtGraphicalEffects`/`QtQuick.Dialogs`/`Qt.labs.platform`/`QtQuick3D` 一律禁——前两个未部署（组件整个加载失败），后两个会拉进依赖，最后一个已删。<br>**R8 QML 不得做网络/文件 IO**（铁律 4 的可判定子集）：`XMLHttpRequest`/`LocalStorage`/`WebSocket`。**为什么值得单独门禁**：QML 里写 `XMLHttpRequest` 看起来"很自然"，但它是绕过 C++ 集成层的暗道——不走统一超时、不记错误、无法被自测覆盖，且下一个 AI 会以为"网络逻辑在 C++ 里"而去错误的地方找。 |
 | R6 的判据是"可推导"，不是"是不是数字" | 试写时先按"禁所有数字"做，结果会误伤 `radius: width / 2`（圆形色块/滚动条/滑块的正确写法）。**分界线在这里**：<br>`radius: 3` ← 只有数字，看不出意图，下一个人不知道 3 是怎么来的；<br>`radius: width / 2` ← 表达"这是个圆"，尺寸变了它自动跟着对；<br>`radius: theme.radiusCardSpec` ← 引用令牌。<br>所以 R6 只禁**裸字面量**，允许一切表达式。这条比"禁用数字"窄，但它才是真正想表达的规则。 |
-| ③ 的第一件事：查出现有门禁的假保护（不凭印象） | 逐条审 `check-gate.py` / `pre-commit` / `selftest.ps1` / `sync-github.ps1`，**找出 3 个真实漏洞，全部是"名字对、语义错"**：<br>**漏洞 1（最严重）：12 小时宽限**。`check-gate.py selftest` 原记录 `HEAD=<sha>` 并要求与当前 HEAD 相等，但**自测必然跑在提交之前、HEAD 必然不同** → 这条判据在正常流程里永不成立 → 当年只好退让成"HEAD 不同就宽限 12 小时" → 门禁实际退化为「12 小时内跑过一次自测」，**与你要提交的代码毫无关系**。这与 D-43 的 `isConfigured()` 是同一类错误：判据在它要保护的那个状态下恒真，保护为零。<br>**漏洞 2**：`SPIRITPET_SELFTEST_OK=1` / `SPIRITPET_ALLOW_MAIN_COMMIT=1` 静默放行，不留理由 → 可随时按，事后无从追查。<br>**漏洞 3**：`sync-github.ps1 -SkipGate` 同理。 |
+| ③ 的第一件事：查出现有门禁的假保护（不凭印象） | 逐条审 `check-gate.py` / `pre-commit` / `selftest.ps1` / `sync-github.ps1`，**找出 3 个真实漏洞，全部是"名字对、语义错"**：<br>**漏洞 1（最严重）：12 小时宽限**。`check-gate.py selftest` 原记录 `HEAD=<sha>` 并要求与当前 HEAD 相等，但**自测必然跑在提交之前、HEAD 必然不同** → 这条判据在正常流程里永不成立 → 当年只好退让成"HEAD 不同就宽限 12 小时" → 门禁实际退化为「12 小时内跑过一次自测」，**与你要提交的代码毫无关系**。这与 D-43 的 `isConfigured()` 是同一类错误：判据在它要保护的那个状态下恒真，保护为零。<br>**漏洞 2**：`DESKMATE_SELFTEST_OK=1` / `DESKMATE_ALLOW_MAIN_COMMIT=1` 静默放行，不留理由 → 可随时按，事后无从追查。<br>**漏洞 3**：`sync-github.ps1 -SkipGate` 同理。 |
 | 漏洞 1 的修法：按内容指纹，不按时间与 HEAD | 记录**产品代码内容指纹**（`.cpp/.h/.qml/.qrc` + `CMakeLists.txt`），与"哪个提交""多久以前"完全解耦。改一个字节指纹就变，跑的是这份代码就相等——**顺序问题自然消失，宽限通道不需要存在**。`tools/dev/stamp-age.py` 随之无调用点，保留文件仅作历史留痕并注明废弃原因。 |
 | 实现指纹时踩的两个坑（都会让门禁变成"永不放行"） | **坑 1：CRLF**。本机 `core.autocrlf=true`，工作区是 CRLF、仓库里是 LF。手工 sha1 原始字节 → **47 个文件全被判"内容不同"**，而且看上去像"用户改了很多"。改用 `git hash-object`（按 git 同一套规则归一化）后，未改动文件两边哈希完全一致；index 侧用 `git rev-parse :<path>`。<br>**坑 2：路径集合两边不一致**。index 侧用 `git ls-files -s`（只含已跟踪），工作区侧用 `git ls-files`（含全部）→ 本轮新增的 `PetHintIcon.qml` 在 `git add` 之前一边"不存在"，**指纹永远不等**。统一为 `git ls-files` + `--others` 并集，且**未跟踪文件必须算进去**——自测跑的是工作区，工作区里的新增产品文件属于被测代码。<br>另外把**路径本身**也喂进哈希，否则"两个文件互换名字"这种改动能骗过指纹。 |
 | ② 的判据修正：不是"状态一律常驻" | 我最初的分类是"说明类（为什么/去哪拿 key）→ hover；状态类（当前用哪个通道）→ 常驻"。**用户点名的例子恰好是我归进"必须常驻"的那一条**（"比如当前使用你导入的自定义接口"）——说明判据太粗。<br>修正为**两层**：<br>· **状态结论保留常驻**——用户随时要能一眼看到"现在用的是什么"，这是他的安全感来源，不能藏。<br>· **解释性长句挪进 hover**——"会发到第三方、不保证稳定性"这类是"想知道才看"的，不该占常驻版面。<br>结果：该提示从 **47 字两行 → 11 字一行 + 1 个 ⓘ**。<br>**另一条反向规则**：**要复制的文本永远不进 hover**。飞书重定向 URL 是用户要复制走的东西，藏起来等于让人看不见就要复制。所以那段是"结论一句 + 地址单独一行可选中 + 路径进 hover"。 |
 | ② 的实现约束（为什么不用 `ToolTip`） | ① `ToolTip` 在 window 的 **Overlay 层**渲染，而本项目是"透明窗口 + 内缩 5px 的圆角外壳"（T-251），气泡相对整个 window 定位会落到外壳圆角外被裁；② ToolTip 的 Basic 样式与软贴纸语言（同色系深描边 + 2px 硬投影）不兼容。故**气泡由宿主面板自绘**，挂 `shellBody` 内、`z: 200`（高于滚动区与缩放热区）、靠近底部自动上翻、左右贴图标并夹紧不越界。 |
-| ② 的验证：hover 注入不了真实鼠标怎么办 | 本环境连记事本都拖不动（记忆里记了多次），`hover` 无法端到端触发。**但"气泡是否出界/被裁"恰恰只能靠真机截图发现**（规范 §10.4）。解法：环境变量 `SPIRITPET_HINT_PROBE=<objectName>` → `main.cpp` 把它 `setProperty` 给设置窗口 → QML `probeHint()` 找到图标并调 `showHint()`——**走与 hover 完全相同的渲染与定位路径**，不是另写一套展示逻辑。不设该变量时 QML 侧无任何行为，生产路径不受影响。<br>`capture_hint.py` 拍**两张**：中部图标（验左右夹紧）+ 底部图标（验上翻不被裁）。**第二张不能用第一张替代**——中部那条永远碰不到下边界，而"会不会被窗口底裁掉"正是最可能出问题的地方。 |
+| ② 的验证：hover 注入不了真实鼠标怎么办 | 本环境连记事本都拖不动（记忆里记了多次），`hover` 无法端到端触发。**但"气泡是否出界/被裁"恰恰只能靠真机截图发现**（规范 §10.4）。解法：环境变量 `DESKMATE_HINT_PROBE=<objectName>` → `main.cpp` 把它 `setProperty` 给设置窗口 → QML `probeHint()` 找到图标并调 `showHint()`——**走与 hover 完全相同的渲染与定位路径**，不是另写一套展示逻辑。不设该变量时 QML 侧无任何行为，生产路径不受影响。<br>`capture_hint.py` 拍**两张**：中部图标（验左右夹紧）+ 底部图标（验上翻不被裁）。**第二张不能用第一张替代**——中部那条永远碰不到下边界，而"会不会被窗口底裁掉"正是最可能出问题的地方。 |
 | ② 踩的坑：面板整个加载失败，而构建成功、退出码 0 | 给重定向 URL 用 `TextEdit` 写 `background: null` + `padding`——**那是 `QtQuick.Controls` 的 `TextArea` 才有的属性**，`TextEdit` 是基础类型。结果 `Cannot assign to non-existent property "background"`，`SettingsPanel` 根本没创建，`capture_hint.py` 报"未找到设置窗口"，一度误判成 IPC 问题。<br>**更麻烦的是日志全丢**：GUI 子系统不分配 stderr，`qWarning` 默认丢弃。必须 `QT_ASSUME_STDERR_HAS_CONSOLE=1` + `QT_FORCE_STDERR_LOGGING=1` 才看得到那一行。<br>**教训与 "构建成功 ≠ QML 没错" 同源**：QML 运行时加载，属性写错没有编译错误，退出码可能仍是 0。这类问题的唯一可靠信号是**日志里那行 `load failed`**，而看不到日志就会去猜错方向。 |
 | 负向验证（五条，全做） | 门禁写完必须证明它有牙齿，否则又是"恒真断言"：<br>① 注入 `import QtQuick.Shapes` + `"#123456"` → 报 2 处错、退出码 1；<br>② 探针文件（`pixelSize: 17` / `radius: 9` / 无光标 `MouseArea` / `XMLHttpRequest` / `theme.fontBogus`）→ 报 5 处错，而同一文件里的 `radius: width / 2` **被正确放行**（证明 R6 判据没误伤）；<br>③ 行内豁免标注（行尾 + 上一行两种写法）→ 全部放行；<br>④ 删掉 `PetTextButton` 的 `activeFocus` → 报"缺少状态处理"；<br>⑤ 改一个换行符并 `git add` → `自测跑的不是这份代码（标记 digest=d41e3c41… ≠ 当前 885120ae…）` FAIL，恢复后 PASS。 |
 | 教训 | **"加了门禁"和"门禁在保护"是两件事**。本轮三个漏洞有一个共同形状：判据在它要保护的那个状态下恒真（12 小时内跑过 / 开关值为 1），于是它永远放行，而名字看起来完全正确。**审门禁时要问的不是"有没有这一项"，而是"这一项在什么情况下会 FAIL"**——如果一个条件永远不成立，那它就不是判据。<br>另：**用户说"不需要太多自定义空间"不是要更多规则，是要更少出口**。规则多一条不解决问题，出口少一个才解决。所以这轮的重点不是新增检查项，而是把三个静默出口全部改成"必须留痕"。 |
@@ -800,7 +800,7 @@
 | 第一个必须说清的事实 | **模型没有执行能力。** 它只做"文本进、文本出"。所谓"agent 操作了文件"，实际是四步：我们给出工具描述 → 模型输出"我要调用 read_file" → **我们的程序**去执行 → 结果拼回去再问它。<br>**模型始终只是在说话，碰文件的一直是我们自己的进程。**<br>推论：agent 危险不危险不取决于模型多强，**取决于我们给了哪些工具、多大权限**。只给 `read_file` 的 agent 删不掉文件，因为根本没有那个工具。 |
 | 现成库能替哪一层 | 拆成四层：① 循环控制（发→收工具调用→执行→拼回→再发）② 工具调用协议（那三个 JSON 片段）③ 状态与记忆 ④ 执行沙箱。<br>**库只能替第②层**，而那层本来只是"照文档拼 JSON"。①③④ 库替不了——①就是 agent 的定义本身，几十行代码。 |
 | 为什么本项目不建议接框架 | 主流（LangChain / LlamaIndex / OpenAI Agents SDK / Google ADK）全是 Python/TS，Semantic Kernel 是 C# 需 .NET 运行时。Qt/C++ 接入必须先打包解释器：安装包 14MB → 60MB+。<br>换来的只是"帮我们拼 JSON"——而项目已有 `integration/HttpClient`，`tools` 就是请求体多一个数组、`tool_calls` 就是响应多一个字段。<br>**是否用库取决于宿主语言，不取决于"是不是 agent"。** 若这是 Python 项目，我会直接建议用官方 SDK。 |
-| 灵宠离得有多近 | `integration/FeishuCapabilities.h` 的 `FeishuCapability{id, displayName, description, scopes, keywords, requiresRange, readOnly}` **已经是一份函数声明**，只是现在用 `matchFeishuIntent` 关键词匹配代替模型判断。翻成 `tools` JSON Schema 是机械翻译（`id`→`name`、`description`→`description`、`requiresRange`→参数+required、`readOnly`→决定要不要弹确认）。<br>**主要改动只有一处：谁来选工具**（关键词 → 模型）。 |
+| DeskMate离得有多近 | `integration/FeishuCapabilities.h` 的 `FeishuCapability{id, displayName, description, scopes, keywords, requiresRange, readOnly}` **已经是一份函数声明**，只是现在用 `matchFeishuIntent` 关键词匹配代替模型判断。翻成 `tools` JSON Schema 是机械翻译（`id`→`name`、`description`→`description`、`requiresRange`→参数+required、`readOnly`→决定要不要弹确认）。<br>**主要改动只有一处：谁来选工具**（关键词 → 模型）。 |
 | 前置未知项（必须先测） | 内部免费通道（`text.pollinations.ai`）**大概率不支持 function calling**。若真不支持，只剩降级做法：提示词里描述工具、要求模型输出 JSON。可靠性明显更低（格式可能不对、可能编造不存在的工具名、可能仍加寒暄），校验成本落在我们身上。<br>**这决定了"agent 形式能否对所有人开放"，还是只能对自定义接口开放。** |
 | 文件操作具体怎么做 | **读**：`QFile` + `QString::fromUtf8(readAll())`。**写**：`QSaveFile`（先写临时文件再原子替换，避免半截文件）。**列目录**：`QDir::entryInfoList`。<br>就这些——**难点从来不在"怎么读文件"**。 |
 | 真正的难点（三条，全是设计问题） | ① **错误必须如实回给模型**：`return "读取失败"` 会让模型猜原因然后编一个；要给 `f.errorString()` 原文。<br>② **结果要有上限**：`readAll()` 一个 500MB 日志塞进上下文会当场超限，要截断并明确告知"只给了前 N 行"。<br>③ **模型给的路径不能信**：可能给相对路径、`~`、带引号、不存在的盘符。**先规范化 → 再判白名单 → 再查存在性，顺序不能反**；白名单必须按**解引用后的真实路径**判，否则 `F:\proj\..\Windows\System32` 能绕开纯字符串前缀匹配。 |
@@ -856,7 +856,7 @@
 | 缺陷② 表里承诺、正文没有 | 阅读顺序表第 0 行写着"…→ 铁律 → 流程 → 坑 → **用户边界**。本文自包含"，而**正文根本没有这一节**。<br>用户边界实际散在 `DIRECTIVES` 各处：D-32（举例≠产品需求，代价是删掉整轮代码）、D-36（绝不把自己的评估说成"用户定的约束"）、D-33（工时口径是用户的知识）、D-36 收尾（别让用户重复授权）、D-44（视觉边界）、以及"疑问写进 `待您处理.md` 而不是对话里追问"、"用户提的规则自动做成门禁"两条。<br>**新增 §一之二「用户边界」7 条**。为什么这比"没有导航"更坏：接手者会先信第 0 行的目录，读完发现没有这一节，于是要么以为作者漏写、要么继续往前走——无论哪种，**他不知道这里有 7 条会被当场批评的隐性要求**。 |
 | 缺陷③ 两套汇报格式 | 铁律 13（D-09 用户原话）说"只说三件事：需求 / 交付结果 / 无法解决的疑问"；§五 说"必须包含改了什么 / 怎么验的 / 交付清单状态 / 遗留与风险"四段。**两处都在讲"怎么汇报"，给的是两套不同格式**，接手者只能挑一份信。<br>核实 D-09 原文确为三条（用户明确要求"不对过程负责"）。§五 已改写为：**四段全部落在「交付结果」这一段内部**，是对"交付结果该含哪些证据"的展开，**不是另加四段给用户念**；并把"把调试过程讲给用户"加进禁止项。<br>这正是 D-39 削重复要防的东西——**同一件事两处维护，就一定会分叉**。 |
 | 缺陷④ 写死的项数会腐化 | ① 第 83 行 `preflight（七项，一次跑完）`——值当下是对的，但项数会变，而它旁边就是刚确立的原则"别在文档写死门禁项数，写以 `GATES` 为准"。已改。<br>② §七 说同步脚本跑"check-deps + check-doc-sync + HTML 一致性"三项——**实测 `$gateFailed` 有 9 项**（分层依赖/代码不变量/文档同步/UI 规范/脚本检查/HTML/无控制台/兜底还原/单实例）。这不是腐化，是**从一开始就写少了**，而读者会据此以为同步路径只守 3 条规则。<br>**根因**：这段写于 `sync-github.ps1` 补门禁（D-20）之前，补完没人回头改描述。**"补了执行点、忘了改描述"是这条门禁自身最容易漏的一环。** |
-| 完全缺失的两条硬门禁 | 两条**会直接拒绝提交**的规则，原文档一个字都没提：<br>① **阶段 3 必须特性分支**（`check-gate.py branch`）：main 直提会被 `commit-msg` 钩子拒；分支名限定 `feature/` `fix/` `docs/` `refactor/` `test/` `chore/`；豁免只有 `[direct-main]` 或 `SPIRITPET_ALLOW_MAIN_COMMIT` + `_REASON`。原文档只在"第 2 步"提了一句"用 `branch.ps1 -New` 创建分支"，**没说是强制的**。<br>② **改产品代码必须有自测证据**（`check-gate.py selftest`）：读 `build-ninja/.selftest-passed` 并按**内容指纹**校验是不是"当前这版代码跑出来的"——所以**自测必须在提交前跑、跑完不能再改产品代码**。原文档只说"交付前必须自验"（铁律 1），没提"提交会被硬拦"。<br>已并入第 5 步的提交清单。 |
+| 完全缺失的两条硬门禁 | 两条**会直接拒绝提交**的规则，原文档一个字都没提：<br>① **阶段 3 必须特性分支**（`check-gate.py branch`）：main 直提会被 `commit-msg` 钩子拒；分支名限定 `feature/` `fix/` `docs/` `refactor/` `test/` `chore/`；豁免只有 `[direct-main]` 或 `DESKMATE_ALLOW_MAIN_COMMIT` + `_REASON`。原文档只在"第 2 步"提了一句"用 `branch.ps1 -New` 创建分支"，**没说是强制的**。<br>② **改产品代码必须有自测证据**（`check-gate.py selftest`）：读 `build-ninja/.selftest-passed` 并按**内容指纹**校验是不是"当前这版代码跑出来的"——所以**自测必须在提交前跑、跑完不能再改产品代码**。原文档只说"交付前必须自验"（铁律 1），没提"提交会被硬拦"。<br>已并入第 5 步的提交清单。 |
 | 门禁加固 | `check-doc-sync [10]` 自包含清单 **6 项 → 9 项**：新增「用户边界」「分支约束」「自测证据」。清单项由 `any()` 改为 `all()`（多个关键词必须同时出现，否则"六层"在随便哪句里出现就算过）。 |
 | **负向验证暴露的漏洞** | 「用户边界」第一版判据是 `"用户边界" in body`。**负向验证实测**：把标题改成 `## 一之二、X用户X` 后，门禁照旧通过——因为阅读顺序表第 0 行仍写着"用户边界"三个字，而那一节已经没了。<br>改为 `re.search(r"^##+\s*一之二、用户边界", body, re.M)` **判小节标题存在**。<br>**这是本项目第三次遇到同一个形状**：T-258（记 HEAD 要求"相等"，语义错成"12 小时内跑过"）、T-263（`local_blobs()` 名字对、取值口径错）、本条（"出现过这个词"当成"这一节还在"）。**"名字对、语义错"已经足够多，以后凡判"某内容存在"，先问"存在"指的是什么粒度。** |
 | 负向验证（3 组，均精确报错） | ① 改掉小节标题（保留别处提及）→ `用户边界（小节标题缺失）`；② 删掉全部 `[direct-main]` → `分支约束`；③ 删掉 `selftest-passed` → `自测证据`。三组都点名到具体项，不是笼统的"内容缺失"。 |
@@ -870,13 +870,13 @@
 |----|------|
 | 用户原话 | **"你把这个问题排查并解决了吧"**（指我上一轮如实记录的"同步脚本输出全部成功、任务却被标 failed"，连发三次）。 |
 | 结论 | **根因查明：本机环境对"后台任务进程树里出现过 GUI 子系统进程"判 failed，与脚本退出码无关。** 脚本没有缺陷，`exit 0` 确实被执行了。 |
-| 决定性证据 | A/B 两组探针**其余完全相同**（都 `exit 0`、都不改 `$LASTEXITCODE`、都后台跑、都打印了"=== exit 0 ==="）：<br>**A 组启动一次 `SpiritPet.exe` → failed**；**B 组不启动任何 exe → completed**。<br>单变量，无歧义。 |
-| 连带解释 | 这同时解释了自测那次"STEP1~5 + E1~E23 全 PASS 却被标 failed"——`selftest.ps1` 同样启动 `SpiritPet.exe`。**同一个根因，不是两个 bug。** |
+| 决定性证据 | A/B 两组探针**其余完全相同**（都 `exit 0`、都不改 `$LASTEXITCODE`、都后台跑、都打印了"=== exit 0 ==="）：<br>**A 组启动一次 `DeskMate.exe` → failed**；**B 组不启动任何 exe → completed**。<br>单变量，无歧义。 |
+| 连带解释 | 这同时解释了自测那次"STEP1~5 + E1~E23 全 PASS 却被标 failed"——`selftest.ps1` 同样启动 `DeskMate.exe`。**同一个根因，不是两个 bug。** |
 | 已排除的假设（务必别再走） | ① `$LASTEXITCODE` 残留门禁退出码 → 归零后仍 failed；<br>② 消息含中文/括弧被拆参数 → 纯 ASCII 消息同样 failed，且实测 argv 六项完整未拆；<br>③ `Start-Job` 隔离 runspace → 同样 failed（GUI 仍跑在同一桌面）；<br>④ 管道形态 `python ... \| Out-Null`、`$ErrorActionPreference` 把 stderr 当终止错误 → 门禁脚本全仓只有 `_cliargs.py` 写 stderr，且仅在未知参数时触发。 |
-| **我没做什么** | **没有"修好"这个 failed 标记。** 因为它修不了：唯一能让它 completed 的办法是**不启动 `SpiritPet.exe`**，而那正是门禁的核心职责（无控制台/兜底还原/单实例三项都要起真进程）。<br>**改代码去迎合一个环境判定，等于用隐藏的漏洞换取绿色**——那比标红危险得多。 |
+| **我没做什么** | **没有"修好"这个 failed 标记。** 因为它修不了：唯一能让它 completed 的办法是**不启动 `DeskMate.exe`**，而那正是门禁的核心职责（无控制台/兜底还原/单实例三项都要起真进程）。<br>**改代码去迎合一个环境判定，等于用隐藏的漏洞换取绿色**——那比标红危险得多。 |
 | 我做了什么 | ① 脚本尾部写入完整证据链（含被排除的假设），运行时打印中文明示"若标 failed 而上面已打印已同步，属本机环境判定，请以 GitHub API 为准"；<br>② 门禁段结束时归零 `$LASTEXITCODE`——**名字叫"最后退出码"，指的是最后一个外部程序，不是本脚本的成败**，别让它冒充；<br>③ 新增 `build-ninja/sync-exit.diag` 落盘，记录脚本确实走到了末尾。**下次遇到同类问题先看这个文件在不在**：落盘 + failed → 调用侧；不落盘 → 脚本中途死了。 |
 | 验收判据 | **查 GitHub API 的远端 main SHA**（D-35），不看本地任务状态。实测推 3 次全部 failed，**远端 3 次都真的收到了提交**（`fe71ffe` → `6f77ed1` → `93af713`）。 |
-| 教训 | ① **"标红"和"真的坏"是两件事**，两者都可能为真——这次是"标红但没坏"。D-49 让我先如实记录不下结论，这一次记录本身救了时间：三次现象摆在一起才看出"每次都带门禁"这个共同点。<br>② **定位这类问题必须做单变量对照**，不能靠读代码猜。我先后写了 4 个错误假设（`$LASTEXITCODE`、参数拆分、编码、`Start-Job`），每个都"讲得通"，但实验一测全部不成立。**"讲得通"不是证据。**<br>③ **同一症状出现在两个脚本里，先找共同点**：`selftest.ps1` 与 `sync-github.ps1` 的共同点不是"都用了 PowerShell"，是"**都启动 SpiritPet.exe**"。<br>④ **"能修"和"该修"要分开**：用户说"排查并解决"，这里正确的"解决"是**把不可修的环境行为定性清楚、并让工具不再误导人**，而不是伪造绿色。 |
+| 教训 | ① **"标红"和"真的坏"是两件事**，两者都可能为真——这次是"标红但没坏"。D-49 让我先如实记录不下结论，这一次记录本身救了时间：三次现象摆在一起才看出"每次都带门禁"这个共同点。<br>② **定位这类问题必须做单变量对照**，不能靠读代码猜。我先后写了 4 个错误假设（`$LASTEXITCODE`、参数拆分、编码、`Start-Job`），每个都"讲得通"，但实验一测全部不成立。**"讲得通"不是证据。**<br>③ **同一症状出现在两个脚本里，先找共同点**：`selftest.ps1` 与 `sync-github.ps1` 的共同点不是"都用了 PowerShell"，是"**都启动 DeskMate.exe**"。<br>④ **"能修"和"该修"要分开**：用户说"排查并解决"，这里正确的"解决"是**把不可修的环境行为定性清楚、并让工具不再误导人**，而不是伪造绿色。 |
 | 关联 | `tools/dev/sync-github.ps1`（尾部证据链 + diag 落盘 + 运行时提示）、`tools/dev/selftest.ps1`（同一根因，未改）、`docs/dev/TASKS.md`（T-272） |
 
 ### D-56 撤掉能力宿主，改用「词表匹配 + 不确定就问」（2026-12-14，用户推翻上一方案并重定方向）
@@ -920,7 +920,7 @@
 | 落地时最重要的一个决定 | **飞书条目不写在手册里，而是遍历 `feishuCapabilities()` 生成**，示例话术也从各能力的关键词拼出。理由：QML 里另写一份必然与词表漂移，而"手册教用户说一个程序听不懂的词"比没有手册更糟（D-56/T-275 的教训）。这样「加能力 = 加一行数据」才真正成立——新增一条能力表项，手册与意图识别同时生效。 |
 | 落地时修正的一处判断 | 初版手册有「查看我的待办」一条，示例写「我还有哪些待办」「把明天九点那个删掉」，而 `TodoIntent.cpp` 词表里**根本没有「列出/删除」**——用户照说不会有任何反应。整条删除，原因写成注释留在原位。这是"真图核对"抓到的，任何功能断言都抓不到。 |
 | 连带修复（引导文字指错路） | 飞书配置搬家后，`FeishuExtension` 与 `FeishuConnector` 里 **7 处**提示仍写「请到设置页 →「飞书接入」」，指向一个已不存在的入口。功能是好的、只是指错了路，这类问题**不被任何功能测试覆盖**。全部改为「右键菜单「查看功能」→「飞书办公」」，并加 E25 第 ⑥ 项断言守住。 |
-| 关联 | `ui/qml/`（新页面）、`core/PetApplication.cpp`（能力清单来源）、`PetMenu.qml`（入口） |
+| 关联 | `ui/qml/`（新页面）、`core/AppCore.cpp`（能力清单来源）、`PetMenu.qml`（入口） |
 
 ### D-59 网络查询：先做关键几类，不做全网搜索（2026-12-14，用户批复 Q2）
 
@@ -935,7 +935,7 @@
 
 | 项 | 内容 |
 |----|------|
-| 用户原话 | **「这种代办提醒的UI很难看，有没有其他什么交互。」**（附截图：Windows 传统气泡通知，标题 `SpiritPet.exe`、正文「待办提醒」） |
+| 用户原话 | **「这种代办提醒的UI很难看，有没有其他什么交互。」**（附截图：Windows 传统气泡通知，标题 `DeskMate.exe`、正文「待办提醒」） |
 | 关键澄清 | 用户看到的**不是产品自己画的气泡**。待办到点时两路并发：`bus->postReminder` 弹 `ReminderBubble.qml`（有完整设计），`m_sink->notify` 再发一条 `Shell_NotifyIconW` 系统通知。后者是 Windows 传统 balloon tip：样式由系统锁死、改不了字体圆角按钮，且从未设 `AppUserModelID` 所以标题只能显示 exe 名。**同一个事件弹两个东西，难看的那一个盖在好看的那一个上面。** |
 | 判定 | **「难看」不只是配色问题，而是「只读提示」这个形态本身没有价值**：看完只能点「知道了」，用户还得自己去列表里找到这条待办删掉。提醒的意义是推动一件事被处理；只提供「我知道了」的提醒只是打扰。 |
 | 用户选择 | 方案 **A + C 一起做**（用户原话：「可以A+C一起做」）。A = 去掉重复的系统通知；C = 气泡改成能直接处理待办的小卡片。 |
@@ -945,7 +945,7 @@
 | 落地实况（T-281，2026-12-14） | 已完成。E27 实测 `完成[显示=1 前在=1 后删=1 气泡收=1] 稍后[显示=1 数据留=1 气泡收=1]` PASS，全量 E1~E27 全 PASS、退出码 0。真图 `docs/design/screenshots/T-280-bubble-near-pet.png`（宽 228px、gap 4px）。 |
 | 四条只能靠真图发现的教训 | ① **卡片宽度被按钮绑架**——`Column.implicitWidth` 取最宽子项，正文设了 width 后不参与计算，于是一个 320 的卡片被两个按钮压成 162。修法：用不可见测量副本量正文自然宽度（不能直接读正文 `implicitWidth`，它受自身 width 影响会成环）+ `minWidth` 兜底。<br>② **正文 `width: parent.width` 与卡片宽度互相依赖会成环**——改读结果值 `reminderBubble.width - padH*2`，单向。<br>③ **两个橙色并排分不出主次**——`PetTextButton` 固定 accent，紧邻橙色主按钮时视觉打架。给它加 `neutral`（默认 false，零影响既有调用点）。<br>④ **尾巴朝向是摆放的结果，不是独立参数**——放上方就必须朝下，否则尾巴指着天空而气泡在宠物头顶。方向由 C++ 写入 `bubbleAbovePet`，QML 只读。 |
 | 两条断言判据的教训 | ① E9 原来把 `!lastNotificationSuppressed()` 当「提醒是否触发」的主判据，而那是 `notify()` 的**副作用字段**。删掉 notify 后它永远停在上一次的值 → 恒假（实测 fired=0）。**错的是判据不是产品**：改为直接验气泡 title/body。<br>② 新增 E27 时第一版把 `remove(idB)` 写在 `inList(idB)` 之前，读到的是「刚被我删掉」的状态，且仍判 PASS。**清场与判据互相掩盖会制造永远绿的空断言**——这类错误不会让断言变红，只会让它变成装饰。 |
-| 关联 | `features/todo/TodoExtension.cpp/.h`、`core/PetEngine.cpp/.h`、`core/PetApplication.cpp`、`ui/qml/ReminderBubble.qml`、`ui/qml/BubbleWindow.qml`、`ui/qml/PetTextButton.qml`、`app/main.cpp`（E9 判据 + E27） |
+| 关联 | `features/todo/TodoExtension.cpp/.h`、`core/PetEngine.cpp/.h`、`core/AppCore.cpp`、`ui/qml/ReminderBubble.qml`、`ui/qml/BubbleWindow.qml`、`ui/qml/PetTextButton.qml`、`app/main.cpp`（E9 判据 + E27） |
 
 ### D-61 弹窗一律独立成窗，不与宠物共用区域（2026-12-14，用户对「同窗」形态的第二次否决）
 
@@ -959,7 +959,7 @@
 | 三个踩到的坑 | ① **`Window` 没有 `implicitWidth/implicitHeight`**（那是 `Item`/`Popup` 才有的）。从 `Menu` 迁移时照抄会让 QML **拒绝加载**。<br>② **这个加载失败最初是静默的**——`main.cpp` 把失败降级成告警，界面上完全看不出来。只有把 `QQmlError` 写进临时文件才看见，现场表现是 `open-menu` 返回 `ok=false`、`menu` 字段为空。**降级成告警的加载失败必须留下可查证据**，否则排查全靠猜。<br>③ QML 里**不能**写 `visible: false`——会被 C++ 的 `setVisible(false)` 抢占。改为在 `attachMenuWindow` 里关。 |
 | 判据滞后也要修 | `check-doc-facts.py` 的 `fact_menu_items()` 写死解析 `MenuItem { text: }`，菜单改成 `MenuRow { label: }` 后报「未解析到任何菜单项」。**报告的是脚本落后，不是产品出问题**——判据描述产品，不规定产品，不能让实现退回去迎合脚本。已改为两种形态都认，并用「本项起点→下一项起点」取区间：原 `[^}]*` 遇到嵌套的 `onActivated: {...}` 会在第一个 `}` 截断，且**不报错**（D-44 的老毛病）。 |
 | 落地实况（T-282，2026-12-14） | 已完成。E28 实测 `独立=1(pet=12388308 menu=15532086) 项数=4/4 尺寸=168x157 不遮挡=1 在屏内=1` PASS；全量 E1~E28 全 PASS、退出码 0。真图 `docs/design/screenshots/T-282-menu-beside-pet.png`（277×173）目视确认：4 项完整、位于宠物左侧、完全不遮挡。 |
-| 关联 | `ui/qml/PetMenu.qml`（40 → 186 行，`Menu` → `Window`）、`ui/qml/Main.qml`、`core/PetEngine.cpp/.h`、`core/PetApplication.cpp`（`open-menu` 命令）、`app/main.cpp`（E28）、`tools/dev/check-doc-facts.py`、`tools/test/capture_menu.py` |
+| 关联 | `ui/qml/PetMenu.qml`（40 → 186 行，`Menu` → `Window`）、`ui/qml/Main.qml`、`core/PetEngine.cpp/.h`、`core/AppCore.cpp`（`open-menu` 命令）、`app/main.cpp`（E28）、`tools/dev/check-doc-facts.py`、`tools/test/capture_menu.py` |
 
 ### D-62 弹窗显隐只有一个真相，且「点别处」按坐标判定（2026-12-14，用户实测报两个交互缺陷）
 
@@ -1018,5 +1018,21 @@
 | 教训一：断言全绿不等于界面是对的 | T-286 实测踩到两次，都是**11 项断言全绿、界面完全坏掉**：<br>① 页面因 QML import 错误（`TextArea is not a type` / `ThemeTokens is not a type`）**根本没渲染**；<br>② 对话消息气泡因**循环绑定**（`width` 读子项 `implicitWidth`，子项又 `anchors.fill: parent`）被 QML 静默放弃，所有消息**叠在同一点**。<br>断言只检查 C++ 状态与 objectName 可达性，**不检查像素**。只有 `capture_shell.py` 真图能发现。**"能跑"和"看起来对"是两件事，必须分开验。** |
 | 教训二：ScrollView 的宽度环 | 设置页卡片被压成 ~60px、地址被截断成 `atiible-mode/v1`。根因是 `ScrollView.contentItem` 宽度默认绑到内容 `implicitWidth`，而内容又写 `width: parent.width` → 成环 → QML 静默放弃。修法是 `contentWidth: availableWidth`。与 T-280「160×160 透明方块」是同一类坑的第三次复发。 |
 | 教训三：原始 ISO 串不能直接给人看 | 待办时间原本直接显示 `2026-12-16T09:00:00`。格式化放在**适配层**（C++），不在 QML——日期语义要统一，且时区处理在 QML 里容易错。同时给一个 `overdue` 布尔，而不是让 QML 靠字符串前缀判断"是否逾期"（那是脆弱隐式契约，改文案就静默失效）。 |
-| 改名范围（T-287） | 排除构建目录后 100 个源文件、169 处 `SpiritPet`、31 处「灵宠」。**但不是机械替换**：类名（`PetEngine`/`PetModel`/`PetApplication`）要连带重构，`app.rc`、installer、单实例 key、凭据键、自启动注册表项都要变，**老用户配置会读不到**——需要迁移逻辑。 |
+| 改名范围（T-287，2026-12-15 实测修正） | 排除构建目录后 **87 个非 md 源文件 / 515 处 `SpiritPet`**、**34 个文件 / 48 处「灵宠」**，另有 31 份 md。**但不是机械替换**：`app.rc`、installer、单实例 key、凭据键、自启动注册表项都要变，**老用户配置会读不到**——需要迁移逻辑（T-287 已交付，详见 D-66）。 |
 | 关联 | `core/AppShell.h/.cpp`（新增）、`ui/qml/MainWindow.qml`、`ui/qml/pages/*.qml`（新增 4 页）、`tools/test/capture_shell.py`（新增）、`docs/design/screenshots/T-286-shell*.png`、`docs/dev/TASKS.md` T-286 |
+
+---
+
+### D-66 改名必须区分「新名字」与「迁移锚点」，否则等于让老用户丢数据（2026-12-15，T-287）
+
+| 项 | 内容 |
+|----|------|
+| 用户原话 | **「灵宠这个名字也不要了，起名，DeskMate，所有场景代码啊，github啊，都用这个名字」** |
+| 核心判断：改名 ≠ 全局替换 | 一个品牌名在代码里有**两种身份**：① 面向未来的标识（新名字）；② 面向过去的锚点（识别老数据用的旧名字）。**全局替换会把两类一起换掉** —— 结果就是新用户一切正常、老用户升级后配置全丢，而且**自测全绿**（因为自测从干净环境起跑，从来不模拟"从旧版本升级"）。 |
+| 四处必须保留旧名（迁移锚点） | ① **自启值名** `SpiritPet` / `SpiritPetSpiritPet`：删了则开机启动项指向不存在的 exe，开机即报错；② **凭据前缀** `SpiritPet/`：删了则飞书 token 与 API Key 全读不到，表现为"升级后要重新授权"（数据没丢，但用户会以为丢了）；③ **单实例管道名** `SpiritPet-pet3d`：删了则用户开着旧版装新版启动 → 双实例 → 两份托盘、两份待办调度、**同一份 settings 被两个进程争抢写入**；④ **令牌文件** `spiritpet-gh-token`：那是用户本机**已存在**的文件，改路径等于让推送脚本当场找不到令牌。 |
+| 凭据迁移：参数化而非复制 | `set/get/remove` 抽成 `doSet/doGet/doRemove(prefix, ...)`，前缀当参数传。**不复制两份实现**——复制必然漂移，而漂移点恰好在"删旧残留"这种只在一处生效的逻辑上，最危险。<br>读写方向也有讲究：**读**侧新前缀优先、读不到回退旧前缀（不在读路径删旧：读操作有副作用会与并发调用互相干扰）；**写**侧先写新、成功后删旧（反过来一旦中途失败，用户就真的没有凭据了）；**remove** 侧新旧都删（只删新的会留下"点了清空、重开又自己连上"的隐患）。 |
+| 教训一：新断言第一次跑就抓到一个既有 bug | 为改名新增「exe 内嵌品牌图标可加载」断言，**首次运行即失败**。根因：`app.rc` 里 `IDI_APPICON` **没有 `#define`**，`rc.exe` 把它编成**字符串名**。实测资源表 `RT_ICON` 的 ID 是 `[1..7]`（各尺寸位图），而 **`RT_GROUP_ICON` 的 ID 是名称 `"IDI_APPICON"`**；`LoadImage(IMAGE_ICON)` 查的正是 `RT_GROUP_ICON`，所以 `MAKEINTRESOURCEW(1)` **永远失败** → 静默退回 `IDI_APPLICATION` → **托盘自 T-903 起一直是系统默认白方块**。<br>更关键的是：`isTrayCreated()` 一直返回 true，因为 `NIM_ADD` 用**回退图标**照样成功。**"创建成功"和"用的是对的图标"是两条独立事实，只断言前者等于没断言。** |
+| 教训二：断言要断言"用户能看到的东西" | 与 D-65 教训一同源。`isTrayCreated()` 属"内部状态"，`trayTip() == "DeskMate"` 才是"用户能看到的"。后者本轮也加进了自检 —— 改名的价值就在于用户看见新名字，那就必须有一条断言直接盯住它。 |
+| 教训三：被自己加的等待条件骗了一次 | 改名后首次全量自测 E14 FAIL（几何全 `y=0`），单跑三次全 PASS —— 竞态。修法是"读几何前再转 300ms 事件循环"。<br>**负向验证时发现：把等待条件换成永不满足（`seen>=999`）结果仍然 PASS** —— 因为 `processEvents` 本身就把布局做完了，条件只是顺带满足。据此把注释改成「**不要写成等某个条件成立**」，而不是留一个看起来像判据、实际不起作用的假条件。**假判据比没有判据更坏：它让后来者以为这里在做事。** |
+| 边界：给待拆的墙刷漆是浪费 | `PetEngine` / `PetModel` / `PetAnimationController` / `features/pet/` **全部不改名** —— 它们是宠物形态的实现，T-288 会整体删除。同理配置路径 `pet3d-state.json` 不改（它本就不含品牌名，改了才真丢配置）。 |
+| 关联 | `platform/AutoStart.cpp`、`integration/WindowsCredentialStore.{h,cpp}`、`platform/SingleInstanceGuard.cpp`、`tools/dev/sync-github.ps1`、`core/AppCore.{h,cpp}`（原 PetApplication）、`core/AppShell.{h,cpp}`（`trayTip()`）、`app/main.cpp`（两条新断言 + E14 竞态修复）、`ui/assets/{app.rc,deskmate.ico,deskmate.png}`、`installer/DeskMate.iss`、`docs/dev/requirements/REQ-287-desk-mate-rename.md`、`docs/dev/TASKS.md` T-287 |

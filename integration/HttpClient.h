@@ -5,7 +5,7 @@
 #include <QString>
 #include "integration/IHttpClient.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // IHttpClient 的默认实现：基于 QNetworkAccessManager 的同步阻塞封装。
 // 约定：get/post 阻塞当前线程直到完成或超时，必须在 worker 线程调用，禁止在 GUI 线程直接调用。
@@ -32,6 +32,6 @@ private:
     QString m_lastError;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // HTTPCLIENT_H

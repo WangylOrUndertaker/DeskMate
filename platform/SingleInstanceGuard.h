@@ -5,7 +5,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 单实例守护 + 本地命令通道（需求单 7.4：重复启动时激活已有实例，不产生第二个宠物）。
 //
@@ -45,6 +45,6 @@ private:
     QLocalServer m_server;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // SINGLEINSTANCEGUARD_H

@@ -8,7 +8,7 @@
 #include <QVariantMap>
 #include <QVector>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 功能手册的能力表（REQ-277 / D-58）。
 //
@@ -100,6 +100,6 @@ private:
     static QVariantMap toMap(const Entry &e);
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // FEATUREMANUAL_H

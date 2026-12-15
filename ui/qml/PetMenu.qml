@@ -10,7 +10,7 @@ import QtQuick.Window 2.15
 //
 // 根因和 T-280 是同一类：`Menu` 是 Popup，**它的可用空间被父窗口夹死**。
 // 宠物窗在 T-280 后只有 85×85（= 73 宠物 + 四周 6px），而菜单有 5 项
-// （打开对话 / 查看功能 / 打开设置 / 分隔线 / 退出灵宠）。
+// （打开对话 / 查看功能 / 打开设置 / 分隔线 / 退出 DeskMate）。
 // 5 项 + 分隔线约 150px 高，85px 的窗口装不下，于是被裁剪成截图里那两项。
 //
 // ── 为什么不是"把菜单挪个位置" ────────────────────────────────
@@ -169,7 +169,7 @@ Window {
 
         MenuRow {
             objectName: "menuQuit"
-            label: "退出灵宠"
+            label: "退出 DeskMate"
             onActivated: {
                 if (petEngine) petEngine.requestQuit()
                 menuWindow.dismiss()

@@ -2,10 +2,10 @@
 
 #include <QMetaType>
 
-Q_DECLARE_METATYPE(SpiritPet::BaseMood)
-Q_DECLARE_METATYPE(SpiritPet::OverlayMood)
+Q_DECLARE_METATYPE(DeskMate::BaseMood)
+Q_DECLARE_METATYPE(DeskMate::OverlayMood)
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // Sleepy -> Sleep 的间隔（需求单 6.1：打哈欠后蜷缩入睡）。
 // 调试或验收时可临时改小该值，避免等待过久。
@@ -15,8 +15,8 @@ EmotionStateMachine::EmotionStateMachine(QObject *parent)
     : QObject(parent)
 {
     // 注册元类型，保证信号在跨线程/队列连接下可正常传递
-    qRegisterMetaType<BaseMood>("SpiritPet::BaseMood");
-    qRegisterMetaType<OverlayMood>("SpiritPet::OverlayMood");
+    qRegisterMetaType<BaseMood>("DeskMate::BaseMood");
+    qRegisterMetaType<OverlayMood>("DeskMate::OverlayMood");
 
     m_overlayTimer.setSingleShot(true);
     m_idleTimer.setSingleShot(true);
@@ -182,4 +182,4 @@ int EmotionStateMachine::overlayPriority(OverlayMood m) const
     return 0;
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

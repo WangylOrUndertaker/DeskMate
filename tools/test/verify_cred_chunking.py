@@ -69,7 +69,7 @@ def raw_write(target, blob):
         buf = (ctypes.c_byte * n).from_buffer_copy(blob)
         c.CredentialBlob = ctypes.cast(buf, ctypes.POINTER(ctypes.c_byte))
     c.Persist = CRED_PERSIST_LOCAL_MACHINE
-    c.UserName = "SpiritPet"
+    c.UserName = "DeskMate"
     ok = advapi.CredWriteW(ctypes.byref(c), 0)
     return bool(ok), ctypes.get_last_error()
 
@@ -117,7 +117,7 @@ def main():
         print("只支持 Windows")
         return 2
 
-    base = "SpiritPet/_verifyChunk"
+    base = "DeskMate/_verifyChunk"
 
     print("① 复现根因：直接写一个 4000 字节的整块值（旧代码的做法）")
     ok, err = raw_write(base, b"x" * 4000)

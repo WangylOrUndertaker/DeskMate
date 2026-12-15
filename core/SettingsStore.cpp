@@ -8,7 +8,7 @@
 #include <QSaveFile>
 #include <QDateTime>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 SettingsStore::SettingsStore(QObject *parent)
     : QObject(parent)
@@ -229,4 +229,4 @@ void SettingsStore::resetAll()
     touchAndSave();
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

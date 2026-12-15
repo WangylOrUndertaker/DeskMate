@@ -44,7 +44,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.dirname(__file__))
 from e2e_test import ipc  # noqa: E402
 
-EXE_CANDIDATES = ("build-ninja/bin/SpiritPet.exe", "build-debug/bin/SpiritPet.exe")
+EXE_CANDIDATES = ("build-ninja/bin/DeskMate.exe", "build-debug/bin/DeskMate.exe")
 CONN_STATE = os.path.join(os.path.expanduser("~"), ".workbuddy", "pet-conn-state.json")
 
 CRED_TYPE_GENERIC = 1
@@ -78,7 +78,7 @@ def check(name, ok, detail=""):
 def cred_size(name):
     """返回凭据条目的 blob 字节数；不存在返回 None。"""
     p = ctypes.POINTER(CREDENTIAL)()
-    if not advapi.CredReadW("SpiritPet/" + name, CRED_TYPE_GENERIC, 0, ctypes.byref(p)):
+    if not advapi.CredReadW("DeskMate/" + name, CRED_TYPE_GENERIC, 0, ctypes.byref(p)):
         return None
     try:
         return p.contents.CredentialBlobSize
@@ -95,7 +95,7 @@ def cred_value(name):
     「删了多少行」和「丢了哪些事实」是两件事。
     """
     p = ctypes.POINTER(CREDENTIAL)()
-    if not advapi.CredReadW("SpiritPet/" + name, CRED_TYPE_GENERIC, 0, ctypes.byref(p)):
+    if not advapi.CredReadW("DeskMate/" + name, CRED_TYPE_GENERIC, 0, ctypes.byref(p)):
         return None
     try:
         n = p.contents.CredentialBlobSize
@@ -149,10 +149,10 @@ def stop(p):
 def main():
     exe = find_exe()
     if not exe:
-        print("未找到 SpiritPet.exe，请先构建")
+        print("未找到 DeskMate.exe，请先构建")
         return 2
 
-    subprocess.run(["taskkill", "/F", "/IM", "SpiritPet.exe"], capture_output=True)
+    subprocess.run(["taskkill", "/F", "/IM", "DeskMate.exe"], capture_output=True)
     time.sleep(1.2)
 
     # ---- 前置：本机是否已经授权过飞书 ----
@@ -206,7 +206,7 @@ def main():
             total = 0
             ok_parts = n_parts > 0
             for i in range(n_parts):
-                if advapi.CredReadW("SpiritPet/feishu.accessToken#%d" % i, CRED_TYPE_GENERIC,
+                if advapi.CredReadW("DeskMate/feishu.accessToken#%d" % i, CRED_TYPE_GENERIC,
                                     0, ctypes.byref(p)):
                     total += p.contents.CredentialBlobSize
                     advapi.CredFree(p)

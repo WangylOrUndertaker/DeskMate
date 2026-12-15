@@ -3,7 +3,7 @@
 用户报告的现象：设置页显示飞书已连接，对话里问却回"我本身不支持接入飞书，
 你可以打开飞书 App 去打卡"。那句话是模型自己编的——因为这类问法不含
 任何"考勤/待办/日历"关键词，意图匹配为空，bridge 不触发，问题被当普通聊天
-丢给了模型，而模型不知道灵宠有飞书能力。
+丢给了模型，而模型不知道DeskMate有飞书能力。
 
 这个脚本断言修复后的行为：必须提到真实状态，且不得出现"不支持接入飞书"。
 """
@@ -16,7 +16,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.dirname(__file__))
 from e2e_test import ipc  # noqa: E402
 
-EXE = os.path.join(ROOT, "build-ninja", "bin", "SpiritPet.exe")
+EXE = os.path.join(ROOT, "build-ninja", "bin", "DeskMate.exe")
 results = []
 
 
@@ -28,7 +28,7 @@ def check(name, ok, detail=""):
 
 
 def kill():
-    subprocess.run(["taskkill", "/F", "/IM", "SpiritPet.exe"], capture_output=True)
+    subprocess.run(["taskkill", "/F", "/IM", "DeskMate.exe"], capture_output=True)
 
 
 def start():

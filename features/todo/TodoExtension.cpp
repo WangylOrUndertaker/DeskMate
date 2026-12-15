@@ -9,7 +9,7 @@
 #include <QJsonDocument>
 #include <QUuid>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 TodoExtension::TodoExtension(CapabilityBus *bus,
                              IScheduler *scheduler,
@@ -188,10 +188,10 @@ void TodoExtension::onDue(const QString &id)
     // 改之前这里是两路并发：postReminder 弹自绘气泡，m_sink->notify 再发一条
     // Shell_NotifyIconW 的系统通知。用户截图里"很难看"的那个就是后者——它是
     // Windows 传统 balloon tip，样式由系统锁死（改不了字体/圆角/按钮），
-    // 且因从未设置 AppUserModelID，标题只能显示 exe 名 "SpiritPet.exe"。
+    // 且因从未设置 AppUserModelID，标题只能显示 exe 名 "DeskMate.exe"。
     // 同一个到点事件弹两个东西，难看的那一个还盖在好看的那一个上面。
     //
-    // 现在只留气泡：灵宠本身就在桌面上，气泡贴着它出现，这条链路已经是"用户
+    // 现在只留气泡：DeskMate本身就在桌面上，气泡贴着它出现，这条链路已经是"用户
     // 看得见的通知"，再叠一条系统通知属于同一件事说两遍（用户选方案 A）。
     // 注意 m_sink 仍保留——「任务完成系统通知」走的是 PetEngine::notify，
     // 那是另一条语义（后台任务收尾），不在本次范围内。
@@ -269,4 +269,4 @@ int TodoExtension::count() const
     return m_todos.size();
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

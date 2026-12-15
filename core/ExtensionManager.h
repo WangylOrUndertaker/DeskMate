@@ -7,7 +7,7 @@
 #include <string>
 #include "interfaces/IFeature.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 class CapabilityBus;
 class SettingsStore;
@@ -25,7 +25,7 @@ public:
     // 关闭所有扩展（解除它们对内核对象的引用）。
     // 必须在 CapabilityBus 销毁之前调用：QObject 子对象按创建顺序销毁，
     // bus（先创建）会先于本管理器销毁；而扩展析构会访问 bus。
-    // 因此由 PetApplication 析构体在 QObject 基类析构（deleteChildren）之前显式调用。
+    // 因此由 AppCore 析构体在 QObject 基类析构（deleteChildren）之前显式调用。
     void shutdownAll();
 
     // 注册扩展（注册后默认按设置中的启用状态初始化）
@@ -52,6 +52,6 @@ private:
     SettingsStore *m_settings;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // EXTENSIONMANAGER_H

@@ -6,7 +6,7 @@
 
 #include "core/EmotionStateMachine.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 动画名称（与 QML 侧动画状态一一对应；需求单 4.2 五动画）
 enum class PetAnimation {
@@ -50,7 +50,7 @@ signals:
 
 private slots:
     void onMoodChanged(BaseMood base, OverlayMood overlay);
-    void onOverlayRetriggered(SpiritPet::OverlayMood overlay);
+    void onOverlayRetriggered(DeskMate::OverlayMood overlay);
 
 private:
     void applyBase(BaseMood base);
@@ -62,6 +62,6 @@ private:
     int m_overlayRetriggerCount = 0;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // PETANIMATIONCONTROLLER_H

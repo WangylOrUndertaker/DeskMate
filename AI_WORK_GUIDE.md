@@ -13,7 +13,7 @@
 
 ## 项目速览（先看这 20 行，再往下读）
 
-**灵宠是一个 Windows 桌面办公助手。** 当前以"桌面宠物"作为第一种表现形态：一只待在桌面上的卡通猫，会呼吸、会做表情、显示 WorkBuddy 任务进度、设待办提醒、能直接和它聊天（AI 对话，支持粘贴发图）。
+**DeskMate是一个 Windows 桌面办公助手。** 当前以"桌面宠物"作为第一种表现形态：一只待在桌面上的卡通猫，会呼吸、会做表情、显示 WorkBuddy 任务进度、设待办提醒、能直接和它聊天（AI 对话，支持粘贴发图）。
 
 - **产品定位是办公助手，不是玩具**。表现形态（宠物/面板）、外部系统（WorkBuddy/飞书）都可替换；内核与集成框架要保持稳定。
 - 能做什么 → 根目录 [`功能介绍.html`](功能介绍.html)（**脚本生成，不要手改**）；接下来做什么 → [`需求路线图.html`](需求路线图.html)（同样脚本生成）
@@ -105,7 +105,7 @@
 9. **Plan 先行，独立评估，再执行**。用户指令可能考虑不全面。任何非平凡任务（新功能/重构/改名/架构调整）必须：① 先写 Plan（步骤、影响面、验证方式）；② 以独立视角评估 Plan 的合理性（完整性、遗漏风险、副作用），把评估结论写进 DIRECTIVES.md 对应条目；③ 再执行。禁止拿到指令直接动手。
 10. **改动必须完整**。一个改名/重构必须覆盖所有涉及面：代码标识、配置、文档、用户机器上的持久化状态（注册表/配置文件）、历史遗留值。以"不区分大小写 grep 清零"作为完整性证据，不以肉眼检查为准。
 11. **测试自动化，零人工测试**。用户只负责体验和提建议，不承担测试劳动。所有验证场景必须想方设法自动化（自检模式、快照、E2E 脚本、Win32 API 断言）。"人工确认"不是可接受的交付状态——确实无法在开发沙箱内自动化的项（如外部进程输入注入被安全策略拦截）必须在 DELIVERY.md 中以 🤖 标注**脚本已就绪 + 被拦截的具体原因 + 用户一键执行命令**，不得回退为"待人工确认"。
-12. **析构顺序即正确性**。QObject 子对象按**创建顺序**销毁（`deleteChildren` 正序遍历），不是逆序。任何持有其他子对象裸指针的对象，都必须在 `PetApplication::~PetApplication()`（派生类析构体，子对象尚未销毁时）显式解除引用。扩展必须实现 `IFeature::shutdown()`。验证标准：`--selftest` / `--snapshot` 退出码必须为 0，非 0 即为缺陷。
+12. **析构顺序即正确性**。QObject 子对象按**创建顺序**销毁（`deleteChildren` 正序遍历），不是逆序。任何持有其他子对象裸指针的对象，都必须在 `AppCore::~AppCore()`（派生类析构体，子对象尚未销毁时）显式解除引用。扩展必须实现 `IFeature::shutdown()`。验证标准：`--selftest` / `--snapshot` 退出码必须为 0，非 0 即为缺陷。
 13. **对用户只汇报三件事**。用户只对需求负责，不对过程负责。汇报只包含：响应了哪条需求、交付结果（做成什么 + 验证结论 + 产物位置）、无法解决的疑问。过程、调试细节、改动清单留在 docs 与 git 记录中，不向用户展开。（铁律 15 补充：交付后另附"验收步骤"，见下。）
 14. **流程文档自动产出，不等用户开口**。每个开发阶段必须同步产出对应文档（需求单、评审记录、架构变更、测试断言、交付条目），文档是流程的副产物而非用户的请求。用户"一般不看文档"不等于"不需要文档"——文档的受众是接手的 AI。每个阶段结束前对照 [PROCESS-CHECKLIST.md](docs/dev/PROCESS-CHECKLIST.md) 第三章自检，缺一不得进入下一阶段。
 15. **认领即告知，交付附验收**。AI 认领任何新任务（含缺陷）时，须先用一行告知用户：认领了哪个任务、标题、验收标准是什么——用户不应在事后才知道 AI 在做什么。交付汇报在"需求 / 交付结果 / 疑问"三段之外，**必须附"验收步骤"段**：用户按步骤操作即可亲眼确认结果（例如"拖动宠物，应紧跟鼠标"），不以自动化证据替代用户体验。
@@ -118,7 +118,7 @@
 19. **新增文档必须被主手册引入，否则等于没写**（D-45）。文档的价值取决于"下一个 AI 会不会读到它"。写在 `docs/` 里但没有任何主手册链接的文档，实际效果与不存在相同——T-250 产出的 `UI-DESIGN-SPEC.md`（"唯一视觉事实源"）就漏在这条上：全仓只有三处任务台账提到它，阅读顺序表里没有，于是读完 40 分钟清单的 AI 依然不知道有这份规范。判据由脚本执行：`check-doc-sync.py [7]` 要求 `docs/` 下每个 md 至少被 README / DIRECTIVES / AI_WORK_GUIDE / PROCESS-CHECKLIST 之一链接引用（`requirements/`、`handoff/` 由台账索引，豁免）。
 20. **豁免必须留痕，否则不算豁免**（D-46，2026-12-13 用户要求）。用户原话：**"就要做成硬性限制，不需要给我们开发中太多自定义的空间"**。任何"允许这一次例外"的开关（环境变量、`-Skip*` 参数、白名单条目、行内标注）都必须同时给出**可被第三方读到、可被事后审计**的理由，否则脚本直接拒绝执行：
     - `check-ui-spec.py`：行内 `// ui-spec-allow R<n>: 理由`，写在被豁免那一行或紧邻上一行；**不接受"整段豁免"**（那等于整段免检）。
-    - `check-gate.py`：`SPIRITPET_SELFTEST_OK=1` 必须配 `SPIRITPET_SELFTEST_REASON`（≥6 字）；`SPIRITPET_ALLOW_MAIN_COMMIT` 同理。
+    - `check-gate.py`：`DESKMATE_SELFTEST_OK=1` 必须配 `DESKMATE_SELFTEST_REASON`（≥6 字）；`DESKMATE_ALLOW_MAIN_COMMIT` 同理。
     - `sync-github.ps1`：`-SkipGate` 必须配 `-SkipGateReason "<≥6 字>"`。
     **为什么这条值得成为铁律**：一个可以静默按下的开关等于没有门禁——按下的成本是零，事后也查不到谁按的、为什么。判据是"这个开关被按下时，有没有第二个人能知道原因"，不是"这个开关存不存在"。
 21. **重复的事必须脚本化，脚本必须能被直接发现、直接调用**（D-50，2026-12-13 用户要求）。用户原话：**"频繁的 ai 交互太消耗 token 了，你把能直接脚本化的东西，都脚本化吧……你可以写一个手册，但是需要注意，避免频繁查询手册，我感觉这个也是个消耗。"**
@@ -150,7 +150,7 @@
 | **WORKFLOW 阶段 1「需求单 8 字段」** | `check-doc-sync.py [9]`：每份需求单必须含背景/目标/验收/边界/风险五类信息（**按语义判，不按标题格式**——实测按章节号判会误报 2 份其实齐全的单子） | 自动 |
 | 18 规则必须带执行点 | `check-doc-sync.py` [4] + selftest.ps1 自动启用 hooksPath + **sync-github.ps1 同步前门禁** | 自动 |
 | **UI 视觉规范（D-44 R1~R8）** | `check-ui-spec.py` → **4 个执行点**：提交门禁 [2b] / sync-github [2b] / selftest（`-Quick` 也跑）/ `check-gate.py staged-docs`。零例外硬判（例外只能写在代码行内，见铁律 20） | 自动 |
-| **20 豁免必须留痕**（D-46） | `check-ui-spec.py` 的行内 `// ui-spec-allow`；`check-gate.py` 的 `SPIRITPET_SELFTEST_REASON` / `SPIRITPET_ALLOW_MAIN_COMMIT_REASON`；`sync-github.ps1` 的 `-SkipGateReason`——**三处都强制理由 ≥6 字，缺理由即拒绝执行** | 自动 |
+| **20 豁免必须留痕**（D-46） | `check-ui-spec.py` 的行内 `// ui-spec-allow`；`check-gate.py` 的 `DESKMATE_SELFTEST_REASON` / `DESKMATE_ALLOW_MAIN_COMMIT_REASON`；`sync-github.ps1` 的 `-SkipGateReason`——**三处都强制理由 ≥6 字，缺理由即拒绝执行** | 自动 |
 | **脚本语法可解析**（T-260） | `check-scripts.py` → 提交门禁 [2c] / sync-github [2c] / selftest。**判据：语法错误是 100% 可自动判定的**，包括那些极少被执行到的脚本——`sync-github.ps1` 一年只跑几次，它坏了要等推的时候才知道 | 自动 |
 | **21 脚本必须能被发现、能正确调用**（D-50） | `check-scripts.py` 第二段：① 每个脚本有 ≥8 字摘要（`sp.py list` 靠它，否则"有脚本但没人知道它能干什么"）；② 读 `sys.argv` 或 `param()` 的必须带参数守卫（argparse / `_cliargs` / 显式 `return 3` / `[CmdletBinding()]`）——否则未知参数被静默吞掉 | 自动 |
 | **断言表编号连续** | `check-doc-sync.py [1]`：编号必须是 1..max 的连续整数。只比最大值查不出"中间少登一条"——E18 曾漏登而 8 项门禁全绿 | 自动 |
@@ -212,7 +212,7 @@ $msvc = "D:\product\VC\Tools\MSVC\14.29.30133"; $sdk = "D:\Windows Kits\10"; $sd
 $env:INCLUDE = "$msvc\include;$sdk\Include\$sdkVer\ucrt;$sdk\Include\$sdkVer\um;$sdk\Include\$sdkVer\shared;$sdk\Include\$sdkVer\winrt"
 $env:LIB = "$msvc\lib\x64;$sdk\Lib\$sdkVer\ucrt\x64;$sdk\Lib\$sdkVer\um\x64"
 $env:Path = "$msvc\bin\Hostx64\x64;$sdk\bin\$sdkVer\x64;$env:Path"   # 必须含 rc.exe 目录，否则 CMake 配置阶段链接 manifest 失败
-cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
+cmake --build "F:\桌面宠物\build-ninja" --target DeskMate
 ```
 
 已知坑：
@@ -263,8 +263,8 @@ cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 - 提交信息格式：`<类型>(T-###): <描述>`，类型用 feat/fix/docs/refactor/test/chore
 - **必须在特性分支提交**（WORKFLOW 阶段 3，`check-gate.py branch` 硬拦）：在 `main` 上直接 `git commit` 会被
   `commit-msg` 钩子拒绝。分支名必须是 `feature/` `fix/` `docs/` `refactor/` `test/` `chore/` 之一 + `T-###-<slug>`。
-  确需直改 main 时只有两条留痕路径：提交信息加 `[direct-main]`，或 `SPIRITPET_ALLOW_MAIN_COMMIT=1` **同时**给出
-  `SPIRITPET_ALLOW_MAIN_COMMIT_REASON`（≥6 字，铁律 20）。**别用 `--no-verify` 跳过**
+  确需直改 main 时只有两条留痕路径：提交信息加 `[direct-main]`，或 `DESKMATE_ALLOW_MAIN_COMMIT=1` **同时**给出
+  `DESKMATE_ALLOW_MAIN_COMMIT_REASON`（≥6 字，铁律 20）。**别用 `--no-verify` 跳过**
 - **改了产品代码（`.cpp`/`.h`/`.qml`/`.qrc`/`CMakeLists.txt`）就必须有自测证据**（`check-gate.py selftest` 硬拦）：
   它读 `build-ninja/.selftest-passed`，按**内容指纹**校验是不是"当前这版代码跑出来的"——
   所以**自测必须在提交前跑，且跑完不能再改产品代码**。只改文档的提交不受此限
@@ -324,7 +324,7 @@ cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 1. `features/<新模块名>/` 下新建，实现 `interfaces/IFeature.h`（manifest/initialize/setEnabled/shutdown）
 2. 在 `setEnabled(true)` 时向 `CapabilityBus::registerTaskSource()` 注册 provider
 3. **必须实现 `shutdown()`**：在其中调用 `setEnabled(false)` 并把 `m_bus` 等内核指针置空。原因：CapabilityBus 比 ExtensionManager 先创建即先销毁，若不在 bus 销毁前解除引用，扩展析构时会访问悬空总线导致退出崩溃（铁律 12）
-4. `core/PetApplication.cpp` 的 `setupExtensions()` 注册一行
+4. `core/AppCore.cpp` 的 `setupExtensions()` 注册一行
 5. 内核和 QML 零改动——任务自动流经总线到气泡
 6. 自验：造该数据源的一条数据 → 确认气泡显示；`--selftest` 退出码为 0
 
@@ -416,8 +416,8 @@ cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 - **本环境禁止启动任何子进程**（`cmd.exe /c echo hi` 也是 exit=5、输出全空）→ 任何调外部程序的代码都无法在此端到端验证
 - **沙箱对启动方式也有区别**：Bash 里直接跑 exe 会被拦，改用 PowerShell 的 `&` 调用；`Start-Process` / `Add-Type` / `Start-Job` 同样被拦
 - **本环境无法注入真实鼠标输入**（拖记事本同样失败）→ 拖拽/点击类 e2e 必定 FAIL，属环境限制
-- **`LNK1104 无法打开 bin\SpiritPet.exe`**：验证脚本启动的程序还占着 exe → 构建前先 `Get-Process SpiritPet | Stop-Process -Force`
-- **密钥绝不入库**（GitHub 密钥扫描会 422）：运行时密钥在凭据管理器 `SpiritPet/llm.apiKey`；预置配置放仓库外 `%USERPROFILE%\.workbuddy\spiritpet-llm-bootstrap.json`
+- **`LNK1104 无法打开 bin\DeskMate.exe`**：验证脚本启动的程序还占着 exe → 构建前先 `Get-Process DeskMate | Stop-Process -Force`
+- **密钥绝不入库**（GitHub 密钥扫描会 422）：运行时密钥在凭据管理器 `DeskMate/llm.apiKey`；预置配置放仓库外 `%USERPROFILE%\.workbuddy\spiritpet-llm-bootstrap.json`
 - **文档不能写代码里没有的东西**：引用字段/命令前先 grep 确认
 - **子进程封装要区分"环境不允许"和"工具出错"**：判据是 `stdout 空 && stderr 空 && exitCode != 0` → 报"当前环境似乎禁止程序启动子进程（安全沙箱限制）"，**不要误报成版本不匹配或参数错误**。曾经的排查弯路是连续猜了五个原因（路径含空格 → `.cmd` 包装 → `HOME` 未设置 → GUI 子系统 → JSON 转义），每个都改一遍代码都没解决——**正确做法是一条最小可判定实验**（`run("cmd.exe", {"/c","echo","hi"})`），一测就知道是环境不允许
 
@@ -454,7 +454,7 @@ cmake --build "F:\桌面宠物\build-ninja" --target SpiritPet
 - 脚本自带网络抖动重试（遇 502 后 5s 重试成功），看到一次重试不必紧张
 - **`-SkipGate` 只用于自举场景**（门禁脚本本身刚修好、检查还没法通过）。常规交付一律不带——D-20 的流程违规正是因为同步路径绕过了门禁
 - **同步后工作区可能留下 `MM` 状态**，属正常（LF/CRLF 差异）。核对远端用 `git hash-object` 比对 blob，**禁止 `reset --hard`**
-- **令牌从 `%USERPROFILE%\.workbuddy\spiritpet-gh-token` 读取**（仓库之外，绝不入库）。用户已授权 AI 在**被明确要求时**自行同步（D-38）
+- **令牌从 `%USERPROFILE%\.workbuddy\deskmate-gh-token` 读取**（仓库之外，绝不入库）；找不到时**回退旧名 `spiritpet-gh-token`**（T-287 改名迁移，旧文件是用户本机已有的，不能硬切路径）。用户已授权 AI 在**被明确要求时**自行同步（D-38）
 
 **提交信息格式**：`<类型>(T-###): <描述>`，类型用 feat / fix / docs / refactor / test / chore。
 

@@ -110,7 +110,7 @@ def grab_by_hwnd(hwnd, out_path):
     user32.ReleaseDC(hwnd, hdc_win)
     return (w, h)
 
-TITLE = "灵宠能做什么"
+TITLE = "DeskMate能做什么"
 
 # 抓窗口时同时试标题与 Qt 窗口类名。
 # 为什么不能只靠标题：无边框窗口（FramelessWindowHint）下，Qt 可能不把 title

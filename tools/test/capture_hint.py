@@ -31,7 +31,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "test"))
 from e2e_test import ipc  # noqa: E402
 from capture_ui import grab, stop_app  # noqa: E402
 
-EXE = os.path.join(ROOT, "build-ninja", "bin", "SpiritPet.exe")
+EXE = os.path.join(ROOT, "build-ninja", "bin", "DeskMate.exe")
 OUT_DIR = os.path.join(ROOT, "docs", "design", "screenshots")
 
 
@@ -49,11 +49,11 @@ def wait_ready(tries=60):
 
 def main():
     stop_app()
-    # SPIRITPET_HINT_PROBE=<图标 objectName>：启动后自动打开设置页并显示该图标的提示气泡。
+    # DESKMATE_HINT_PROBE=<图标 objectName>：启动后自动打开设置页并显示该图标的提示气泡。
     # 这是**测试专用**入口，不启用时行为与生产完全一致（见 SettingsPanel 里对
     # hintProbeName 的用法说明）。
     env = dict(os.environ)
-    env["SPIRITPET_HINT_PROBE"] = "hintActiveChannel"
+    env["DESKMATE_HINT_PROBE"] = "hintActiveChannel"
 
     print("启动程序（提示气泡探针模式）…")
     subprocess.Popen([EXE], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -67,7 +67,7 @@ def main():
     time.sleep(1.8)
 
     out = os.path.join(OUT_DIR, "T-257-settings-hints.png")
-    size = grab("灵宠设置", out)
+    size = grab("DeskMate设置", out)
     if not size:
         print("❌ 未找到设置窗口")
         stop_app()
@@ -83,7 +83,7 @@ def main():
     # 改用设置页当前最靠下的图标 hintCustomReady（自定义通道就绪提示）。
     # 探针机制本身只在设置页生效（SettingsPanel.probeHint），手册页没有该入口。
     stop_app()
-    env["SPIRITPET_HINT_PROBE"] = "hintCustomReady"
+    env["DESKMATE_HINT_PROBE"] = "hintCustomReady"
     print("启动程序（底部图标探针）…")
     subprocess.Popen([EXE], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if not wait_ready():
@@ -93,7 +93,7 @@ def main():
     ipc("open-settings", timeout=2.0)
     time.sleep(2.2)
     out2 = os.path.join(OUT_DIR, "T-257-settings-hints-bottom.png")
-    size2 = grab("灵宠设置", out2)
+    size2 = grab("DeskMate设置", out2)
     if size2:
         print("✅ 底部图标截图 %s (%dx%d)" % (out2, size2[0], size2[1]))
     else:

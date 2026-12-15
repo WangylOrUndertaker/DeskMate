@@ -8,7 +8,7 @@
 两者修法完全不同，而 --selftest 只能给出一个 PASS/FAIL，
 分不清是哪一种。所以用真机驱动同一条命令，看**原始 JSON**。
 
-用法（项目根目录，先确保灵宠在运行）：
+用法（项目根目录，先确保DeskMate在运行）：
     python tools/test/verify_todo_chain.py
 """
 import json
@@ -20,7 +20,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from e2e_test import ipc   # 复用已有的管道驱动，不另写一套
 
-EXE = r"F:\桌面宠物\build-ninja\bin\SpiritPet.exe"
+EXE = r"F:\桌面宠物\build-ninja\bin\DeskMate.exe"
 
 
 def say(text):
@@ -49,7 +49,7 @@ def main():
             except Exception:
                 pass
         else:
-            print("FAIL: 灵宠没能启动")
+            print("FAIL: DeskMate没能启动")
             return 1
 
     print("=" * 62)

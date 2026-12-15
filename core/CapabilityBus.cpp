@@ -1,6 +1,6 @@
 #include "CapabilityBus.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 CapabilityBus::CapabilityBus(QObject *parent)
     : QObject(parent)
@@ -70,4 +70,4 @@ void CapabilityBus::emitTasksChanged()
     emit tasksChanged();
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

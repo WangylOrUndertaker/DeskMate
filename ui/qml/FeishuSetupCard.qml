@@ -101,7 +101,7 @@ Rectangle {
             wrapMode: Text.WordWrap
         }
 
-        // 应用凭证（D-33）：灵宠自己发起 OAuth，用户填一次即可长期有效。
+        // 应用凭证（D-33）：DeskMate自己发起 OAuth，用户填一次即可长期有效。
         // 凭证存进 Windows 凭据管理器，不进代码、不进配置文件。
         // 注意 PetField 就是 TextField，属性名是 placeholderText（没有 label/placeholder）
         RowLayout {

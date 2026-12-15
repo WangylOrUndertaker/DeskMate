@@ -1,7 +1,7 @@
 ﻿# 一键生成安装包（T-904）：构建 Release -> windeployqt 部署 Qt 运行库 -> Inno Setup 编译
 # 用法：.\tools\dev\build-installer.ps1 [-SkipBuild]
 #   -SkipBuild  跳过编译，直接用现有 build-ninja\bin 打包（改 .iss 后快速重打包）
-# 产出：dist\SpiritPet-Setup-<版本>.exe（版本号取自 CMakeLists.txt 的 project(... VERSION x.y.z)）
+# 产出：dist\DeskMate-Setup-<版本>.exe（版本号取自 CMakeLists.txt 的 project(... VERSION x.y.z)）
 # 前置：Inno Setup 6（winget install --id JRSoftware.InnoSetup --exact）+ Qt 的 windeployqt
 [CmdletBinding()]
 # 位置有讲究：[CmdletBinding()] 必须在 param(...) 之前。写在之后时
@@ -29,10 +29,10 @@ if ($cmakeText -notmatch 'project\(\s*\w+\s+VERSION\s+(\d+\.\d+\.\d+)') { throw 
 $version = $Matches[1]
 
 if (-not $SkipBuild) {
-    & (Join-Path $PSScriptRoot 'build.ps1') -Config Release -Target SpiritPet
+    & (Join-Path $PSScriptRoot 'build.ps1') -Config Release -Target DeskMate
 }
 
-$exe = Join-Path $binDir 'SpiritPet.exe'
+$exe = Join-Path $binDir 'DeskMate.exe'
 if (-not (Test-Path $exe)) { throw "找不到 $exe，请先去掉 -SkipBuild 构建一次" }
 
 # 部署 Qt 运行库 + QML 模块到 exe 同目录（安装包 [Files] 直接打包这个目录）
@@ -98,10 +98,10 @@ Write-Host "瘦身：移除 $removed 项不需要的组件"
 
 $dist = Join-Path $root 'dist'
 New-Item $dist -ItemType Directory -Force | Out-Null
-& $iscc "/DAppVersion=$version" "/DSourceDir=$staging" "/DOutputDir=$dist" (Join-Path $root 'installer\SpiritPet.iss')
+& $iscc "/DAppVersion=$version" "/DSourceDir=$staging" "/DOutputDir=$dist" (Join-Path $root 'installer\DeskMate.iss')
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup 编译失败" }
 
-$setup = Join-Path $dist "SpiritPet-Setup-$version.exe"
+$setup = Join-Path $dist "DeskMate-Setup-$version.exe"
 if (-not (Test-Path $setup)) { throw "安装包未生成：$setup" }
 $size = [math]::Round((Get-Item $setup).Length / 1MB, 2)
 Write-Host "✅ 安装包已生成：$setup（$size MB）" -ForegroundColor Green

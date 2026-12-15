@@ -9,14 +9,14 @@
     · Qt 5.15 的 removeServer() 在 Windows 是空实现（qlocalserver_win.cpp:236 直接 return true）
     · 创建命名管道时用的是 PIPE_UNLIMITED_INSTANCES，同名管道的多个实例可共存
 
-  结果：第二个 SpiritPet 也能 listen 成功 → 桌面上出现两只宠物 → 单实例机制形同虚设。
+  结果：第二个 DeskMate 也能 listen 成功 → 桌面上出现两只宠物 → 单实例机制形同虚设。
   更糟的是它是**间歇性**的：日志里两个实例的定时器互相抢占，表现为"自测偶发 E9 fired=0"。
 
 本脚本验证的是**行为**，不是代码写法（写法对不对要靠负向验证）：
   ① 启动实例 A，确认它活着；
   ② 启动实例 B，B 必须在 3 秒内自行退出（不是被 kill）；
   ③ A 必须还活着（B 没有把 A 挤掉）；
-  ④ 桌面宠物窗口数量必须仍为 1（EnumWindows 数 SpiritPet 主窗口）；
+  ④ 桌面宠物窗口数量必须仍为 1（EnumWindows 数 DeskMate 主窗口）；
   ⑤ B 的退出必须走"通知旧实例"路径（A 的日志里能看到 activation，或 B 无异常退出码）。
 
 负向验证：把 tryLock() 改回"先 removeServer 再 listen"，本脚本必须 FAIL。
@@ -29,13 +29,13 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-EXE = os.path.join(ROOT, "build-ninja", "bin", "SpiritPet.exe")
+EXE = os.path.join(ROOT, "build-ninja", "bin", "DeskMate.exe")
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 EnumWindows = user32.EnumWindows
 EnumWindowsProc = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
 
-# 只数"宠物主窗口"：SpiritPet 的宠物窗口是无标题的置顶工具窗口。
+# 只数"宠物主窗口"：DeskMate 的宠物窗口是无标题的置顶工具窗口。
 # 用类名 + 进程 PID 双重匹配，避免把设置页/对话页算进来。
 GetWindowThreadProcessId = user32.GetWindowThreadProcessId
 IsWindowVisible = user32.IsWindowVisible
@@ -80,7 +80,7 @@ def main():
         return 0
 
     # 清理环境：确保没有残留实例干扰
-    subprocess.run(["taskkill", "/F", "/IM", "SpiritPet.exe"],
+    subprocess.run(["taskkill", "/F", "/IM", "DeskMate.exe"],
                    capture_output=True, shell=False)
     time.sleep(1.0)
 

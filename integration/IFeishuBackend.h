@@ -7,14 +7,14 @@
 #include <QJsonValue>
 #include <optional>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 飞书后端抽象（REQ-232 §7 风险 1 的处置）。
 //
-// 为什么要有这层：灵宠跟飞书打交道的方式可能有多条，且选哪条取决于用户环境。
-//   · 生产实现：FeishuOAuthBackend——灵宠自己走 OAuth 授权码流程，不依赖任何外部 CLI。
+// 为什么要有这层：DeskMate跟飞书打交道的方式可能有多条，且选哪条取决于用户环境。
+//   · 生产实现：FeishuOAuthBackend——DeskMate自己走 OAuth 授权码流程，不依赖任何外部 CLI。
 //     （D-33 的结论：早期曾借用本机 lark-cli，但那是 WorkBuddy 装的，
-//      灵宠要独立分发给别人，别人机器上没有它，因此该方案已被推翻删除。）
+//      DeskMate要独立分发给别人，别人机器上没有它，因此该方案已被推翻删除。）
 //   · 测试实现：E19 里的 FakeBackend——精确构造四种连接状态，断言才稳定。
 // 上层（FeishuConnector / FeishuExtension / 对话入口）只认本接口，不关心具体实现。
 class IFeishuBackend
@@ -53,6 +53,6 @@ public:
     virtual QString authHint(const QStringList &missingScopes) = 0;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // IFEISHUBACKEND_H

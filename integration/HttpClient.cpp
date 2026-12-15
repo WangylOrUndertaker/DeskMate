@@ -5,7 +5,7 @@
 #include <QNetworkRequest>
 #include <QTimer>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 HttpClient::HttpClient(QObject *parent)
     : QObject(parent)
@@ -75,4 +75,4 @@ std::optional<QByteArray> HttpClient::send(QNetworkRequest &request, const QByte
     return data;
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

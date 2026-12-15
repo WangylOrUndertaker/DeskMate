@@ -9,7 +9,7 @@
 
 ## 1. 背景与问题
 
-灵宠在 T-205 时期为了"装好就能用"，把用户提供的火山引擎接口配置**预置进了程序和安装包**：首次启动时若本地没有配置，就自动从引导文件写一份进去。由此产生四个问题：
+DeskMate在 T-205 时期为了"装好就能用"，把用户提供的火山引擎接口配置**预置进了程序和安装包**：首次启动时若本地没有配置，就自动从引导文件写一份进去。由此产生四个问题：
 
 1. **安装包带着别人的账号配置**。任何一个拿到安装包的人，启动后默认就在用这个 key 发请求，配额由提供者承担，且无法从安装包层面区分"谁在用"。
 2. **用户想换回免费通道，没有明确的开关**。通道选择是"配置完整就走自定义"，用户无法表达"我配置留着，但现在想用免费的"。
@@ -35,7 +35,7 @@
 | 2 | 开关打开且配置完整时，走自定义通道（`usingDefault=false`） | E15 第 ③ 步 `onCustom=1`（`covered=1` 时校验） |
 | 3 | 开关再次关闭后回到免费通道，且测试结束能还原到用户原状态 | E15 第 ④ 步 `offAgain=1` + `restored=1` |
 | 4 | 备用通道默认关闭，且关闭时**不具备**自动切换能力 | E16 `offDisables=1`（断言 `canUseFallback()` 真实判定，不是只读开关字段） |
-| 5 | 代码与安装包不含任何预置的自定义接口配置 | `grep -ri "spiritpet-llm-bootstrap" app/ features/ integration/` 为 0；`installer/SpiritPet.iss` 无配置写入 |
+| 5 | 代码与安装包不含任何预置的自定义接口配置 | `grep -ri "spiritpet-llm-bootstrap" app/ features/ integration/` 为 0；`installer/DeskMate.iss` 无配置写入 |
 | 6 | 设置页在开关未开启时，自定义接口整块区域不可操作且明示"不可用" | 截图核对：`llmCustomArea.enabled=false`、`llmCustomLockedHint` 可见、透明度 0.45 |
 | 7 | 单击宠物不再弹对话面板（避免误触），改由右键菜单打开 | E14 第 ① 步 `clickIgnored=1` + 第 ② 步 `opened=1` |
 | 8 | 对话窗口具备清空 / 最小化 / 关闭三个可用按钮 | 截图核对 `chatClear` / `chatMinimize` / `chatClose`；清空为两段式确认 |

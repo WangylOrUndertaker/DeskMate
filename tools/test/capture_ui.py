@@ -17,12 +17,12 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "test"))
 from e2e_test import ipc  # noqa: E402
 
-EXE = os.path.join(ROOT, "build-ninja", "bin", "SpiritPet.exe")
+EXE = os.path.join(ROOT, "build-ninja", "bin", "DeskMate.exe")
 OUT_DIR = os.path.join(ROOT, "docs", "design", "screenshots")
 
 
 def stop_app():
-    subprocess.run(["taskkill", "/IM", "SpiritPet.exe", "/F"],
+    subprocess.run(["taskkill", "/IM", "DeskMate.exe", "/F"],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(40):
         try:
@@ -149,7 +149,7 @@ def main():
     time.sleep(1.6)
 
     out = os.path.join(OUT_DIR, "T-250-chat-with-messages.png")
-    size = grab("和灵宠聊聊", out)
+    size = grab("和DeskMate聊聊", out)
     if size:
         print("✅ 当前状态截图 %s (%dx%d)" % (out, size[0], size[1]))
     else:
@@ -179,7 +179,7 @@ def main():
         ipc("open-chat", timeout=2.0)
         time.sleep(1.6)
         out_empty = os.path.join(OUT_DIR, "T-250-chat-empty.png")
-        if grab("和灵宠聊聊", out_empty):
+        if grab("和DeskMate聊聊", out_empty):
             print("✅ 空状态截图 %s" % out_empty)
         # 还原用户历史
         stop_app()
@@ -201,11 +201,11 @@ def main():
     # 再抓一张带消息的状态：注入两条消息后重截
     try:
         ipc("conv-inject user | T-250 样板测试消息，用于核对气泡描边与圆角", timeout=2.0)
-        ipc("conv-inject assistant | 这是灵宠的回复。气泡现在用同色系描边，"
+        ipc("conv-inject assistant | 这是DeskMate的回复。气泡现在用同色系描边，"
             "自己的消息是橙色底配深橙边，对方的是白底配浅米边。", timeout=2.0)
         time.sleep(1.2)
         out2 = os.path.join(OUT_DIR, "T-250-chat-with-messages.png")
-        size2 = grab("和灵宠聊聊", out2)
+        size2 = grab("和DeskMate聊聊", out2)
         if size2:
             print("✅ 带消息截图 %s" % out2)
     except Exception as e:
@@ -216,7 +216,7 @@ def main():
         ipc("open-settings", timeout=2.0)
         time.sleep(1.4)
         out3 = os.path.join(OUT_DIR, "T-250-settings-panel.png")
-        if grab("灵宠设置", out3):
+        if grab("DeskMate设置", out3):
             print("✅ 设置页截图 %s" % out3)
     except Exception as e:
         print("（设置页截图失败：%s）" % e)

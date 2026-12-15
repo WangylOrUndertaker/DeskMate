@@ -3,7 +3,7 @@
 
 #include <QString>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 契约接口：通知出口（归 interfaces/，因内核 PetEngine 需要实现它；内核不得依赖 integration/）。
 // 现有 Shell_NotifyIcon 系统通知是其中一个实现；可替换为应用内气泡、Toast 等。
@@ -17,6 +17,6 @@ public:
     virtual bool notify(const QString &title, const QString &body) = 0;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // INOTIFICATIONSINK_H

@@ -6,7 +6,7 @@
 #include <QStringList>
 #include <functional>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 大模型对话配置（用户可在设置面板随时修改，T-205）。
 struct LlmConfig {
@@ -83,6 +83,6 @@ signals:
     void failed(int requestId, const QString &message);
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // ILLMCLIENT_H

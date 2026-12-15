@@ -1,6 +1,6 @@
 #include "integration/MockConnector.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 MockConnector::MockConnector(QObject *parent)
     : QObject(parent)
@@ -23,4 +23,4 @@ void MockConnector::disconnect()
     emit stateChanged(m_state);
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

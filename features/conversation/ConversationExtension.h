@@ -9,7 +9,7 @@
 #include "interfaces/IFeature.h"
 #include "integration/ILlmClient.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 class CapabilityBus;
 class ICredentialStore;
@@ -285,6 +285,6 @@ private:
     static QString apiKeyCredKey() { return QStringLiteral("llm.apiKey"); }
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // CONVERSATIONEXTENSION_H

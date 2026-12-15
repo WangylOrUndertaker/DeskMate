@@ -2,7 +2,7 @@
 
 #include <QTimer>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 Scheduler::Scheduler(QObject *parent)
     : QObject(parent)
@@ -45,4 +45,4 @@ void Scheduler::cancel(int taskId)
     }
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

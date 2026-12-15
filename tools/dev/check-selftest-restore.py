@@ -33,7 +33,7 @@ BACKUP = STATE + ".selftest-backup"
 
 
 def find_exe(root):
-    for rel in ("build-ninja/bin/SpiritPet.exe", "build-debug/bin/SpiritPet.exe"):
+    for rel in ("build-ninja/bin/DeskMate.exe", "build-debug/bin/DeskMate.exe"):
         p = os.path.join(root, rel)
         if os.path.exists(p):
             return p
@@ -47,9 +47,9 @@ def snap():
 
 
 def kill_leftovers():
-    """清掉残留的 SpiritPet 实例，返回被清掉的数量。
+    """清掉残留的 DeskMate 实例，返回被清掉的数量。
 
-    为什么必须做（T-232 门禁实测踩到）：灵宠是**单实例**程序。若本脚本启动前
+    为什么必须做（T-232 门禁实测踩到）：DeskMate是**单实例**程序。若本脚本启动前
     已有一个实例在跑（例如上一项检查/上一次自测尚未退干净），新进程会在启动时
     发现管道被占而**立即自行退出**，于是 selftest 根本没开始跑 → state.json 永远
     不变 → 本脚本报"用户设置未被测试改动（无法验证还原机制）"。
@@ -58,12 +58,12 @@ def kill_leftovers():
     """
     n = 0
     try:
-        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq SpiritPet.exe"],
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq DeskMate.exe"],
                              capture_output=True, text=True, errors="replace")
-        if "SpiritPet.exe" in (out.stdout or ""):
-            subprocess.run(["taskkill", "/F", "/IM", "SpiritPet.exe"],
+        if "DeskMate.exe" in (out.stdout or ""):
+            subprocess.run(["taskkill", "/F", "/IM", "DeskMate.exe"],
                            capture_output=True)
-            n = (out.stdout or "").count("SpiritPet.exe")
+            n = (out.stdout or "").count("DeskMate.exe")
             time.sleep(1.0)   # 等文件句柄/管道释放
     except Exception:
         pass
@@ -74,7 +74,7 @@ def main():
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     exe = find_exe(root)
     if not exe:
-        print("未找到 SpiritPet.exe，请先构建")
+        print("未找到 DeskMate.exe，请先构建")
         return 2
     if not os.path.exists(STATE):
         print("未找到 %s，跳过（无用户设置可测）" % STATE)
@@ -82,7 +82,7 @@ def main():
 
     killed = kill_leftovers()
     if killed:
-        print("  已清理 %d 个残留 SpiritPet 实例（否则新进程会被单实例机制挤掉）" % killed)
+        print("  已清理 %d 个残留 DeskMate 实例（否则新进程会被单实例机制挤掉）" % killed)
 
     with open(STATE, "rb") as f:
         original_bytes = f.read()
@@ -120,7 +120,7 @@ def main():
                       "不是还原机制坏了）")
             else:
                 print("     进程已退出（exit=%s）→ 自测根本没跑起来。"
-                      "最常见原因：已有一个 SpiritPet 实例占着单实例管道，"
+                      "最常见原因：已有一个 DeskMate 实例占着单实例管道，"
                       "新进程启动即退（环境问题，不是产品缺陷）" % p.poll())
         p.kill()
         p.wait(timeout=10)

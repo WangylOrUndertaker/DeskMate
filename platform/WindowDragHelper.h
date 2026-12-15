@@ -8,7 +8,7 @@
 
 class QWindow;
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 无边框子窗口的拖动助手（T-222）。
 //
@@ -72,4 +72,4 @@ private:
     bool m_dragging = false;
 };
 
-}    // namespace SpiritPet
+}    // namespace DeskMate

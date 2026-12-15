@@ -48,7 +48,7 @@ T-226 中途我曾把交付条目误改为 57 项 / 48 项（统计脚本漏掉 
 ### 问题四：Debug 配置未重建
 
 `WORKFLOW.md` 五、DoD 第 1 条要求"编译通过（Release + Debug 双配置）"。
-`build-debug/bin/SpiritPet.exe` 停留在 2026-12-10 10:53，T-226 仅经 selftest 重建了 Release。
+`build-debug/bin/DeskMate.exe` 停留在 2026-12-10 10:53，T-226 仅经 selftest 重建了 Release。
 
 ## 2. 目标
 

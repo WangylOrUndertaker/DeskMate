@@ -14,7 +14,7 @@
 #include <QFileInfo>
 #include <QSaveFile>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 FeishuExtension::FeishuExtension(FeishuConnector *connector,
                                  ICredentialStore *creds,
@@ -434,7 +434,7 @@ bool FeishuExtension::isStatusQuery(const QString &text)
 QString FeishuExtension::describeStatus()
 {
     // "你连上飞书了吗"这类问题的答案必须由程序如实给出（T-243）。
-    // 不能让模型去猜：它不知道灵宠到底连没连上，会编出一句
+    // 不能让模型去猜：它不知道DeskMate到底连没连上，会编出一句
     // "我本身不支持接入飞书，请打开飞书 App 去打卡"——用户照做了，问题还在。
     if (!appCredentialsReady())
         return QStringLiteral(
@@ -581,4 +581,4 @@ bool FeishuExtension::runIntent(const QString &capabilityId,
     return true;
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

@@ -2,7 +2,7 @@
 #include "integration/IFeishuBackend.h"
 #include "integration/FeishuCapabilities.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 FeishuConnector::FeishuConnector(QObject *parent)
     : QObject(parent)
@@ -139,4 +139,4 @@ void FeishuConnector::forceStateForTest(ConnectorState s, const QString &err)
     setState(s, err);
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

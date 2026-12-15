@@ -4,7 +4,7 @@
 #include <QObject>
 #include "integration/IConnector.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 示例连接器：演示集成层接入方式，并作为 --selftest 的验证对象。
 // 它不连接任何真实系统；connect() 后立即进入 Connected 状态，
@@ -30,6 +30,6 @@ private:
     ConnectorState m_state = ConnectorState::Disconnected;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // MOCKCONNECTOR_H

@@ -5,7 +5,7 @@
 #include <windows.h>
 #include <windowsx.h>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 SystemIntegrationWin::SystemIntegrationWin(QObject *parent)
     : QObject(parent)
@@ -105,4 +105,4 @@ void SystemIntegrationWin::applyFlags()
     SetWindowLongPtr(hwnd, GWL_EXSTYLE, exStyle);
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

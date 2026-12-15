@@ -10,20 +10,20 @@
 class QTcpServer;
 class QTcpSocket;
 
-namespace SpiritPet {
+namespace DeskMate {
 
 class IHttpClient;
 class ICredentialStore;
 
-// 飞书 OAuth 后端：灵宠**自己**完成授权，不依赖任何外部命令行工具。
+// 飞书 OAuth 后端：DeskMate**自己**完成授权，不依赖任何外部命令行工具。
 //
-// 为什么必须是这条路（D-33）：灵宠是独立分发的程序，别人的电脑上不会有 WorkBuddy
+// 为什么必须是这条路（D-33）：DeskMate是独立分发的程序，别人的电脑上不会有 WorkBuddy
 // 装的 lark-cli。上一轮"借本机 CLI 授权"的做法在开发机上看似能跑，在用户机器上
 // 必然失败——用户实测对话里回"我没有接入飞书"就是这个原因。
 //
 // 授权流程（OAuth 2.0 授权码模式 + 本地回环回调）：
 //   ① 用户在设置页填 App ID / App Secret（企业统一建应用，员工填一次）
-//   ② 灵宠起一个只监听 127.0.0.1 的临时 HTTP 服务，拿到一个随机端口作 redirect_uri
+//   ② DeskMate起一个只监听 127.0.0.1 的临时 HTTP 服务，拿到一个随机端口作 redirect_uri
 //   ③ 用系统浏览器打开飞书授权页，用户点「同意」
 //   ④ 飞书把 code 回传到 127.0.0.1 的回调，本类立刻用 code 换 user_access_token
 //   ⑤ token 存进 Windows 凭据管理器（不落明文），过期前用 refresh_token 静默续期
@@ -146,6 +146,6 @@ private:
     mutable bool m_tokensLoaded = false;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // FEISHUOAUTHBACKEND_H

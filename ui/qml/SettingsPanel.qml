@@ -20,12 +20,12 @@ ApplicationWindow {
     height: 640
     minimumWidth: 340
     minimumHeight: 480
-    title: "灵宠设置"
+    title: "DeskMate设置"
     // T-250：窗口本体透明，可见边界交给内层的圆角外壳（软贴纸风）。
     // 原因：Qt 的 Window 不支持 radius，只有"透明窗口 + 内画圆角"才能做出圆角与硬投影。
     color: "transparent"
     // T-218：去掉系统标题栏（原生标题条与自绘卡片 UI 风格割裂，用户两轮反馈）。
-    // 标题改由页面内的"灵宠设置"页头承担，并提供拖动区与关闭按钮。
+    // 标题改由页面内的"DeskMate设置"页头承担，并提供拖动区与关闭按钮。
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
 
     ThemeTokens { id: theme }
@@ -221,7 +221,7 @@ ApplicationWindow {
                     spacing: 2
                     Text {
                         objectName: "settingsTitleText"
-                        text: "灵宠设置"
+                        text: "DeskMate设置"
                         font.pixelSize: theme.fontPageTitle
                         font.bold: true
                         color: theme.textPrimary
@@ -233,7 +233,7 @@ ApplicationWindow {
                     }
                 }
 
-                // T-222：拖动热区覆盖整个页头，而不是只压在"灵宠设置"四个字的字形上
+                // T-222：拖动热区覆盖整个页头，而不是只压在"DeskMate设置"四个字的字形上
                 //（原实现可用面积不到 20×90px，用户体感就是"拖不动"）。
                 //
                 // 关键：这里在 ScrollView 里，Flickable 默认会把按下+移动当成滚动手势抢走
@@ -294,7 +294,7 @@ ApplicationWindow {
                             objectName: "hintBehavior"
                             host: settingsPanel
                             hint: "任务完成系统通知：长任务结束时弹 Windows 通知。\n"
-                                  + "开机自启：登录 Windows 后自动运行灵宠。"
+                                  + "开机自启：登录 Windows 后自动运行DeskMate。"
                         }
                     }
 

@@ -90,7 +90,7 @@ def main():
         pet = {"hwnd": pet_hwnd,
                "x": pet_geo["x"], "y": pet_geo["y"],
                "w": pet_geo["width"], "h": pet_geo["height"]}
-    menu_win = find_window("灵宠菜单")
+    menu_win = find_window("DeskMate菜单")
     print("pet win:", pet)
     print("menu win:", menu_win)
 
