@@ -176,6 +176,10 @@ def check_assertion_numbers(root, errors):
          lambda t: E_RANGE_RE.search(t)),
         ("AI_WORK_GUIDE.md", "AI_WORK_GUIDE 自验表",
          lambda t: E_RANGE_RE.search(t)),
+        # T-292 补：总纲写的是「E1~E26」，而当时上界已是 20。
+        # 它不在校验清单里，所以没人发现——"写了两处、只守一处"是 D-45 的老毛病。
+        ("docs/handoff/AI-接手总纲.md", "AI-接手总纲 断言范围",
+         lambda t: E_RANGE_RE.search(t)),
     ]
     for rel, label, finder in checks:
         path = os.path.join(root, rel)
