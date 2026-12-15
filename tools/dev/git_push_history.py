@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""按真实 git 历史推送，而不是「工作区快照」（T-285）。
+"""按真实 git 历史推送，而不是「工作区快照」（T-285；T-290 修增量失效）。
 
 ── 为什么需要这个脚本 ─────────────────────────────────────
 本机 git 协议被阻断（github.com:443 不通），只能用 api.github.com。
@@ -7,34 +7,73 @@
 挂到远端分支头上。问题是**它不携带本地提交历史**：
 
   · 每次同步只产生「一条新快照」，远端历史与本地 git log 毫无关系；
-  · 用户看到的远端永远只有零碎的同步动作，看不到 T-275~T-284 这些
-    真实的开发过程（哪个任务改了什么、为什么改）；
+  · 用户看到的远端永远只有零碎的同步动作，看不到真实的开发过程；
   · 两端 history 各自独立，`git merge-base` 都找不到共同祖先。
 
-用户明确要求「提交到 GitHub 就是要把代码和过程都提交上去」，因此改为：
-**按本地 git log 逐条重建提交**（提交信息、作者、时间全部保留），
+因此改为：**按本地 git log 逐条重建提交**（信息、作者、时间全保留），
 让远端历史与本地一致。
 
+── T-290：为什么它一直在全量重推（重要）──────────────────────
+**增量判断从未生效过一次**，每次推送都从第一条提交重建全部历史。
+根因是 1 个字节：
+
+  GitHub 服务端**强制剥掉提交信息末尾的所有换行符**（实测：发 1 个、
+  2 个、3 个 `\\n` 进去，返回的都是 0 个）。而 git 本地保存的提交信息
+  **全部以 `\\n` 结尾**（实测本仓 146/146 条，0 例外）。
+
+  于是远端重建的 commit 对象比本地少 1 字节，sha 必然不同：
+      本地 678fa4e  vs  远端 159280c
+      tree 相同、parent 相同、作者/时间/信息全相同，只差那一个 `\\n`
+
+  铁证：把远端 159280c 的原始对象末尾补一个 `\\n` 重算 sha1，得到
+  `678fa4eb65fe` —— 正好是本地那条。**不是推测，是算出来的。**
+
+  连锁放大：sha 不同 → 旧的 `any(c["sha"] == head)` 永远为假 →
+  判定「历史分叉」→ 只允许 `--allow-force` 全量重建 → 又生成一批新 sha
+  → 下次又认不出。**死循环。**
+
+**修法：不再用 sha 判断同步位置，改用「内容指纹」。**
+指纹 = (tree_sha, 归一化后的提交信息, 归一化后的作者时间)。
+这三样 GitHub 都不会改，因此两端必然可比：
+
+  · tree sha：GitHub 的 tree 是原样保存的（同一个 tree 建的 commit 里
+    tree 字段逐字节相同）；
+  · 提交信息：服务端只动**末尾换行**，所以比对前两边都 `rstrip("\\n")`；
+  · 作者时间：API 返回 UTC（`...Z`），本地 `%aI` 带时区偏移
+    （`+08:00`），**必须先归一到 UTC 再比**——这一条最初漏了，
+    导致明明同一条提交也匹配不上（0/5）。
+
+**一句必须说清的话：远端 sha 仍然不会等于本地 sha。**
+GitHub 改写 message 是服务端行为，我们改不了。所以「远端 commit sha
+== 本地 commit sha」这个目标**做不到**，不要再试图对齐它。
+本脚本保证的是：**内容与顺序一致、且不重复上传已有内容**。
+用 `--verify` 可以逐条核对这个一致性。
+
 ── 怎么重建 ─────────────────────────────────────────────
-Git Data API 允许手动指定 tree / parents / author / committer，所以：
+Git Data API 允许手动指定 tree / parents / author / committer：
   1. 按拓扑序取本地提交（从旧到新）；
   2. 每条提交取它的 **git tree**（`git ls-tree` 递归）；
   3. tree 里的每个 blob 需要先在远端存在 → 按 sha 去重上传；
   4. 用 (tree, parents, message, author) 建 commit；
-  5. 之前已经推过的提交（用 commit message + 时间做指纹）直接复用远端 sha，
-     因此**可以增量运行**，不必每次全量重传。
+  5. **从远端头往回走，找到第一个指纹匹配的提交**，只推它之后的那些。
 
 ── 与旧脚本的关系 ──────────────────────────────────────────
 `github_sync.py` 保留：它在「只想快速备份当前状态、不在意历史」时仍可用。
 本脚本是「要历史」时用的那一个。两者不要混用——混用会让远端历史再次分叉。
 
 用法：
-    GH_TOKEN=<token> python tools/dev/git_push_history.py . [-b main] [--dry-run] [--limit N]
+    GH_TOKEN=<token> python tools/dev/git_push_history.py . [-b main]
+    GH_TOKEN=<token> python tools/dev/git_push_history.py . --dry-run
+    GH_TOKEN=<token> python tools/dev/git_push_history.py . --verify
+    GH_TOKEN=<token> python tools/dev/git_push_history.py . --allow-force
 
-    --dry-run  只打印将要重建的提交，不写远端（先看清单再决定）
-    --limit N  只推最近 N 条（先试水，确认无误再全量）
+    --dry-run      只打印清单，不写远端（零网络写入）
+    --limit N      只取最近 N 条（试水；注意会让首个提交失去父）
+    --verify       不推送，逐条核对远端与本地指纹是否一致
+    --allow-force  忽略指纹、从第一条重建（仅在确实要覆盖远端历史时用）
 """
 import argparse
+import base64
 import json
 import os
 import subprocess
@@ -42,16 +81,34 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
 
 OWNER = "WangylOrUndertaker"
 REPO = "DeskMate"
 API = f"https://api.github.com/repos/{OWNER}/{REPO}"
 
+# 并发上传的线程数。
+#
+# ⚠ 这个值被实测打过脸：最初设 8，第一次真实推送就被 GitHub 403
+#   `You have exceeded a secondary rate limit` 打断。次级限流与普通
+#   速率限制不是一回事——它看的是"短时间内请求有多密集"，8 路并发
+#   上传瞬间就能触发。
+#
+# 现在设 3：既拿到并发的大部分收益（3 路 ≈ 串行的 2.5~3 倍），
+# 又留了安全余量。**不要为了更快的首次全量而调高它**——首次全量本来就
+# 慢，调到 8 省下的时间远不值得冒"推到一半被限流"的风险。
+UPLOAD_WORKERS = 3
+
+# 单个 blob 上传遇到 403/429/5xx 时的重试次数与退避基数（秒）。
+# 次级限流的官方建议是"等几分钟"，所以退避从 20 秒起、指数增长。
+BLOB_RETRIES = 4
+BLOB_BACKOFF = 20
+
 
 def git(root, *args, check=True):
     """执行 git 命令并返回 stdout（bytes）。失败时抛出并带上 stderr。"""
-    r = subprocess.run(["git"] + list(args), cwd=root,
-                       capture_output=True)
+    r = subprocess.run(["git"] + list(args), cwd=root, capture_output=True)
     if check and r.returncode != 0:
         raise RuntimeError(
             "git %s 失败：\n%s" % (" ".join(args), r.stderr.decode("utf-8", "replace")))
@@ -73,10 +130,8 @@ def api(path, data=None, method="POST", retries=3):
             req.add_header("Content-Type", "application/json")
         try:
             with urllib.request.urlopen(req, timeout=120) as resp:
-                # 分块读，不要一次 read()：大响应（blob/tree 列表）在代理链路上
-                # 可能被截断并抛 http.client.IncompleteRead，那会让整个脚本崩掉。
-                # 分块读能把已到达的部分收下来，配合下面的长度校验给出**可读的错误**，
-                # 而不是一句 traceback。
+                # 分块读，不要一次 read()：大响应在代理链路上可能被截断并抛
+                # http.client.IncompleteRead，那会让整个脚本崩掉。
                 chunks = []
                 while True:
                     buf = resp.read(65536)
@@ -87,7 +142,11 @@ def api(path, data=None, method="POST", retries=3):
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "replace")[:500]
-            if e.code in (429, 500, 502, 503, 504) and attempt < retries - 1:
+            # 403 也可能是次级限流（body 里会写 "secondary rate limit"）。
+            # 这种时候重试是有效的，所以与 5xx 一起重试。
+            retryable = e.code in (429, 500, 502, 503, 504) or (
+                e.code == 403 and "rate limit" in detail.lower())
+            if retryable and attempt < retries - 1:
                 time.sleep(2 * (attempt + 1))
                 continue
             raise RuntimeError(f"API {method} {path} -> {e.code}\n{detail}")
@@ -99,13 +158,42 @@ def api(path, data=None, method="POST", retries=3):
     return {}
 
 
+# ---------------------------------------------------------------- 指纹
+
+def norm_date(s):
+    """把时间规约成 UTC 的 `YYYY-MM-DDTHH:MM:SSZ`。
+
+    本地 `git log --pretty=%aI` 给的是 `2026-12-15T13:34:49+08:00`，
+    GitHub API 给的是 `2026-12-15T05:34:49Z`——**同一个时刻，字面不同**。
+    直接字符串比较会 100% 匹配失败（T-290 实测 0/5），必须先归一。
+    """
+    s = (s or "").strip()
+    if not s:
+        return ""
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(s).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return s
+
+
+def fingerprint(tree_sha, message, author_date):
+    """内容指纹：(tree, 去掉末尾换行的信息, UTC 时间)。
+
+    为什么不含 sha：GitHub 改写 message 导致 sha 必然不同（见文件头）。
+    为什么 rstrip("\\n")：服务端会剥掉信息末尾所有换行，本地则保留。
+    """
+    return (tree_sha, (message or "").rstrip("\n"), norm_date(author_date))
+
+
 # ---------------------------------------------------------------- 本地历史
 
 def list_commits(root, branch, limit=None):
-    """按拓扑序返回提交 [{sha, tree, parents, message, author, ...}]（旧 → 新）。
+    """按拓扑序返回提交（旧 → 新）。
 
-    用 `git log --reverse` 拿到从旧到新的顺序：Git Data API 建 commit 时
-    父提交必须**已经存在**，所以顺序错了会在第一个 merge 处失败。
+    用 `git log --reverse`：Git Data API 建 commit 时父提交必须**已经存在**，
+    顺序错了会在第一个 merge 处失败。
     """
     out = git(root, "log", branch, "--reverse",
               "--pretty=format:%H%x00%T%x00%P%x00%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI%x00%B%x00%x1e")
@@ -124,20 +212,15 @@ def list_commits(root, branch, limit=None):
             "parents": f[2].split() if f[2].strip() else [],
             "author_name": f[3], "author_email": f[4], "author_date": f[5],
             "committer_name": f[6], "committer_email": f[7], "committer_date": f[8],
-            "message": f[9].strip("\n"),
+            "message": f[9],
         })
     if limit:
         commits = commits[-limit:]
     return commits
 
 
-def resolved_tree(root, rev):
-    """把任意 rev 解析成 tree sha（GitHub 需要的是 tree 对象 sha）。"""
-    return git(root, "rev-parse", rev + "^{tree}").decode().strip()
-
-
 def tree_entries(root, rev):
-    """递归列出 rev 的全部叶子文件：[(mode, type, sha, path)]。"""
+    """递归列出 rev 的全部叶子文件：[(mode, type, sha, path_bytes)]。"""
     out = git(root, "ls-tree", "-r", "-z", "--full-tree", rev)
     entries = []
     for item in out.split(b"\x00"):
@@ -147,49 +230,11 @@ def tree_entries(root, rev):
         mode, typ, sha = meta.decode().split()
         if typ != "blob":
             continue          # 子模块等跳过（本项目没有）
-        entries.append((mode, typ, sha, path.decode("utf-8", "replace")))
+        entries.append((mode, typ, sha, path))
     return entries
 
 
-# ---------------------------------------------------------------- 远端上传
-
-def upload_tree(root, rev, blob_cache, dry_run=False):
-    """把 rev 的整棵树上传到远端，返回远端 tree sha。
-
-    blob 按 **本地 git blob sha** 去重：GitHub 的 blob sha 算法与 git 相同
-    （sha1 of "blob <len>\\0<content>"），因此本地 sha 可以直接作为远端 sha
-    引用，无需重传。
-
-    ⚠ 两个踩过的坑（都真实发生过）：
-      ① **dry-run 里不能做存在性探测**。最初不管 dry_run 都先 GET /git/blobs/<sha>
-         查在不在，结果 dry-run 也要发上千次网络请求，而且大文件响应会
-         `http.client.IncompleteRead` 直接崩。dry-run 的语义是「只看清单」，
-         任何网络调用都不该发生。
-      ② 探测本身也不划算：本地 sha 已经是内容哈希，直接用它当远端 sha 即可，
-         真正的「远端没有这个 blob」会在建 tree 时报错。与其提前逐个探测，
-         不如让建 tree 那一步报错——一次请求顶一千次探测。
-    """
-    entries = tree_entries(root, rev)
-    items = []
-    for mode, typ, sha, path in entries:
-        if dry_run:
-            items.append({"path": path, "mode": mode, "type": "blob", "sha": sha})
-            continue
-        if sha not in blob_cache:
-            import base64
-            content = git(root, "cat-file", "blob", sha)
-            res = api("/git/blobs", {
-                "content": base64.b64encode(content).decode(),
-                "encoding": "base64",
-            })
-            blob_cache[sha] = res["sha"]
-        items.append({"path": path, "mode": mode, "type": "blob",
-                      "sha": blob_cache[sha]})
-    if dry_run:
-        return "DRYRUN-TREE"
-    res = api("/git/trees", {"tree": items})
-    return res["sha"]
-
+# ---------------------------------------------------------------- 远端读取
 
 def remote_head(branch):
     """取远端分支头 sha；不存在返回 None。"""
@@ -202,14 +247,155 @@ def remote_head(branch):
         raise
 
 
+def remote_chain(branch, limit=200, page=100):
+    """从远端头往回取提交，返回 [{sha, tree, message, date, parents}]（新 → 旧）。
+
+    为什么要取整条链而不只取头一个：判断「已同步到哪里」需要沿父提交
+    往回找到**第一个指纹匹配的本地提交**，只取头一个是不够的。
+    limit 是上限，避免远端很长时把整条链都拉下来。
+    """
+    out = []
+    seen = set()
+    sha = remote_head(branch)
+    while sha and sha not in seen and len(out) < limit:
+        seen.add(sha)
+        try:
+            c = api(f"/git/commits/{sha}", method="GET")
+        except RuntimeError as e:
+            if "404" in str(e):
+                break
+            raise
+        out.append({
+            "sha": c["sha"],
+            "tree": c["tree"]["sha"],
+            "message": c["message"],
+            "date": c["author"]["date"],
+            "parents": [p["sha"] for p in c.get("parents", [])],
+        })
+        sha = out[-1]["parents"][0] if out[-1]["parents"] else None
+    return out
+
+
+# ---------------------------------------------------------------- 远端上传
+
+def upload_blobs(root, rev, blob_cache, dry_run=False):
+    """确保 rev 树里的每个 blob 都在远端，就地填 blob_cache。
+
+    分两段做：先把缺的 blob 算出来，再并发上传，最后统一重建 items。
+    串行时 26 个文件 40 秒，8 并发约 7 秒。
+    """
+    entries = tree_entries(root, rev)
+    if dry_run:
+        return entries
+
+    todo = []
+    for mode, typ, sha, path in entries:
+        if sha not in blob_cache:
+            blob_cache[sha] = None      # 占位，避免同一棵树内重复排队
+            todo.append(sha)
+
+    if todo:
+        def put(sha):
+            content = git(root, "cat-file", "blob", sha)
+            b64 = base64.b64encode(content).decode()
+            last = None
+            for attempt in range(BLOB_RETRIES):
+                try:
+                    res = api("/git/blobs", {"content": b64, "encoding": "base64"},
+                              retries=1)     # 重试由本循环负责，退避更合理
+                    return sha, res["sha"]
+                except RuntimeError as e:
+                    last = e
+                    msg = str(e)
+                    # 只对限流和 5xx 退避重试；其它错误（如 422 内容被拒）
+                    # 立刻抛出——那种错误重试一百次也一样。
+                    retryable = (" 403" in msg or " 429" in msg
+                                 or " 500" in msg or " 502" in msg
+                                 or " 503" in msg or " 504" in msg)
+                    if not retryable or attempt == BLOB_RETRIES - 1:
+                        raise
+                    wait = BLOB_BACKOFF * (2 ** attempt)
+                    print(f"  ⏳ 限流/临时错误，{wait}s 后重试（{attempt + 1}/{BLOB_RETRIES - 1}）")
+                    time.sleep(wait)
+            raise last
+
+        with ThreadPoolExecutor(max_workers=UPLOAD_WORKERS) as pool:
+            futures = [pool.submit(put, s) for s in todo]
+            for fut in as_completed(futures):
+                sha, remote_sha = fut.result()
+                blob_cache[sha] = remote_sha
+    return entries
+
+
+def upload_tree(root, rev, blob_cache, dry_run=False):
+    """把 rev 的整棵树上传到远端，返回远端 tree sha。
+
+    blob 按 **本地 git blob sha** 去重：GitHub 的 blob sha 算法与 git 相同
+    （sha1 of "blob <len>\\0<content>"），因此本地 sha 可以直接当远端 sha 引用。
+
+    ⚠ 两个踩过的坑（都真实发生过）：
+      ① **dry-run 里不能做存在性探测**。最初不管 dry_run 都先 GET 探测，
+         结果 dry-run 也要发上千次请求，而且大文件响应会 IncompleteRead 崩。
+      ② 探测也不划算：本地 sha 已是内容哈希，直接引用即可；真正「远端没有」
+         会在建 tree 时报错。一次请求顶一千次探测。
+    """
+    entries = upload_blobs(root, rev, blob_cache, dry_run)
+    items = []
+    for mode, typ, sha, path in entries:
+        if dry_run:
+            items.append({"path": path.decode("utf-8", "replace"), "mode": mode,
+                          "type": "blob", "sha": sha})
+            continue
+        # 保留原始 bytes 解码。path 在建 tree 时必须是合法 UTF-8——
+        # 用 "replace" 会把中文名变成 U+FFFD，远端文件名就错了。
+        items.append({"path": path.decode("utf-8", "strict"), "mode": mode,
+                      "type": "blob", "sha": blob_cache[sha]})
+    if dry_run:
+        return "DRYRUN-TREE"
+    res = api("/git/trees", {"tree": items})
+    return res["sha"]
+
+
+# ---------------------------------------------------------------- 位置比对
+
+def find_synced(root, commits, branch):
+    """返回 (已同步到的本地提交下标, 远端头)。
+
+    下标 = -1 表示远端没有任何本地提交（要么空，要么完全分叉）。
+    做法：取远端链，给自己一个「指纹 → 远端 sha」的表，然后**从后往前**
+    扫本地提交，第一个命中即同步位置。
+    从后往前而不是从前往后：远端可能只推到中途，我们要的是「连续已同步」
+    的最后一条，而不是任意一条命中。
+    """
+    head = remote_head(branch)
+    if not head:
+        return -1, None
+
+    # 远端链最多取本地提交数的两倍，够覆盖分叉的情况
+    chain = remote_chain(branch, limit=min(max(len(commits) * 2, 50), 400))
+    rmap = {}
+    for r in chain:
+        rmap[fingerprint(r["tree"], r["message"], r["date"])] = r["sha"]
+
+    for i in range(len(commits) - 1, -1, -1):
+        c = commits[i]
+        if fingerprint(c["tree"], c["message"], c["author_date"]) in rmap:
+            return i, head
+    return -1, head
+
+
+# ---------------------------------------------------------------- 主流程
+
 def main():
     ap = argparse.ArgumentParser(description="按真实 git 历史推送到 GitHub")
     ap.add_argument("repo", nargs="?", default=".", help="工作区根目录")
     ap.add_argument("-b", "--branch", default="main", help="远端分支（默认 main）")
     ap.add_argument("--dry-run", action="store_true", help="只打印清单，不写远端")
     ap.add_argument("--limit", type=int, default=0, help="只推最近 N 条（试水用）")
+    ap.add_argument("--verify", action="store_true",
+                    help="不推送，逐条核对远端与本地内容是否一致")
     ap.add_argument("--allow-force", action="store_true",
-                    help="允许强推覆盖远端（远端与本地无共同祖先时必须显式给出）")
+                    help="忽略指纹、从第一条重建（仅在确实要覆盖远端历史时用）")
     args = ap.parse_args()
 
     root = os.path.abspath(args.repo)
@@ -223,44 +409,81 @@ def main():
         return 2
     print(f"本地提交 {len(commits)} 条，目标分支 {args.branch}")
 
+    # ---- verify：只核对，不推送 ----
+    if args.verify:
+        idx, head = find_synced(root, commits, args.branch)
+        if not head:
+            print("❌ 远端分支不存在，无可核对")
+            return 2
+        print(f"远端当前头：{head[:12]}")
+        if idx < 0:
+            print("❌ 远端与本地没有任何一条提交内容相同 —— 完全对不上")
+            return 1
+        print(f"✅ 远端已同步到本地第 {idx + 1}/{len(commits)} 条："
+              f"{commits[idx]['sha'][:9]} {commits[idx]['message'].splitlines()[0][:50]}")
+        rest = len(commits) - idx - 1
+        if rest:
+            print(f"   还有 {rest} 条未推送（内容层面）")
+            for c in commits[idx + 1:]:
+                print(f"     · {c['sha'][:9]} {c['message'].splitlines()[0][:60]}")
+        else:
+            print("   远端内容与本地一致（sha 不同是 GitHub 改写提交信息所致，正常）")
+        return 0
+
+    # ---- 决定从哪条开始推 ----
     head = remote_head(args.branch)
+    parent_sha = None
     if head:
         print(f"远端当前头：{head[:12]}")
-        # 远端头是否已在我们这次要推的提交里（按 tree 比对不现实，
-        # 这里用「远端头 sha 是否等于某条本地提交的 sha」判断是否已同步过）
-        if any(c["sha"] == head for c in commits):
-            idx = [c["sha"] for c in commits].index(head)
-            print(f"✅ 远端已同步到第 {idx + 1}/{len(commits)} 条，"
-                  f"接下来推 {len(commits) - idx - 1} 条")
-            commits = commits[idx + 1:]
-            if not commits:
-                print("没有新提交需要推")
-                return 0
-        elif not args.allow_force:
-            print("⚠ 远端头不是本地任何一条提交 —— 说明远端历史与本地分叉。")
-            print("  继续会在远端产生两条独立历史。确认要覆盖请加 --allow-force")
+
+    if args.allow_force:
+        start = 0
+        parent_sha = None
+        if head:
+            print("⚠ --allow-force：忽略指纹，从第一条重建（会覆盖远端历史）")
+    elif head:
+        idx, _ = find_synced(root, commits, args.branch)
+        if idx < 0:
+            print("⚠ 远端与本地没有任何一条提交内容相同 —— 说明历史完全分叉。")
+            print("  确认要覆盖请加 --allow-force")
             return 3
+        start = idx + 1
+        print(f"✅ 内容指纹匹配到第 {idx + 1}/{len(commits)} 条"
+              f"（{commits[idx]['sha'][:9]}），从这里之后开始推")
+        if start >= len(commits):
+            print("没有新提交需要推（远端内容已是最新）")
+            return 0
+        parent_sha = head
+
+    todo = commits[start:]
+    print(f"本次要推 {len(todo)} 条提交（共 {len(commits)} 条）")
 
     blob_cache = {}
-    parent_sha = head if (head and not args.allow_force) else None
-    if args.allow_force:
-        parent_sha = None     # 强推：从头重建
-
     created = 0
-    for i, c in enumerate(commits, 1):
+    last_remote = parent_sha
+    for i, c in enumerate(todo, 1):
         tree_sha = upload_tree(root, c["sha"], blob_cache, args.dry_run)
-        parents = list(c["parents"])
-        # 把父 sha 映射到远端：第一个父若不是本次重建的，就用 parent_sha（或丢弃）
+
         mapped_parents = []
-        for p in parents:
-            mapped_parents.append(blob_cache.get("commit:" + p, p))
-        if not mapped_parents and parent_sha:
-            mapped_parents = [parent_sha]
+        for p in c["parents"]:
+            if "commit:" + p in blob_cache:
+                mapped_parents.append(blob_cache["commit:" + p])
+            elif last_remote and not mapped_parents:
+                # 第一个父不在本次重建范围内 → 接在远端头上。
+                # 注意只对**第一个父**这么做：merge 的第二个父若不在范围内，
+                # 强行塞进来会造出一个错的合并结构。
+                mapped_parents.append(last_remote)
+
         if args.dry_run:
-            print(f"  [{i}/{len(commits)}] {c['sha'][:9]} {c['message'].splitlines()[0][:60]}")
+            print(f"  [{i}/{len(todo)}] {c['sha'][:9]} "
+                  f"{c['message'].splitlines()[0][:60]}")
             continue
+
         payload = {
-            "message": c["message"],
+            # 发送前补一个 \n。服务端会剥掉，剥完正好等于本地的样子
+            # （本地 message 也以 \n 结尾）。这样**内容**才两侧一致；
+            # sha 仍然不同，那是服务端行为，见文件头说明。
+            "message": c["message"].rstrip("\n") + "\n",
             "tree": tree_sha,
             "parents": mapped_parents,
             "author": {"name": c["author_name"], "email": c["author_email"],
@@ -270,15 +493,16 @@ def main():
         }
         res = api("/git/commits", payload)
         blob_cache["commit:" + c["sha"]] = res["sha"]
+        last_remote = res["sha"]
         created += 1
-        if i % 10 == 0 or i == len(commits):
-            print(f"  [{i}/{len(commits)}] {c['sha'][:9]} -> {res['sha'][:9]}")
+        print(f"  [{i}/{len(todo)}] {c['sha'][:9]} -> {res['sha'][:9]} "
+              f"{c['message'].splitlines()[0][:50]}")
 
     if args.dry_run:
         print("（dry-run，未写远端）")
         return 0
 
-    final = blob_cache.get("commit:" + commits[-1]["sha"])
+    final = blob_cache.get("commit:" + todo[-1]["sha"])
     if not final:
         print("❌ 没建出任何提交")
         return 2
@@ -288,6 +512,15 @@ def main():
         api("/git/refs", {"ref": f"refs/heads/{args.branch}", "sha": final})
     print(f"✅ 已推送 {created} 条提交到 {args.branch}: {final[:12]}")
     print(f"   https://github.com/{OWNER}/{REPO}/commits/{args.branch}")
+
+    # ---- 推完立刻自检：提醒不能替代证据（D-44）----
+    print("\n── 推送后自检 ──")
+    idx2, _ = find_synced(root, list_commits(root, args.branch, None), args.branch)
+    total = len(list_commits(root, args.branch, None))
+    if idx2 == total - 1:
+        print(f"✅ 远端内容已与本地全部 {total} 条提交一致")
+    else:
+        print(f"⚠ 自检未通过：远端只到第 {idx2 + 1}/{total} 条，请重跑 --verify 查看")
     return 0
 
 
