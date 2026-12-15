@@ -40,11 +40,39 @@ Item {
             width: parent.width
             spacing: 16
 
-            Text {
-                text: qsTr("设置")
-                font.pixelSize: theme.fontPageTitle
-                font.bold: true
-                color: theme.textPrimary
+            // T-923：原来这里有一个"设置"标题，与左侧导航当前项重复，已删除。
+
+            // ---- 飞书连接卡片（T-923 恢复）----
+            //
+            // ⚠ 这块**必须**出现在设置页，不要再搬走。
+            //
+            // 历史：T-277 把它从设置页整体搬进了「功能手册」页（当时的意图是
+            // 「飞书接入放在第二个功能手册里面」）。但 T-286 把外壳换成主窗+
+            // 四页之后，功能手册那个**独立窗口已经没有实例化点**（T-919），
+            // 于是这张卡片跟着一起变成了孤儿——界面上没有任何路径能打开它。
+            // 后果不是"少个配置项"，而是：填不了 App ID/Secret → 飞书能力
+            // 一条都用不了，而交付清单里它是"已交付"（T-918 记录了这件事）。
+            //
+            // 用户 2026-12-15 的原话：「目前连接飞书这个功能没有了，不知道在哪去配置」。
+            //
+            // 为什么放设置页而不是功能页：
+            //   它是**凭证配置**，不是功能本身。用户找"在哪填 App ID"时，
+            //   第一反应是设置页；功能页的语义是"我有哪些能力"。
+            //   这也与 AI 模型配置（同样在设置页）一致——两类"要先配才能用"的东西
+            //   待在一起，用户只需要记住一个地方。
+            //
+            // 组件本身原样复用 FeishuSetupCard.qml（objectName 全部保留，
+            // E2E 与截图脚本引用的名字不变）。它的 host 属性是可选的
+            //（只用于 HintIcon 弹气泡），不传也能正常工作。
+            Loader {
+                id: feishuCardLoader
+                Layout.fillWidth: true
+                // 高度由卡片自身的 implicitHeight 决定。Loader 默认不传递
+                // implicitHeight，必须显式接上，否则会被压扁成 0。
+                Layout.preferredHeight: item ? item.implicitHeight : 0
+                source: "qrc:/qml/FeishuSetupCard.qml"
+                // 飞书未注入时不加载，避免卡片里读 feishu.xxx 报 undefined
+                active: typeof feishu !== "undefined" && feishu !== null
             }
 
             // ---- 模型卡片 ----
@@ -136,10 +164,19 @@ Item {
                                 id: urlField
                                 objectName: "setBaseUrl"
                                 anchors.fill: parent
-                                anchors.margins: 11
+                                anchors.leftMargin: 11
+                                anchors.rightMargin: 11
+                                anchors.topMargin: 6
+                                anchors.bottomMargin: 6
                                 verticalAlignment: TextInput.AlignVCenter
                                 font.pixelSize: theme.fontOption
                                 color: theme.fieldText
+                                // T-926：**必须 clip**。接口地址是典型的长串
+                                // （https://ark.cn-beijing.volces.com/api/v3 已经 44 字符），
+                                // 默认 clip=false 时文字会画到圆角边框外面，
+                                // 用户看到的就是"输入框文字超出区域、贴住描边"。
+                                // 用户就是这么报的，截图实测文字横向铺满 786px。
+                                clip: true
                                 text: conversation ? conversation.apiBaseUrl : ""
                                 onEditingFinished: if (conversation)
                                     conversation.saveApiConfig(text, modelField.text, keyField.text)
@@ -169,10 +206,14 @@ Item {
                                 id: modelField
                                 objectName: "setModel"
                                 anchors.fill: parent
-                                anchors.margins: 11
+                                anchors.leftMargin: 11
+                                anchors.rightMargin: 11
+                                anchors.topMargin: 6
+                                anchors.bottomMargin: 6
                                 verticalAlignment: TextInput.AlignVCenter
                                 font.pixelSize: theme.fontOption
                                 color: theme.fieldText
+                                clip: true   // T-926：同 urlField，长模型名不许画到框外
                                 text: conversation ? conversation.apiModel : ""
                                 onEditingFinished: if (conversation)
                                     conversation.saveApiConfig(urlField.text, text, keyField.text)
@@ -200,11 +241,17 @@ Item {
                                 id: keyField
                                 objectName: "setApiKey"
                                 anchors.fill: parent
-                                anchors.margins: 11
+                                anchors.leftMargin: 11
+                                anchors.rightMargin: 11
+                                anchors.topMargin: 6
+                                anchors.bottomMargin: 6
                                 verticalAlignment: TextInput.AlignVCenter
                                 echoMode: TextInput.Password
                                 font.pixelSize: theme.fontOption
                                 color: theme.fieldText
+                                // T-926：密码框最容易溢出——密钥通常 40~200 字符，
+                                // 圆点窄，一屏能铺上百个，不 clip 就直接压到描边上。
+                                clip: true
                                 onEditingFinished: if (conversation && text.length > 0) {
                                     conversation.saveApiConfig(urlField.text, modelField.text, text)
                                     text = ""
@@ -261,6 +308,105 @@ Item {
                             font.pixelSize: theme.fontHint
                             color: theme.textSecondary
                             wrapMode: Text.Wrap
+                        }
+                    }
+                }
+            }
+
+            // ---- 基础项（T-926 补回）----
+            // ⚠ 为什么必须在这里：本文件开头注释原本就写着「② 基础项（开机自启）」，
+            //   但实现只搬进了 AI 模型一项。而 README 第 19 行与 DELIVERY D2 都把
+            //   「任务通知 / 开机自启」记为**可用功能**（D2 的验证方法甚至指向
+            //   从未实例化的 SettingsPanel.qml）——文档说有、界面没有，
+            //   用户找不到开关，是比"少了功能"更难自查的缺陷。
+            //   这一条由外部 AI 读 AI_WORK_GUIDE 时发现（补充清单第 3 条），
+            //   属于"文档宣称与实际不符"，不是新需求。
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: baseCol.implicitHeight + 40
+                radius: theme.radiusCardSpec
+                color: theme.cardBg
+
+                ColumnLayout {
+                    id: baseCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 20
+                    spacing: 14
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("基础项")
+                        font.pixelSize: theme.fontSection
+                        color: theme.textPrimary
+                    }
+
+                    // 任务通知：到点提醒时是否弹系统通知
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Text {
+                                text: qsTr("任务通知")
+                                font.pixelSize: theme.fontOption
+                                color: theme.textPrimary
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: qsTr("待办到点时弹出系统通知；关闭后只在应用内提醒")
+                                font.pixelSize: theme.fontHint
+                                color: theme.textSecondary
+                                wrapMode: Text.Wrap
+                            }
+                        }
+
+                        ToggleSwitch {
+                            objectName: "setTaskNotification"
+                            // 这里的开关**不带文字**（说明在左侧 ColumnLayout 里），
+                            // 而 ToggleSwitch 默认给滑块预留了 leftPadding=switchW+10，
+                            // 会把它整个往右推、看起来悬在行外。无 text 时该内边距
+                            // 没有意义，显式归零，让滑块贴住行的右端。
+                            leftPadding: 0
+                            rightPadding: 0
+                            text: ""
+                            checked: petSettings ? petSettings.taskNotification : true
+                            onToggled: if (petSettings) petSettings.setTaskNotification(checked)
+                        }
+                    }
+
+                    // 开机自启
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Text {
+                                text: qsTr("开机自启")
+                                font.pixelSize: theme.fontOption
+                                color: theme.textPrimary
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: qsTr("登录 Windows 后自动启动 DeskMate")
+                                font.pixelSize: theme.fontHint
+                                color: theme.textSecondary
+                                wrapMode: Text.Wrap
+                            }
+                        }
+
+                        ToggleSwitch {
+                            objectName: "setAutoStart"
+                            leftPadding: 0
+                            rightPadding: 0
+                            text: ""
+                            checked: petSettings ? petSettings.autoStart : false
+                            onToggled: if (petSettings) petSettings.setAutoStart(checked)
                         }
                     }
                 }

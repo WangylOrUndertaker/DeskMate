@@ -105,17 +105,9 @@ Item {
                 Item { Layout.fillHeight: true }
             }
 
-            // 页头文字放在分类栏上方
-            Text {
-                anchors.left: parent.left
-                anchors.top: parent.top
-                anchors.leftMargin: 20
-                anchors.topMargin: 20
-                text: qsTr("功能")
-                font.pixelSize: theme.fontPageTitle
-                font.bold: true
-                color: theme.textPrimary
-            }
+            // T-923：这里原来有一个"功能"大标题，与左侧导航当前项重复，
+            // 已删除。分类栏本身（时间提醒/网络查询/飞书办公/对话 AI）就在这个位置，
+            // 它自带足够的定位感，不需要再加一个总标题。
         }
 
         // ---- 条目列表 ----

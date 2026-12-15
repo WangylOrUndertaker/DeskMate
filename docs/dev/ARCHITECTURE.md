@@ -28,11 +28,19 @@
 ├──────────────────────────────────────────────────────┤
 │  内核 Core               core/                        │  生命周期、外壳与托盘、设置、事件总线、扩展管理
 ├──────────────────────────────────────────────────────┤
-│  契约 Interfaces         interfaces/                  │  纯虚接口：IFeature / ITaskSource / INotificationSink
+│  平台层 Platform         platform/                    │  Win32：自启、单实例
 ├──────────────────────────────────────────────────────┤
-│  平台层 Platform         platform/                    │  Win32：自启、单实例、窗口拖动辅助
+│  契约 Interfaces         interfaces/                  │  纯虚接口：IFeature / ITaskSource / INotificationSink
 └──────────────────────────────────────────────────────┘
 ```
+
+⚠ **本图的纵向顺序 = 依赖方向，越靠下越底层**（箭头一律向下）。
+所以 `interfaces/` 必须在 `platform/` 之下——依赖表里 `platform → interfaces` 说的就是这件事。
+历史版本的图把 Interfaces 画在 Platform 之上，与依赖表**自相矛盾**，会让接手方以为
+"interfaces 可以依赖 platform"（外部 AI 核对时发现，补充清单第 11 条）。以本图 + 下表为准。
+
+`app/main.cpp` 不在图里：它是**表现层入口**，允许依赖全部层。注意真正的**组合根**
+（`new` 各 features 并连线）在 `core/AppCore.cpp`，见依赖表下方的例外说明。
 
 **依赖规则（只能向下，禁止反向）**：
 
@@ -45,6 +53,21 @@
 | 内核 | interfaces / platform | features / integration / app |
 | 契约 | 无 | 全部 |
 | 平台层 | interfaces | core / features / integration |
+
+**两个必须知道的例外（否则规则与代码永远对不上）**：
+
+1. **组合根例外**：`core/AppCore.cpp` 的 `setupExtensions()` 直接 `new` 各 features 并
+   include 其头文件——它就是事实上的组合根。这一条已在 `check-deps.py` 的
+   `COMPOSITION_ROOT` 白名单里**显式登记**，只对这一个文件生效，不外溢到整个 `core/`。
+   其它 `core/` 文件（如 `AppShell.cpp`）仍严格禁止依赖 features；需要跨层能力时走
+   回调注入（正例：`AppShell::setTodoSource` 的 `parseFn`，它让 core 不依赖
+   `features/todo/TodoIntent.h` 也能用上自然语言解析）。
+
+2. **Win32 欠账**：`core/AppShell.cpp` 直接 `#include <windows.h>`，负责托盘
+   （`Shell_NotifyIconW`）、图标（`LoadImageW`）、托盘菜单（`AppendMenuW`），约 12 处调用。
+   所以「`platform/` 是唯一 Win32 依赖点」**不成立**。托盘与主窗生命周期强耦合
+   （隐藏/唤回都经托盘），硬拆到 `platform/` 只多一层纯转发，故暂不拆；
+   但**真做跨平台时，`AppShell.cpp` 的托盘代码同样要重写**，不能只替换 `platform/`。
 
 ---
 
@@ -127,7 +150,7 @@ public:
 | R4 | shutdown 契约：持有跨对象引用的模块必须实现 `shutdown()`（铁律 12） | `--selftest` 退出码 0 |
 | R5 | 一功能一目录：删除 `features/<name>/` 后编译仍通过（在 CMake 中移除该目录后） | 删除后构建 exit=0 |
 | R6 | QML 零业务逻辑（铁律 4） | 代码审查 |
-| R7 | 凭据不落明文：token 只经 `ICredentialStore` | `grep -r "token" features/ core/` 无硬编码；E7/I4 |
+| R7 | 凭据不落明文：token 只经 `ICredentialStore` | `grep -r "token" features/ core/` 无硬编码；凭据存取全部走 `ICredentialStore`（实现见 `integration/CredentialStore*`）。**注意**：本条原先写的 `E7/I4` 已失效——E7 现在是「默认页=对话」，与凭据无关；验证凭据请用 `feishu-cred-selftest` / `cred-probe` 两个命令通道指令 |
 | R8 | 内核需要集成层能力时，由组合根（`app/main.cpp`）以 `std::function` 或抽象指针注入，内核不 include `integration/` | `check-deps.py` 通过（T-103 的 cred-probe 用 std::function；T-204 的 `AppCore::setScheduler(IScheduler*)`、T-205 的 `setLlmClient(ILlmClient*)` / `setCredentialStore(ICredentialStore*)` 用抽象指针） |
 
 ---
@@ -136,9 +159,9 @@ public:
 
 | 要加的东西 | 放哪 | 举例 |
 |---|---|---|
-| 新的办公系统接入 | `integration/<system>/` | `integration/feishu/FeishuConnector.*` |
+| 新的办公系统接入 | `integration/`（**当前是扁平目录，无子目录**） | `integration/FeishuConnector.*`（不是 `integration/feishu/…`） |
 | 新的用户可见功能 | `features/<name>/` | `features/todo/TodoExtension.*` |
-| 新的系统能力 | `platform/` | `platform/TrayIcon.*` |
+| 新的系统能力 | `platform/` | `platform/AutoStart.*`、`platform/SingleInstanceGuard.*`。⚠ **托盘不在 platform/**：它在 `core/AppShell.cpp`（`Shell_NotifyIconW` 等约 12 处 Win32 调用），见下方"已知架构欠账" |
 | 新的内核事件 | `core/CapabilityBus` 加信号 + `interfaces/` 加类型 | `notificationPosted`、`reminderPosted`（T-204） |
 | 新的扩展点 | `interfaces/` 加纯虚接口 | `IFeature.h`（功能扩展）、`ITaskSource.h`（任务源）、`INotificationSink.h`（通知出口） |
 | 新的视觉组件 | `ui/qml/`（顶层通用组件）或 `ui/qml/pages/`（主窗内嵌页） | `ui/qml/ReminderBubble.qml`、`ui/qml/pages/TodoPage.qml` |

@@ -27,17 +27,31 @@
 集成层  integration/                  ← 大模型、HTTP、凭据、调度、飞书（只实现接口）
 内核    core/                         ← 生命周期、主窗外壳（AppShell）、设置、事件总线、扩展管理
 契约    interfaces/                   ← 纯虚接口，不依赖任何实现
-平台层  platform/                     ← Win32：置顶、穿透、自启、单实例、无边框拖动
+平台层  platform/                     ← Win32：自启、单实例（AutoStart / SingleInstanceGuard / SystemIntegrationWin）
 ```
 
-`core/` 里绝不能出现 `#include "features/..."`——内核需要外部能力时由组合根 `app/main.cpp` 注入，由 `check-deps.py` 自动校验。
+**Win32 依赖不止 `platform/`**：`core/AppShell.cpp` 直接 `#include <windows.h>`，负责托盘
+（`Shell_NotifyIconW`）、图标（`LoadImageW`）、托盘右键菜单（`AppendMenuW`），共约 12 处调用。
+这是**已知的架构欠账**：托盘与主窗生命周期强耦合（主窗隐藏/唤回都经托盘），硬拆到 `platform/`
+会多出一层纯转发。因此「`platform/` 是唯一 Win32 依赖点」这句**不成立**，不要据此判断
+「换 Cocoa 只需替换 platform/」——真做跨平台时，`AppShell.cpp` 的托盘代码同样要重写。
+
+`core/` 里绝不能出现 `#include "features/..."`，由 `check-deps.py` 自动校验。
+
+**组合根在 `core/AppCore.cpp`，不在 `app/main.cpp`**（这一点以前写错过，务必注意）：
+`AppCore::setupExtensions()` 里 `new` 出各 features 并 include 其头文件；`app/main.cpp` 只负责
+造 `AppCore`、把外部依赖（调度器、凭据）**注入**进去。所以：
+- `core/AppCore.cpp` 对 `features/` / `integration/` 的 include 是**登记在案的唯一例外**
+  （`check-deps.py` 的 `COMPOSITION_ROOT` 白名单，只对这一个文件生效，不外溢到整个 core 层）；
+- 其它 `core/` 文件（如 `AppShell.cpp`）仍严格禁止依赖 features。新增跨层能力请走
+  回调注入（`setTodoSource` 的 `parseFn` 就是这个模式的正例）。
 
 **当前状态**（数字由 `check-doc-facts.py` 自动校验，改代码后必须同步，否则提交被拒）：
 
 | 维度 | 现状 |
 |---|---|
 | 版本 | **v0.4.0**（`CMakeLists.txt` 的 `project(VERSION)` 是唯一事实源，改版本只改这里） |
-| 任务表 | **129 个任务：112 已交付 / 0 开发中 / 4 提出 / 1 已评审 / 6 待确认 / 1 方案待评估 / 3 搁置 / 2 已撤销** |
+| 任务表 | **133 个任务：116 已交付 / 0 开发中 / 4 提出 / 1 已评审 / 6 待确认 / 1 方案待评估 / 3 搁置 / 2 已撤销** |
 | 交付清单 | **63 项功能条目：42 项完全自动化通过；5 项标注 🤖**（需真实鼠标注入或飞书真实查询），待沙箱外执行；其余为已删除能力或已随形态失效 |
 | 自动化断言 | **E1~E24**，全 PASS、退出码 0（E1~E5 窗口与托盘 / E21~E24 窗口图标、任务栏与托盘图标尺寸 / E6~E9 页面切换 / E10~E14 待办往返 / E15~E17 提醒与通知 / E18~E20 提醒真链路） |
 | 安装包 | `dist\DeskMate-Setup-0.4.0.exe`（约 13.96 MB）。**`dist/` 不入库**；见到 `0.3.0` 版是改名/裁包前的旧产物，已过期。⚠ **不是每次交付都要打**——日常只要求 `build-ninja\bin\` 最新（D-72） |
@@ -119,6 +133,7 @@ python tools\dev\sp.py preflight   # 2. 门禁是否全绿（项数以 sp.py 的
 5. **不吞错误**。文件读写/解析失败要有日志或降级处理，不得静默失败。
 6. **保护用户数据**。数据库只读打开（URI 模式）；设置写入用 QSaveFile 原子写；注册表只写 HKCU。
 7. **交付即推送 GitHub（D-71）**。合入 `main` 即等于同步远端——`tools/dev/branch.ps1 -Action Merge` 成功后**自动调用** `sync-github.ps1`，不需要任何人开口。理由已量化：`git push` 实测 3.5~8 秒，推送成本低到不值得为它设计一套"什么时候推"的判断。**"不推"因此成了需要理由的例外**：`-NoPush` 必须配 `-NoPushReason`（≥6 字，铁律 20）。见 §七。（D-38 的"默认不推"前提是当时每次推送 4~5 分钟，已被 T-290/T-291 消除。）
+   > ⚠ **旧规则已作废**：如果你（或你的长期记忆里）存着 2026-12-12 前后那条「只按用户明确指令才推送」，**那是 D-38 时代的口径，以本条 D-71 为准**。当时每次推送要 4~5 分钟，所以"默认不推"是合理的；现在 3.5~8 秒，规则随之反转。两份口径同时存在会让接手方在"推还是不推"上做出与项目约定相反的动作。
 8. **指令必须登记**。用户每下达新指令，执行前先登记到 `docs/DIRECTIVES.md`，执行后更新落地状态。禁止口头接受指令不留痕。
 9. **Plan 先行，独立评估，再执行**。用户指令可能考虑不全面。任何非平凡任务（新功能/重构/改名/架构调整）必须：① 先写 Plan（步骤、影响面、验证方式）；② 以独立视角评估 Plan 的合理性（完整性、遗漏风险、副作用），把评估结论写进 DIRECTIVES.md 对应条目；③ 再执行。禁止拿到指令直接动手。
 10. **改动必须完整**。一个改名/重构必须覆盖所有涉及面：代码标识、配置、文档、用户机器上的持久化状态（注册表/配置文件）、历史遗留值。以"不区分大小写 grep 清零"作为完整性证据，不以肉眼检查为准。
@@ -225,8 +240,8 @@ python tools\dev\sp.py preflight   # 2. 门禁是否全绿（项数以 sp.py 的
 
 ```powershell
 .\tools\dev\build.ps1              # Release（默认）
-.\tools\dev\selftest.ps1 -Quick    # 日常自测（~22s）
-.\tools\dev\selftest.ps1           # 提交前/每天（~52s）
+.\tools\dev\selftest.ps1 -Quick    # 日常自测（实测 ~21s）
+.\tools\dev\selftest.ps1           # 提交前/每天（实测 ~41s）
 python tools\dev\plan-tests.py     # 按本次改动推导"该测哪些"，不确定跑什么时用它
 .\tools\dev\build-installer.ps1    # 打包 → dist\（**不是每次交付都要打**，D-72）
 ```
@@ -261,7 +276,7 @@ python tools\dev\plan-tests.py     # 按本次改动推导"该测哪些"，不�
 | 交互/设置逻辑 | 构建 → `--selftest` → **E1~E24 全 PASS + 退出码 0**。**新增/删除设置项必须 grep 确认有读取方**：只有 setter 没有 getter 的是死开关（T-911） |
 | 用户可感知的行为 | 自动化只能证明"状态变了"，证明不了"用户看得见"。验收步骤里必须写明"用户应在几秒内看到什么"，并如实标为待用户确认 |
 | 窗口样式/系统能力 | 在 `--selftest` 的 E 断言区新增进程内 Win32 断言（GetWindowLongPtrW 读自己的窗口样式） |
-| 任务数据链路 | `mock-progress` 写入 → 经命令通道查 `allTasks()`。⚠ **当前没有界面出口**（进度气泡已删），只能验数据侧 |
+| 任务数据链路 | **目前无法端到端验证**（诚实的说法）。`CapabilityBus::allTasks()` **零调用方**，命令通道也**没有**查询任务的命令（只有 `todo-list` 查待办，那是另一套数据）。进度气泡已随宠物删除，没有界面出口。要验只能写临时 C++ 断言，或先按 DELIVERY F 节把出口做出来 |
 | 开机自启/注册表 | 开启后用 PowerShell 查注册表实际值，再关闭验证删除 |
 | 输入注入/全屏/性能 | `tools/test/e2e_test.py`（需沙箱外普通 PowerShell 执行）→ 看 `e2e-report.json` |
 | 新功能无自检覆盖 | 先补 `--selftest` 断言（`app/main.cpp` 的断言区）再交付。**禁止把验证留给用户**。⚠ `--snapshot` 已随宠物删除 |
@@ -319,7 +334,7 @@ python tools\dev\check-single-instance.py      # 单实例（改 Mutex/IPC 后�
 
 ### 接入新的任务数据源（新扩展）
 
-`features/<新模块名>/` 下新建，实现 `interfaces/IFeature.h`（manifest/initialize/setEnabled/shutdown）→ 在 `setEnabled(true)` 时向 `CapabilityBus::registerTaskSource()` 注册 provider → **必须实现 `shutdown()`**：调用 `setEnabled(false)` 并把 `m_bus` 等内核指针置空（CapabilityBus 比 ExtensionManager 先创建即先销毁，不解除引用会在扩展析构时访问悬空总线导致退出崩溃，铁律 12）→ `AppCore.cpp` 的 `setupExtensions()` 注册一行 → ⚠ **任务数据目前没有界面出口**（`allTasks()` 零调用方，进度气泡已随宠物删除），**要显示必须先在主窗做出入口**（见 DELIVERY F 节）→ 自验 `--selftest` 退出码 0；数据侧用 `mock-progress.exe` 造一条再查 `allTasks()`。
+`features/<新模块名>/` 下新建，实现 `interfaces/IFeature.h`（manifest/initialize/setEnabled/shutdown）→ 在 `setEnabled(true)` 时向 `CapabilityBus::registerTaskSource()` 注册 provider → **必须实现 `shutdown()`**：调用 `setEnabled(false)` 并把 `m_bus` 等内核指针置空（CapabilityBus 比 ExtensionManager 先创建即先销毁，不解除引用会在扩展析构时访问悬空总线导致退出崩溃，铁律 12）→ `AppCore.cpp` 的 `setupExtensions()` 注册一行 → ⚠ **任务数据目前没有界面出口**（`allTasks()` 零调用方，进度气泡已随宠物删除，命令通道也没有查询命令），**要显示必须先在主窗做出入口**（见 DELIVERY F 节）→ 自验 `--selftest` 退出码 0。数据侧**不存在**现成的验证命令：`mock-progress` 只往 `CapabilityBus` 里灌数据，而没有任何读回路径，所以"用 mock-progress 造一条再查 allTasks()"**做不到**（历史文档写错过这一点）；真要验就加一条 C++ 断言。
 
 ### 改配色 / 加设计令牌
 

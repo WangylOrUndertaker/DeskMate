@@ -25,13 +25,23 @@ Window {
     // property var appShell: null —— 那会覆盖注入值，子组件全拿到 null
     // （T-206 踩过：设置面板整页读不到配置）。
 
-    // ---- 窗口骨架 ----
+    // ---- 窗口骨架 (T-923 放大) ----
     // 尺寸参考同类工具窗口：够宽能同时容下导航和对话，又不至于
-    // 在 1366 屏上铺满。最小尺寸按「导航 180 + 内容 480」倒推。
-    width: 980
-    height: 680
-    minimumWidth: 760
-    minimumHeight: 520
+    // 在 1366 屏上铺满。最小尺寸按「导航 180 + 内容 520」倒推。
+    //
+    // T-923 从 980×680 加到 1080×760：用户明确说「右侧页面要填满区域，
+    // 不要留空那么多」。原来 980 宽里导航占 188、左右各 24 边距，正文只剩
+    // 约 700；而消息气泡最宽只占 72%，实际可用不到 500——在 1920 的屏上
+    // 看着就是"一小条内容飘在大片空白里"。
+    //
+    // 加宽到 1080 + 边距降到 20 + 气泡上限提到 78%，正文实际宽度约 640。
+    // 没有直接铺满 1920：聊天类界面的单行文字超过 700px 就会难以换行阅读
+    // （这是 typography 的常见结论，不是审美偏好），所以"填满"的目标是
+    // **把留白消掉**，不是"把窗口拉满屏"。
+    width: 1080
+    height: 760
+    minimumWidth: 820
+    minimumHeight: 560
     // ⚠ 不在这里写 visible: true。
     // 由 C++ 在 attachWindow 完成后显式 show()：QML 自己 visible: true 时
     // 窗口在 load() 期间就显示了，那时 C++ 还没来得及把图标、flags 设好，
@@ -40,7 +50,7 @@ Window {
     title: qsTr("DeskMate")
     color: theme.windowBg
 
-    // ---- 窗口类型（T-917）----
+    // ---- 窗口类型（T-917 / T-923）----
     // 必须是 Qt.Window：它对应 Win32 的"普通应用窗口"，
     // **会在任务栏出现一个按钮**。用 Qt.Tool（宠物形态当年用的）时
     // Windows 会打上 WS_EX_TOOLWINDOW，窗口**不进任务栏**——用户
@@ -48,9 +58,21 @@ Window {
     //
     // ⚠ 这里**必须**在 QML 声明，不能只靠 C++ 的 setFlag：
     // QQuickWindow 在 visible 变 true 时会按 QML 的 flags 属性重新应用
-    // 一遍窗口标志，把 C++ 里改过的覆盖掉。C++ 侧那句 setFlag 仍然留着
-    // （双保险 + 说明意图），但真正生效的是这一行。
-    flags: Qt.Window | Qt.WindowMinMaxButtonsHint
+    // 一遍窗口标志，把 C++ 里改过的覆盖掉。
+    //
+    // ⚠⚠ 必须有 WindowTitleHint，否则窗口没有标题栏（T-923 实测）。
+    //   历史写法是 `Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint`，
+    //   看起来"最小化/最大化/关闭都给了"，实测 Win32 样式是：
+    //       WS_POPUP ✅  WS_MINIMIZEBOX ✅  WS_MAXIMIZEBOX ✅
+    //       WS_CAPTION ❌  WS_SYSMENU ❌        ← 没有标题栏！
+    //   原因是 **WS_CAPTION 与 WS_SYSMENU 由 WindowTitleHint / WindowSystemMenuHint
+    //   单独决定**，三个 ButtonHint 只置各自的 BOX 位，不会补上 CAPTION。
+    //   后果：窗口看起来是个无边框弹窗——**拖不动**、右上角**没有三个按钮**，
+    //   用户只能去点左侧那个"退出"键（所以他才会说"退出键根本不需要"）。
+    //
+    //   修法就是补上这两项。四类 hint 一起给，才是一个正常的应用主窗。
+    flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint
+           | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint
            | Qt.WindowCloseButtonHint
 
     // 关闭按钮 = 隐藏到托盘，不退出（用户明确要求常驻）。
@@ -178,42 +200,20 @@ Window {
 
             Item { Layout.fillHeight: true }
 
-            // ---- 底部：退出 ----
-            // 为什么放这里而不是只留托盘菜单：用户关窗只是隐藏，
-            // 有些人会找不到「怎么真正退出」——留一个明确出口。
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.leftMargin: 10
-                Layout.rightMargin: 10
-                Layout.preferredHeight: 34
-                radius: theme.radiusMedium
-                color: quitHover.hovered ? theme.fieldBg : "transparent"
-
-                HoverHandler { id: quitHover; cursorShape: Qt.PointingHandCursor }
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12
-                    spacing: 10
-                    IconGlyph {
-                        name: "nav-quit"
-                        size: 16
-                        color: theme.textTertiary
-                    }
-                    Text {
-                        text: qsTr("退出")
-                        font.pixelSize: theme.fontBody
-                        color: theme.textSecondary
-                    }
-                    Item { Layout.fillWidth: true }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: if (appShell) appShell.requestQuit()
-                }
-            }
+            // ---- 底部：退出（T-923 已删除）----
+            // 原来这里有一个「⏻ 退出」按钮。删掉的理由是用户明确要求：
+            // 「窗口都需要保持右上角有最大化、最小化、关闭按钮，**而不是一个退出键，
+            //   退出键根本不需要**」。
+            //
+            // 那个按钮当初存在，是因为窗口**没有标题栏**（flags 缺 WindowTitleHint，
+            // 见上方注释）——关掉窗口就只能从托盘再点一次，用户找不到"怎么真正退出"，
+            // 所以才在导航底部补一个出口。标题栏修好之后，这个出口就是多余的：
+            //   · 原生 ✕  = 隐藏到托盘（onClosing 已实现，符合常驻语义）
+            //   · 托盘右键 = 真正退出（AppShell 已有入口）
+            // 两个动作都已有着落，再加第三个按钮只会让用户犹豫"哪个才是真退出"。
+            //
+            // ⚠ 不要因为有这条注释就把 onClosing 一起删了——它们解决的是
+            //   完全不同的问题：onClosing 管"关窗不退出进程"，这里删的只是 UI 冗余。
         }
     }
 
@@ -256,9 +256,20 @@ Window {
         anchors.topMargin: 16
         x: nav.width + (contentArea.width - width) / 2
 
-        // 宽度取自身内容宽度（ReminderBubble 的 implicitWidth 已算好）。
-        width: implicitWidth
-        height: implicitHeight
+        // ⚠ 宽度/高度必须在不可见时归零（T-923）。
+        //
+        // 原来写的是 width: implicitWidth / height: implicitHeight。
+        // 因为 ReminderBubble 的 implicitHeight 是按其内容算出来的固定值
+        //（标题 + 正文 + 按钮行，约 100px），**即使 visible: false 它仍然占位**。
+        // 而 contentArea 的 anchors.top 绑的是本项的 bottom →
+        // 内容区被永久顶下去 100px。症状就是截图里那一条空荡荡的顶部带：
+        // 用户看到"右侧上面空了一大块"，但界面上找不到任何占据它的东西
+        //（横幅本身 visible 为 false，画不出来，却实实在在占着位置）。
+        //
+        // 修法：不可见时把 height 也压成 0。用 active 作为唯一判据，
+        // 与下面 contentArea 的 topMargin 用同一个变量，两处不会各判一套。
+        width: active ? implicitWidth : 0
+        height: active ? implicitHeight : 0
 
         title: appShell ? appShell.reminderTitle : ""
         body: appShell ? appShell.reminderBody : ""
@@ -291,17 +302,40 @@ Window {
     // ================================================================
     // 右侧内容区
     // ================================================================
-    Item {
+    // T-923：右侧必须有**自己的背景**，否则和左侧导航糊成一片。
+    //
+    // 原来的写法是一个裸 `Item`，完全透明 → 透出 Window 的 `color: theme.windowBg`。
+    // 而导航栏是 `theme.cardBg`（纯白），窗口底是 `#F2F3F5`（近白）——
+    // 两者明度只差一点点，截图里几乎看不出边界，用户的原话是
+    // 「界面样式太丑了，比如左侧是功能栏，但是右侧页面，至少需要个背景」。
+    //
+    // 现在改成三层，让"左边是导航、右边是内容"在视觉上真的成立：
+    //   窗口底(#F5F3EF 暖白)  →  内容区(微凹 #EFECE6)  →  消息气泡/卡片(纯白)
+    // 内凹色比窗口底深一档，内容区因此像"嵌进去的一块面板"，
+    // 白色气泡浮在它上面时层次明确（规范 §2.1 的 surfaceSunken 就是为此存在的）。
+    //
+    // ⚠ 为什么加 radius 和左侧内边距而不是铺满：
+    //   铺满到窗口边缘会和导航栏的 1px 分隔线贴死，看起来像被切了一刀。
+    //   留 8px 间距 + 圆角，才有"面板"的形状；也因此分隔线可以删掉——
+    //   颜色差 + 间距已经足够区分，再加一条线是三重强调。
+    Rectangle {
         id: contentArea
         objectName: "contentArea"
         anchors.left: nav.right
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        // 提醒出现时内容区整体下移，把横幅的高度让出来。
-        // 用 visible 参与算式（而不是只在有提醒时改 anchor）：
-        // 隐藏时 banner 高度仍可读，若直接用 height 会让内容区永久下移。
         anchors.top: reminderBanner.bottom
-        anchors.topMargin: reminderBanner.active ? 16 : 0
+        anchors.leftMargin: 8
+        anchors.rightMargin: 8
+        anchors.bottomMargin: 8
+        // 提醒出现时内容区整体下移，把横幅的高度让出来。
+        // 用 active 参与算式（而不是直接读 height）：隐藏时 banner 高度仍可读，
+        // 若直接用 height 会让内容区永久下移。
+        anchors.topMargin: reminderBanner.active ? 16 : 8
+
+        radius: theme.radiusCardSpec
+        color: theme.surfaceSunken
+        clip: true
 
         // 各页用 Loader 按需加载：设置页和功能页都不小，
         // 一次性全建会让启动变慢且常驻内存。切走时不销毁（keepAlive），

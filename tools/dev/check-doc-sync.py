@@ -445,6 +445,27 @@ def check_task_traceability(root, errors):
     # 已交付/开发中/已评审 必须可追溯
     STRICT_STATUS = {"已交付", "开发中", "已评审"}
     strict_checked = 0
+    # T-926：先收集**全部**已分配的任务号，供后面校验"依赖列引用的任务是否真实存在"。
+    # 历史缺口：本函数只校验来源列的 D-xx / REQ-xx，**从不校验依赖列**，
+    # 于是 T-215 依赖 T-304、P2 统计行提到 T-301 这类悬空引用长期存在且门禁全绿
+    # （两个编号在表里根本没有对应行）。外部 AI 读 AI_WORK_GUIDE 时发现的（清单第 8 条）。
+    all_tids = {m.group(1) for m in re.finditer(r"^\|\s*(T-\d+)\s*\|",
+                                                read(tasks_path), re.M)}
+    dangling_deps = 0
+    for line in read(tasks_path).split("\n"):
+        if not line.startswith("| T-"):
+            continue
+        parts = split_md_row(line)
+        if len(parts) < 9:
+            continue   # 列数不足已在下面报错，这里不重复
+        tid, deps = parts[0], parts[7]
+        for ref in re.findall(r"T-\d+", deps):
+            if ref not in all_tids:
+                fail(errors, f"TASKS.md {tid} 的依赖列引用了 {ref}，但任务表中没有该任务"
+                             f"（悬空引用：接手方会去查一个不存在的任务）")
+                dangling_deps += 1
+    if dangling_deps == 0 and all_tids:
+        print(f"  ✅ 依赖列引用全部指向真实任务（共 {len(all_tids)} 个已分配任务号）")
     for line in read(tasks_path).split("\n"):
         if not line.startswith("| T-"):
             continue

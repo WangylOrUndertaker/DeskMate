@@ -29,27 +29,23 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        // ---- 页头 ----
+        // ---- 信息行（T-923：去掉与左侧导航重复的"待办"标题）----
+        // 左导航当前选中的就是"待办"，这里再写一遍是同一个信息说两次。
+        // 只保留右侧的计数——那个是**新信息**（有多少项），不是重复。
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 56
+            Layout.preferredHeight: 40
             Layout.leftMargin: 24
             Layout.rightMargin: 24
 
             Text {
+                anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("待办")
-                font.pixelSize: theme.fontPageTitle
-                font.bold: true
-                color: theme.textPrimary
-            }
-
-            Text {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                text: page.items.length > 0 ? page.items.length + qsTr(" 项") : qsTr("暂无待办")
+                text: page.items.length > 0
+                      ? page.items.length + qsTr(" 项待办")
+                      : qsTr("暂无待办")
                 font.pixelSize: theme.fontHint
-                color: theme.textSecondary
+                color: theme.inkTertiary
             }
         }
 
@@ -59,6 +55,24 @@ Item {
             Layout.leftMargin: 24
             Layout.rightMargin: 24
             color: theme.cardBorder
+        }
+
+        // ---- T-925：解析提示条 ----
+        // 为什么要有：用户输入"下班"（没说时间）时，以前会**静默**建一条 1 小时后的待办，
+        // 用户以为是自己说的时间生效了。现在明确告诉他缺什么，而不是偷偷猜。
+        Text {
+            id: inputHint
+            objectName: "todoInputHint"
+            Layout.fillWidth: true
+            Layout.leftMargin: 20
+            Layout.rightMargin: 20
+            Layout.preferredHeight: text !== "" ? implicitHeight : 0
+            visible: text !== ""
+            text: ""
+            font.pixelSize: theme.fontHint
+            color: theme.hintErrorText
+            wrapMode: Text.Wrap
+            lineHeight: 1.4
         }
 
         // ---- 列表 ----
@@ -178,17 +192,27 @@ Item {
             radius: theme.radiusMedium
             color: theme.cardBg
             border.width: 1
-            border.color: newInput.activeFocus ? theme.fieldBorderFocus : theme.fieldBorder
+            border.color: inputHint.text !== ""
+                          ? theme.hintErrorBorder
+                          : (newInput.activeFocus ? theme.fieldBorderFocus : theme.fieldBorder)
 
             TextInput {
                 id: newInput
                 objectName: "todoInput"
                 anchors.fill: parent
-                anchors.margins: 14
+                anchors.leftMargin: 14
                 anchors.rightMargin: 84
+                anchors.topMargin: 10
+                anchors.bottomMargin: 10
                 verticalAlignment: TextInput.AlignVCenter
                 font.pixelSize: theme.fontBody
                 color: theme.fieldText
+                // T-926：长待办文本必须能在框内横向滚动，不能画到边框外。
+                // 用户反馈的"编辑框文字超出区域"就是这个形态：TextInput 默认
+                // clip=false，超长内容会溢出到圆角背景之外。
+                clip: true
+                // T-925：有提示时清掉，避免用户改字了提示还挂着
+                onTextChanged: if (inputHint.text !== "") inputHint.text = ""
 
                 onAccepted: {
                     if (text.trim() !== "")
@@ -204,7 +228,9 @@ Item {
                 anchors.leftMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
                 visible: newInput.text === ""
-                text: qsTr("添加待办，回车确认…")
+                // T-925：把用法写在占位符里。以前这里是"添加待办，回车确认…"，
+                // 用户根本不知道可以带时间，于是默认值（固定 1 小时）就成了唯一结果。
+                text: qsTr("说件事，带上时间，如「1分钟后下班」…")
                 font.pixelSize: theme.fontBody
                 color: theme.fieldPlaceholder
             }
@@ -240,12 +266,20 @@ Item {
         if (!appShell) return
         const t = newInput.text.trim()
         if (t === "") return
-        // 默认 1 小时后提醒：不弹时间选择器是为了让「随手记一条」足够快。
-        // 精确时间仍可在对话里用自然语言指定（那条路走 TodoIntent 解析）。
-        const due = new Date(Date.now() + 3600 * 1000)
-        if (appShell.addTodo(t, due) !== "") {
+        // ── T-925：不再固定 1 小时后 ─────────────────────────────────────
+        // 原来这里是 `new Date(Date.now() + 3600 * 1000)`，也就是**不管用户
+        // 写了什么都定在 60 分钟后**。用户原话：
+        //   「我在待办中说我1s后下班或者1分钟后下班，它显示都是一小时」。
+        // 现在改走 appShell.addTodoFromText()，内部用 parseTodoIntent ——
+        // 和聊天里说"1分钟后提醒我下班"完全同一条解析路径，两处不会再有偏差。
+        // 返回空串=已建成；非空是提示文案（缺时间/缺事由/时间有歧义）。
+        const err = appShell.addTodoFromText(t)
+        if (err === "") {
             newInput.text = ""
+            inputHint.text = ""
             reload()
+        } else {
+            inputHint.text = err
         }
     }
 }

@@ -263,7 +263,40 @@ int main(int argc, char *argv[])
                 return todo->add(title, dueAt);
             },
             [todo](const QString &id) -> bool { return todo->complete(id); },
-            [todo](const QString &id) -> bool { return todo->remove(id); });
+            [todo](const QString &id) -> bool { return todo->remove(id); },
+            // T-925/T-926：自然语言→(事由, 时间)。走 **与聊天完全相同** 的
+            // parseTodoIntent，避免两处各写一套正则导致"对话里对、待办页不对"。
+            // 放在 app 层是因为这里允许依赖 features（core 不允许，见 check-deps.py）。
+            [](const QString &raw, QString *title, QDateTime *dueAt, QString *hint) -> bool {
+                const DeskMate::TodoIntent r =
+                    DeskMate::parseTodoIntent(raw, QDateTime::currentDateTime());
+                switch (r.kind) {
+                case DeskMate::TodoIntentKind::Ready:
+                    if (title) *title = r.title;
+                    if (dueAt) *dueAt = r.dueAt;
+                    if (hint) hint->clear();
+                    return true;
+                case DeskMate::TodoIntentKind::Ignore:
+                    // 待办页不是闲聊场景，用户就是来记事的：按"没说时间"处理，
+                    // 不能静默丢掉他输入的内容。
+                    if (hint) *hint = QStringLiteral("没看出什么时候提醒你，加个时间试试，比如「20分钟后」");
+                    return false;
+                case DeskMate::TodoIntentKind::NeedTime:
+                    // **不再偷偷给 1 小时**。历史 bug 正是这个默认值让用户
+                    // 以为"我说 1 分钟它也显示一小时"。
+                    if (hint) *hint = QStringLiteral("还差个时间，试试「20分钟后」「明天九点」");
+                    return false;
+                case DeskMate::TodoIntentKind::NeedTitle:
+                    if (hint) *hint = QStringLiteral("还差个事由，告诉我要提醒你做什么");
+                    return false;
+                case DeskMate::TodoIntentKind::Ambiguous:
+                    if (hint) *hint = r.ambiguity.isEmpty()
+                                          ? QStringLiteral("时间不太确定，能说得更具体吗？")
+                                          : r.ambiguity;
+                    return false;
+                }
+                return false;
+            });
 
         // T-288：提醒气泡上的「完成」必须真的处理待办（T-281 的判据）。
         // 这条与上面 setTodoSource 的 completeFn 是**两个入口**：
@@ -342,7 +375,7 @@ int main(int argc, char *argv[])
     // 覆盖它们的是"宠物没了"这个事实本身，再断言只是给已删除的东西写墓碑。
     // 真正要守住的是**用户每天会用到的动作**，那些一条没少。
     if (selfTest) {
-        QTimer::singleShot(1200, &app, [shell, &app]() {
+        QTimer::singleShot(1200, &app, [shell, &app, &petApp]() {
             int pass = 0, fail = 0;
             // ⚠ 编号必须进输出行。selftest.ps1 用 `E$e\b` 抓行判 PASS；
             //    只写名字不写编号时，门禁会认为"E1 未 PASS"而整体失败，
@@ -455,8 +488,30 @@ int main(int argc, char *argv[])
             // 提醒是**业务不是宠物**：到点了必须弹，不管宿主长什么样。
             // 这条链路是删宠物时最容易断的——没人订阅 bus 的 reminderPosted 时，
             // 待办照常存盘、命令照常回 ok，但气泡永远不弹（数据全对、界面全空）。
-            check(15, !shell->lastNotificationSuppressed(),
-                  "任务通知开关开启时不被抑制");
+            //
+            // ⚠ T-926 重写 E15。历史版本是：
+            //       check(15, !shell->lastNotificationSuppressed(), "…")
+            //   而 selftest **从不调用 notify()**，该标志初值就是 false，
+            //   所以这条恒为真——它是常量断言，什么都没验。
+            //   （外部 AI 读 AI_WORK_GUIDE 时发现的，补充清单第 4 条。）
+            //   现在真正跑一遍开关两态，断言"关掉就抑制、打开就放行"**都成立**：
+            //   只验一半的话，把 suppressed 硬编码成 false 也能过。
+            bool e15Ok = false;
+            if (DeskMate::SettingsStore *st = petApp.settings()) {
+                const bool saved = st->taskNotification();
+                // ① 关掉 → 必须被抑制
+                st->setTaskNotification(false);
+                shell->notify(QStringLiteral("selftest"), QStringLiteral("should be suppressed"));
+                const bool offSuppressed = shell->lastNotificationSuppressed();
+                // ② 打开 → 不得被抑制
+                st->setTaskNotification(true);
+                shell->notify(QStringLiteral("selftest"), QStringLiteral("should pass"));
+                const bool onSuppressed = shell->lastNotificationSuppressed();
+                // ③ 还原用户原值，自测不能改用户的设置
+                st->setTaskNotification(saved);
+                e15Ok = offSuppressed && !onSuppressed;
+            }
+            check(15, e15Ok, "任务通知开关：关掉被抑制、打开放行（两态都验）");
             // dismissReminder 必须能在"当前没有提醒"时安全调用。
             // QML 的气泡按钮直接连它，用户连点两下就会走到这个状态。
             shell->dismissReminder();

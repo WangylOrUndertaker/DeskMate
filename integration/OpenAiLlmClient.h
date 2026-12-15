@@ -78,6 +78,15 @@ private:
     QString m_fullText;          // 本次请求已收到的增量文本之和（finished 时一次性给出）
     bool m_sawDone = false;      // 是否收到 data: [DONE]
 
+    // T-924：记录本次流是否出现过 **只给 reasoning、不给 content** 的增量。
+    //   背景（实测 2026-12-15，内置免费通道）：部分推理型模型的流式增量长这样
+    //     {"delta":{"reasoning":"User asks..."}}      ← 思维链，非正文
+    //     {"delta":{"content":""}}                    ← 正文一直是空串
+    //   本客户端只认 content，于是整轮 fullText 为空 → 界面上是**空气泡**，
+    //   用户看到的就是"对面没回复"，且没有任何报错可查。
+    //   记下来是为了在 finished 时能给出准确原因，而不是默默交个空串上去。
+    bool m_sawReasoningOnly = false;
+
     // T-255：本条回复已收下的图片本地路径（模型返回多模态内容时才有）。
     // 只在内存里累积，finished 时由上层取用；临时文件由上层决定何时清理，
     // 因为对话历史里存的是路径，过早删除会让历史里的图变成"图片已不在本地"。

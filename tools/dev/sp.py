@@ -65,6 +65,7 @@ import glob
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -413,10 +414,43 @@ def cmd_status(_args):
     if os.path.isfile(todo):
         with io.open(todo, "r", encoding="utf-8") as f:
             text = f.read()
-        # 只数"未完成"复选框，已勾选的不算
-        pending = len([l for l in text.splitlines()
-                       if l.strip().startswith("- [ ]")])
-        print("  待您处理：%d 条未勾选" % pending)
+        # T-926 修复的假阴性：原实现只数 `- [ ]` 复选框，而这份文档**全篇用
+        # `###` 小标题组织事项、一个复选框都没有**（实测 0 个），于是
+        # "待您处理：0 条未勾选"恒成立——它实际挂着「131 条候选需求标注优先级」
+        # 「跑一次 e2e 测试」「4 件需要您决定」等。这个数字还被 AI_WORK_GUIDE
+        # 列为接手第一动作，等于每天给接手方一个"没事要做"的错误信号。
+        #   现在按**结构**数：`## 需要您操作` / `## 需要您决定` 两节下的每个
+        # `###` 或 `- ` 条目都算一条；同时兼容复选框写法（有就按复选框算）。
+        #   两个口径取较大值，宁可多报也不漏报。
+        def section_items(heading_kw):
+            items = 0
+            inside = False
+            for line in text.splitlines():
+                s = line.strip()
+                if s.startswith("## "):
+                    inside = (heading_kw in s)
+                    continue
+                if not inside:
+                    continue
+                if s.startswith("### ") or s.startswith("- ") or s.startswith("* "):
+                    items += 1
+                elif s.startswith("|") and not re.match(r"^\|[\s:|-]+\|?$", s):
+                    # 表格行也算条目（「需要您决定」那节就是一张表）：
+                    # 排除表头行（含"问题"/"#"）与分隔行（|---|---|）
+                    cells = [c.strip() for c in s.strip("|").split("|")]
+                    if cells and re.match(r"^[0-9]+$", cells[0]):
+                        items += 1
+            return items
+
+        checkbox_pending = len([l for l in text.splitlines()
+                                if l.strip().startswith("- [ ]")])
+        structured = section_items("需要您操作") + section_items("需要您决定")
+        pending = max(checkbox_pending, structured)
+        if pending:
+            print("  待您处理：%d 条（%s）"
+                  % (pending, "复选框" if checkbox_pending >= structured else "按小节统计"))
+        else:
+            print("  待您处理：0 条")
 
     stuck = merged_branches()
     if stuck:

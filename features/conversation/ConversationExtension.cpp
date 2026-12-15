@@ -760,6 +760,21 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
     m_activeRequest = 0;
     m_streamingText.clear();
     m_busy = false;
+    // T-924：**空回复不入库**。
+    //   历史 bug：这里无条件 appendMessage，而客户端在"只收到 reasoning 没有 content"
+    //   时会正常 emit finished(id, "")，于是历史里多出一条 content="" 的 assistant。
+    //   界面渲染出来是个空气泡，用户以为"对面没回"；更要命的是下一轮请求会把
+    //   这条空 assistant 当上下文发出去（见 buildContext 的过滤只判 isEmpty 才跳，
+    //   但历史文件里已经存脏了）。客户端侧虽已改成对空正文报 failed，
+    //   这里再加一道闸：任何来源的空回复都不写进历史。
+    if (fullText.trimmed().isEmpty()) {
+        m_pendingReplyImages.clear();
+        m_lastError = QStringLiteral("模型没有返回内容，请稍后重试或换个模型");
+        emit busyChanged();
+        emit streamingChanged();
+        emit errorChanged();
+        return;
+    }
     // T-255：把这一轮收到的图片挂到 assistant 消息上。
     // 用成员列表而不是从 fullText 里挖——图片是流式过程中由 imageReceived 单独收下的，
     // 落盘时机与文字无关（图可能先到）。

@@ -182,9 +182,15 @@ python tools\test\capture_reminder.py
 主窗没有「任务进度」视图（D-56 撤掉了能力宿主）。这条链路只剩「写入不报错」可验：
 
 ```powershell
-.\tools\test\mock-progress.exe "验证任务" 60 running
-.\tools\test\mock-progress.exe --clear
+# 路径以 CMakeLists.txt 的 RUNTIME_OUTPUT_DIRECTORY 为准：
+#   源码 tools/test/mock-progress.cpp  →  产物 build-ninja\bin\tools\mock-progress.exe
+# 历史文档写成 .\tools\test\mock-progress.exe（源码目录），那里没有 exe，会"命令找不到"。
+.\build-ninja\bin\tools\mock-progress.exe "验证任务" 60 running
+.\build-ninja\bin\tools\mock-progress.exe --clear
 ```
+
+⚠ 该目标**不是默认构建的一部分**（`build.ps1` 只构建 `DeskMate`；`todo-intent-test` 同理），
+第一次用要先单独构建：`cmake --build build-ninja --target mock-progress`。
 
 **通过标准**：两条命令均退出码 0，主窗无异常行为。要恢复可视验证，需要先有一个
 消费该数据的视图——那是新任务，不是回归项。

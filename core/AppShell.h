@@ -194,10 +194,25 @@ public:
     void setTodoSource(std::function<QVariantList()> listFn,
                        std::function<QString(const QString &, const QDateTime &)> addFn,
                        std::function<bool(const QString &)> completeFn,
-                       std::function<bool(const QString &)> removeFn);
+                       std::function<bool(const QString &)> removeFn,
+                       // T-926：自然语言→(事由, 时间) 的解析回调。
+                       // **为什么用回调而不是直接 include features/todo/TodoIntent.h**：
+                       // core 层不允许依赖 features（check-deps.py 会判违规，实测抓到过）。
+                       // 解析规则属于待办自己的能力，由组合根注入才是正确的方向；
+                       // core 这里只负责"把用户那句话递给解析器、拿回结果"，零判断。
+                       std::function<bool(const QString &, QString *title, QDateTime *dueAt,
+                                          QString *hint)> parseFn);
 
     Q_INVOKABLE QVariantList todos() const;
     Q_INVOKABLE QString addTodo(const QString &title, const QDateTime &dueAt);
+    // T-925：让「待办页输入框」也能说人话，而不是固定 1 小时后。
+    //   用户原话：「我在待办中说我1s后下班或者1分钟后下班，它显示都是一小时」。
+    //   根因是 TodoPage.addFromInput() 里写死了 Date.now()+3600*1000，
+    //   输入框里写的时间被整个忽略。解析能力本来就有（TodoIntent），
+    //   只是没接到这条路上——所以这里暴露一个入口，走与对话完全相同的解析器，
+    //   避免两处各写一套正则导致"对话里对、待办页不对"。
+    //   返回 QString() 表示已建；非空为提示文案（解析不了时间/缺事由）。
+    Q_INVOKABLE QString addTodoFromText(const QString &text);
     Q_INVOKABLE bool completeTodo(const QString &id);
     Q_INVOKABLE bool removeTodo(const QString &id);
 
@@ -254,6 +269,8 @@ private:
     std::function<QString(const QString &, const QDateTime &)> m_todoAdd;
     std::function<bool(const QString &)> m_todoComplete;
     std::function<bool(const QString &)> m_todoRemove;
+    // T-926：自然语言解析（由组合根注入，core 不依赖 features）
+    std::function<bool(const QString &, QString *, QDateTime *, QString *)> m_todoParse;
 
     // T-288 提醒状态（原 PetEngine）
     QString m_reminderTitle;

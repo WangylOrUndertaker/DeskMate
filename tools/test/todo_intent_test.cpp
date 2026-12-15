@@ -48,6 +48,17 @@ int main(int argc, char **argv)
         { "12月25日上午10点提醒我送礼物", TodoIntentKind::Ready, "送礼物", "2026-12-25 10:00" },
         { "30分钟后提醒我关火",           TodoIntentKind::Ready, "关火",   nullptr },
 
+        // ---- 相对时长单位必须区分开（T-925）----
+        // 用户原话：「我说我1s后下班或者1分钟后下班，它显示都是一小时」。
+        // 这三条按分钟粒度断言：1 分钟 = 15:01、1 小时 = 16:00、2 小时 = 17:00。
+        // 若「分钟/小时」被串成同一个单位，下面必有一条挂。
+        { "1分钟后提醒我下班",            TodoIntentKind::Ready, "下班",   "2026-12-14 15:01" },
+        { "一分钟后提醒我下班",           TodoIntentKind::Ready, "下班",   "2026-12-14 15:01" },
+        { "1小时后提醒我下班",            TodoIntentKind::Ready, "下班",   "2026-12-14 16:00" },
+        { "2小时后提醒我下班",            TodoIntentKind::Ready, "下班",   "2026-12-14 17:00" },
+        { "1秒后提醒我下班",              TodoIntentKind::Ready, "下班",   "2026-12-14 15:00" },
+        { "1s后提醒我下班",               TodoIntentKind::Ready, "下班",   "2026-12-14 15:00" },
+
         // ---- NeedTime：有动作有事由，没时间 ----
         { "提醒我交周报",                TodoIntentKind::NeedTime, "交周报", nullptr },
         { "记得买牛奶",                  TodoIntentKind::NeedTime, "买牛奶", nullptr },

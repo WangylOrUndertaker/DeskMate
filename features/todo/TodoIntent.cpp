@@ -157,7 +157,11 @@ QString stripAll(const QString &text)
 
     static const QRegularExpression reWeek(QStringLiteral("(下|这|本)?(周|星期|礼拜)([一二三四五六日天1-7])"));
     s.remove(reWeek);
-    static const QRegularExpression reAfter(QStringLiteral("[0-9零一二两三四五六七八九十]+\\s*(分钟|小时|天|秒)"));
+    // T-925：与 parseTimeExpression 的 reAfter 保持同源，否则会出现
+    //   "时间抽对了、标题里却还残留 1s" 的割裂（实测过：title=[1s下班]）。
+    static const QRegularExpression reAfter(
+        QStringLiteral("[0-9零一二两三四五六七八九十]+\\s*"
+                       "(?:分钟|小时|天|秒|sec(?:ond)?s?|minutes?|mins?|hours?|hrs?|days?|s|min|h|d)"));
     s.remove(reAfter);
     static const QRegularExpression reDate(QStringLiteral("[0-9]{1,2}\\s*月\\s*[0-9]{1,2}\\s*[日号]"));
     s.remove(reDate);
@@ -256,22 +260,44 @@ QDateTime parseTimeExpression(const QString &text, const QDateTime &now, QString
         }
     }
 
-    // ④ 相对时长：30分钟后 / 2小时后 / 3天后
+    // ④ 相对时长：30分钟后 / 2小时后 / 3天后 / 1s后 / 5min后
     if (!dateResolved) {
+        // T-925：补英文单位。用户原话「我说我1s后下班」——`1s` 里的 s 是英文，
+        //   而原来的单位表只有中文，于是整句落到 NeedTime 反问，
+        //   更糟的是 `s` 被当成标题的一部分（实测 title=[1s下班]）。
+        //   英文用 s/min/h/d，长写法（sec/min/hour/day）一并收，
+        //   要求前面有数字、后面紧跟"后/之后/以后"才算时间，避免把
+        //   "Python 3s" 之类的普通词误判成时间。
         static const QRegularExpression reAfter(
-            QStringLiteral("([0-9零一二两三四五六七八九十]+)\\s*(分钟|小时|天|秒)\\s*(?:之后|以后|后)?"));
+            QStringLiteral("([0-9零一二两三四五六七八九十]+)\\s*"
+                           "(分钟|小时|天|秒|sec(?:ond)?s?|minutes?|mins?|hours?|hrs?|days?|s|min|h|d)"
+                           "\\s*(?:之后|以后|后)"));
         const auto mA = reAfter.match(text);
         if (mA.hasMatch()) {
             const int n = cnNum(mA.captured(1));
-            const QString unit = mA.captured(2);
+            const QString unit = mA.captured(2).toLower();
             if (n > 0) {
-                if (unit == QStringLiteral("秒"))
+                // 单位归类：中文精确匹配，英文用前缀判断（sec/分钟 等写法都要落到同一档）
+                const bool isSec  = unit == QStringLiteral("秒")
+                                 || unit.startsWith(QStringLiteral("sec"))
+                                 || unit == QStringLiteral("s");
+                const bool isMin  = unit == QStringLiteral("分钟")
+                                 || unit.startsWith(QStringLiteral("min"))
+                                 || unit == QStringLiteral("min");
+                const bool isHour = unit == QStringLiteral("小时")
+                                 || unit.startsWith(QStringLiteral("hour"))
+                                 || unit.startsWith(QStringLiteral("hr"))
+                                 || unit == QStringLiteral("h");
+                const bool isDay  = unit == QStringLiteral("天")
+                                 || unit.startsWith(QStringLiteral("day"))
+                                 || unit == QStringLiteral("d");
+                if (isSec)
                     return now.addSecs(n);
-                if (unit == QStringLiteral("分钟"))
+                if (isMin)
                     return now.addSecs(qint64(n) * 60);
-                if (unit == QStringLiteral("小时"))
+                if (isHour)
                     return now.addSecs(qint64(n) * 3600);
-                if (unit == QStringLiteral("天")) {
+                if (isDay) {
                     date = now.date().addDays(n);
                     dateResolved = true;
                 }

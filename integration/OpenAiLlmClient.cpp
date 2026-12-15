@@ -152,6 +152,7 @@ void OpenAiLlmClient::resetRequestState()
     m_buffer.clear();
     m_fullText.clear();
     m_sawDone = false;
+    m_sawReasoningOnly = false;   // T-924：每轮重置，否则上一轮的判定会污染这一轮
     m_replyImages.clear();   // T-255：每次请求重置，避免上一轮的图串到这一轮
 }
 
@@ -350,15 +351,20 @@ void OpenAiLlmClient::onReadyRead()
             continue;
         // T-255：content 可能是字符串，也可能是多模态数组。
         // 这里不再直接 .toString()——那会让数组形式静默变成空串（详见 consumeContent）。
-        const QJsonValue contentVal = doc.object()
-                                          .value(QStringLiteral("choices")).toArray()
-                                          .at(0).toObject()
-                                          .value(QStringLiteral("delta")).toObject()
-                                          .value(QStringLiteral("content"));
-        const QString delta = consumeContent(contentVal, m_activeId);
+        const QJsonObject deltaObj = doc.object()
+                                         .value(QStringLiteral("choices")).toArray()
+                                         .at(0).toObject()
+                                         .value(QStringLiteral("delta")).toObject();
+        // T-255：content 可能是字符串，也可能是多模态数组。
+        // 这里不再直接 .toString()——那会让数组形式静默变成空串（详见 consumeContent）。
+        const QString delta = consumeContent(deltaObj.value(QStringLiteral("content")), m_activeId);
         if (!delta.isEmpty()) {
             m_fullText += delta;
             emit deltaReceived(m_activeId, delta);
+        } else if (deltaObj.contains(QStringLiteral("reasoning"))) {
+            // T-924：只出思维链、正文为空的现象见头文件 m_sawReasoningOnly 的说明。
+            // 仅在"确实有内容但不在 content 里"时置位，空帧不置位，避免误判。
+            m_sawReasoningOnly = true;
         }
     }
 }
@@ -376,7 +382,16 @@ void OpenAiLlmClient::onFinished()
 
     const QNetworkReply::NetworkError err = m_reply->error();
     const int httpCode = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const QString raw = QString::fromUtf8(m_reply->readAll());
+    // T-924：错误响应体**必须从 m_buffer 里捡回来**。
+    //   上面刚调过 onReadyRead()，它已经把回包字节全读进 m_buffer 并按行切分了；
+    //   紧接着再调 readAll() 只能读到空串。历史写法正是如此，于是 402 的
+    //   {"error":{"code":"FREE_LIMIT",...}} 整段被丢掉，raw 为空 → 落到兜底文案
+    //   "网络错误"，用户看到的只有"发了消息对面不回"。这才是"没回复"的真面目：
+    //   请求发出去了，服务端明确拒绝，而客户端把拒绝理由吞了。
+    //   非 200 时 m_buffer 里是没有 data: 帧的裸 JSON，直接拼回去即可。
+    const QByteArray tail = m_reply->readAll();   // 一般为空，但流式场景下不保证
+    m_buffer += tail;
+    const QString raw = QString::fromUtf8(m_buffer).trimmed();
     m_reply->deleteLater();
     m_reply = nullptr;
     m_activeId = 0;
@@ -391,11 +406,54 @@ void OpenAiLlmClient::onFinished()
     }
     if (!m_sawDone)
         qWarning() << "[Llm] stream ended without [DONE]; fullText length =" << m_fullText.size();
+
+    // T-924：HTTP 200 但**正文一个字都没有**——这是最隐蔽的失败形态。
+    //   历史行为：直接 emit finished(id, "")，上层 onFinished 会无条件 appendMessage，
+    //   于是一条 content 为空串的 assistant 消息进了历史 → 界面上是个空气泡。
+    //   用户视角："我发了消息，对面没回复"；日志视角：一切正常，无错可查。
+    //   现在改成显式失败，把真实原因说清，不制造"看起来成功了"的假象。
+    if (m_fullText.trimmed().isEmpty()) {
+        const QString why = m_sawReasoningOnly
+            ? QStringLiteral("这条通道的模型只返回了思考过程、没有返回正文，请换个模型后重试")
+            : QStringLiteral("模型没有返回任何内容，请稍后重试或换个模型");
+        emit failed(id, why);
+        return;
+    }
+
     emit finished(id, m_fullText);
 }
 
 QString OpenAiLlmClient::friendlyError(const QString &raw, int httpCode) const
 {
+    // T-924：402 是**内置免费通道的限流码**，必须先于其它分支判定。
+    //   实测（2026-12-15）该端点对每个出口 IP 限「45 秒 1 条」：
+    //     HTTP 402 {"error":{"code":"FREE_LIMIT",
+    //               "message":"Free limit reached: 1 reply every 45 seconds
+    //                          per network. Retry after 37s, ..."}}
+    //   这**不是**网络故障，用户重试几次也不会好（越重试等得越久）。
+    //   历史版本没有这个分支，加上错误体被吞（见 onFinished），用户只能看到
+    //   "网络错误"——完全无法自救。这里把真实原因和可执行动作一并说清。
+    if (httpCode == 402 || raw.contains(QLatin1String("FREE_LIMIT"), Qt::CaseInsensitive)) {
+        // 服务端会给出精确的剩余秒数，能取到就带上，取不到就说"约一分钟"
+        int waitSec = 0;
+        const int idx = raw.indexOf(QLatin1String("Retry after "), 0, Qt::CaseInsensitive);
+        if (idx >= 0) {
+            const QString after = raw.mid(idx + 12);
+            const int sIdx = after.indexOf(QLatin1Char('s'));
+            if (sIdx > 0) {
+                bool ok = false;
+                const int parsed = after.left(sIdx).trimmed().toInt(&ok);
+                if (ok && parsed > 0)
+                    waitSec = parsed;
+            }
+        }
+        const QString waitText = waitSec > 0
+                                     ? QStringLiteral("请等 %1 秒").arg(waitSec)
+                                     : QStringLiteral("请约一分钟后");
+        return QStringLiteral("内置免费通道有频率限制（每 45 秒 1 条消息），%1再发。"
+                              "如需连续对话，请在设置里填入自己的 API Key 走自定义接口。")
+            .arg(waitText);
+    }
     if (httpCode == 401 || httpCode == 403)
         return QStringLiteral("密钥无效或已过期，请在设置里更新 API Key");
     if (httpCode == 404)

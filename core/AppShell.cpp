@@ -2,6 +2,9 @@
 
 #include "CapabilityBus.h"
 #include "SettingsStore.h"
+// T-926：**不要**在这里 include features/*。core 层不允许依赖 features
+// （check-deps.py 会判违规）。待办的自然语言解析由组合根 core/AppCore.cpp
+// 通过 setTodoSource 的回调注入，本文件只调用 m_todoParse。
 
 #include <QWindow>
 #include <QQuickItem>
@@ -484,12 +487,14 @@ QStringList AppShell::pages() const
 void AppShell::setTodoSource(std::function<QVariantList()> listFn,
                              std::function<QString(const QString &, const QDateTime &)> addFn,
                              std::function<bool(const QString &)> completeFn,
-                             std::function<bool(const QString &)> removeFn)
+                             std::function<bool(const QString &)> removeFn,
+                             std::function<bool(const QString &, QString *, QDateTime *, QString *)> parseFn)
 {
     m_todoList = std::move(listFn);
     m_todoAdd = std::move(addFn);
     m_todoComplete = std::move(completeFn);
     m_todoRemove = std::move(removeFn);
+    m_todoParse = std::move(parseFn);
 }
 
 QVariantList AppShell::todos() const
@@ -505,6 +510,36 @@ QString AppShell::addTodo(const QString &title, const QDateTime &dueAt)
         emit todosChanged();
     }
     return id;
+}
+
+QString AppShell::addTodoFromText(const QString &text)
+{
+    // T-925/T-926：待办页输入框的"说人话"入口。
+    // **解析逻辑通过 m_todoParse 回调注入**（组合根在 core/AppCore.cpp 里接
+    // features/todo 的实现）。这里不 include 任何 features 头文件——
+    // core 依赖 features 会被 check-deps.py 判违规，而且方向本来也是错的：
+    // "怎么说一句话算待办"是待办自己的能力，不是外壳的。
+    const QString raw = text.trimmed();
+    if (raw.isEmpty())
+        return QStringLiteral("请先输入要做什么");
+
+    if (!m_todoParse || !m_todoAdd)
+        return QStringLiteral("待办功能未接好，请重启应用");
+
+    QString title;
+    QDateTime dueAt;
+    QString hint;
+    // 返回 true 表示两个槽位都齐了、可以建；false 时 hint 里是给用户的提示
+    if (!m_todoParse(raw, &title, &dueAt, &hint))
+        return hint.isEmpty() ? QStringLiteral("没看懂这个时间，换个说法试试") : hint;
+
+    if (!dueAt.isValid())
+        return QStringLiteral("时间没解析出来，换个说法试试");
+    if (title.trimmed().isEmpty())
+        title = raw;
+
+    return addTodo(title.trimmed(), dueAt).isEmpty() ? QStringLiteral("保存失败，请重试")
+                                                     : QString();
 }
 
 bool AppShell::completeTodo(const QString &id)
