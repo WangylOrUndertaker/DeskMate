@@ -5,7 +5,7 @@
 
 - **版本**：P0（第一批）· v0.3.0
 - **最后更新**：2026-12-10
-- **代码仓库**：https://github.com/WangylOrUndertaker/Spirit-Pet
+- **代码仓库**：https://github.com/WangylOrUndertaker/DeskMate
 - **构建产物**：`build-ninja/bin/DeskMate.exe`（可执行文件名与仓库名一致）；安装包 `dist/DeskMate-Setup-<版本>.exe`
 - **产品名**：DeskMate（Spirit Pet）；代码标识统一为 `DeskMate`（命名空间 / exe / 应用名 / 管道名 / 注册表值名）
 

@@ -120,4 +120,4 @@ python tools\dev\plan-tests.py        # 按本次改动自动推导该测哪些�
 
 ---
 
-代码仓库：https://github.com/WangylOrUndertaker/Spirit-Pet
+代码仓库：https://github.com/WangylOrUndertaker/DeskMate

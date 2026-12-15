@@ -98,7 +98,7 @@ set(PET_HEADERS
     features/manual/FeatureManual.h
 )
 
-# 可执行文件名 = 仓库名 Spirit-Pet（去掉连字符，Windows exe 命名惯例）
+# 可执行文件名 = 产品名 DeskMate（T-287 改名；Windows exe 命名惯例）
 add_executable(DeskMate ${PET_SOURCES} ${PET_HEADERS})
 
 target_link_libraries(DeskMate PRIVATE
