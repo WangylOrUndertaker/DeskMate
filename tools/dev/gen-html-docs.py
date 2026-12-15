@@ -162,6 +162,49 @@ def parse_milestones(text):
     return ms
 
 
+def parse_pool(text):
+    """解析"## 六、候选需求池"小节 → [(组名, [(编号, 需求, 说明, 优先级)])]。
+
+    这是「一份文档装 100+ 条候选需求」的专用形态：它不进 TASKS.md（还没排期），
+    但用户要在网页上逐条评估优先级，所以必须被渲染出来。
+
+    三个必须防的解析坑：
+      ① 小节里还有「### 参考：若只选 10 条」和「### 怎么回复我」两个**不是需求组**的
+         三级标题。前者首列是排序数字、后者是代码块。判据用「表格首列是 R-\\d+」，
+         而不是「在 ### 下面的所有表格」——后者会把参考表也当成需求。
+      ② 组名在 ### 标题里，需求行紧跟其后，因此要按标题切块再逐块取表。
+      ③ 说明列里含 `|` 的情况（如「P0/P1/P2/不做」不会出现，但「翻译/总结/改写」
+         含斜杠不含竖线）——仍按标准单元格切分，不额外处理转义。
+    """
+    sec = re.search(r"^##\s*六、候选需求池[^\n]*\n(.*?)(?=^##\s|\Z)", text, re.M | re.S)
+    if not sec:
+        return []
+    body = sec.group(1)
+    groups = []
+    # 按 ### 切块；块标题形如「### A 组｜入口与唤起（让它随手可及）」
+    blocks = re.split(r"^###\s+", body, flags=re.M)
+    for block in blocks[1:]:
+        title = block.split("\n", 1)[0].strip()
+        # 只要真正的需求组：标题以「X 组」开头。参考表/回复说明一律跳过。
+        if not re.match(r"^[A-Z]\s*组", title):
+            continue
+        # 组名取「A 组｜入口与唤起（让它随手可及）」的中间部分
+        m = re.match(r"^([A-Z])\s*组[｜|]\s*([^（(]+)", title)
+        name = f"{m.group(1)} 组 · {m.group(2).strip()}" if m else title
+        items = []
+        for ln in block.split("\n"):
+            ln = ln.strip()
+            if not ln.startswith("|"):
+                continue
+            cells = [c.strip() for c in ln.strip("|").split("|")]
+            if len(cells) < 4 or not re.match(r"^R-\d+$", cells[0]):
+                continue
+            items.append((cells[0], cells[1], cells[2], cells[3]))
+        if items:
+            groups.append((name, items))
+    return groups
+
+
 def prio_sort(p):
     m = re.match(r"P(\d+)", p)
     return int(m.group(1)) if m else 999
@@ -188,7 +231,7 @@ def render_features(deliv_status, task_status):
     return cards
 
 
-def render_roadmap(tasks, milestones):
+def render_roadmap(tasks, milestones, pool=None):
     done = sum(1 for t in tasks if t["status"] == "已交付")
     total = len(tasks)
     pct = int(round(done / total * 100)) if total else 0
@@ -253,7 +296,47 @@ def render_roadmap(tasks, milestones):
 
 <h2 style="margin-top:44px">接下来要做什么<small>按优先级排序，数字越小越先做；P10~P99 为下一年度，P100+ 为远期愿景</small></h2>
 {''.join(sections)}
+{render_pool(pool)}
 """
+
+
+def render_pool(groups):
+    """候选需求池区块：分组卡片，每条一行，附带优先级占位。
+
+    为什么要放在路线图页而不是单独一页：
+      用户的原话是「需要别人应用你，比如需求线路图，里面可以包括这些需求」——
+      他要的就是**在路线图里看到这些需求**，而不是多一个要自己去点开的文档。
+      单独开一页反而多一步。
+
+    视觉上刻意比上面的「接下来要做什么」轻一档：
+      上面是**已决定要做**的，下面是**还没决定**的。如果两者长得一样，
+      用户会误以为这 100 多条已经在计划里了。
+    """
+    if not groups:
+        return ""
+    total = sum(len(items) for _, items in groups)
+    out = [f'<h2 style="margin-top:52px">候选需求池'
+           f'<small>{total} 条 · 待您标注优先级 · 尚未排期</small></h2>',
+           '<div class="note" style="margin:0 0 18px">下面这些<b>还没有进入计划</b>。'
+           '它们是从竞品（Raycast / uTools / Alfred / PowerToys）与办公场景里整理出来的候选方向，'
+           '等您标注优先级后才会变成正式任务。'
+           '筛选标准是「常驻形态下才顺」——上面那四家都是「呼之即来」的被动入口，'
+           '而我们一直在桌面上，所以照抄它们的功能清单只会做出一个更差的启动器。</div>']
+    for name, items in groups:
+        rows = []
+        for code, title, desc, prio in items:
+            badge = ('<span class="badge plan">待定</span>' if prio == "待定"
+                     else f'<span class="badge wait">{esc(prio)}</span>')
+            rows.append(f'<div class="card"><div class="id">{esc(code)}</div>'
+                        f'<div class="title">{esc(title)}{badge}</div>'
+                        f'<div class="desc">{esc(desc)}</div></div>')
+        out.append(f'<h3 style="margin:26px 0 0;font-size:15px">{esc(name)}'
+                   f'<small style="margin-left:8px;font-weight:400">{len(items)} 条</small></h3>'
+                   f'<div class="grid">{"".join(rows)}</div>')
+    out.append('<div class="note" style="margin-top:20px">怎么告诉我：可以逐条 '
+               '（<code>R-001 P0</code>），也可以整组（<code>A组 全做</code>）。'
+               '完整需求说明见 <a href="docs/dev/ROADMAP.md">ROADMAP.md 第六节</a>。</div>')
+    return "\n".join(out)
 
 
 def build_features_html(deliv_status, task_status):
@@ -275,8 +358,8 @@ def build_features_html(deliv_status, task_status):
 """
 
 
-def build_roadmap_html(tasks, milestones):
-    body = render_roadmap(tasks, milestones)
+def build_roadmap_html(tasks, milestones, pool=None):
+    body = render_roadmap(tasks, milestones, pool)
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -305,10 +388,11 @@ def main():
     tasks = parse_tasks(read(TASKS))
     task_status = {t["id"]: ("ok" if t["status"] == "已交付" else "plan") for t in tasks}
     milestones = parse_milestones(read(ROADMAP))
+    pool = parse_pool(read(ROADMAP))
 
     outputs = {
         FEATURES_HTML: build_features_html(deliv_status, task_status),
-        ROADMAP_HTML: build_roadmap_html(tasks, milestones),
+        ROADMAP_HTML: build_roadmap_html(tasks, milestones, pool),
     }
     if check_only:
         stale = [p for p, content in outputs.items() if not os.path.isfile(p) or read(p) != content]
