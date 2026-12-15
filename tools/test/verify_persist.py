@@ -29,7 +29,7 @@ import tempfile
 import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-PIPE = r"\\.\pipe\DeskMate-pet3d"
+PIPE = r"\\.\pipe\DeskMate-app"   # 与 SingleInstanceGuard::kServerName 一致
 EXE_CANDIDATES = ("build-ninja/bin/DeskMate.exe", "build-debug/bin/DeskMate.exe")
 
 # 测试用的假配置：地址/模型都是明显可辨识的占位值，绝不会被误当真实接口调用

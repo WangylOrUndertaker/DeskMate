@@ -104,6 +104,13 @@ color: "transparent"
         visible: bubbleWindow.reminderVisible
         x: 0
         y: 0
+        // T-288：数据与动作由宿主注入（宠物路径注入 petEngine）。
+        // 不在这里写 petEngine 兜底：写成 `petEngine ? ... : ""` 会让
+        // 外壳路径下静默显示空卡片，而不是在加载期就暴露"没接线"。
+        title: petEngine ? petEngine.reminderTitle : ""
+        body: petEngine ? petEngine.reminderBody : ""
+        onDismissed: if (petEngine) petEngine.dismissReminder()
+        onCompleted: if (petEngine) petEngine.completeReminder()
         // T-281：尾巴要指着宠物。气泡在宠物**下方**时尾巴朝上（默认），
         // 触底翻到上方时朝下。朝向由 C++ 决定（它才知道摆放结果），
         // QML 只负责画——铁律 4。

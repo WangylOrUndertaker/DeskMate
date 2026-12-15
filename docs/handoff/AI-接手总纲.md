@@ -7,7 +7,7 @@
 > 别当缺陷报、三种"把用户的话理解错"的真实形态**。流程细节、编码规范、测试方法都不在这里。
 > **与 `AI_WORK_GUIDE.md` 冲突时，以 `AI_WORK_GUIDE.md` 和代码为准。**
 
-- 仓库 <https://github.com/WangylOrUndertaker/Spirit-Pet> · 本地 `F:\桌面宠物\`
+- 仓库 <https://github.com/WangylOrUndertaker/DeskMate> · 本地 `F:\桌面宠物\`
 - 维护者：本项目历任 AI。**发现本文与代码/其他文档不一致时，以代码和 `check-doc-sync.py` 的结果为准**，并顺手修正本文。
 
 ---
@@ -45,7 +45,7 @@
 | Win SDK | `D:\Windows Kits\10`（10.0.22621.0） |
 | 平台 | 仅 Windows。exe 是 **GUI 子系统**（`WIN32_EXECUTABLE TRUE`），双击不弹控制台 |
 
-**规模参考**：70 个 C++ 文件约 12600 行；24 个 QML 文件约 4100 行；43 份 Markdown 约 8600 行——文档量接近代码量是**刻意的**，文档的受众是接手的 AI。
+**规模参考**：70 个 C++ 文件约 12600 行；24 个 QML 文件约 5600 行；44 份 Markdown 约 8900 行——文档量接近代码量是**刻意的**，文档的受众是接手的 AI。
 
 ### 1.2 六层单向依赖
 

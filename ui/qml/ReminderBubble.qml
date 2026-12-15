@@ -1,7 +1,15 @@
 import QtQuick 2.15
 
 // 到点提醒卡片（REQ-204 / T-281 重构）。
-// 只读取 petEngine 的 reminderTitle / reminderBody 属性，点击转发给 C++，无业务逻辑。
+// 只读取宿主传入的 title / body 属性，点击转发给 C++，无业务逻辑。
+//
+// ── T-288：为什么改成属性注入，不再直接读 petEngine ──────────────
+// 改之前本文件硬编码 `petEngine.reminderTitle`。删宠物后提醒的宿主是
+// AppShell（主窗），再读 petEngine 会拿到 null → 卡片永远是空的。
+// 而这类故障**断言照样全绿**：C++ 侧 statusJson 报 reminder.visible=true，
+// 只有真图能看出卡片里一个字都没有。
+// 所以这里不猜宿主是谁：由调用方绑 title / body / 两个回调。
+
 // 尺寸由自身 implicitWidth/Height 决定，外部（BubbleWindow.qml）用 width 约束最大宽度。
 //
 // ── T-281 为什么重做（用户 2026-12-14）──────────────────────────
@@ -16,8 +24,9 @@ import QtQuick 2.15
 //   去待办列表里找到这条把它删掉。提醒的意义是推动一件事被处理，
 //   如果它只提供"我知道了"，那它只是个打扰。
 //   改之后：标题行 → 正文 → 「稍后」+「完成」两个动作。
-//   「完成」调 petEngine.completeReminder()，真的把待办标掉；
-//   「稍后」调 dismissReminder()，只收气泡不动数据。
+//   「完成」→ 发 completed 信号，由宿主真的把待办标掉（T-288 前是直接调
+//     petEngine.completeReminder()，现在宿主可能是 AppShell）；
+//   「稍后」→ 发 dismissed 信号，只收气泡不动数据。
 //
 // ── 为什么竖排而不是横排 ─────────────────────────────────────
 // 横排时正文可用宽度被按钮挤到 180px，稍长的待办标题就 elide 成"…"，
@@ -28,8 +37,14 @@ Item {
 
     ThemeTokens { id: theme }
 
-    // petEngine 来自 C++ context property（全局注入），此处不再声明
-    // （声明 property var petEngine: null 会覆盖 context 注入，子组件拿到 null）
+    // ---- 宿主注入的四个输入（T-288）--------------------------------
+    // 不写默认值以外的任何逻辑：谁提供数据、谁处理点击，都是调用方的事。
+    property string title: ""
+    property string body: ""
+    // 点「稍后」：只收气泡，数据不动
+    signal dismissed()
+    // 点「完成」：真的处理掉这条待办
+    signal completed()
 
     readonly property int padH: 14
     readonly property int padV: 12
@@ -65,13 +80,18 @@ Item {
     // 同窗时代做不到——尾巴位置固定死在顶部。
     property bool pointingUp: true
 
+    // T-288：是否绘制尾巴。尾巴的语义是"指着宠物"，主窗里的横幅没有宠物可指，
+    // 画出来就是一个孤零零的菱形——T-288 首次截图里它悬在正文与按钮之间，
+    // 看着像渲染错位。默认 true 保持宠物路径不变，横幅侧显式关掉。
+    property bool showTail: true
+
     // 测量副本：不参与布局、不可见、不设 width。
     // 与正文同字体同字号，唯一差别是它永远不换行也不 elide。
     // 放在这里（而非 contentColumn 里）是为了不被 Column 当子项参与排布。
     Text {
         id: measureText
         visible: false
-        text: petEngine ? petEngine.reminderBody : ""
+        text: reminderBubble.body
         font.pixelSize: theme.fontBodySpec
         wrapMode: Text.NoWrap
     }
@@ -96,6 +116,7 @@ Item {
 
     // 气泡尾巴（旋转的小方块）。描边必须与主体一致，否则接缝会露线。
     Rectangle {
+        visible: reminderBubble.showTail
         width: 12
         height: 12
         rotation: 45
@@ -129,7 +150,7 @@ Item {
             }
             Text {
                 id: titleText
-                text: petEngine ? petEngine.reminderTitle : ""
+                text: reminderBubble.title
                 font.pixelSize: theme.fontBodySpec
                 font.bold: true
                 color: theme.hintWarnText
@@ -148,7 +169,7 @@ Item {
         // 不再回读正文 → 单向，环断开。
         Text {
             id: bodyText
-            text: petEngine ? petEngine.reminderBody : ""
+            text: reminderBubble.body
             font.pixelSize: theme.fontBodySpec
             color: theme.inkPrimary
             width: reminderBubble.width - padH * 2
@@ -174,7 +195,7 @@ Item {
                 // neutral：紧邻橙色主按钮，退回中性色才分得出主次（T-281）
                 neutral: true
                 anchors.verticalCenter: parent.verticalCenter
-                onClicked: if (petEngine) petEngine.dismissReminder()
+                onClicked: reminderBubble.dismissed()
             }
 
             // 「完成」：真的把待办标掉（T-281 新增）。
@@ -182,7 +203,7 @@ Item {
                 text: "完成"
                 implicitHeight: theme.controlHeightSm
                 height: theme.controlHeightSm
-                onClicked: if (petEngine) petEngine.completeReminder()
+                onClicked: reminderBubble.completed()
             }
         }
     }
