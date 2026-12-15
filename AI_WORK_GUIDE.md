@@ -55,7 +55,7 @@
 
 > **这是全项目唯一的阅读顺序表。** 其他文档（README、检查清单）都指向这里，不再各写一份。
 > **本文就是入口**：用户把项目交给新 AI 时只发这一份，剩下的从下表展开。
-> 表中**顺序即优先级**，表**带链接的共 13 项**、加起来约 40 分钟。别跳。
+> 表中**顺序即优先级**，表**带链接的共 12 项**、加起来约 40 分钟。别跳。
 > 第 0 行是本文自身、第 8 行是本文余下部分，这两行不产生跳转。
 > **一个例外**：5b `SCRIPTS.md` 是"备用"不是"必读"——先跑 `sp.py status` / `sp.py preflight`，
 > 它们给不出答案时才去看它（见 D-50：用户要求减少频繁查文档的 token 开销）。
@@ -72,7 +72,6 @@
 | 5 | [WORKFLOW.md](docs/dev/WORKFLOW.md) | 七阶段研发流程、分支策略、自测分级、脚本全表——决定怎么推进 |
 | 5b | [SCRIPTS.md](docs/dev/SCRIPTS.md) | **决策表**："我要做什么 → 跑哪条命令"。**只在 `python tools/dev/sp.py status` / `preflight` 给不出答案时才查**——它是备用，不是必读。脚本清单不必读文档：`python tools/dev/sp.py list` 运行时现算 |
 | 5c | [PROCESS-CHECKLIST.md](docs/dev/PROCESS-CHECKLIST.md) | 责任矩阵与"什么时候需要用户出面" |
-| 5d | [agent-化思路.md](docs/dev/agent-化思路.md) | **只在讨论 agent 化时读**（T-267/D-51，用户 2026-12-13 提出、明确"先只讨论思路"）。现成库能替哪一层、文件操作怎么做、三道权限闸。不参与日常开发流程 |
 | 6 | [DELIVERY.md](docs/test/DELIVERY.md) | 当前交付状态——哪些 ✅、哪些 🤖 待沙箱外执行 |
 | 7 | [TESTING.md](docs/test/TESTING.md) | 怎么验证（selftest 断言 / E2E 脚本 / 命令通道协议） |
 | 7b | [待您处理.md](docs/todo/待您处理.md) | 当前有哪些事必须用户出面（拍板 / 沙箱外测试 / 说要不要推 GitHub）——交付后要更新它 |
@@ -94,7 +93,7 @@
    - 没有 → 问用户下一个需求（**这是唯一主动找用户的时机**）
 ```
 
-然后按 §〇 的顺序把 13 项读完（约 40 分钟）。**别跳**——跳过的那一项，通常就是别人返工的原因。
+然后按 §〇 的顺序把 12 项读完（约 40 分钟）。**别跳**——跳过的那一项，通常就是别人返工的原因。
 
 ---
 
@@ -429,6 +428,15 @@ cmake --build "F:\桌面宠物\build-ninja" --target DeskMate
 - **`ChatPanel` 是独立顶层窗口** → `findChild` 遍历不到，用 `QGuiApplication::allWindows()`
 - **`Flickable` 没有 `count` 属性**（换控件后旧属性失效）→ 用 `column.children.length`
 - **Qt 5.15 的 `Image` 没有 `sourceRect`**（Qt6 才有）→ 切帧用「clip 视口 + 整张 sheet 平移」
+- **QML 循环绑定会被静默放弃**：子项 `width: bubble.width` 而窗口 `width` 又读子项 `implicitWidth`，QML 检测到环后**整条绑定作废、退回默认值**（160×160 透明方块凭空出现），而读窗口几何的断言照样全绿。**宽度只在一个方向上算一次**，子项不设 width
+- **Qt 不接受 0 尺寸窗口**：`width: 0` 不生效，仍会按默认尺寸显形 → 显隐必须 `setVisible(false)`，不要指望宽度绑定
+- **`Rectangle.implicitWidth` / `Column.implicitWidth` 不能读自身 contentWidth**：正文设了 `width` 后不参与 `implicitWidth` 计算，卡片宽度会塌成按钮行那么宽 → 用不可见文本副本量自然宽度，并加 `minWidth` 兜底
+- **`Window` 没有 `implicitWidth/implicitHeight`**（`Item`/`Popup` 才有）→ 从 `Menu`/`Popup` 迁到 `Window` 时照抄会让 QML **拒绝加载**
+- **`TextEdit` 是基础类型，没有 `background`/`padding`**（那是 Controls 的 `TextArea`）→ 写了会让**整个面板加载失败**，而构建成功、退出码 0
+- **QML 加载失败默认静默**：`main.cpp` 若把 `QQmlError` 降级成告警，界面上完全看不出坏在哪。排查时用 `QT_ASSUME_STDERR_HAS_CONSOLE=1` + `QT_FORCE_STDERR_LOGGING=1` 把那行 `load failed` 逼出来
+- **`Flow`/`Row`/`Column` 是 Positioner，`Layout.*` 附加属性对它们完全无效** → 要缩进/填宽必须外套一层 `Layout.fillWidth: true` 的 `Item`
+- **`ScrollView` 没有 `contentY`**（那是 `Flickable` 的）→ `contentScroll.contentItem.contentY`；写错只进日志、不影响断言 PASS，最容易被留着
+- **注入的 context property 不能与 QML 根 `id` 同名** → 会冲突导致列表/数据全空
 - **UI 数据正确 ≠ 界面正确**：涉及 UI 的交付必须断言渲染结果或截图核对
 
 ### 6.3 工程/环境类
@@ -442,6 +450,13 @@ cmake --build "F:\桌面宠物\build-ninja" --target DeskMate
 - **`LNK1104 无法打开 bin\DeskMate.exe`**：验证脚本启动的程序还占着 exe → 构建前先 `Get-Process DeskMate | Stop-Process -Force`
 - **密钥绝不入库**（GitHub 密钥扫描会 422）：运行时密钥只存在凭据管理器 `DeskMate/llm.apiKey`（旧前缀 `SpiritPet/` 由 `WindowsCredentialStore` 自动迁移）。**代码里没有任何"预置配置文件"机制**——全仓 `bootstrap` 在 C++ 侧 0 命中，不要照着旧文档去造一个
 - **文档不能写代码里没有的东西**：引用字段/命令前先 grep 确认
+- **PowerShell 不能用反斜杠转义**：双引号串里写 `\"` 会**直接结束字符串**，后面的 `<` 被当成重定向操作符 → 整个 `.ps1` 无法解析。要嵌双引号写 `""`；要在字符串里传路径，改用环境变量（拼进 `-Command` 会让一批脚本全部误报 `path is not valid`）
+- **`&` 调用 .ps1 时 `exit N` 只退出该脚本自身**，不会杀掉调用者（外层继续跑、`$LASTEXITCODE` 拿到 N）
+- **`Set-Location` 是整个 runspace 共享的**：被 `&` 调用的脚本改 cwd 会**泄漏给调用者**，而输出上看不出区别 → 所有退出路径统一「先恢复进场 cwd 再 exit」
+- **`QWindow::isVisible()` 会撒谎**：原生窗口已被 `SW_SHOW` 显示、Qt 仍以为隐藏时它返回 false → 判可见性用 `IsWindowVisible(hwnd)`
+- **「点了别处」按全局坐标判定，不要靠失焦**：点桌面空白、点同进程的另一个置顶无边框窗都不会转移焦点。`eventFilter` 只对 `MouseButtonPress` 反应（对 Release 会把"点菜单项"误判成"点别处"），且**不 `return true`**（这次点击该给谁还得给谁）
+- **`String.replace` 式的全局改名会漏非代码文件**：`.iss`、`.rc`、文档注释里的品牌名不在编译路径上，改代码不改它们照样带旧名发布
+- **Windows 凭据管理器单条目上限 2560 字节**：超了 `CredWriteW` 返回 errno=`1783`（`ERROR_INVALID_PARAMETER`）。飞书 DPoP token 远超此限，而旧 `saveTokens()` 把 5 次 `set()` 的返回值全丢弃 → 长值静默失败、短值成功 → **当次会话正常、重启必须重新授权，日志毫无痕迹**。凭据层现做透明分片（>2560 按 512 字符切块存 `<key>#<i>`，`<key>#count` 记块数，读取拼回、旧整块仍可读、覆盖写先清旧分片）。**凡"写进去就以为成功了"的持久化，返回值必须逐项检查**
 - **子进程封装要区分"环境不允许"和"工具出错"**：判据是 `stdout 空 && stderr 空 && exitCode != 0` → 报"当前环境似乎禁止程序启动子进程（安全沙箱限制）"，**不要误报成版本不匹配或参数错误**。曾经的排查弯路是连续猜了五个原因（路径含空格 → `.cmd` 包装 → `HOME` 未设置 → GUI 子系统 → JSON 转义），每个都改一遍代码都没解决——**正确做法是一条最小可判定实验**（`run("cmd.exe", {"/c","echo","hi"})`），一测就知道是环境不允许
 
 ### 6.4 断言自身会错（最隐蔽的一类）
