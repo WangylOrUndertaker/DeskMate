@@ -34,47 +34,55 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 # ---------------------------------------------------------------- 映射表
 # 关键词 → 断言编号。匹配的是**仓库相对路径**（含文件名）。
 # 设计原则：宁可多测（保守），不可漏测。真正"什么都没碰到"的改动才会得到空集。
+#
+# ⚠ T-292：本表曾整表失效。宠物删除（T-288）后，这里的映射仍指向
+#   core/PetEngine.cpp、ui/qml/PetView.qml、features/pet/PetModel 等**已删文件**，
+#   编号也还是宠物时代的 E23/E24（现在根本不存在，E9 也已变成"非法页名被拒绝"）。
+#   后果不是"少测"，是"给出错误指引"：改待办会得到"跑 E9/E24"，而 E24 不存在、
+#   E9 验的是页面切换。**一条永远不命中的映射比没有映射更糟**——它看起来有覆盖。
+#
+#   现按 E1~E20 的真实含义重写（含义见 docs/test/TESTING.md 的断言表）：
+#     E1~E5  窗口与托盘   E6~E9  页面切换
+#     E10~E14 待办往返    E15~E17 提醒与通知   E18~E20 提醒真链路
+#
+# 另注：命中"空集"不等于不用测。ALWAYS 里的构建/退出码/无控制台三项永远要跑。
 RULES = [
-    # ---- 窗口系统能力（置顶/任务栏/穿透/状态）----
-    (["core/PetEngine.cpp", "core/PetEngine.h"],                 ["E1", "E2", "E3", "E4", "E10", "E12"]),
-    (["platform/SystemIntegrationWin"],                          ["E1", "E2"]),
-    # ---- 命令通道 / 单实例 ----
-    (["platform/SingleInstanceGuard"],                           ["E5", "E6"]),
-    # ---- 设置持久化与面板 ----
-    (["core/SettingsStore"],                                     ["E11", "E15", "E16"]),
-    (["ui/qml/SettingsPanel.qml"],                               ["E11"]),
-    (["ui/qml/PetSwitch.qml", "ui/qml/PetPrimaryButton.qml",
-      "ui/qml/PetSecondaryButton.qml"],                          ["E11"]),
-    # ---- 宠物形象 / 动画 ----
-    (["ui/qml/PetView.qml"],                                     ["A-ANIM"]),   # 走截图像素比对，不是 E 断言
-    (["ui/assets/pet/"],                                         ["A-ANIM"]),
-    (["features/pet/PetModel"],                                  ["E11"]),
-    (["features/pet/PetAnimationController"],                    ["E12"]),
-    # ---- 通知 ----
-    (["core/CapabilityBus", "platform/SystemIntegrationWin"],     ["E8"]),
-    # ---- 待办 ----
-    (["features/todo/"],                                         ["E9", "E24"]),
-    # ---- 对话（AI 接口/流式/面板）----
-    # E23 跟着对话扩展走：它验的是 renderMessageBody 的安全边界（T-254），
-    # 而该方法就住在 ConversationExtension 里
-    (["features/conversation/"],                                 ["E13", "E14", "E15", "E16", "E23"]),
-    (["integration/OpenAiLlmClient", "integration/ILlmClient"],  ["E13", "E15", "E16"]),
-    (["ui/qml/ChatPanel.qml"],                                   ["E14", "E23"]),
+    # ---- 外壳：窗口、托盘、导航、待办适配、提醒出口（T-286/T-288）----
+    (["core/AppShell"],                                          ["E1", "E2", "E3", "E4", "E5",
+                                                                  "E6", "E7", "E8", "E9",
+                                                                  "E15", "E16", "E17",
+                                                                  "E18", "E19", "E20"]),
+    # ---- 主窗 QML：导航与四页 ----
+    (["ui/qml/MainWindow.qml", "ui/qml/qml.qrc"],                ["E1", "E6", "E7", "E8", "E9"]),
+    (["ui/qml/pages/"],                                          ["E6", "E7", "E8", "E9"]),
+    # ---- 提醒气泡 ----
+    (["ui/qml/ReminderBubble.qml"],                              ["E16", "E18", "E19", "E20"]),
+    # ---- 命令通道 / 单实例（走环境检查，不是 E 编号）----
+    (["platform/SingleInstanceGuard"],                           ["SINGLE"]),
+    # ---- 设置持久化 ----
+    (["core/SettingsStore"],                                     ["E15"]),
+    # ---- 待办（含解析层）----
+    (["features/todo/"],                                         ["E10", "E11", "E12", "E13", "E14",
+                                                                  "E15", "E18", "E19", "E20"]),
+    # ---- 对话：本页无独立 E 断言，靠页面切换那四条兜住"页面能不能加载" ----
+    (["features/conversation/", "integration/OpenAiLlmClient",
+      "integration/ILlmClient"],                                  ["E7", "E8"]),
     # ---- 集成层骨架 ----
-    (["integration/Scheduler", "integration/MockConnector"],      ["E6"]),
+    (["integration/Scheduler", "integration/MockConnector",
+      "integration/Feishu"],                                      ["E17"]),
     # ---- 凭据 ----
-    (["integration/WindowsCredentialStore"],                      ["E7"]),
-    # ---- 皮肤与设置项 ----
-    # T-279：平台层全屏检测器整条链路已删除，映射一并移除——
-    # 留着一条指向不存在文件的映射，等于让"改了全屏逻辑该跑 E11"这条提示永远是空话。
-    # 现在皮肤/设置项改动落到 SettingsStore 与 PetModel，由下面这条覆盖。
-    (["core/SettingsStore", "features/pet/PetModel"],             ["E11"]),
-    # ---- 架构/扩展装配 ----
-    (["core/ExtensionManager", "core/AppCore", "app/main.cpp"], ["E1", "E4", "E5"]),
+    (["integration/WindowsCredentialStore"],                      ["E17"]),
+    # ---- 架构/扩展装配（断言就住在 main.cpp 里）----
+    (["core/ExtensionManager", "core/AppCore", "app/main.cpp"],   ["E1", "E4", "E5", "E17"]),
 ]
 
 # 无论改了什么都必须过的"地基"：构建本身 + 退出码 + 用户数据不被污染
 ALWAYS = ["BUILD", "EXITCODE", "NOCTRL"]
+
+# 当前 --selftest 的断言总数（app/main.cpp）。改断言数只需改这里。
+# 与 selftest.ps1 / TESTING.md / DELIVERY.md 引用的上界必须一致——
+# check-doc-sync.py 会核对文档侧；这个常量是脚本侧的唯一事实源。
+ASSERT_MAX = 20
 
 # 文档类改动：只跑文档同步检查，不跑任何行为断言
 DOC_ONLY = [".md", ".html", ".txt"]
@@ -134,7 +142,11 @@ def plan(files):
     if not touched_code:
         return set(ALWAYS), True
     if "FULL" in hits:
-        return set(ALWAYS) | {"E%d" % i for i in range(1, 18)}, False
+    # 上界必须是**当前断言总数（ASSERT_MAX=20）**，不是 17。
+    # T-292 发现：这里原来写死 range(1, 18)，而 E18~E20 正是"提醒真链路"
+    #（到点弹提醒 / 指向正确 id / 完成后收起）——删宠物时最容易断的三条。
+    # 新增的未命中规则模块走的正是这条兜底，却恰好漏掉它们。
+        return set(ALWAYS) | {"E%d" % i for i in range(1, ASSERT_MAX + 1)}, False
     return set(ALWAYS) | hits, False
 
 
@@ -163,8 +175,8 @@ def main():
 
     print("判定：需要验证的范围")
     print("  行为断言：%s" % (", ".join(es) if es else "无（本次未触及行为）"))
-    if "A-ANIM" in hits:
-        print("  形象动画：需要 --snapshot 连拍比对帧推进（见 TESTING.md）")
+    # A-ANIM（逐帧 sprite 连拍比对）已随宠物形态删除（T-288），
+    # --snapshot 参数也不存在了。此处不再提示，否则会让人去找一个已删的开关。
     print("  地基检查：%s" % ", ".join(other))
     print("")
 
@@ -174,7 +186,7 @@ def main():
     else:
         print("L1 快速验证：本次无需跑行为断言")
     print("")
-    print("提交前 / 每天一次（约 52s）：")
+    print("提交前 / 每天一次（完整模式）：")
     print("  .\\tools\\dev\\selftest.ps1")
     return 0
 

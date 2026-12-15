@@ -4,7 +4,16 @@
 > 代码里的 `ThemeTokens.qml` 是本文的执行副本，**两者冲突时以本文为准**，并应同步修令牌。
 >
 > 制定：2026-12-13（D-44）　风格代号：**Soft Sticker（软贴纸）**
-> 适用范围：设置页、对话页、右键菜单、三种气泡。**宠物本体素材不在范围内**（见 §7）。
+> 适用范围：主窗（导航 + 四页：对话/待办/功能/设置）、提醒气泡、托盘菜单。
+> **宠物本体素材已整体删除（T-288），不在范围内**（见 §7 的历史说明）。
+>
+> ⚠ T-292 校正：本文档 2026-12-13 制定时对象是**宠物形态**（透明无边框小窗 + 自绘页头 +
+> 三个独立浮窗）。T-286/T-288 改为主窗 + 托盘形态后：主窗**保留系统标题栏**
+> （`AppShell.cpp:67` 显式 `setFlag(Qt::FramelessWindowHint, false)`），
+> 四个页面嵌在外壳里由导航切换，不再有"独立浮窗"。
+> 文中凡提到 `ChatPanel` / `SettingsPanel` / `FeatureManual` 的，都是**当时的实现**
+> ——这三个文件仍在 `qml.qrc` 里但**已无实例化点**，条款本身（配色/字阶/圆角/状态/光标）
+> 仍然有效且被 `check-ui-spec.py` 守着，只是**被约束的界面换了**。
 
 ---
 
@@ -16,13 +25,13 @@
 
 | 症状 | 实测数据 | 根因 |
 |---|---|---|
-| "按钮很丑" | 对话页 **7 个 Qt 原生 `Button`**（清空/最小化/关闭/图片/发送/停止/回到最新）＋设置页 1 个；项目已有 `PetPrimaryButton`/`PetSecondaryButton` 却只在设置页用 | 同一界面里并存**两套按钮**：Qt 默认灰白外观 vs 自绘橙色。这不是"配色差"，是"没有统一组件" |
+| "按钮很丑" | 对话页 **7 个 Qt 原生 `Button`**（清空/最小化/关闭/图片/发送/停止/回到最新）＋设置页 1 个；项目已有 `PrimaryButton`/`SecondaryButton` 却只在设置页用 | 同一界面里并存**两套按钮**：Qt 默认灰白外观 vs 自绘橙色。这不是"配色差"，是"没有统一组件" |
 | "没有边界" | 三个窗口全部 `FramelessWindowHint` + 不透明底色，**`border.width` 全为 0、无 `radius`** | 去掉系统标题栏时只删了边框，没有补自绘边框 |
 | 圆角乱 | 代码里同时存在 **6 / 8 / 10 / 12 / 14** 五种非语义圆角，另有 26/31（圆形色块，合理） | 无层级规则，随手取值 |
 | 字号乱 | 令牌外还散落 **10 / 11 / 12 / 14 / 15** 五种 | 无字阶规则 |
-| 色值乱 | **全仓 27 处硬编码色值**：`ChatPanel` 7、`ReminderBubble` 8、`ProgressBubble` 6、`OnboardingBubble` 4、`SettingsPanel` 1、`PetSwitch` 1 | 令牌存在但没被强制使用 |
+| 色值乱 | **全仓 27 处硬编码色值**：`ChatPanel` 7、`ReminderBubble` 8、`（已删）ProgressBubble` 6、`（已删）OnboardingBubble` 4、`SettingsPanel` 1、`ToggleSwitch` 1 | 令牌存在但没被强制使用 |
 | 鼠标没手型 | 全仓 `cursorShape` 12 处，但**其中 10 处是窗口缩放/拖动的 `SizeHor`/`SizeVer`/`SizeAll`**，真正的 `PointingHandCursor` **只有 2 处**（对话页缩略图移除、设置页色块）。**按钮一个都没有** | 可点击元素没有指针反馈 |
-| 键盘看不出焦点 | `activeFocus` 只用于 2 处「输入框描边变色」（`PetField`、对话输入框），**按钮聚焦环 0 处** | Tab 走一圈看不出焦点在哪 |
+| 键盘看不出焦点 | `activeFocus` 只用于 2 处「输入框描边变色」（`FormField`、对话输入框），**按钮聚焦环 0 处** | Tab 走一圈看不出焦点在哪 |
 
 **规范的目的不是让界面"更好看"（那是主观的），而是让上面七条变成可检查的客观条款。**
 每条规则都带"怎么检查"，能交给脚本或人一眼判定，不靠审美争论。
@@ -37,9 +46,11 @@
 
 ### 1.2 为什么选它（而不是苹果风 / Win11 风）
 
-本项目**已有的物理隐喻是"贴纸"**：宠物是一张带白边的图（`breathing.png` 本身自带白色投影晕），
-贴在桌面上。UI 若采用玻璃拟态或纯扁平，会和宠物的存在方式冲突——用户看到的会是
-"一张贴纸猫 + 一个网页对话框"。
+「贴纸」这个物理隐喻**来自宠物形态**（`breathing.png` 自带白色投影晕，贴在桌面上）。
+T-292 补充说明：**宠物已删除，但隐喻保留**——主窗仍是卡片式、硬投影、圆角外壳，
+与"贴纸"同源。当时选它的理由是"UI 与宠物的存在方式不能冲突"，
+现在宠物没了，这个理由本身不再成立；**保留它的理由是另一条：不要一次性推翻已验收的视觉语言**。
+若将来要改风格，那是一次独立的设计决策，不是"顺手对齐"。
 
 软贴纸的三个特征让它和现有素材同源：
 
@@ -278,10 +289,10 @@ Window {
 
 | 类型 | 外观 | 用途 | 组件 |
 |---|---|---|---|
-| **主按钮** | 橙底 + 深橙描边 + 白字 | 一个区域内**只有一个**（发送、保存） | `PetPrimaryButton` |
-| **次按钮** | 白底 + 描边 + 深灰字 | 并列的次要操作（图片、恢复默认） | `PetSecondaryButton` |
+| **主按钮** | 橙底 + 深橙描边 + 白字 | 一个区域内**只有一个**（发送、保存） | `PrimaryButton` |
+| **次按钮** | 白底 + 描边 + 深灰字 | 并列的次要操作（图片、恢复默认） | `SecondaryButton` |
 | **图标按钮** | 透明底 + 圆形悬停底 + 细线图标 | 工具栏（清空/最小化/关闭） | `PetIconButton`（**新增**） |
-| **文字按钮** | 无底无框，仅文字变色 | 极轻量（"回到最新消息"） | `PetTextButton`（**新增**） |
+| **文字按钮** | 无底无框，仅文字变色 | 极轻量（"回到最新消息"） | `TextButton`（**新增**） |
 
 **绝对禁止**：直接使用 Qt 原生 `Button`。
 现有对话页 7 个原生 `Button` 必须全部替换（`objectName` 保留不变）。
@@ -300,16 +311,16 @@ Window {
 | 圆角 | 8 | 8（不变） |
 | 尺寸 | 36 高 | **28 高**（不与状态文字抢视觉重量） |
 
-实现方式：`PetSecondaryButton` 的 `inlineInHint: true`（默认 `false`），
+实现方式：`SecondaryButton` 的 `inlineInHint: true`（默认 `false`），
 配合 `implicitHeight: theme.controlHeightSm` 使用。
 **判断标准只有一条**：放进提示框后，还能不能一眼看出"提示框是一个整体"。
 如果看起来像提示框里贴了一块白纸，就是错的。
 
 > ### ⚠️ 派生的 Button 组件里**不能重新声明基类已有的属性名**
 >
-> 实测：给 `PetSecondaryButton` 加 `property bool flat` 会报
+> 实测：给 `SecondaryButton` 加 `property bool flat` 会报
 > `Cannot override FINAL property`（`QtQuick.Controls` 的 `Button` 把整套属性标了 FINAL），
-> **`PetSecondaryButton` 整个组件不可用** → `SettingsPanel` 与 `ChatPanel` 同时加载失败
+> **`SecondaryButton` 整个组件不可用** → `SettingsPanel` 与 `ChatPanel` 同时加载失败
 > → E11 / E14 / E18 连带 FAIL，而报错只在日志里，界面上只表现为"窗口没打开"。
 >
 > 所以这里的属性叫 `inlineInHint` 而不是直觉上的 `flat`。
@@ -365,9 +376,9 @@ Window {
 
 | 控件 | 规范 |
 |---|---|
-| `chatPickImage` | `PetSecondaryButton`，36px 高，左侧配 1.5px 细线回形针图标，图标与文字间距 6px。禁用态（免费通道不支持图片）必须**同时**降透明度 + 光标不变手型 + ToolTip 说明原因 |
-| `chatSend` | 换成 `PetPrimaryButton`，并**显式 `Layout.preferredWidth: 64`**。注意 `PetPrimaryButton` 的默认 `implicitWidth` 是 `Math.max(88, 文字宽+32)`——88 在 380px 宽的对话窗里和输入框抢位，必须显式收窄 |
-| `chatCancel` | `PetSecondaryButton`，与发送**同位置替换**（不要上下堆叠，会让输入区高度跳动） |
+| `chatPickImage` | `SecondaryButton`，36px 高，左侧配 1.5px 细线回形针图标，图标与文字间距 6px。禁用态（免费通道不支持图片）必须**同时**降透明度 + 光标不变手型 + ToolTip 说明原因 |
+| `chatSend` | 换成 `PrimaryButton`，并**显式 `Layout.preferredWidth: 64`**。注意 `PrimaryButton` 的默认 `implicitWidth` 是 `Math.max(88, 文字宽+32)`——88 在 380px 宽的对话窗里和输入框抢位，必须显式收窄 |
+| `chatCancel` | `SecondaryButton`，与发送**同位置替换**（不要上下堆叠，会让输入区高度跳动） |
 
 **输入框容器**：规范要求"一体化"——`TextArea` 外面套一个 `radiusControl` 的容器，
 内含输入框 + 右侧按钮，**聚焦时整个容器描边变橙**，而不是只有 `TextArea` 自己的边框变。
@@ -377,7 +388,7 @@ Window {
 
 ## 九 其他控件
 
-### 9.1 输入框（`PetField`）
+### 9.1 输入框（`FormField`）
 
 | 状态 | 底 | 描边 |
 |---|---|---|
@@ -387,7 +398,7 @@ Window {
 | 只读 | `#E8E4DC` | 1px `#DDD8CE`，文字用 `textSecondary` |
 | 禁用 | `#E8E4DC` | 无描边，文字 `textTertiary` |
 
-### 9.2 开关（`PetSwitch`）
+### 9.2 开关（`ToggleSwitch`）
 
 现有实现已经不错（140ms OutCubic 滑动）。需补：
 - 关态轨道加 **1px 内描边 `#00000012`**（浅底上现在边界不清）
@@ -471,7 +482,7 @@ Window {
 | `tools/dev/selftest.ps1` | 每次自测（很便宜，`-Quick` 也跑） |
 | `check-gate.py staged-docs` | 校验**暂存区版本**而非工作区（防"改对了没 add"） |
 
-**为什么这次把"合法例外"全部消灭了**（R1 原来记了两个例外条款：`PetSwitch` 的
+**为什么这次把"合法例外"全部消灭了**（R1 原来记了两个例外条款：`ToggleSwitch` 的
 `#00000012`、`PetView` 的 4 处兜底色）。上一版把它们写成"别把这两处当违规改掉"。
 本轮改成**收进令牌**（`knobBorder` / `petFallbackBody` 等 4 个），理由：
 
@@ -506,7 +517,7 @@ property color probeColor: "#123456"
 
 | 限制 | 症状 | 正确做法 |
 |---|---|---|
-| **基类属性是 `FINAL`，不能重新声明** | `Cannot override FINAL property` → 组件不可用 → 引用它的面板全部加载失败 | 自定义属性必须换名。实测给 `PetSecondaryButton` 加 `property bool flat` 直接炸，改名 `inlineInHint` 才好 |
+| **基类属性是 `FINAL`，不能重新声明** | `Cannot override FINAL property` → 组件不可用 → 引用它的面板全部加载失败 | 自定义属性必须换名。实测给 `SecondaryButton` 加 `property bool flat` 直接炸，改名 `inlineInHint` 才好 |
 | **`Button`/`AbstractButton`/`Control` 都没有 `cursorShape`** | `Cannot assign to non-existent property "cursorShape"` → 整个面板加载失败 | 在 `background` 里放 `MouseArea { acceptedButtons: Qt.NoButton; cursorShape: ... }`，只接管光标不抢点击 |
 | **`objectName` ≠ QML `id`** | `xxx is not defined` → `ReferenceError`，但**面板照样打开**，只是那处逻辑静默失效（如清空按钮的确认态、滚动条颜色） | 要用名字引用就先给 `id`。只写 `objectName` 是给 C++ `findChild` 用的 |
 
@@ -552,7 +563,7 @@ T-250 这一轮靠截图抓到三个自测全绿却真实存在的缺陷：
 | 阶段 | 内容 | 风险 | 状态 |
 |---|---|---|---|
 | **P0 样板** | 对话页（`ChatPanel.qml`）按本规范全量改造 | 中 | ✅ **已完成**（含圆角） |
-| P1 | 新增 `PetIconButton` / `PetTextButton` + 扩充 `ThemeTokens` | 低 | ✅ **已完成** |
+| P1 | 新增 `PetIconButton` / `TextButton` + 扩充 `ThemeTokens` | 低 | ✅ **已完成** |
 | P2 | 设置页（`SettingsPanel.qml`）对齐规范 | 中 | ✅ **已完成**（含圆角外壳） |
 | P3 | 三个气泡 + 右键菜单去硬编码 | 低 | ✅ **气泡已完成**；右键菜单未动（见下） |
 | P4 | 窗口描边（零风险） | 低 | ✅ **已完成** |
@@ -563,7 +574,7 @@ T-250 这一轮靠截图抓到三个自测全绿却真实存在的缺陷：
 
 | 规则 | 改造前 | 现在 | 说明 |
 |---|---|---|---|
-| R1 色值字面量 | 27 处 | **0 处** | 含原记为"合法例外"的 5 处（`PetSwitch` 1 + `PetView` 4）也已收进令牌 |
+| R1 色值字面量 | 27 处 | **0 处** | 含原记为"合法例外"的 5 处（`ToggleSwitch` 1 + `PetView` 4）也已收进令牌 |
 | R2/R7 字号 | 5 种散落 | **0 处** | 15→14、12→13、10→11 全部归并，令牌白名单校验 |
 | R3 原生 `Button` | 7 处 | **0 处** | 只剩两个封装层的 `Button` 基类（正确用法） |
 | R4 光标 | 1 处缺（宠物拖动区） | **0 处** | 改用 `SizeAllCursor`——手型表示"可点击跳转"，拖动该用四向箭头 |

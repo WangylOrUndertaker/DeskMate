@@ -20,17 +20,17 @@
 
 ```
 ┌──────────────────────────────────────────────────────┐
-│  表现层 Presentation    ui/qml、pet（宠物本体）        │  可替换：宠物 / 面板 / 其他形态
+│  表现层 Presentation    ui/qml（主窗 + 四页）          │  主窗外壳 + 导航四页（宠物形态已删，T-288）
 ├──────────────────────────────────────────────────────┤
 │  能力层 Features         features/<name>/             │  一功能一目录：workbuddy / feishu / todo …
 ├──────────────────────────────────────────────────────┤
 │  集成层 Integration      integration/                 │  IConnector / IHttpClient / ICredentialStore / IScheduler
 ├──────────────────────────────────────────────────────┤
-│  内核 Core               core/                        │  生命周期、情绪、设置、事件总线、扩展管理
+│  内核 Core               core/                        │  生命周期、外壳与托盘、设置、事件总线、扩展管理
 ├──────────────────────────────────────────────────────┤
 │  契约 Interfaces         interfaces/                  │  纯虚接口：IFeature / ITaskSource / INotificationSink
 ├──────────────────────────────────────────────────────┤
-│  平台层 Platform         platform/                    │  Win32：置顶、穿透、自启、单实例、全屏检测、无边框窗口拖动
+│  平台层 Platform         platform/                    │  Win32：自启、单实例、窗口拖动辅助
 └──────────────────────────────────────────────────────┘
 ```
 
@@ -39,7 +39,7 @@
 | 层 | 允许依赖 | 禁止依赖 |
 |---|---|---|
 | app | 全部 | — |
-| 表现层（features/pet、ui） | core / platform / interfaces / integration | 其他 features |
+| 表现层（ui/qml、app/main.cpp） | core / platform / interfaces / integration | 其他 features |
 | 能力层（features/*） | core / platform / interfaces / integration | 其他 features |
 | 集成层 | interfaces | core / platform / features / app |
 | 内核 | interfaces / platform | features / integration / app |
@@ -50,7 +50,7 @@
 
 ## 三、集成层接口定义（阶段 5 实现骨架）
 
-全部为纯虚类。**归属规则**：被内核实现的接口放 `interfaces/`（当前仅 INotificationSink，由 PetEngine 实现）；只被能力层/集成层实现的放 `integration/`。能力层只依赖接口，不依赖任何具体外部系统。
+全部为纯虚类。**归属规则**：被内核实现的接口放 `interfaces/`（当前 INotificationSink 仍在 `interfaces/`，但 T-288 删宠物后**已无内核实现者**——`AppShell` 明确不实现它，待办改走自绘气泡，见 `core/AppShell.h` 的注释）；只被能力层/集成层实现的放 `integration/`。能力层只依赖接口，不依赖任何具体外部系统。
 
 ### 3.1 IConnector — 统一外部系统接入
 
@@ -143,9 +143,9 @@ public:
 | 新的扩展点 | `interfaces/` 加纯虚接口 | `IPanelProvider` |
 | 新的视觉组件 | `ui/qml/` | `NotificationBubble.qml`、`ReminderBubble.qml` |
 | 图标等静态资源 | `ui/assets/`（图标经 `app.rc` 内嵌进 exe，改图标改 `gen-icon.py` 后重新生成） | `deskmate.ico`、`design-tokens.json` |
-| 动画素材（序列帧） | `ui/assets/pet/<skin>/`，由 `ui/assets/pet/tools/generate_pet_assets.py` 产出后再登记 `ui/qml/qml.qrc`；**帧数/帧时长必须与 `PetView.qml` 的 `stateDefs` 一致** | `orange/breathing.png`（8 帧 × 512px 横向 sheet） |
+| 动画素材（序列帧） | ~~`ui/assets/pet/<skin>/`~~ **已随宠物形态整体删除（T-288）**：帧图、生成脚本、`PetView.qml` 的 `stateDefs` 全部不存在。当前无逐帧动画素材，界面元素用 QML 属性动画 | —（已删除） |
 | 需要定时能力的扩展 | 构造注入 `IScheduler*`；调度器实例由 `app/main.cpp` 创建并经 `AppCore::setScheduler()` 注入 | `features/todo/TodoExtension` |
-| 需要调用大模型的扩展 | 构造注入 `ILlmClient*` + `ICredentialStore*`；两者由 `app/main.cpp` 创建并经 `AppCore::setLlmClient()` / `setCredentialStore()` 注入；**必须在 `petApp.initialize()` 之前注入**（扩展在 initialize 内注册）。情绪联动用 `setMoodTrigger(std::function)`，扩展不直接依赖 PetEngine | `features/conversation/ConversationExtension` |
+| 需要调用大模型的扩展 | 构造注入 `ILlmClient*` + `ICredentialStore*`；两者由 `app/main.cpp` 创建并经 `AppCore::setLlmClient()` / `setCredentialStore()` 注入；**必须在 `petApp.initialize()` 之前注入**（扩展在 initialize 内注册）。~~情绪联动用 `setMoodTrigger(std::function)`~~（情绪与宠物一同删除，T-288） | `features/conversation/ConversationExtension` |
 | 开发脚本 | `tools/dev/` | `build.ps1`、`build-installer.ps1`、`check-deps.py`、`check-doc-sync.py`、`gen-html-docs.py`；提交门禁 `tools/dev/hooks/pre-commit` |
 | 安装包定义 | `installer/`（Inno Setup 脚本 + 语言文件；产物在 `dist/`，不入库） | `DeskMate.iss` |
 | 测试脚本 | `tools/test/` | `e2e_test.py` |
@@ -160,9 +160,15 @@ AppCore（组合根，派生类析构体）
  ├─ ExtensionManager
  │    ├─ WorkBuddyLinkExtension ──持有──> CapabilityBus*
  │    └─ TodoExtension ──持有──> CapabilityBus* / IScheduler* / INotificationSink*
- └─ PetEngine
-（app/main.cpp 栈对象）Scheduler ← 先于 petApp 构造 → 晚于 petApp 析构，扩展 shutdown 后才销毁
+ └─ AppShell            ← T-288：取代已删除的 PetEngine（外壳 + 托盘 + 待办适配）
+（app/main.cpp 栈对象）Scheduler ← 先于 appCore 构造 → 晚于 appCore 析构，扩展 shutdown 后才销毁
 ```
+
+> ⚠ **T-288 变更**：原第 4 项是 `PetEngine`（914 行，混着宠物行为与 18 项业务能力）。
+> 删宠物后，业务能力（打开页面/待办提醒出口/statusJson）全部迁入 `AppShell`，
+> 宠物行为（动画帧时钟/情绪状态机/窗口拖拽/点击穿透）随形态一并删除。
+> 迁移原则是「**只搬能力，不搬窗口知识**」——外壳只发信号/写数据，
+> 窗口创建仍归 `app/main.cpp`（内核不认识 QML，R1）。
 
 退出顺序：`~AppCore()` → `ExtensionManager::shutdownAll()`（扩展解除对 bus/scheduler/sink 的引用）→ 子对象按创建顺序销毁（bus 先于扩展管理器）→ 扩展析构时已不持有任何内核指针，安全。
 

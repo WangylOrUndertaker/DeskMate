@@ -1,28 +1,65 @@
-# DeskMate Spirit Pet 项目长期记忆
+# DeskMate 项目长期记忆
 
-## 项目定位（D-09 用户确认）
-- 产品是**办公助手**，桌面宠物是第一种表现形态（可替换）
-- 核心能力顺序：WorkBuddy / 飞书接入 → 消息提醒 → 待办提醒
+> **最后更新：2026-12-15（T-292）**
+>
+> ⚠ 本文件写于 2026-12-09，此后产品形态发生了两次根本变化
+> （T-286 外壳重构、T-288 删除宠物），原文里的"桌面宠物""features/pet"
+> "E1~E6""git push 被网络阻断"**全部已不成立**。本次按现状重写。
+>
+> 本文件是**跨会话的速查记忆**，不是事实源。任何冲突以
+> `docs/test/DELIVERY.md`（交付状态）与 `docs/dev/TASKS.md`（需求与优先级）为准。
+
+## 产品形态（2026-12-15 现状）
+
+- **桌面宠物已完全删除**（T-288）。不是隐藏、不是开关关掉，是代码与素材都不存在了。
+- 现在是**常驻主窗 + 托盘驻留**：关窗 = 收进托盘不退出，点托盘图标唤回。
+- 主窗 980×680（最小 760×520），**保留系统标题栏**，左侧导航四页：
+  对话 / 待办 / 功能 / 设置。页面由 `MainWindow.qml` 的 `Loader` 按需加载。
+- 产品名 **DeskMate**（旧名 SpiritPet / 灵宠 已弃用，仅迁移锚点里保留旧值，见 D-66）。
+
+## 项目定位（D-09，仍然有效）
+
+- 产品是**办公助手**，桌面宠物曾是第一种表现形态，现已替换为主窗。
+- 核心能力顺序：WorkBuddy / 飞书接入 → 消息提醒 → 待办提醒。
 
 ## 文档事实源（铁律 2）
+
+- 交付状态：只在 `docs/test/DELIVERY.md`
 - 需求与优先级：只在 `docs/dev/TASKS.md`
-- 交付状态：只在 `docs/test/DELIVERY.md`（通过 T-### 引用）
-- 架构规则：`docs/dev/ARCHITECTURE.md`（check-deps.py 自动校验）
+- 架构规则：`docs/dev/ARCHITECTURE.md`（`check-deps.py` 自动校验）
 - 研发流程：`docs/dev/WORKFLOW.md`（七阶段）
 - 产品方向：`docs/dev/ROADMAP.md`
+- 视觉规范：`docs/design/UI-DESIGN-SPEC.md`（`check-ui-spec.py` 守着 R1~R8）
 
 ## 汇报规范（铁律 13，用户指令 ③）
+
 只汇报三件事：响应了哪条需求 / 交付结果 / 无法解决的疑问。过程与改动清单不向用户展开。
 
-## 技术约定
-- Qt 5.15.2 msvc2019_64 + C++17；QML 仅视图
-- 六层：app → 表现(features/pet,ui) → 能力(features/*) → 集成(integration) → 内核(core) → 契约(interfaces) → 平台(platform)
-- 自测断言 E1~E6；selftest 退出码必须为 0
-- 提交格式 `<类型>(T-###): <描述>`；分支 `feature/T-###-<slug>`
-- GitHub 同步走 `tools/dev/github_sync.py -b <branch>`（git push 被网络阻断）
+## 技术约定（现状）
+
+- Qt 5.15.2 msvc2019_64 + C++17；QML 仅视图。
+- 六层：app → 表现(ui) → 能力(features/*) → 集成(integration) → 内核(core) → 契约(interfaces) → 平台(platform)。
+  **`features/pet/` 与 `ui/assets/pet/` 已删除**；`core/PetEngine` 已删除，业务能力迁入 `core/AppShell`。
+- **自测断言 E1~E20**（不是 E1~E6）：E1~E5 窗口与托盘 / E6~E9 页面切换 /
+  E10~E14 待办往返 / E15~E17 提醒与通知 / E18~E20 提醒真链路。
+- `selftest.ps1` 退出码必须为 0。`-Quick` 只跑行为断言；`-SkipHeavy` **已删除**
+  （它跳的皮肤/尺寸段已不存在）。
+- 提交格式 `<类型>(T-###): <描述>`；分支 `feature/T-###-<slug>`。
+
+## GitHub 推送（D-71，取代 D-38）
+
+- **`git push` 已恢复可用**，且已纳入流程门禁：`branch.ps1 -Action Merge`
+  合并成功后**自动推送**，不需要单独执行。
+- 原文"git push 被网络阻断、只能走 `github_sync.py`"**已不成立**。
+- 「反复修连接问题」的真因是**本机代理端口会漂移**（一天内 12298→5279→12900），
+  不是 GitHub 的问题。`tools/dev/find-proxy.py` 自动探测活端口，
+  `sync-github.ps1` 自动跟随，无需人工介入。
+- `-NoPush` 必须配 `-NoPushReason`（≥6 字，铁律 20）。
 
 ## 待跟进项
+
 | 事项 | 等待谁 | 登记时间 |
 |---|---|---|
-| D-09 产出 GitHub 同步（GH_TOKEN 不在沙箱环境） | 用户执行一条命令 | 2026-12-09 |
-| e2e_test.py 8 项 🤖 转为 ✅ | 用户在普通 PowerShell 执行 | 2026-12-09 |
+| 对话页「粘贴图片」是否补回（现在只能发文字） | 用户决定 | 2026-12-15 |
+| 127 条候选需求标注优先级（`需求路线图.html` 第六节） | 用户 | 2026-12-15 |
+| 功能页「网络查询」4 条：未实现、未排期（界面如实显示"开发中"） | 用户决定是否要做 | 2026-12-15 |
