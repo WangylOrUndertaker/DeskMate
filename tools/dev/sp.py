@@ -345,6 +345,34 @@ def cmd_preflight(_args):
 TASK_ROW = ("| 提出 |", "| 已评审 |", "| 排期 |", "| 开发中 |", "| 待验证 |", "| 已交付 |", "| 搁置 |")
 
 
+def merged_branches():
+    """返回「已完全并入 main、可以安全删除」的本地分支列表。
+
+    为什么放进 status 而不是只靠 audit-branches.py：
+    那个脚本**要人想起来才跑**。T-285~T-288 四个分支就是这样在 main 上
+    躺了四轮，直到用户点名「合并完成后删除开发分支」才被发现。
+    **一条只写在文档里、没有默认触发点的规则，等于没有规则**（D-69）。
+
+    判据用 `merge-base --is-ancestor`，与 audit-branches.py 完全一致——
+    不用「看起来完成了」这种无法机械判定的说法。
+    只统计 feature/fix/docs/refactor/test/chore 六种开发分支前缀，
+    不碰 backup/*（备份分支按设计就该留着）。
+    """
+    code, out = run(["git", "for-each-ref", "--format=%(refname:short)",
+                     "refs/heads"])
+    if code != 0:
+        return []
+    prefixes = ("feature/", "fix/", "docs/", "refactor/", "test/", "chore/")
+    result = []
+    for name in out.splitlines():
+        name = name.strip()
+        if not name or name == "main" or not name.startswith(prefixes):
+            continue
+        if run(["git", "merge-base", "--is-ancestor", name, "main"])[0] == 0:
+            result.append(name)
+    return result
+
+
 def cmd_status(_args):
     """一句话回答"现在该做什么"：分支 + 任务分布 + 自测 + 待跟进项条数。
 
@@ -385,6 +413,11 @@ def cmd_status(_args):
         pending = len([l for l in text.splitlines()
                        if l.strip().startswith("- [ ]")])
         print("  待您处理：%d 条未勾选" % pending)
+
+    stuck = merged_branches()
+    if stuck:
+        print("  ⚠ 已合并未删除的开发分支 %d 个：%s" % (len(stuck), "、".join(stuck)))
+        print("     删除：python tools\\dev\\audit-branches.py --delete-merged --yes")
     return EXIT_OK
 
 

@@ -81,6 +81,31 @@ switch ($Action) {
             throw "合并失败，请解决冲突后重试"
         }
         Write-Host "✅ 已合并 $actual -> main" -ForegroundColor Green
-        Write-Host "下一步：python tools\dev\github_sync.py . -m ""$($Type)($Id): <描述>""" -ForegroundColor Cyan
+
+        # 合并后删除开发分支（T-288 后补，用户 2026-12-15 指令）。
+        #
+        # 为什么必须由脚本做，而不是写在清单里靠记性：
+        #   用户更早说过「本地分支全部删掉只留 main」（D-64），但那条只记成
+        #   一次性决策——`-Merge` 不删、`audit-branches.py` 要手动跑、
+        #   没有任何门禁会提。结果 T-285~T-288 四个分支在 main 上躺了四轮，
+        #   直到用户点名才被发现。**靠记性的规则等于没有规则。**
+        #
+        # 用 `-d` 不用 `-D`：`-d` 会让 git 自己拒绝「还有提交没进 main」的分支。
+        # 这是第二道闸——万一上面的 merge 只是看似成功，`-d` 会拦下来。
+        # 再用 `--is-ancestor` 兜底判定一次，把"为什么不能删"说清楚，
+        # 而不是让用户看到 git 那句 "not fully merged" 自己猜。
+        $merged = (Invoke-Git @('merge-base', '--is-ancestor', $actual, 'main')) -eq 0
+        if (-not $merged) {
+            Write-Host "⚠ 分支 $actual 仍有提交未进入 main，**不删除**（请先核实）" -ForegroundColor Yellow
+        } elseif ((Invoke-Git @('branch', '-d', $actual)) -eq 0) {
+            Write-Host "✅ 已删除开发分支：$actual（本地只剩 main）" -ForegroundColor Green
+        } else {
+            # 走到这里说明重名或 git 有别的原因拒绝；不静默吞掉。
+            Write-Host "⚠ 分支 $actual 删除失败，请手动确认：git branch -d $actual" -ForegroundColor Yellow
+        }
+
+        # 只提示"本地提交是终点"。**不要在这里提示推送**——
+        # D-38 明确「任务完成不构成推送理由」，而脚本的输出本身就是一种暗示。
+        Write-Host "本轮到此结束（本地 commit 即交付终点）。推送 GitHub 需用户明确指令（D-38）。" -ForegroundColor DarkGray
     }
 }

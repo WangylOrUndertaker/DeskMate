@@ -172,4 +172,5 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 - [ ] 涉及交互的改动：`e2e_test.py` 对应用例 PASS（或 🤖 脚本就绪 + 拦截原因）
 - [ ] TASKS.md 状态 → 已交付；DELIVERY.md 新增/更新条目
 - [ ] 关联文档已同步，提交门禁通过（pre-commit 自动执行 check-deps + check-doc-sync + HTML 文档一致性，铁律 17/18 + D-16）
+- [ ] **开发分支已删除，本地只剩 `main`**（`branch.ps1 -Action Merge` 会自动删；手工合并时补跑 `python tools\dev\audit-branches.py --delete-merged --yes`）
 - [ ] 本地 commit 已产生（**不用推 GitHub**；用户明确要求时才推，D-38）
