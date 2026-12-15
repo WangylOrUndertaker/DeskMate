@@ -271,6 +271,10 @@ GATES = (
     ("关联文档同步", [PY, "tools/dev/check-doc-sync.py", "."]),
     ("UI 规范 R1~R8", [PY, "tools/dev/check-ui-spec.py", "."]),
     ("文档事实一致", [PY, "tools/dev/check-doc-facts.py", "."]),
+    # T-293：文档点名的文件名必须真存在。T-292 抓到 ARCHITECTURE.md 举例
+    # `NotificationBubble.qml`（从未存在）和 `IPanelProvider`（从未存在），
+    # 而这两条正在"新增组件/新增扩展点"的操作指引里——会把后来者直接带偏。
+    ("文档文件名存在", [PY, "tools/dev/check-doc-file-names.py", "."]),
     ("HTML 文档最新", [PY, "tools/dev/gen-html-docs.py", "--check"]),
 )
 

@@ -139,7 +139,10 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 
 **底线：不删断言。** 分级只砍"环境检查"的重复执行，行为断言（E1~E20）在任何模式下都完整执行。`-Quick` 通过时会明确提示"提交前请跑完整模式"。
 
-> `-SkipHeavy` 参数仍保留，但**尺寸切换已从产品中删除**（D-36），它现在只跳过皮肤切换段的部分断言。日志会标注「已跳过」，**不当作通过**；断言代码完整保留，去掉该参数即恢复全量。
+> ~~`-SkipHeavy` 参数仍保留~~ —— **该参数已于 T-288 删除**（原文写于皮肤/尺寸还存在时）。
+> 它跳的正是 E11 的皮肤与尺寸切换段，而这两者随 `PetModel` 一起删了；
+> 留一个只能跳过「不存在的东西」的开关，比没有更容易误导。
+> 现在缩小范围只有一条路：`-Only`（配合 `plan-tests.py` 推导出的编号）。
 
 ---
 
@@ -180,7 +183,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `build.ps1` | 设置 MSVC 环境 + cmake 构建 | `.\tools\dev\build.ps1 [-Config Release\|Debug]` |
 | `build-installer.ps1` | 构建 Release → windeployqt 部署 → 裁剪无用组件 → Inno Setup 打包，产出 `dist\DeskMate-Setup-<版本>.exe` | `.\tools\dev\build-installer.ps1 [-SkipBuild]` |
 | `gen-icon.py` | 按品牌色矢量绘制猫头，生成 `ui/assets/deskmate.ico`（7 尺寸）与 `deskmate.png` | `python tools\dev\gen-icon.py` |
-| `selftest.ps1` | 构建 + 运行 `--selftest` + 断言。日志经 `--log <file>` 落盘（exe 是 GUI 子系统，stdout 无承载）。支持分级，见下节 | `.\tools\dev\selftest.ps1 [-Quick] [-SkipHeavy] [-Only E9,E11]` |
+| `selftest.ps1` | 构建 + 运行 `--selftest` + 断言。日志经 `--log <file>` 落盘（exe 是 GUI 子系统，stdout 无承载）。支持分级，见下节 | `.\tools\dev\selftest.ps1 [-Quick] [-Only E9,E11]`（`-SkipHeavy` 已于 T-288 删除） |
 | `plan-tests.py` | **按改动推导该测什么**：读 git 改动 → 匹配 `RULES` 表 → 输出命中的断言与可复制命令。未命中规则的产品代码保守升级为全跑 | `python tools\dev\plan-tests.py` |
 | `branch.ps1` | 创建/合并分支。脚本要求工作区**完全干净**（含未跟踪文件）。**Merge 成功后自动推送 GitHub**（D-71，见 2.3） | `-Action New -Id <T-###> -Slug <slug>` / `-Action Merge -Id <T-###> -Slug <slug> [-NoPush -NoPushReason "<理由>"]`（完整示例见[二、分支策略](#二分支策略)） |
 | `new-task.ps1` | 需求单 + TASKS 条目 + 分支，一步到位 | `-Id <T-###> -Title <标题> [选项]` |
