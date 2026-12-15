@@ -240,7 +240,7 @@ Window {
                         property bool armed: false
 
                         // 常态：垃圾桶图标
-                        PetIconButton {
+                        IconButton {
                             anchors.centerIn: parent
                             icon: "clear"
                             visible: !chatClearCtrl.armed
@@ -286,14 +286,14 @@ Window {
                         }
                     }
 
-                    PetIconButton {
+                    IconButton {
                         objectName: "chatMinimize"
                         icon: "minimize"
                         Layout.alignment: Qt.AlignVCenter
                         onClicked: chatPanel.showMinimized()
                     }
 
-                    PetIconButton {
+                    IconButton {
                         objectName: "chatClose"
                         icon: "close"
                         dangerHover: true
@@ -954,7 +954,7 @@ Window {
                         Layout.preferredWidth: 64
                         Layout.preferredHeight: theme.controlHeight
 
-                        PetPrimaryButton {
+                        PrimaryButton {
                             objectName: "chatSend"
                             anchors.fill: parent
                             text: "发送"
@@ -968,7 +968,7 @@ Window {
                             }
                         }
 
-                        PetSecondaryButton {
+                        SecondaryButton {
                             objectName: "chatCancel"
                             anchors.fill: parent
                             text: "停止"

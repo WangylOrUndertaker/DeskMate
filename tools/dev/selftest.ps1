@@ -1,33 +1,34 @@
-﻿# 自测：构建 + 运行 --selftest + 断言 E1~E28 与退出码
+﻿# 自测：构建 + 运行 --selftest + 断言 E1~E20 与退出码
 #
 # ── 分级（2026-12-10 用户提出，按实测数据设计）──────────────────────────
 # 用户原话："修改了什么内容，就测什么地方……一天可以测一次全部功能，不要每次都全测"。
 #
 # 实测各环节耗时（本机，Release）：
-#   --selftest 本体           14.5s   ← E1~E28，改代码就必须跑
-#   check-selftest-restore    23.0s   ← 强杀重启两次验证兜底还原
+#   --selftest 本体            4.0s   ← E1~E20，改代码就必须跑
 #   check-no-console           6.2s   ← 启动子进程看 PE 头 + conhost
 #   check-single-instance      5.7s   ← 起两个实例
 #   文档/依赖三项              1.0s
 #   ─────────────────────────────────
-#   完整链路                  51.9s
+#   完整链路                  16.9s
 #
 # 结论：贵的是**环境类检查**（35s），不是断言本身。而"我改了个按钮文案"和
 # "exe 是不是 GUI 子系统"八竿子打不到。所以分级切在环境检查上：
 #
-#   -Quick  : 跳过三个环境检查，只跑行为断言（约 15~20s）← 日常改完就测
-#   默认     : 全部跑（约 52s）                          ← 提交前 / 每天一次
+#   -Quick  : 跳过三个环境检查，只跑行为断言（约 5s）  ← 日常改完就测
+#   默认     : 全部跑（约 40s）                        ← 提交前 / 每天一次
 #
-# -SkipHeavy 进一步砍掉"已稳定、改一次要动很多"的重断言（T-223，用户要求）。
-#   当前只影响 E11 的皮肤/尺寸切换段。它**不是**"少测几条保险"，而是用户明确
-#   判定该功能已稳定、出问题再单独验；日志里会标注"已跳过"，不会假装通过。
+# T-288 步骤 3：E1~E28 → E1~E20。原 28 条里有 11 条只对宠物有意义
+#（情绪叠加态、帧动画、拖拽、点击穿透、皮肤、尺寸、气泡窗几何），
+# 宠物删除后它们无处可断。替代覆盖见 app/main.cpp 的断言区注释。
+# 随之删除的参数：
+#   -SkipHeavy  —— 它跳的正是 E11 的皮肤/尺寸切换段，而皮肤与尺寸已随 PetModel 删除。
+#                  留着一个只能跳过"不存在的东西"的开关，比没有更容易误导。
 #
 # 用 -Only 进一步缩小断言范围：由 tools/dev/plan-tests.py 按改动文件推导。
 #
 # 用法：
 #   .\tools\dev\selftest.ps1                                   # 完整（提交前/每天）
 #   .\tools\dev\selftest.ps1 -Quick                            # 只跑行为断言
-#   .\tools\dev\selftest.ps1 -Quick -SkipHeavy                 # 再跳过皮肤/尺寸切换
 #   .\tools\dev\selftest.ps1 -Quick -Only E9,E11               # 只跑这两条
 #   python tools/dev/plan-tests.py                             # 让它告诉你该跑哪几条
 [CmdletBinding()]
@@ -36,10 +37,8 @@
 # 证据不是"门禁跑完了"，而是"未知参数被拒绝"（T-261 / D-48）。
 param(
     [ValidateSet('Release','Debug')][string]$Config = 'Release',
-    # 跳过环境类检查（兜底还原 / 无控制台 / 单实例）。行为断言照跑。
+    # 跳过环境类检查（无控制台 / 单实例）。行为断言照跑。
     [switch]$Quick,
-    # 跳过已稳定的重断言（T-223：E11 的皮肤/尺寸切换段）。
-    [switch]$SkipHeavy,
     # 只断言这些编号（逗号分隔）。空 = 全部。仅与 -Quick 搭配才有意义——
     # 完整模式必须全绿，否则"通过"没有任何保证。
     # ⚠ 用 [string[]]：PowerShell 会把 `-Only E1,E5` 当成数组传入，
@@ -62,12 +61,12 @@ if ($Only.Count -gt 0) {
         foreach ($s in ($item -split ',')) {
             $t = $s.Trim().ToUpper() -replace '^E', ''
             if ($t -match '^\d+$') { $wantEs += [int]$t }
-            elseif ($t -ne '') { throw "无法识别的断言编号：$s（应为 E1~E28）" }
+            elseif ($t -ne '') { throw "无法识别的断言编号：$s（应为 E1~E20）" }
         }
     }
     if ($wantEs.Count -eq 0) { throw "-Only 没有解析出任何有效编号" }
     foreach ($e in $wantEs) {
-        if ($e -lt 1 -or $e -gt 28) { throw "断言编号越界：E$e（有效范围 E1~E28）" }
+        if ($e -lt 1 -or $e -gt 20) { throw "断言编号越界：E$e（有效范围 E1~E20）" }
     }
 }
 
@@ -86,7 +85,6 @@ $env:QT_FORCE_STDERR_LOGGING = '1'
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 $exeArgs = @('--selftest', '--log', $logFile)
-if ($SkipHeavy) { $exeArgs += '--skip-heavy' }
 & $exe @exeArgs 2>&1 | Out-Null
 $code = $LASTEXITCODE
 $ErrorActionPreference = $prevEap
@@ -103,16 +101,18 @@ if ($code -eq 2 -or ($out -join '') -match 'ABORTED: 已有 DeskMate 实例在�
 
 $failed = $false
 
-# STEP1~5 是自测框架本身的执行轨迹。完整模式必须全出现；
-# -Only 模式下仍要求出现（它们证明自测跑完了而不是中途崩掉），成本为零。
-foreach ($s in 1..5) {
-    if (-not ($out -match "STEP$s")) { Write-Host "❌ 缺少 STEP$s" -ForegroundColor Red; $failed = $true }
-}
+# T-288 步骤 3：原来的 STEP1~5 检查已删除。
+# 那五步是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 → 改尺寸 → 关窗 → requestQuit），
+# 皮肤与尺寸随 PetModel 一起没了，五步都不再输出。
+#
+# 它原来承担的职责（"自测跑完了，而不是中途崩掉"）转给下面的 E1~E20：
+# 少任何一条 E<n> 都会让对应那条报「未 PASS」，所以"跑到一半崩了"照样失败，
+# 不需要额外的轨迹检查。**职责要有人接，不能只是删掉。**
 
-# 断言范围：默认 E1~E28（完整模式），-Quick -Only 时只查指定编号。
+# 断言范围：默认 E1~E20（完整模式），-Quick -Only 时只查指定编号。
 # ⚠ 这一行逐项遍历的形式被 tools/dev/check-doc-sync.py 用于「断言编号一致性」检查
 #    （铁律 17）——它要求这里能解析出最终编号。改动这行结构必须同步 check-doc-sync.py。
-$checkEs = if ($wantEs.Count -gt 0) { $wantEs } else { foreach ($e in 1..28) { $e } }
+$checkEs = if ($wantEs.Count -gt 0) { $wantEs } else { foreach ($e in 1..20) { $e } }
 foreach ($e in $checkEs) {
     $line = $out | Where-Object { $_ -match "E$e\b" }
     $joined = $line -join ''
@@ -130,13 +130,12 @@ if ($failed) { throw "自测未通过（完整日志：$logFile）" }
 #    它们基本不会变；每天跑一次足够。-Quick 跳过以省 35s。
 
 if (-not $Quick) {
-    # 自测兜底还原（T-219）：selftest 会改用户设置做断言。若进程被强杀（Stop-Process /
-    # 沙箱超时 / 关窗口），还原不会执行，用户皮肤尺寸就被留在测试值上——本项目实际发生过。
-    # 本项验证「强杀 → 下次启动自动还原」整条链路，是"测试不得污染用户数据"的照妖镜。
+    # T-288 步骤 3：原「自测兜底还原」（check-selftest-restore.py）已删除。
+    # 它验证的是「自测改皮肤/尺寸 → 写 .selftest-backup → 被强杀后下次启动自动还原」，
+    # 而皮肤、尺寸与备份/还原代码都随 PetModel 一起删除了。
+    # 现在的自测**不改用户任何设置**（E1~E20 只读状态 + 增删自己的探针待办），
+    # 所以「测试污染用户数据」这个风险本身消失了，不是漏测。
     Write-Host "── 环境检查（-Quick 可跳过）──────────────" -ForegroundColor Cyan
-    python (Join-Path $PSScriptRoot 'check-selftest-restore.py')
-    if ($LASTEXITCODE -ne 0) { throw "自测兜底还原验证失败（见上方输出）：强杀 selftest 后用户设置未被还原" }
-
     # 不弹控制台（T-217）：exe 必须是 GUI 子系统。若有人把 CMakeLists 的 WIN32_EXECUTABLE
     # 删掉，用户双击就会看到黑窗——这条不靠记忆，每次自测自动判定。
     python (Join-Path $PSScriptRoot 'check-no-console.py')
@@ -184,24 +183,23 @@ python (Join-Path $PSScriptRoot 'gen-html-docs.py') --check
 if ($LASTEXITCODE -ne 0) { throw "HTML 文档过期，执行：python tools/dev/gen-html-docs.py" }
 
 if ($Quick) {
-    $scope = if ($wantEs.Count -gt 0) { "E" + ($wantEs -join ",E") } else { "E1~E28" }
-    $heavy = if ($SkipHeavy) { "，已跳过皮肤/尺寸切换（-SkipHeavy）" } else { "" }
-    Write-Host "✅ 快速自测通过：$scope 全 PASS，退出码 0，文档同步、UI 规范（已跳过 3 项环境检查$heavy，提交前请跑完整模式）" -ForegroundColor Green
+    $scope = if ($wantEs.Count -gt 0) { "E" + ($wantEs -join ",E") } else { "E1~E20" }
+    Write-Host "✅ 快速自测通过：$scope 全 PASS，退出码 0，文档同步、UI 规范（已跳过环境检查，提交前请跑完整模式）" -ForegroundColor Green
 } else {
-    Write-Host "✅ 自测通过：STEP1~5 + E1~E28 全 PASS，退出码 0，无控制台窗口，单实例有效，用户设置可兜底还原，文档同步，UI 规范，HTML 文档最新，提交门禁启用" -ForegroundColor Green
+    Write-Host "✅ 自测通过：E1~E20 全 PASS，退出码 0，无控制台窗口，单实例有效，文档同步，UI 规范，HTML 文档最新，提交门禁启用" -ForegroundColor Green
 }
 
 # 自测通过标记（T-229）：提交门禁 [阶段 5] 要求"改了产品代码必须有自测证据"。
-# 只有**完整模式**才写标记——-Quick 跳过三项环境检查，不足以作为提交依据
+# 只有**完整模式**才写标记——-Quick 跳过环境检查，不足以作为提交依据
 # （WORKFLOW §2.4 明确"-Quick 通过时会提示提交前请跑完整模式"）。
 # 标记记录 HEAD 与时间，便于门禁判断它是否针对当前代码。
 $stampDir = Join-Path $root 'build-ninja'
 if (-not $Quick -and (Test-Path $stampDir)) {
     $stamp = Join-Path $stampDir '.selftest-passed'
-    # T-238：标记里额外记录三项**慢检查**的结论。
+    # T-238：标记里额外记录**慢检查**的结论。
     # 背景（用户 2026-12-11）："代码提交比较慢，提交前需要保证任务准确了，
     # 不需要在提交过程中再去校验问题，需要在校验前完成"。
-    # 实测三项慢检合计约 45s（兜底还原 34s + 无控制台 6.3s + 单实例 5.6s），
+    # 实测两项慢检合计约 12s（无控制台 6.3s + 单实例 5.6s），
     # 而它们在上面**刚刚跑过**。让 pre-commit 再跑一遍纯属重复劳动。
     # 现在改为：慢检结论写进标记，pre-commit 只读标记做秒级复核。
     # 关键点：标记含 HEAD，且门禁会比对——改了代码却没重跑自测，标记会失效。
@@ -215,7 +213,7 @@ if (-not $Quick -and (Test-Path $stampDir)) {
     if (-not $digest) { $digest = 'unknown' }
     $stampLines = @(
         "完整自测通过  $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  digest=$digest",
-        "restore=ok console=ok single=ok"
+        "console=ok single=ok"
     )
     $stampLines | Set-Content $stamp -Encoding UTF8
     Write-Host "已写入自测通过标记（含内容指纹与环境检查结论）：$stamp（digest=$digest）" -ForegroundColor DarkGray

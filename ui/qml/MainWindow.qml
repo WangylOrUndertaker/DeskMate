@@ -201,6 +201,77 @@ Window {
     }
 
     // ================================================================
+    // 到点提醒（T-288）
+    // ================================================================
+    // 为什么做成贴在内容区顶部的横幅，而不是沿用宠物时代的浮动气泡：
+    //   · 浮动气泡在宠物身边才有意义（它指着那只宠物）。主窗是正经应用窗口，
+    //     一个飘在窗口外的气泡会脱离窗口拖拽、也盖不住其他应用——用户可能
+    //     正在别处工作，根本看不到它。
+    //   · 横幅在窗口内，用户切回 DeskMate 就一定看得见，且不遮挡导航。
+    //
+    // 为什么放在 contentArea 而不是 Window 根：放在根上要自己算
+    // nav 宽度、窗口内边距，等于把布局知识抄第二份。挂到 contentArea
+    // 内部就自动对齐内容区，改导航宽度时不用同步改这里。
+    //
+    // 可见性完全由 appShell.reminderVisible 决定（C++ 持有唯一真相）。
+    // QML 不判断"该不该提醒"——那属于业务（铁律 4）。
+    ReminderBubble {
+        id: reminderBanner
+        objectName: "reminderBanner"
+
+        // 外壳路径才有提醒；宠物路径的提醒走 BubbleWindow
+        readonly property bool active: appShell ? appShell.reminderVisible : false
+        visible: active
+
+        // 定位：竖向钉在窗口顶部；横向在**内容区**范围内居中。
+        //
+        // ⚠ 两个都不能写：
+        //   · anchors.horizontalCenter: root.horizontalCenter
+        //     root 是整个窗口，水平中心落在导航栏一侧（窗口 996 宽、导航占 188），
+        //     横幅会整体左移并盖住品牌名与导航——T-288 实际踩到，截图里
+        //     「DeskMate」和「对话」都被遮住了。
+        //   · anchors.horizontalCenter: contentArea.horizontalCenter
+        //     contentArea.top 依赖本项 bottom，互相引用成环，QML 放弃整条绑定。
+        //
+        // 因此只用 x 显式算：导航宽度 + (内容区宽 - 卡片宽)/2。
+        // x 不参与 contentArea 的 top 绑定，方向单一，不成环。
+        anchors.top: root.top
+        anchors.topMargin: 16
+        x: nav.width + (contentArea.width - width) / 2
+
+        // 宽度取自身内容宽度（ReminderBubble 的 implicitWidth 已算好）。
+        width: implicitWidth
+        height: implicitHeight
+
+        title: appShell ? appShell.reminderTitle : ""
+        body: appShell ? appShell.reminderBody : ""
+
+        // 「稍后」只收气泡、「完成」真的处理待办——两条语义的差别
+        // 由 AppShell 保证（它是唯一宿主）。
+        onDismissed: if (appShell) appShell.dismissReminder()
+        onCompleted: if (appShell) appShell.completeReminder()
+
+        // 主窗里的提醒不需要尾巴（尾巴是"指着宠物"的语义，这里没有宠物）。
+        pointingUp: false
+        showTail: false
+
+        // ⚠ 本块写在 contentArea 之前，而 QML 里同 z 的兄弟项**后声明的画在上面**
+        // ——contentArea 会整个盖住横幅的下半部分（只露出页面顶部透明的一段）。
+        // 这个故障断言抓不到：statusJson 报 reminder.visible=true，
+        // 截图里也确实"看得见标题和正文"，只有动作按钮点不到。
+        // T-288 首次截图就是这样——真图才发现按钮行被盖住了。
+        //
+        // 修法不是简单 z: 10 压上去。压上去等于让横幅**遮住对话内容**，
+        // 而提醒应当"插进来把内容往下挤"，不遮挡任何东西。
+        // 因此：横幅保持默认层序，contentArea 按横幅高度让位（见下方 topMargin）。
+        // 这样两者永不重叠，也就不依赖 z 的胜负。
+
+        // 出现时轻微上浮，避免"突然一块东西砸在页面上"
+        Behavior on opacity { NumberAnimation { duration: 120 } }
+        opacity: visible ? 1 : 0
+    }
+
+    // ================================================================
     // 右侧内容区
     // ================================================================
     Item {
@@ -208,8 +279,12 @@ Window {
         objectName: "contentArea"
         anchors.left: nav.right
         anchors.right: parent.right
-        anchors.top: parent.top
         anchors.bottom: parent.bottom
+        // 提醒出现时内容区整体下移，把横幅的高度让出来。
+        // 用 visible 参与算式（而不是只在有提醒时改 anchor）：
+        // 隐藏时 banner 高度仍可读，若直接用 height 会让内容区永久下移。
+        anchors.top: reminderBanner.bottom
+        anchors.topMargin: reminderBanner.active ? 16 : 0
 
         // 各页用 Loader 按需加载：设置页和功能页都不小，
         // 一次性全建会让启动变慢且常驻内存。切走时不销毁（keepAlive），

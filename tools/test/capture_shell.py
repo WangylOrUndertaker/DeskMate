@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T-286 外壳视觉核对：启动 --shell → PrintWindow 截图 → 关闭。
+"""主窗视觉核对：启动 DeskMate → PrintWindow 截图 → 关闭。
 
 为什么必须截图：自测通过只证明「逻辑对、控件存在」，不证明「看起来对」。
 本轮已经真实踩到一次——页面因为 QML import 错误**完全没渲染**，
@@ -160,7 +160,7 @@ def main():
                    capture_output=True)
     time.sleep(0.5)
 
-    args = [EXE, "--shell"]
+    args = [EXE]
     # 页面在 parse_args 里已校验过，直接拼参数
     if page:
         args += ["--page", page]

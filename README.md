@@ -56,7 +56,7 @@ build-ninja\bin\DeskMate.exe
 |---|---|
 | 版本 | v0.3.0（桌面宠物 P0 已交付；办公助手基座 M1 已完成；待办提醒 M3 已起步；**AI 对话已上线**（支持图片输入）；**飞书连接与通用查询已上线**） |
 | 安装包 | `dist\DeskMate-Setup-0.3.0.exe`（约 13.8 MB，已裁掉全部 3D 组件） |
-| 自动化验证 | `--selftest` 五步 + 进程内断言 E1~E28 全部通过，退出码 0 |
+| 自动化验证 | `--selftest` 进程内断言 E1~E20 全部通过，退出码 0 |
 | 交付项 | 62 项功能条目：53 项完全自动化通过；9 项标注 🤖（其中 4 项已有进程内断言、另需真实输入注入复核；4 项仅 E2E 可验；1 项为飞书真实查询，需正常桌面会话），待沙箱外执行 |
 | 已知缺陷 | 见 [交付清单](docs/test/DELIVERY.md) 第三章（1 项：QML 缓存；另安装包未做代码签名、子窗口缩放待定） |
 
@@ -120,4 +120,4 @@ python tools\dev\plan-tests.py        # 按本次改动自动推导该测哪些�
 
 ---
 
-代码仓库：https://github.com/WangylOrUndertaker/Spirit-Pet
+代码仓库：https://github.com/WangylOrUndertaker/DeskMate

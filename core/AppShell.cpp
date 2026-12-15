@@ -1,9 +1,16 @@
 #include "AppShell.h"
 
+#include "CapabilityBus.h"
+#include "SettingsStore.h"
+
 #include <QWindow>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QCoreApplication>
+#include <QJsonArray>
+#include <QRect>
 
 #include <windows.h>
 #include <shellapi.h>
@@ -58,6 +65,86 @@ void AppShell::attachWindow(QWindow *window)
     m_window->setFlag(Qt::Tool, false);
     m_window->setFlag(Qt::WindowStaysOnTopHint, false);
     m_window->setFlag(Qt::FramelessWindowHint, false);
+}
+
+void AppShell::setBus(CapabilityBus *bus)
+{
+    if (m_bus == bus)
+        return;
+    m_bus = bus;
+    if (!m_bus)
+        return;
+    // 到点提醒：总线只转发信号，表现层（这里）据此显示气泡。
+    // 与 PetEngine 当年订阅的是同一对信号，所以链路行为不变。
+    connect(m_bus, &CapabilityBus::reminderPosted,
+            this, &AppShell::onReminderPosted);
+    connect(m_bus, &CapabilityBus::reminderCleared,
+            this, &AppShell::onReminderCleared);
+}
+
+void AppShell::setSettings(SettingsStore *settings)
+{
+    // 只保存指针，不在这里读开关：开关随时可能被用户在设置页改动，
+    // 缓存一份就会出现"改了开关但通知仍按旧值抑制"。
+    m_settings = settings;
+}
+
+void AppShell::onReminderPosted(const QString &id, const QString &title, const QString &body)
+{
+    m_reminderId = id;
+    m_reminderTitle = title;
+    m_reminderBody = body;
+    m_reminderVisible = true;
+    emit reminderChanged();
+}
+
+void AppShell::onReminderCleared(const QString &id)
+{
+    // 空 id = "把当前这条收掉"（用户点知道了/完成）。
+    // 非空 id 且不是当前这条 = 别的提醒被清了，与本条无关，忽略。
+    if (!id.isEmpty() && id != m_reminderId)
+        return;
+    m_reminderId.clear();
+    m_reminderTitle.clear();
+    m_reminderBody.clear();
+    m_reminderVisible = false;
+    emit reminderChanged();
+}
+
+bool AppShell::notify(const QString &title, const QString &body)
+{
+    // 抑制规则与 PetEngine::notify 完全一致：
+    //   · 穿透模式（用户此刻不想被任何东西挡住）
+    //   · 用户在设置里关了"任务通知"
+    // 两条任一成立就不出声、不出图，但仍记录"被抑制了"，
+    // 否则自测无法区分"没发通知"和"发了但被压掉"。
+    const bool suppressed = m_settings && !m_settings->taskNotification();
+    m_lastNotificationSuppressed = suppressed;
+    if (suppressed)
+        return false;
+    showSystemNotification(title, body);
+    return true;
+}
+
+void AppShell::showSystemNotification(const QString &title, const QString &body)
+{
+    // 与托盘图标同一载体：Shell_NotifyIconW 的 balloon 必须挂在一个
+    // 已登记的托盘条目上（NIM_MODIFY 找不到条目就什么都不做）。
+    if (!m_trayCreated)
+        return;
+
+    auto *icon = static_cast<NOTIFYICONDATAW *>(m_trayData);
+    if (!icon)
+        return;
+
+    NOTIFYICONDATAW notify = *icon;
+    notify.uFlags = NIF_INFO;
+    const std::wstring wTitle = title.toStdWString();
+    const std::wstring wBody = body.toStdWString();
+    wcsncpy_s(notify.szInfoTitle, wTitle.c_str(), _TRUNCATE);
+    wcsncpy_s(notify.szInfo, wBody.c_str(), _TRUNCATE);
+    notify.dwInfoFlags = NIIF_INFO;
+    Shell_NotifyIconW(NIM_MODIFY, &notify);
 }
 
 void AppShell::setupTray()
@@ -212,6 +299,26 @@ void AppShell::setCurrentPage(const QString &page)
 {
     if (m_currentPage == page)
         return;
+
+    // 白名单校验（T-288 步骤 3，E9 的判据）。
+    //
+    // 改之前这里是**裸赋值**：任何字符串都被接受。后果不是崩溃，是
+    //「内容区一片空白」——MainWindow.qml 用 Loader 按页名拼 source，
+    // 拼出 qrc:/qml/pages/__no_such_page__.qml 后 Loader 静默失败，
+    // 而 status 里 page 字段照旧有值、shell 段照旧完整。
+    // 触发途径不止一条：--page 命令行参数、命令通道、以及将来任何
+    // 新增的调用点。
+    //
+    // 校验放在这里而不是 QML：QML 那边只能看到"加载失败了"，看不到
+    //"这个页名本来就不该被设进来"。拦截要在入口。
+    //
+    // 用 pages() 而不是另写一份字符串清单：两份清单必然会在加页时走散，
+    // 那时症状是"新页能显示但切不过去"或反之，都很难联想到这里。
+    if (!pages().contains(page)) {
+        qWarning().noquote() << "[DeskMate][shell] 忽略非法页名：" << page;
+        return;
+    }
+
     m_currentPage = page;
     emit currentPageChanged();
 }
@@ -323,6 +430,202 @@ bool AppShell::removeTodo(const QString &id)
         emit todosChanged();
     }
     return ok;
+}
+
+// ---- T-288：从 PetEngine 迁入的业务能力 -------------------------
+
+void AppShell::openSettings()
+{
+    // 先让主窗可见再发信号：用户从托盘菜单点「设置」时，主窗可能正缩在托盘里。
+    // 只发信号不开窗，表现就是"点了没反应"。
+    showWindow();
+    setCurrentPage(QStringLiteral("settings"));
+    emit openSettingsRequested();
+}
+
+void AppShell::openFeatures()
+{
+    showWindow();
+    setCurrentPage(QStringLiteral("features"));
+    emit openFeaturesRequested();
+}
+
+void AppShell::openChat()
+{
+    showWindow();
+    setCurrentPage(QStringLiteral("chat"));
+    emit openChatRequested();
+}
+
+void AppShell::dismissReminder()
+{
+    if (!m_reminderVisible)
+        return;
+    m_reminderVisible = false;
+    m_reminderTitle.clear();
+    m_reminderBody.clear();
+    m_reminderId.clear();
+    emit reminderChanged();
+}
+
+void AppShell::completeReminder()
+{
+    // 「完成」要真的处理待办，不是只收气泡。
+    // 这是 T-281 的判据：用户点「完成」后待办必须从列表消失；
+    // 点「稍后」只是收气泡、数据不动。两者不能混。
+    const QString id = m_reminderId;
+    if (id.isEmpty()) {
+        dismissReminder();
+        return;
+    }
+    if (m_reminderComplete)
+        m_reminderComplete(id);
+    dismissReminder();
+    // 待办被处理了，列表要刷新（QML 靠 todosChanged 重拉）
+    ++m_todosRevision;
+    emit todosChanged();
+}
+
+void AppShell::setReminderCompleteHandler(std::function<void(const QString &)> handler)
+{
+    m_reminderComplete = std::move(handler);
+}
+
+QJsonObject AppShell::statusJson() const
+{
+    QJsonObject root;
+    root[QStringLiteral("app")] = QStringLiteral("DeskMate");
+    root[QStringLiteral("version")] = QStringLiteral("0.3.0");
+
+    // 窗口事实：几何 / 可见 / 原生句柄。
+    // hwnd 供测试脚本用 Win32 API 断言窗口样式（E1/E2 原本靠它查 WS_EX_TOPMOST 等）。
+    QJsonObject win;
+    if (m_window) {
+        const QRect g = m_window->geometry();
+        QJsonObject geo;
+        geo[QStringLiteral("x")] = g.x();
+        geo[QStringLiteral("y")] = g.y();
+        geo[QStringLiteral("width")] = g.width();
+        geo[QStringLiteral("height")] = g.height();
+        win[QStringLiteral("geometry")] = geo;
+        win[QStringLiteral("visible")] = m_window->isVisible();
+        win[QStringLiteral("hwnd")] = static_cast<qint64>(m_window->winId());
+    } else {
+        win[QStringLiteral("attached")] = false;
+    }
+    root[QStringLiteral("window")] = win;
+
+    // 外壳自己的事实：当前页、托盘是否在、托盘提示文本。
+    QJsonObject shell;
+    shell[QStringLiteral("page")] = m_currentPage;
+    shell[QStringLiteral("trayCreated")] = m_trayCreated;
+    shell[QStringLiteral("trayTip")] = trayTip();
+    shell[QStringLiteral("pages")] = QJsonArray::fromStringList(pages());
+    root[QStringLiteral("shell")] = shell;
+
+    // 提醒状态。字段名沿用宠物时代的 title/body/id 三件套，
+    // 是为了让既有测试脚本（verify_todo_chain.py 等）不改判据就能继续用。
+    QJsonObject rem;
+    rem[QStringLiteral("visible")] = m_reminderVisible;
+    if (m_reminderVisible) {
+        rem[QStringLiteral("title")] = m_reminderTitle;
+        rem[QStringLiteral("body")] = m_reminderBody;
+        rem[QStringLiteral("id")] = m_reminderId;
+    }
+    root[QStringLiteral("reminder")] = rem;
+
+    return root;
+}
+
+QJsonObject AppShell::reminderLayoutJson() const
+{
+    // 从 QML 根对象按 objectName 找那两个矩形，读它们的实际几何。
+    //
+    // 为什么不去问 QQuickItem 的布局系统「算出来应该是多少」：
+    // 那等于在这里重写一遍 QML 的 anchors 规则，两套算出不同结果时
+    // 无法判断谁错。这里读的是**渲染真正用的**那组数字（x/y/width/height），
+    // 与截图里看到的完全一致。
+    QJsonObject out;
+    // ⚠ contentItem() 是 QQuickWindow 的成员，不是 QWindow 的。
+    // 直接写 m_window->contentItem() 编译不过。
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    auto *rootItem = quickWin ? quickWin->contentItem() : nullptr;
+    if (!rootItem) {
+        out[QStringLiteral("available")] = false;
+        return out;
+    }
+
+    // 搜索起点：直接在 **window 对象**上 findChildren，不走视觉树。
+    //
+    // 实测（T-288 三次踩坑）：
+    //   · QWindow::contentItem() → QQuickRootItem，递归下来 **0 个 objectName**
+    //   · 退一层取它的 childItems()[0] → QQuickRectangle，仍然 0 个
+    // 视觉子项的挂载方式与 QObject 父子链不是一回事，靠视觉树找名字不可靠。
+    // 而 QML 里每个 `objectName: "xxx"` 就是一个 QObject 属性，
+    // 直接在 window 上按 QObject 树递归找，才和 QML 的声明方式对齐。
+    //
+    // 为什么不改成给 QML 项加 id 再用 rootObject->property("id")：
+    // id 不是 QObject 属性，property() 读不到（QML id 只在 QML 作用域内可见）。
+    // objectName 才是 C++/QML 之间唯一稳定的"这个控件叫什么"的约定。
+    // 用 QObject* 作搜索范围：QQuickWindow 不是 QQuickItem，
+    // 但它是这些 QML 项的 QObject 祖先，findChildren 只要求 QObject。
+    QObject *scope = quickWin;
+    if (!scope) {
+        out[QStringLiteral("available")] = false;
+        return out;
+    }
+
+    // 坐标参考系统一用 contentItem()（窗口可视区的原点）。
+    // 三个矩形都换算到这里，数字之间才有可比性——直接比各自局部坐标
+    // 会把「横幅在内容区坐标系里 x=8」误判成「横幅压在导航上」。
+    QQuickItem *coordRoot = rootItem;
+    auto findRect = [scope, coordRoot](const QString &name) -> QRectF {
+        // findChildren 默认递归，页面里嵌的项同样能找（以后加新控件不用改这里）。
+        const QList<QQuickItem *> hits = scope->findChildren<QQuickItem *>();
+        for (QQuickItem *it : hits) {
+            if (it->objectName() == name) {
+                const QPointF tl = it->mapToItem(coordRoot, QPointF(0, 0));
+                return QRectF(tl, QSizeF(it->width(), it->height()));
+            }
+        }
+        return QRectF();
+    };
+
+    const QRectF banner = findRect(QStringLiteral("reminderBanner"));
+    const QRectF content = findRect(QStringLiteral("contentArea"));
+    const QRectF nav = findRect(QStringLiteral("navPane"));
+
+    auto toJson = [](const QRectF &r) {
+        QJsonObject o;
+        o[QStringLiteral("x")] = r.x();
+        o[QStringLiteral("y")] = r.y();
+        o[QStringLiteral("width")] = r.width();
+        o[QStringLiteral("height")] = r.height();
+        return o;
+    };
+
+    out[QStringLiteral("available")] = !banner.isEmpty() && !content.isEmpty();
+    out[QStringLiteral("banner")] = toJson(banner);
+    out[QStringLiteral("content")] = toJson(content);
+    out[QStringLiteral("nav")] = toJson(nav);
+
+    // ⚠ 三个判据在"读不到几何"时必须返回 false，不能因为 banner 为空就 true。
+    //
+    // 这不是风格问题，是**假判据**：最早写成 `banner.isEmpty() || 条件`，
+    // 结果 QML 根对象还没建好时 available=false、三个判据却全报 true，
+    // 探针显示「不压导航 ✅、不重叠 ✅、未裁切 ✅」——三项全绿，而实际上
+    // 一个字都没读到。这正是 E14 那次"永不满足的等待条件仍然 PASS"的同类问题：
+    // 判据必须能失败，否则它不构成证据。
+    const bool have = !banner.isEmpty() && !content.isEmpty();
+    out[QStringLiteral("clearsNav")] =
+        have && banner.left() >= nav.right();
+    // 不与内容区重叠：横幅底边 <= 内容区顶边
+    out[QStringLiteral("aboveContent")] =
+        have && (content.isEmpty() || banner.bottom() <= content.top() + 0.5);
+    // 横幅没有被压扁（高度不足则说明被裁掉了按钮行）
+    out[QStringLiteral("notClipped")] = have && banner.height() >= 60.0;
+
+    return out;
 }
 
 } // namespace DeskMate
