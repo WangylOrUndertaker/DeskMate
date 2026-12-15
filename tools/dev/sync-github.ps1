@@ -1,8 +1,17 @@
-# 一键同步代码到 GitHub（铁律 7 的执行点 —— 但**只在用户明确要求推送时才跑**，D-38）
+# 一键同步代码到 GitHub（铁律 7 的执行点 —— **交付即推送，默认执行**，D-71）
 # 用法：.\tools\dev\sync-github.ps1                     # 正常推送
 #       .\tools\dev\sync-github.ps1 -DryRun             # 只跑门禁 + 看会推什么，不上传
 #       .\tools\dev\sync-github.ps1 -SkipGate -SkipGateReason "门禁本身刚修好"
 #       .\tools\dev\sync-github.ps1 -UseApi             # 网络回退：走 Git Data API
+#
+# ── T-291b（2026-12-15）：从「用户说推才推」改为「交付即推送」───────────
+# D-38（2026-12-12）当时规定"默认不推"，理由是**每次推送要 4~5 分钟**
+# （API 全量上传 190 个文件），一轮任务改几遍就是十几分钟纯等待。
+# **那个理由已经不成立**：T-290/T-291 修完后 `git push` 实测 3.5~8 秒，
+# 压测 10/10 全成功。用户的原话是「既然每次执行github推送这么快，
+# 需要定在流程门禁内， 代码修改完就直接推送github」。
+# 于是 D-71 取代 D-38：**合并到 main 后自动推送，不再等人开口**。
+# 旧规则保留在 D-38 里作为历史记录，但**不再是当前约束**。
 #
 # ── T-291（2026-12-15）：推送方式从 API 改回 `git push` ──────────────────
 # 旧版文档与脚本都说"本机 git 协议被阻断（github.com:443 不通），只能用 api.github.com"。
@@ -45,7 +54,7 @@ param(
     [string]$SkipGateReason = "",
     # T-291：只演练、不上传。为什么必须加它：
     # 我在验证参数守卫时直接跑了带 -SkipGate 的命令，结果它绕过门禁**一路走到真上传**，
-    # 差一点就对着远端推了一次没人要求推的东西（D-38：只在用户明说时才推）。
+    # 差一点就对着远端推了一次没人要求推的东西。
     # 教训与 T-261 同源——"想验证它拒绝坏参数"的手段本身，不该具备执行副作用的能力。
     [switch]$DryRun,
     # T-291：网络回退。git push 走不通时（代理 502 / 断流 / 443 被拦）
@@ -59,6 +68,24 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+
+# T-291b：`Set-Location` 改的是**整个 runspace 的当前位置**，不是本脚本的私有状态。
+# 被 `branch.ps1` 用 `&` 调用时，本脚本跑完会把调用者的 cwd 悄悄留在仓库根——
+# 症状极隐蔽：调用脚本后续步骤、以及用户在同一窗口的下一条命令，都在一个
+# 没人要求过的目录里执行。**"改了别人的状态"和"没改"在输出上看不出区别。**
+# 处置：进场先记住原始位置，所有退出路径统一走 Exit-Sync 恢复。
+# （用 try/catch 兜住"原目录已不存在"——恢复失败不该盖住真正的推送结果。）
+#
+# 附带事实（实测，不要照传言写）：`&` 调用的 .ps1 里执行 `exit N`
+# **只退出该脚本自身**，不会杀掉调用它的脚本；外层继续跑、`$LASTEXITCODE` 拿到 N。
+# 所以这里保留 exit，只是为了顺带把 cwd 恢复掉。
+$script:EntryLocation = (Get-Location).Path
+function Exit-Sync([int]$Code) {
+    if ($script:EntryLocation) {
+        try { Set-Location -LiteralPath $script:EntryLocation -ErrorAction Stop } catch { }
+    }
+    exit $Code
+}
 Set-Location $root
 
 # T-291：用了就明确告知"没生效"，而不是默默吞掉（D-46 同源判据：
@@ -168,7 +195,7 @@ if (-not $SkipGate) {
         Write-Host ""
         Write-Host "同步被拒绝：$($gateFailed -join '、') 未通过。"
         Write-Host "修复后重试。确属自举场景（如门禁脚本本身刚修好）才可用 -SkipGate。"
-        exit 1
+        Exit-Sync 1
     }
     # 门禁段结束时归零 `$LASTEXITCODE`。
     # 上面每条门禁都是 `python ... | Out-Null`，而 `$LASTEXITCODE` 是**全局**变量，
@@ -189,11 +216,53 @@ if (-not $SkipGate) {
         Write-Host "   理由会打进日志，作为事后审计依据。"
         Write-Host "   用户 2026-12-13：「不需要给我们开发中太多自定义的空间」——"
         Write-Host "   可以静默按下的开关等于没有门禁。"
-        exit 1
+        Exit-Sync 1
     }
     Write-Warning "已跳过同步前门禁（-SkipGate）。理由：$SkipGateReason"
     Write-Host "   本次跳过已记录：$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $SkipGateReason" `
         -ForegroundColor DarkYellow
+}
+
+# ── T-292：推送前先确认「代理端口是活的」──────────────────────────────
+# 2026-12-15 一天内本机代理端口变了两次（12298 → 5279 → 12900）。
+# 端口变了而 $env:HTTPS_PROXY 没跟着变时，症状是：
+#     CONNECT tunnel failed, response 502
+#     OpenSSL SSL_read: unexpected eof
+#     Failed to connect after 21094 ms
+# **看起来像 GitHub 挂了，实际只是打在一个死端口上。**
+# 这就是"反复修 GitHub 连接问题"的真正来源——每次都在修症状，没人确认端口。
+#
+# 所以：不信环境变量，**实测**找出当前活着的代理，再显式交给 git。
+# 找不到就直接说清楚"没有可用代理"，而不是让 git 抛一个让人误判的 SSL 错误。
+$proxyUrl = $env:HTTPS_PROXY
+$proxyPort = $null
+if ($proxyUrl -and $proxyUrl -match ':(\d+)\s*$') { $proxyPort = $matches[1] }
+$probeScript = Join-Path $PSScriptRoot 'find-proxy.py'
+if (Test-Path $probeScript) {
+    $found = $null
+    $savedP = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = & python $probeScript 2>$null | ForEach-Object { "$_".Trim() }
+        if ($LASTEXITCODE -eq 0 -and $out) { $found = ($out | Select-Object -Last 1) }
+    } finally {
+        $ErrorActionPreference = $savedP
+    }
+    if ($found) {
+        $foundPort = ($found -split ':')[-1]
+        if ($proxyPort -ne $foundPort) {
+            Write-Host "  ⚠ 代理端口已变：环境变量 $($proxyUrl) → 实际可用 $found" -ForegroundColor DarkYellow
+            Write-Host "     （这是本机常态：代理重启会换端口。已自动改用活着那个。）" -ForegroundColor DarkYellow
+        }
+        # 只在本进程内改环境变量：git 会读它，且不影响用户其他终端
+        $env:HTTPS_PROXY = "http://$found"
+        $env:HTTP_PROXY = "http://$found"
+        $env:https_proxy = "http://$found"
+        $env:http_proxy = "http://$found"
+        Write-Host "  代理：$found ✅"
+    } else {
+        Write-Host "  ⚠ 没探测到可用代理。若是直连环境可忽略；否则先启动代理再用 -UseApi。" -ForegroundColor DarkYellow
+    }
 }
 
 # 令牌文件候选路径：新名优先，回退旧名（T-287 改名迁移）。
@@ -270,7 +339,7 @@ if ($UseApi) {
     if ($DryRun) {
         Write-Host "  [DryRun] 流程演练结束（退出码 $syncExit，不做成败判定）。" -ForegroundColor DarkYellow
         $global:LASTEXITCODE = 0
-        exit 0
+        Exit-Sync 0
     }
     if ($syncExit -eq 3) {
         # 退出码 3 = 历史完全分叉，增量脚本拒绝覆盖（它不替用户做破坏性决定）。
@@ -325,7 +394,7 @@ if ($UseApi) {
         Write-Host $r.Output.Trim()
         Write-Host "  [DryRun] git push 演练结束（退出码 $($r.ExitCode)，未上传任何数据）。" -ForegroundColor DarkYellow
         $global:LASTEXITCODE = 0
-        exit 0
+        Exit-Sync 0
     }
 
     # 计时：日志里留下真实耗时，下次判断"变慢了"时有基线可对
@@ -403,7 +472,7 @@ if ($UseApi) {
             Write-Host "   （GitHub 剥掉提交信息末尾换行，见 T-290），内容一致但下次 git push 会报" -ForegroundColor Yellow
             Write-Host "   non-fast-forward。届时二选一：git push --force-with-lease 对齐，或继续用 -UseApi。" -ForegroundColor Yellow
             $global:LASTEXITCODE = 0
-            exit 0
+            Exit-Sync 0
         }
         Write-Host "❌ git push 失败（退出码 $pushExit）。" -ForegroundColor Red
         throw "推送失败"
@@ -458,4 +527,4 @@ Write-Host "  [提示] 若本任务被标 failed 而上面已打印「已同步�
 Write-Host "         GUI 子进程任务的判定（T-272，见脚本尾部注释），请以 GitHub API 为准。"
 
 $global:LASTEXITCODE = 0
-exit 0
+Exit-Sync 0

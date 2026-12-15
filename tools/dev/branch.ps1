@@ -1,7 +1,9 @@
-﻿# 分支管理：创建 / 合并开发分支
+﻿# 分支管理：创建 / 合并开发分支（合并成功后**自动推送 GitHub**，D-71）
 # 用法：
-#   .\tools\dev\branch.ps1 -New T-205 calendar-summary [-Type feature]
-#   .\tools\dev\branch.ps1 -Merge T-205 calendar-summary
+#   .\tools\dev\branch.ps1 -Action New  -Id T-205 -Slug calendar-summary [-Type feature]
+#   .\tools\dev\branch.ps1 -Action Merge -Id T-205 -Slug calendar-summary
+#   .\tools\dev\branch.ps1 -Action Merge -Id T-205 -Slug calendar-summary -NoPush
+#   （-NoPush 必须配 -NoPushReason，铁律 20）
 [CmdletBinding()]
 # 位置有讲究：[CmdletBinding()] 必须在 param(...) 之前。写在之后时
 # PowerShell 静默忽略它（不报错、不生效），未声明的参数照样被丢弃。
@@ -10,7 +12,12 @@ param(
     [Parameter(Mandatory=$true)][ValidateSet('New','Merge')][string]$Action,
     [Parameter(Mandatory=$true)][string]$Id,
     [Parameter(Mandatory=$true)][string]$Slug,
-    [string]$Type = 'feature'
+    [string]$Type = 'feature',
+    # T-291b（D-71）：推送已并入本脚本的 Merge 流程，"不推"因此成了**一个需要理由的例外**，
+    # 而不是默认行为。铁律 20：任何放行开关都必须带 ≥6 字理由，否则拒绝执行。
+    # 什么时候真的需要它：本机没网 / 只想先看本地合并结果 / 远端正在被别的机器推。
+    [switch]$NoPush,
+    [string]$NoPushReason = ""
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -104,8 +111,65 @@ switch ($Action) {
             Write-Host "⚠ 分支 $actual 删除失败，请手动确认：git branch -d $actual" -ForegroundColor Yellow
         }
 
-        # 只提示"本地提交是终点"。**不要在这里提示推送**——
-        # D-38 明确「任务完成不构成推送理由」，而脚本的输出本身就是一种暗示。
-        Write-Host "本轮到此结束（本地 commit 即交付终点）。推送 GitHub 需用户明确指令（D-38）。" -ForegroundColor DarkGray
+        # ── D-71「交付即推送」的自动执行点 ─────────────────────────────
+        # 用户 2026-12-15 原话：**「既然每次执行github推送这么快，需要定在流程门禁内，
+        # 代码修改完就直接推送github」**。
+        #
+        # 为什么放在这里，而不是"提醒一下自己去跑"：
+        # D-69 已经证明——**只写在文档里、要人主动想起来的规则，等于没有规则**。
+        # 本轮之前这里写的是「推送 GitHub 需用户明确指令」，那是 D-38 的措辞；
+        # 规则变了，但"由谁在什么时候触发"没变的话，实际行为也不会变
+        # （下一轮仍然要有人记得去跑 sync-github.ps1）。所以必须**由脚本自己做**。
+        #
+        # 为什么放在合并**之后**（而不是提交前）：推送的前提是提交已经进了 main。
+        # 开发分支上的中间提交不该被推——那正是 D-38 当初要避免的
+        # "改→推→再改→再推"。合并是"这条改动定稿"的时刻，正好是唯一该推的时机。
+        #
+        # 为什么推送失败**不让脚本崩溃**：分支已经删了、合并已经成了，
+        # 此时抛异常只会让人误以为"整轮白干"。推送失败是可重试的**独立失败**，
+        # 必须如实报出、给出一键重试命令，但不推翻已完成的部分。
+        if ($NoPush) {
+            if ([string]::IsNullOrWhiteSpace($NoPushReason) -or $NoPushReason.Length -lt 6) {
+                Write-Host ""
+                Write-Host '❌ -NoPush 必须同时给出 -NoPushReason "至少 6 字的原因"。' -ForegroundColor Red
+                Write-Host "   理由会打进日志，作为事后审计依据（铁律 20）。"
+                Write-Host "   合并已完成，但推送这步没做——请现在就补：.\tools\dev\sync-github.ps1"
+                exit 1
+            }
+            Write-Warning "已跳过推送（-NoPush）。理由：$NoPushReason"
+            Write-Host "   本轮合并已完成，远端暂未更新。补推：.\tools\dev\sync-github.ps1" -ForegroundColor DarkYellow
+        } else {
+            Write-Host ""
+            Write-Host "── 推送到 GitHub（D-71：交付即推送，自动执行）──────" -ForegroundColor Cyan
+            $syncScript = Join-Path $PSScriptRoot 'sync-github.ps1'
+            if (-not (Test-Path $syncScript)) {
+                Write-Host "⚠ 找不到 $syncScript，推送未执行。请手动核对后补推。" -ForegroundColor Yellow
+            } else {
+                # 用 `&` 在**本进程内**调用（不是新开 powershell.exe）：这样门禁的输出
+                # 会连在同一个日志里，且退出码直接可读。
+                # 实测确认（2026-12-15）：`&` 调用的 .ps1 里执行 `exit N` **只退出那个
+                # 脚本自身，不会结束调用它的脚本**——外层继续执行，`$LASTEXITCODE` 得到 N。
+                # 但 `Set-Location` 是**整个 runspace 共享**的，内层改了不恢复就会泄漏给
+                # 调用者，所以 sync-github.ps1 的所有退出都走 Exit-Sync（先恢复 cwd 再 exit）。
+                $pushOk = $false
+                try {
+                    & $syncScript
+                    $pushOk = ($LASTEXITCODE -eq 0)
+                } catch {
+                    Write-Host "⚠ 推送脚本抛出异常：$($_.Exception.Message)" -ForegroundColor Yellow
+                }
+                Write-Host ""
+                if ($pushOk) {
+                    Write-Host "✅ 本轮交付完成：已合并 main 并推送到 GitHub。" -ForegroundColor Green
+                } else {
+                    # **不 throw**：合并与分支清理都已成功，把"推送失败"渲染成整轮失败
+                    # 会让人重跑一遍合并（而分支已经没了，重跑必然报"找不到分支"）。
+                    Write-Host "⚠ 合并与分支清理已完成，但**推送未成功**（详见上面的输出）。" -ForegroundColor Yellow
+                    Write-Host "   代码在本地是安全的，远端暂未更新。修好网络后补推即可：" -ForegroundColor Yellow
+                    Write-Host "     .\tools\dev\sync-github.ps1" -ForegroundColor Yellow
+                    Write-Host "   若报 schannel / SSL_read / 502，先跑 python tools\dev\find-proxy.py 看代理端口。" -ForegroundColor Yellow
+                }
+            }
+        }
     }
 }
