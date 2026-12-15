@@ -2,17 +2,21 @@
 """文档事实校验：防止"散文里的数字"与代码/台账实况脱节（铁律 17 + 铁律 18）。
 
 检查五类事实：
-  1. 任务数 —— TASKS.md 实际任务行数、各状态计数，必须与 README / 总纲 的声明一致。
-  2. 代码规模 —— 仓库实际 .h/.cpp 文件数，必须与总纲"规模参考"的声明一致。
+  1. 任务数 —— TASKS.md 实际任务行数、各状态计数，必须与 README / 指南 的声明一致。
+  2. 代码规模 —— 仓库实际 .h/.cpp 文件数，必须与指南"规模参考"的声明一致。
   2b. 规模参考的其余数字 —— 同一句话里的 QML 文件数、Markdown 份数。
       2026-12-14 补：原来只校验 C++ 文件数，而同一句话里还有这两个数字，
       实测分别是 16 / 36，文档写的是 13 / 34——**一个句子里的三个数字只有一个被守着**。
-  3. 交付条目 —— DELIVERY.md 功能表实际行数与 ✅/🤖 计数，必须与 README / 总纲一致。
+  3. 交付条目 —— DELIVERY.md 功能表实际行数与 ✅/🤖 计数，必须与 README / 指南一致。
   4. 台账叙述 —— TASKS 描述列 / DIRECTIVES 落地行 / REQ 验收表里，禁止残留已订正的错误数字（T-228）。
-  另附：阅读文档项数 —— README / 总纲 若声明"共 N 项"，必须等于 AI_WORK_GUIDE 阅读顺序行数
+  另附：阅读文档项数 —— README 若声明"共 N 项"，必须等于 AI_WORK_GUIDE 阅读顺序行数
        （**不声明不罚**，避免 README 平白多一个要跟着改的副本，T-245）。
-       2026-12-14 补：原来只查 README 一处，而总纲也写了"共 13 项"——
-       "同一信息两处维护、只有一处有门禁"比完全没有门禁更糟。
+
+⚠ 声明处的承载文档（2026-12-15 / T-301 变更）：
+  这些数字原先分散在 `docs/handoff/AI-接手总纲.md`，而那份文档是 GUIDE 的**摘录副本**——
+  "同一信息两处维护、只有一处有门禁"是 D-45 记录过的老毛病，根治办法是**只留一处**。
+  总纲已删除，六个数字（任务数 / C++ 文件数 / QML 数 / Markdown 份数 / 交付条目 / 版本号）
+  统一由 `AI_WORK_GUIDE.md` 的「当前状态」表承载。判据本身一条没改，只换了承载位置。
 
 为什么需要这个脚本（D-27 根因）：
   这些数字以前靠"抄上一版加一行"维护，没有任何执行点。T-225 的验收标准里
@@ -75,12 +79,21 @@ def parse_table_rows(text, id_re):
 # ---------- 事实源采集 ----------
 
 def fact_tasks(root):
-    """TASKS.md 任务行数 + 状态分布。状态列 = 第 6 列（idx 5）。"""
+    """TASKS.md 任务行数 + 状态分布。状态列 = 第 6 列（idx 5）。
+
+    ⚠ 状态列**必须归一化**再统计（2026-12-15 T-301 实测）：
+      实际写的是 `**待确认（用户暂缓）**`——带加粗、带括号补注。
+      若照原样当 key，`dist["待确认"]` 恒为 0，于是"指南声明 1、实际 0"永远 FAIL，
+      而看文档的人会以为是指南写错了。**判据必须按语义取状态词，不按原始串匹配**。
+      归一化只做两件事：去 `**` 强调、去掉括号内的补充说明。
+    """
     path = os.path.join(root, "docs", "dev", "TASKS.md")
     rows = parse_table_rows(read(path), r"^T-\d+$")
     dist = {}
     for c in rows:
         status = c[5] if len(c) > 5 else ""
+        status = status.replace("*", "").strip()
+        status = re.sub(r"[（(].*?[）)]", "", status).strip()
         dist[status] = dist.get(status, 0) + 1
     return len(rows), dist
 
@@ -216,30 +229,37 @@ def check_tasks(root, errors):
     ok_n = dist.get("已交付", 0)
     print(f"  事实源：TASKS.md = {n} 条任务（已交付 {ok_n}）")
 
-    # 总纲「任务表」行：| 任务表 | 57 个任务：43 已交付 / 7 提出 / 1 已评审 / 1 方案待评估 / 5 搁置 |
-    p = os.path.join(root, "docs", "handoff", "AI-接手总纲.md")
+    # 声明行形如：| 任务表 | **121 个任务：109 已交付 / 0 开发中 / ...** |
+    # ⚠ 必须容忍 `**` 加重（表格里数字加粗是可读性需要，不是格式错误）——
+    #   2026-12-15 T-301 迁移到指南时，指南把这行加粗了，于是正则「找不到声明行」，
+    #   报错信息看起来像"文档没写"，实际是"写了但带 ** 没匹配上"。
+    p = os.path.join(root, "AI_WORK_GUIDE.md")
     text = read(p)
-    m = re.search(r"\|\s*任务表\s*\|\s*(\d+)\s*个任务[：:]\s*(\d+)\s*已交付", text)
+    m = re.search(r"\|\s*任务表\s*\|\s*\*{0,2}\s*(\d+)\s*个任务[：:]\s*(\d+)\s*已交付", text)
     if not m:
-        fail(errors, "总纲未找到「| 任务表 | N 个任务：M 已交付」格式的声明行")
+        fail(errors, "AI_WORK_GUIDE 未找到「| 任务表 | N 个任务：M 已交付」格式的声明行")
     else:
         d_n, d_ok = int(m.group(1)), int(m.group(2))
-        line = m.group(0)
+        # 取**整行**做分布比对：m.group(0) 只到「109 已交付」为止，
+        # 后面的「4 提出 / 1 已评审 / ...」全在匹配之外，用它比对等于只查了两个状态。
+        ls = text.rfind("\n", 0, m.start()) + 1
+        le = text.find("\n", m.end())
+        line = text[ls:le if le >= 0 else len(text)]
         if d_n != n:
-            fail(errors, f"总纲声明 {d_n} 个任务，实际 {n} 条")
+            fail(errors, f"AI_WORK_GUIDE 声明 {d_n} 个任务，实际 {n} 条")
         elif d_ok != ok_n:
-            fail(errors, f"总纲声明 {d_ok} 已交付，实际 {ok_n} 条")
+            fail(errors, f"AI_WORK_GUIDE 声明 {d_ok} 已交付，实际 {ok_n} 条")
         else:
-            # 状态分布：逐个状态比对（只校验总纲里写出来的那些，避免漏项）
+            # 状态分布：逐个状态比对（只校验指南里写出来的那些，避免漏项）
             bad = []
-            for status, declared in re.findall(r"(\d+)\s*(已交付|提出|已评审|方案待评估|搁置|开发中|待验证)", line):
+            for status, declared in re.findall(r"(\d+)\s*(已交付|提出|已评审|方案待评估|搁置|开发中|待验证|待确认|已撤销)", line):
                 cnt = dist.get(declared, 0)
                 if int(status) != cnt:
                     bad.append(f"{declared} 声明 {status} / 实际 {cnt}")
             if bad:
-                fail(errors, f"总纲任务状态分布不符：{'；'.join(bad)}")
+                fail(errors, f"AI_WORK_GUIDE 任务状态分布不符：{'；'.join(bad)}")
             else:
-                ok(f"总纲 = {d_n} 个任务 / {d_ok} 已交付（状态分布一致）")
+                ok(f"AI_WORK_GUIDE = {d_n} 个任务 / {d_ok} 已交付（状态分布一致）")
 
     # TASKS.md 自身统计表的"任务总数"也必须一致
     t = read(os.path.join(root, "docs", "dev", "TASKS.md"))
@@ -268,17 +288,17 @@ def check_cpp_files(root, errors):
     print("[2] 代码规模（C++ 文件数）")
     n = fact_cpp_files(root)
     print(f"  事实源：实扫 app/core/platform/interfaces/integration/features = {n} 个 .h/.cpp")
-    p = os.path.join(root, "docs", "handoff", "AI-接手总纲.md")
+    p = os.path.join(root, "AI_WORK_GUIDE.md")
     text = read(p)
     m = re.search(r"(\d+)\s*个\s*C\+\+\s*文件", text)
     if not m:
-        fail(errors, "总纲未找到「N 个 C++ 文件」的规模声明")
+        fail(errors, "AI_WORK_GUIDE 未找到「N 个 C++ 文件」的规模声明")
         return
     got = int(m.group(1))
     if got != n:
-        fail(errors, f"总纲声明 {got} 个 C++ 文件，实际 {n} 个")
+        fail(errors, f"AI_WORK_GUIDE 声明 {got} 个 C++ 文件，实际 {n} 个")
     else:
-        ok(f"总纲 = {got} 个 C++ 文件")
+        ok(f"AI_WORK_GUIDE = {got} 个 C++ 文件")
 
 
 def fact_qml_files(root):
@@ -325,9 +345,9 @@ def check_scale_numbers(root, errors):
       读者会认为"这句话是被校验过的"，于是另外两个错值一直没人发现。
     """
     print("[2b] 规模参考的其余数字（QML / Markdown）")
-    p = os.path.join(root, "docs", "handoff", "AI-接手总纲.md")
+    p = os.path.join(root, "AI_WORK_GUIDE.md")
     if not os.path.isfile(p):
-        fail(errors, "总纲不存在，无法校验规模数字")
+        fail(errors, "AI_WORK_GUIDE 不存在，无法校验规模数字")
         return
     text = read(p)
 
@@ -336,23 +356,23 @@ def check_scale_numbers(root, errors):
 
     m = re.search(r"(\d+)\s*个\s*QML\s*文件", text)
     if not m:
-        fail(errors, "总纲未找到「N 个 QML 文件」的声明")
+        fail(errors, "AI_WORK_GUIDE 未找到「N 个 QML 文件」的声明")
     else:
         got = int(m.group(1))
         if got != qml_n:
-            fail(errors, f"总纲声明 {got} 个 QML 文件，实际 {qml_n} 个")
+            fail(errors, f"AI_WORK_GUIDE 声明 {got} 个 QML 文件，实际 {qml_n} 个")
         else:
-            ok(f"总纲 = {got} 个 QML 文件")
+            ok(f"AI_WORK_GUIDE = {got} 个 QML 文件")
 
     m = re.search(r"(\d+)\s*份\s*Markdown", text)
     if not m:
-        fail(errors, "总纲未找到「N 份 Markdown」的声明")
+        fail(errors, "AI_WORK_GUIDE 未找到「N 份 Markdown」的声明")
     else:
         got = int(m.group(1))
         if got != md_n:
-            fail(errors, f"总纲声明 {got} 份 Markdown，实际 {md_n} 份")
+            fail(errors, f"AI_WORK_GUIDE 声明 {got} 份 Markdown，实际 {md_n} 份")
         else:
-            ok(f"总纲 = {got} 份 Markdown")
+            ok(f"AI_WORK_GUIDE = {got} 份 Markdown")
 
 
 def check_delivery(root, errors):
@@ -362,7 +382,8 @@ def check_delivery(root, errors):
 
     checks = [
         ("README.md", r"\|\s*交付项\s*\|\s*(\d+)\s*项功能条目[：:]\s*(\d+)\s*项完全自动化通过"),
-        ("docs/handoff/AI-接手总纲.md", r"\|\s*交付清单\s*\|\s*(\d+)\s*项功能条目[：:]\s*(\d+)\s*项完全自动化通过"),
+        # 2026-12-15 T-301：原指向总纲，改为指南（承载「| 交付清单 |」那一行）
+        ("AI_WORK_GUIDE.md", r"\|\s*交付清单\s*\|\s*\*{0,2}\s*(\d+)\s*项功能条目[：:]\s*(\d+)\s*项完全自动化通过"),
     ]
     for rel, pattern in checks:
         path = os.path.join(root, rel)
@@ -444,6 +465,7 @@ def check_version(root, errors):
     `AI_WORK_GUIDE.md` 与 `docs/handoff/AI-接手总纲.md` 两份核心文档都还写着 **v0.3.0**，
     总纲的安装包字段也还是 `Setup-0.3.0.exe`（13.8 MB）。这两份恰好是"接手者最先读、
     也最信"的文档——版本号错了，后面所有"当前状态"的可信度都要打折。
+    （总纲已于 T-301 删除并并入指南，现在只剩指南一处需守。）
 
     原有 `check-doc-facts.py` 覆盖了任务数 / 代码规模 / 交付条目 / 阅读项数，
     **唯独漏了版本号**，所以这个漂移一路无人拦。
@@ -471,7 +493,6 @@ def check_version(root, errors):
     checks = [
         ("README.md", r"\|\s*版本\s*\|\s*[^|]*?v([0-9]+\.[0-9]+\.[0-9]+)"),
         ("AI_WORK_GUIDE.md", r"\|\s*版本\s*\|\s*[^|]*?v([0-9]+\.[0-9]+\.[0-9]+)"),
-        ("docs/handoff/AI-接手总纲.md", r"\|\s*版本\s*\|\s*[^|]*?v([0-9]+\.[0-9]+\.[0-9]+)"),
     ]
     for rel, pattern in checks:
         path = os.path.join(root, rel)
@@ -492,7 +513,7 @@ def check_version(root, errors):
     # 安装包文件名里也带版本号，是同一类漂移的第二个落点。
     pkg_checks = [
         ("README.md", r"DeskMate-Setup-([0-9]+\.[0-9]+\.[0-9]+)\.exe"),
-        ("docs/handoff/AI-接手总纲.md", r"DeskMate-Setup-([0-9]+\.[0-9]+\.[0-9]+)\.exe"),
+        ("AI_WORK_GUIDE.md", r"DeskMate-Setup-([0-9]+\.[0-9]+\.[0-9]+)\.exe"),
     ]
     for rel, pattern in pkg_checks:
         path = os.path.join(root, rel)
@@ -521,14 +542,17 @@ def check_read_order(root, errors):
     它让人以为这个数字是被守着的，于是不去核对第二处。
 
     判据改为**扫描所有主手册里的「共 N 项」**，全部必须等于实际行数。
+    （2026-12-15 T-301 删掉总纲后，这个副本身就不存在了；SCAN 逻辑保留，
+    防的是将来又有人复制一份。）
     """
-    print("[4] 阅读文档项数（README / 总纲 ↔ AI_WORK_GUIDE 阅读顺序）")
+    print("[4] 阅读文档项数（README ↔ AI_WORK_GUIDE 阅读顺序）")
     n = fact_read_order(root)
     print(f"  事实源：AI_WORK_GUIDE 阅读顺序 = {n} 行")
 
     # 所有会声明"共有几项"的主手册。新增副本必须加进来——
     # 但更推荐不写这个数字（见 docstring 的"不写不罚"）。
-    WATCH = ("README.md", "docs/handoff/AI-接手总纲.md")
+    # 2026-12-15 T-301：总纲已删除，WATCH 只剩 README。
+    WATCH = ("README.md",)
     declared_any = False
     for rel in WATCH:
         path = os.path.join(root, rel)
@@ -608,8 +632,7 @@ def main():
 
     required = [
         "docs/dev/TASKS.md", "docs/test/DELIVERY.md", "README.md",
-        "docs/handoff/AI-接手总纲.md", "docs/test/TESTING.md",
-        "AI_WORK_GUIDE.md",
+        "docs/test/TESTING.md", "AI_WORK_GUIDE.md",
     ]
     missing = [r for r in required if not os.path.isfile(os.path.join(root, r))]
     if missing:

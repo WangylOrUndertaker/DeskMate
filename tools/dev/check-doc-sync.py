@@ -184,10 +184,9 @@ def check_assertion_numbers(root, errors):
          lambda t: E_RANGE_RE.search(t)),
         ("AI_WORK_GUIDE.md", "AI_WORK_GUIDE 自验表",
          lambda t: E_RANGE_RE.search(t)),
-        # T-292 补：总纲写的是「E1~E26」，而当时上界已是 20。
-        # 它不在校验清单里，所以没人发现——"写了两处、只守一处"是 D-45 的老毛病。
-        ("docs/handoff/AI-接手总纲.md", "AI-接手总纲 断言范围",
-         lambda t: E_RANGE_RE.search(t)),
+        # T-292 补：总纲当时写的是「E1~E26」，而上界已是 20，且它不在校验清单里没人发现。
+        # 2026-12-15 T-301：总纲已删除并并入指南，该项随之下线——**判据针对的对象消失后，
+        # 判据必须同步下线**（否则本检查永远 FAIL）。指南那一项已在上方覆盖同一断言范围。
     ]
     for rel, label, finder in checks:
         path = os.path.join(root, rel)
@@ -362,7 +361,7 @@ def check_doc_map_links(root, errors):
     # 用户这次的要求是"AI 顺着这份文档能了解整个项目"——**走不通就等于没有**。
     # 实测抓到 WORKFLOW.md 指向 `AI_WORK_GUIDE.md`（入口搬到根目录后失效），
     # 而 [3] 完全不覆盖它：因为工作流文档不是"文档地图"。
-    CORE = ("AI_WORK_GUIDE.md", "README.md", "docs/handoff/AI-接手总纲.md",
+    CORE = ("AI_WORK_GUIDE.md", "README.md",
             "docs/dev/WORKFLOW.md", "docs/dev/PROCESS-CHECKLIST.md",
             "docs/dev/SCRIPTS.md", "docs/dev/ARCHITECTURE.md")
     broken = 0
