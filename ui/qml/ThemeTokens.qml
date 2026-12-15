@@ -222,15 +222,14 @@ QtObject {
     // features/pet/PetModel.cpp 的 kSkins 表，由 C++ 经 petModel.bodyColor 等
     // 属性暴露给 QML。原来那份镜像正是"两处维护同一事实"的来源，现已消除。
 
-    // ---- 宠物兜底色（T-256）----
-    // PetView 在 petModel 为 null（C++ 侧尚未注入）时需要一个可画的颜色，
-    // 原来直接写了四个字面量。它们确实属于"内容层"（规范 §7），
-    // 但 R1 要守的是"QML 里不许散落色值字面量"这条**物理**规则——
-    // "哪些字面量算合法"的例外清单会腐化：今天 4 处，三个月后 15 处，
-    // 而且没人记得第 5 处是什么时候加的。所以一律收进令牌。
-    // 取值 = PetModel.cpp kSkins[0]（默认橘猫），改配色时两处必须同改。
-    readonly property color petFallbackBody: "#EF9648"
-    readonly property color petFallbackBelly: "#FFF4E4"
-    readonly property color petFallbackAccent: "#F27992"
-    readonly property color petFallbackScarf: "#E64340"
+    // ---- 宠物兜底色：已删除（T-288）----
+    // 这里原有 petFallbackBody / Belly / Accent / Scarf 四个令牌（T-256），
+    // 用途是 PetView 在 petModel 尚未注入时有个可画的颜色。
+    // T-288 删除 PetView 与 PetModel 后，**四个令牌零使用者**——
+    // 实测全仓 grep 只有定义处，没有任何引用。
+    // 按「删干净、不留死配置」一并移除：留着会让人以为还有宠物视图在读它们。
+    //
+    // 顺带纠正上一版注释里的一处事实错误：它写"宠物配色唯一事实源是
+    // PetModel.cpp 的 kSkins 表"——那个文件已不存在了。当前产品没有宠物，
+    // 也就没有宠物配色这回事。
 }

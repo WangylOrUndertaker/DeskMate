@@ -39,7 +39,8 @@ python tools/dev/sp.py list        # 有哪些脚本（现算，含一行摘要�
 | 核对远端有没有我的代码 | `python tools\test\check_remote.py` | ~3s |
 | **推 GitHub**（仅用户明确要求，D-38） | `.\tools\dev\sync-github.ps1 -Message "..."` | 4~5 分钟 |
 | 改了 TASKS/DELIVERY/ROADMAP 的表格 | `python tools\dev\gen-html-docs.py` | ~1s |
-| 截图核对 UI 观感 | `python tools\test\capture_ui.py` | ~15s |
+| 截图核对主窗四页 | `python tools\test\capture_shell.py` | ~8s |
+| 截图核对提醒横幅 | `python tools\test\capture_reminder.py` | ~10s |
 | 放大看截图某个角落 | `python tools\test\crop_png.py <png> x y w h` | ~1s |
 
 ---
