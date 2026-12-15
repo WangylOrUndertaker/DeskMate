@@ -28,6 +28,22 @@ if ($Id -notmatch '^T-\d{3}$') { throw "任务 ID 格式错误：$Id（应为 T-
 if ($Slug -notmatch '^[a-z0-9-]+$') { throw "slug 格式错误：$Slug（仅小写字母/数字/连字符）" }
 $branch = "$Type/$Id-$Slug"
 
+# ── 参数前置校验（必须在任何破坏性操作之前）──────────────────────
+# T-291b 负向验证暴露的顺序缺陷：`-NoPush` 缺理由的校验原先写在合并**之后**，
+# 于是"参数写错了"要等分支已经合并、已经删掉才被告知（实测：报错信息是
+# 「找不到分支」而不是「缺 -NoPushReason」，因为我用一个不存在的分支去试，
+# 先撞上的是分支定位）。两个后果都不该接受：
+#   ① 用户的参数错误应当在动手前就被拒绝；
+#   ② 更糟的是分支已被删——参数错误导致了不可逆的副作用。
+# 判据：**校验与它保护的副作用之间不能夹任何有副作用的步骤**（与 D-46 同源）。
+if ($NoPush -and (-not $NoPushReason -or $NoPushReason.Trim().Length -lt 6)) {
+    Write-Host ""
+    Write-Host '❌ -NoPush 必须同时给出 -NoPushReason "至少 6 字的原因"。' -ForegroundColor Red
+    Write-Host "   理由会打进日志，作为事后审计依据（铁律 20）。"
+    Write-Host "   本次未做任何改动（合并/删分支/推送都没有执行）。"
+    exit 1
+}
+
 function Test-BranchExists([string]$name) {
     # `git branch --list <name>` 命中时输出一行，未命中时输出空
     $out = & git branch --list $name 2>$null
@@ -129,13 +145,7 @@ switch ($Action) {
         # 此时抛异常只会让人误以为"整轮白干"。推送失败是可重试的**独立失败**，
         # 必须如实报出、给出一键重试命令，但不推翻已完成的部分。
         if ($NoPush) {
-            if ([string]::IsNullOrWhiteSpace($NoPushReason) -or $NoPushReason.Length -lt 6) {
-                Write-Host ""
-                Write-Host '❌ -NoPush 必须同时给出 -NoPushReason "至少 6 字的原因"。' -ForegroundColor Red
-                Write-Host "   理由会打进日志，作为事后审计依据（铁律 20）。"
-                Write-Host "   合并已完成，但推送这步没做——请现在就补：.\tools\dev\sync-github.ps1"
-                exit 1
-            }
+            # 理由已在脚本开头前置校验过（那时还没动任何东西）；走到这里说明它合法。
             Write-Warning "已跳过推送（-NoPush）。理由：$NoPushReason"
             Write-Host "   本轮合并已完成，远端暂未更新。补推：.\tools\dev\sync-github.ps1" -ForegroundColor DarkYellow
         } else {
