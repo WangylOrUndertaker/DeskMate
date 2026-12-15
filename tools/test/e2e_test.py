@@ -1,27 +1,36 @@
 #!/usr/bin/env python3
-"""DeskMate（Spirit Pet）E2E 黑盒自动化测试。
+"""DeskMate E2E 黑盒自动化测试（跨进程 / 跨重启那一部分）。
 
 目标（铁律 11：测试自动化，零人工测试）：把 DELIVERY.md 中所有"人工确认"项
 变成可重复执行的脚本断言。用户只负责体验，不承担测试劳动。
 
+**本脚本只负责"必须跳出进程才能证明"的用例**：凭据是否真的落在操作系统里、
+待办是否真的落了盘、单实例是否真的互斥、资源占用与冷启动、退出码。
+界面与窗口相关的断言不在这里——它们由 `--selftest` 在进程内完成（更稳，
+不需要 Win32 句柄，也不受 DPI/多屏/光标位置影响）。
+
 被测对象：build-ninja/bin/DeskMate.exe（Release 构建）
-驱动方式：本地命名管道命令通道（SingleInstanceGuard 命令协议）+ Win32 API（ctypes）
+驱动方式：本地命名管道命令通道（SingleInstanceGuard 命令协议）+ advapi32/kernel32（ctypes）
 
 用法（在项目根目录）：
     python tools/test/e2e_test.py                  # 全部用例
     python tools/test/e2e_test.py --exe <path>     # 指定 exe
-    python tools/test/e2e_test.py --only drag,clickthrough,fullscreen
-    python tools/test/e2e_test.py --keep-running   # 测完不退出宠物（便于人工体验）
+    python tools/test/e2e_test.py --only I4,I5     # 只跑某几条
+    python tools/test/e2e_test.py --keep-running   # 测完不退出程序（便于人工体验）
 
 退出码：0 = 全部 PASS；1 = 有 FAIL；2 = 有 SKIP（被环境拦截，非产品缺陷）。
        每条用例的结果与证据都打印到 stdout，并写入 e2e-report.json。
 
 覆盖的 DELIVERY.md 条目：
-    B1 置顶         B2 任务栏隐藏     B3 拖动+位置持久化   C1 点击互动
-    C2 右键菜单     C4 鼠标穿透       G3 单实例
-    H1 内存         H2 CPU            H3 冷启动时间        C3 退出码
-    I4 凭据跨进程持久化（Python 写入 Credential Manager → 宠物进程读回）
+    G3 单实例        C3 退出码         H1 内存         H2 CPU      H3 冷启动时间
+    I4 凭据跨进程持久化（Python 写入 Credential Manager → 程序进程读回）
     I5 待办跨进程持久化（Python 经管道添加 → 文件落盘 + todo-list 可查 → 删除生效）
+
+曾经覆盖、现已随功能删除的条目（T-279 / T-288，正文各段留有说明）：
+    B1 置顶  B2 任务栏隐藏  B3 拖动+位置持久化  C1 点击互动  C2 右键菜单
+    C4 鼠标穿透  C5 全屏自动隐藏
+    这些的对象都是宠物窗；改成常驻主窗后判据与被测对象一起变了，
+    **保留一个测已删功能的用例只会永远失败**，且会让编号与 DELIVERY.md 撞车。
 """
 import argparse
 import ctypes
@@ -68,134 +77,47 @@ advapi32.CredWriteW.argtypes = [ctypes.POINTER(_CREDENTIALW), ctypes.c_ulong]
 advapi32.CredWriteW.restype = wintypes.BOOL
 advapi32.CredDeleteW.argtypes = [wintypes.LPCWSTR, ctypes.c_ulong, ctypes.c_ulong]
 advapi32.CredDeleteW.restype = wintypes.BOOL
-GWL_EXSTYLE = -20
-WS_EX_TOPMOST = 0x00000008
-WS_EX_TOOLWINDOW = 0x00000080
-WS_EX_TRANSPARENT = 0x00000020
-WS_EX_LAYERED = 0x00080000
-SW_HIDE = 0
-SW_SHOW = 5
-INPUT_MOUSE = 0
-MOUSEEVENTF_LEFTDOWN = 0x0002
-MOUSEEVENTF_LEFTUP = 0x0004
-MOUSEEVENTF_RIGHTDOWN = 0x0008
-MOUSEEVENTF_RIGHTUP = 0x0010
-MOUSEEVENTF_MOVE = 0x0001
-SM_XVIRTUALSCREEN = 76
-SM_YVIRTUALSCREEN = 77
-SM_CXVIRTUALSCREEN = 78
-SM_CYVIRTUALSCREEN = 79
 
-user32 = ctypes.windll.user32
 kernel32 = ctypes.windll.kernel32
 psapi = ctypes.windll.psapi
 
-# 让 64 位句柄正确传递（ctypes 默认 c_int 会截断 HWND）
-user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
-user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
-user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
-user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
-user32.GetForegroundWindow.restype = wintypes.HWND
-user32.IsWindowVisible.argtypes = [wintypes.HWND]
-user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-user32.SetForegroundWindow.argtypes = [wintypes.HWND]
-user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
-user32.GetSystemMetrics.restype = ctypes.c_int
-user32.EnumWindows.argtypes = [ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM), wintypes.LPARAM]
-user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+# ---- user32 及其全部窗口操作声明：已删除（T-288）----
+# 这里原有 GetWindowLongPtrW / SetWindowLongPtrW / GetForegroundWindow /
+# IsWindowVisible / GetWindowRect / SetForegroundWindow / ShowWindow /
+# GetSystemMetrics / EnumWindows / GetWindowThreadProcessId / GetClassNameW
+# 共 11 组 argtypes/restype 声明，外加 GWL_EXSTYLE、WS_EX_* 五个常量、
+# SM_*VIRTUALSCREEN 四个屏幕尺寸常量、SW_HIDE/SW_SHOW、以及 MOUSEINPUT/INPUT
+# 两个结构体——它们全部服务于"读宠物窗样式 / 模拟点它拖它"。
+#
+# 宠物形态删除后这些函数连一个调用点都没有了，于是整个 user32 绑定一起移除。
+# 这不是洁癖：ctypes 的 argtypes/restype 写错**不会抛异常**，只会返回截断或
+# 错位的值（HWND 在 64 位下被当成 c_int 截断就是这么来的）。没有调用者的绑定
+# 留着，等于给未来埋一个"看起来能用"的坑。
+#
+# 现在本脚本只用 advapi32（Credential Manager，I4）与 kernel32/psapi（进程指标，H1/H2）。
+# 需要窗口断言时请改用 `--selftest`（进程内断言，不需要 Win32 句柄）。
 
 
-class LONG(ctypes.Structure):
-    _fields_ = [("X", ctypes.c_long), ("Y", ctypes.c_long)]
-
-
-class MOUSEINPUT(ctypes.Structure):
-    _fields_ = [("dx", ctypes.c_long), ("dy", ctypes.c_long), ("mouseData", wintypes.DWORD),
-                ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.POINTER(wintypes.ULONG))]
-
-
-class INPUT(ctypes.Structure):
-    class _U(ctypes.Union):
-        _fields_ = [("mi", MOUSEINPUT)]
-    _anonymous_ = ("u",)
-    _fields_ = [("type", wintypes.DWORD), ("u", _U)]
-
-
-def send_mouse(flags, dx=0, dy=0):
-    inp = INPUT()
-    inp.type = INPUT_MOUSE
-    inp.mi = MOUSEINPUT(dx, dy, 0, flags, 0, None)
-    n = user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
-    return n == 1
-
-
-def click_at(x, y, right=False):
-    """真实鼠标点击（SendInput）。返回 SendInput 是否被系统接受。"""
-    user32.SetCursorPos(x, y)
-    time.sleep(0.05)
-    down, up = (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP) if right else (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP)
-    ok1 = send_mouse(down)
-    time.sleep(0.05)
-    ok2 = send_mouse(up)
-    return ok1 and ok2
-
-
-def drag(x1, y1, x2, y2, steps=12):
-    """真实鼠标按住拖动。返回 SendInput 是否被系统接受。"""
-    user32.SetCursorPos(x1, y1)
-    time.sleep(0.05)
-    if not send_mouse(MOUSEEVENTF_LEFTDOWN):
-        return False
-    time.sleep(0.1)
-    for i in range(1, steps + 1):
-        nx = x1 + (x2 - x1) * i // steps
-        ny = y1 + (y2 - y1) * i // steps
-        user32.SetCursorPos(nx, ny)
-        send_mouse(MOUSEEVENTF_MOVE)
-        time.sleep(0.02)
-    time.sleep(0.1)
-    send_mouse(MOUSEEVENTF_LEFTUP)
-    return True
-
-
-def window_exstyle(hwnd):
-    return user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & 0xFFFFFFFF
-
-
-def find_hwnd_by_pid(pid):
-    """枚举顶层窗口，返回属于 pid 且可见的第一个窗口。"""
-    found = []
-
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def cb(hwnd, _):
-        wpid = wintypes.DWORD()
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(wpid))
-        if wpid.value == pid and user32.IsWindowVisible(hwnd):
-            found.append(hwnd)
-        return True
-
-    user32.EnumWindows(cb, 0)
-    return found[0] if found else None
-
-
-def count_popup_windows(pid):
-    """统计属于 pid 的 #32768（系统弹出菜单）顶层窗口数量。"""
-    n = [0]
-
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def cb(hwnd, _):
-        wpid = wintypes.DWORD()
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(wpid))
-        if wpid.value == pid:
-            buf = ctypes.create_unicode_buffer(64)
-            user32.GetClassNameW(hwnd, buf, 64)
-            if buf.value == "#32768":
-                n[0] += 1
-        return True
-
-    user32.EnumWindows(cb, 0)
-    return n[0]
+# ---- click_at / drag / send_mouse / window_exstyle / find_hwnd_by_pid /
+# ---- count_popup_windows：已删除（T-288）----
+#
+# 这批函数的存在意义全部是"操纵宠物窗"：模拟鼠标点它、按住拖它、读它的
+# 扩展窗口样式（置顶/工具窗/穿透）、按 pid 找它的句柄、数它弹出的 `#32768` 菜单。
+# 对应的用例 B3/C1/C2/C4/B1/B2 在上下面各段已逐条说明删除理由，于是这批函数
+# **一个调用者都不剩了**——包括整条鼠标模拟链路（INPUT/MOUSEINPUT/SendInput/
+# SetCursorPos 与 MOUSEEVENTF_* 常量），因为点宠物和拖宠物正是它唯一的两处用途。
+#
+# 为什么连结构体定义和常量一起删、而不是"留着以后可能用得上"：
+#   · 它们连带要维护 user32 的 argtypes/restype 声明（如 GetWindowLongPtrW、
+#     SendInput）——这类声明**写错不会报错，只会静默返回垃圾值**，是典型的
+#     沉默故障源；没有调用者就不该继续承担这份风险；
+#   · 一个没有调用者的辅助函数，读代码的人无法判断它是否还有效，只能一个个
+#     去追——这比没有它更费时间。
+#   · 真需要时从 git 历史取回即可（`git log -S"def drag"`），成本远低于留在原地。
+#
+# 注意这里删掉的是"模拟真实鼠标"的能力，**不是**放弃交互测试：
+# 页面切换、托盘往返这些现在走命令通道与进程内断言（`--selftest` E5/E6/E8、
+# `probe_shell_cmd.py` 21 项），比靠光标坐标点屏幕更稳。
 
 
 def ipc(cmd, timeout=3.0):
@@ -425,9 +347,6 @@ def main():
                 f"removed={rm.get('removed')} 文件仍含={still_there}")
 
     pid = proc.pid
-    status = st["status"]
-    hwnd = status["window"].get("hwnd")
-    hwnd = wintypes.HWND(hwnd) if hwnd else find_hwnd_by_pid(pid)
 
     # ---- G3 单实例 ----
     if want("G3"):
@@ -437,77 +356,43 @@ def main():
         rep.add("G3", "单实例（二次启动激活旧实例）", alive and second.returncode == 0,
                 f"主实例存活={alive} 二次启动退出码={second.returncode}")
 
-    # ---- B1 置顶 / B2 任务栏隐藏 ----
-    if hwnd:
-        ex = window_exstyle(hwnd)
-        if want("B1"):
-            rep.add("B1", "桌面悬浮置顶", bool(ex & WS_EX_TOPMOST), f"WS_EX_TOPMOST={'是' if ex & WS_EX_TOPMOST else '否'}")
-        if want("B2"):
-            rep.add("B2", "任务栏隐藏", bool(ex & WS_EX_TOOLWINDOW), f"WS_EX_TOOLWINDOW={'是' if ex & WS_EX_TOOLWINDOW else '否'}")
-    else:
-        rep.add("B1", "桌面悬浮置顶", False, "未找到宠物窗口句柄")
-        rep.add("B2", "任务栏隐藏", False, "未找到宠物窗口句柄")
+    # ---- B1 置顶 / B2 任务栏隐藏：已删除（T-288）----
+    #
+    # 这两条断言的是 `WS_EX_TOPMOST` / `WS_EX_TOOLWINDOW`，也就是"无边框悬浮贴桌面"
+    # 的窗口样式。宠物时代它成立；改成常驻主窗后**代码主动把它关掉了**：
+    #
+    #     core/AppShell.cpp:65-66
+    #     m_window->setFlag(Qt::Tool, false);
+    #     m_window->setFlag(Qt::WindowStaysOnTopHint, false);
+    #
+    # 主窗是标准应用窗口（980×680、有标题栏、可以最小化），不进任务栏才是错的。
+    # 所以这两条不是"暂时失败"，是**判据与被测对象一起变了**，留着必然永远 FAIL。
+    #
+    # 更值得记的是**编号撞车**：DELIVERY.md 重写后，B1/B2 现在指
+    # 「托盘图标存在」「托盘提示文字」——和这里的「置顶」「任务栏隐藏」是两回事。
+    # 一份写着 `B1 FAIL` 的报告，读者去查 DELIVERY 的 B1 却看到「✅ 通过（E2）」，
+    # 比单纯的失败更浪费时间。**删掉才是让编号继续可信的唯一办法。**
+    #
+    # 替代覆盖：托盘（新 B1~B4 的真实内容）由 `--selftest` E2/E3/E4/E5 承担，
+    # 主窗可见性与尺寸由 E1 承担。
 
-    # ---- B3 拖动 + 位置持久化 ----
-    if want("B3"):
-        g = status["window"]["geometry"]
-        cx, cy = g["x"] + g["width"] // 2, g["y"] + g["height"] // 2
-        tx, ty = cx + 120, cy + 80
-        injected = drag(cx, cy, tx, ty)
-        time.sleep(0.6)
-        s2 = ipc("status")["status"]["window"]["geometry"]
-        moved = abs(s2["x"] - g["x"]) > 40 or abs(s2["y"] - g["y"]) > 40
-        if not injected:
-            rep.add("B3", "拖动+位置持久化", False, "SendInput 被拒绝", skipped=True)
-        elif not moved:
-            rep.add("B3", "拖动+位置持久化", False, f"位置未变化: {g} -> {s2}")
-        else:
-            saved = json.load(open(args.state, encoding="utf-8")) if os.path.exists(args.state) else {}
-            pos = saved.get("petPosition", {})
-            persisted = "x" in pos and (abs(pos["x"] - s2["x"]) <= 5 and abs(pos["y"] - s2["y"]) <= 5)
-            rep.add("B3", "拖动+位置持久化", persisted, f"位置 {g['x']},{g['y']} -> {s2['x']},{s2['y']}；已写盘={persisted}")
-
-    # ---- C1 点击互动 ----
-    if want("C1"):
-        s = ipc("status")["status"]
-        g = s["window"]["geometry"]
-        before = s["state"]["overlayMood"]
-        cx, cy = g["x"] + g["width"] // 2, g["y"] + g["height"] // 2
-        injected = click_at(cx, cy)
-        time.sleep(0.4)
-        after = ipc("status")["status"]["state"]["overlayMood"]
-        if not injected:
-            rep.add("C1", "点击互动", False, "SendInput 被拒绝", skipped=True)
-        else:
-            rep.add("C1", "点击互动", after == "happy", f"overlayMood: {before or 'none'} -> {after or 'none'}（期望 happy）")
-
-    # ---- C2 右键菜单 ----
-    if want("C2"):
-        s = ipc("status")["status"]
-        g = s["window"]["geometry"]
-        cx, cy = g["x"] + g["width"] // 2, g["y"] + g["height"] // 2
-        injected = click_at(cx, cy, right=True)
-        time.sleep(0.7)
-        n = count_popup_windows(pid)
-        if not injected:
-            rep.add("C2", "右键菜单", False, "SendInput 被拒绝", skipped=True)
-        else:
-            rep.add("C2", "右键菜单弹出", n >= 1, f"EnumWindows 发现 #32768 弹出菜单窗口 {n} 个")
-        send_mouse(0x0004)  # 左键抬起，关闭菜单（若打开）
-        user32.keybd_event(0x1B, 0, 0, 0); user32.keybd_event(0x1B, 0, 2, 0)  # ESC
-
-    # ---- C4 鼠标穿透样式（勿扰模式已从 UI 移除，T-910；本用例验证底层窗口样式切换仍可用）----
-    if want("C4"):
-        r = ipc("set-clickthrough 1")
-        time.sleep(0.3)
-        ex = window_exstyle(hwnd) if hwnd else 0
-        on_ok = bool(r.get("clickThrough")) and bool(ex & WS_EX_TRANSPARENT) and bool(ex & WS_EX_LAYERED)
-        r0 = ipc("set-clickthrough 0")
-        time.sleep(0.3)
-        ex0 = window_exstyle(hwnd) if hwnd else 0
-        off_ok = (not r0.get("clickThrough")) and not (ex0 & WS_EX_TRANSPARENT)
-        rep.add("C4", "鼠标穿透样式切换（仅测试通道）", on_ok and off_ok,
-                f"开: clickThrough={r.get('clickThrough')} WS_EX_TRANSPARENT={bool(ex & WS_EX_TRANSPARENT)}；关: WS_EX_TRANSPARENT={bool(ex0 & WS_EX_TRANSPARENT)}")
+    # ---- B3 拖动 / C1 点击 / C2 右键菜单：已删除（T-288）----
+    #
+    # 这三条的对象都是**宠物窗**：拖它、点它触发 Happy 叠加动画、右键弹独立菜单。
+    # 宠物形态整体删除后：
+    #   · B3 依赖 `state.petPosition` 与"整窗跟着光标走"——主窗是标准窗口，
+    #     由系统标题栏拖动，没有"位置持久化"这回事；
+    #   · C1 依赖 `state.overlayMood=="happy"`——叠加情绪状态机整文件删除；
+    #   · C2 依赖 `#32768` 弹出菜单——`PetMenu.qml` 与 `open-menu` 命令都没了。
+    #
+    # **保留一个测已删功能的用例只会永远失败**（同下方 C5 的处置）。
+    # 替代覆盖：托盘往返由 selftest E5、页面切换由 E6/E8、命令通道由
+    # `probe_shell_cmd.py` 的 21 项（含 4 条负向）承担。
+    # ---- C4 鼠标穿透：已删除（T-288）----
+    # 依赖 `set-clickthrough` 命令与宠物窗的 `WS_EX_TRANSPARENT`。
+    # 命令随宠物一起删除（`AppCore.cpp` 里只认 activate），窗口也没有穿透需求——
+    # 主窗是标准应用窗口，穿透会让用户点不到它。
+    # 负向验证：`probe_shell_cmd.py` 显式断言 `set-clickthrough` **不得**回 ok=true。
 
     # ---- C5「全屏自动隐藏」已删除（T-279）----
     # 用户 2026-12-14：「行为上面，只需要支持开机自启和任务完成系统通知」。

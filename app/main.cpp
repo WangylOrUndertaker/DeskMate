@@ -176,6 +176,13 @@ int main(int argc, char *argv[])
     // 它们原本只服务 Main.qml / PetView.qml / BubbleWindow.qml 那套视图；
     // 主窗视图读的是 appShell。若保留注入，QML 里 `petEngine ? … : …`
     // 的写法会对一个永远为 null 的对象求值——看起来能用，实际永不生效。
+    //
+    // 名字为什么还叫 petSettings（带"pet"前缀，字面意思已过时）：
+    // 它是**活着的**，SettingsPanel.qml 有 5 处实际读取（178/310/311/317/318）。
+    // 改名要同时动 C++ 与 QML 两侧，收益只是名字好听——而改名失败的代价
+    // 是设置页读不到配置（QML 对不存在的标识符不会编译报错，只在运行时为
+    // undefined，表现为开关点不动）。**不为美观承担静默失效的风险。**
+    // 真要改的话，判据是：QML 里 5 处 + C++ 这 1 处同时改，并跑 E15 看开关是否仍翻转。
     DeskMate::SettingsStore *settings = petApp.settings();
     if (settings)
         engine.rootContext()->setContextProperty(QStringLiteral("petSettings"), settings);
@@ -300,6 +307,20 @@ int main(int argc, char *argv[])
         shell->setCurrentPage(args.at(pageIdx + 1));
 
     QObject::connect(shell, &DeskMate::AppShell::quitRequested,
+                     &app, [&app]() { app.quit(); });
+
+    // 命令通道的 quit 也必须真的退出。
+    //
+    // 这两个信号**不是同一个**：上面那个是外壳自己在托盘菜单/设置页里
+    // 请求退出，下面这个是 `AppCore` 收到管道命令 `quit` 后发出的。
+    // T-288 删宠物时把这一行一起删掉了（当时它紧挨着 petEngine 的同类连接），
+    // 于是 `quit` 命令变成：**回 ok=true、进程纹丝不动**。
+    //
+    // 为什么这种缺陷特别难发现：e2e 的 C3 用例只校验「命令返回 ok 且退出码为 0」，
+    // 而进程不退出时它根本不返回——表现为测试卡住/超时，看起来像环境问题；
+    // 人工更不会察觉，因为点托盘退出走的是上面那条**还活着的**连接。
+    // 这次是构建时报 LNK1104 才发现旧进程一直占着 exe。**两条退出路径要分别接线。**
+    QObject::connect(&petApp, &DeskMate::AppCore::quitRequested,
                      &app, [&app]() { app.quit(); });
 
 // ============================================================
