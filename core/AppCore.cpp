@@ -4,6 +4,7 @@
 #include "CapabilityBus.h"
 #include "ExtensionManager.h"
 #include "PetEngine.h"
+#include "AppShell.h"
 #include "platform/SingleInstanceGuard.h"
 
 #include <QLocalSocket>
@@ -474,8 +475,19 @@ void AppCore::handleCommand(const QString &line, QLocalSocket *client)
         QJsonObject reply;
         reply["ok"] = true;
         reply["cmd"] = cmd;
-        if (m_engine)
+        // T-288：外壳存在时它是唯一业务宿主，status 由它回答。
+        // 为什么不是"两个都报"：宠物路径已删除，同时报两份只会让
+        // 读这份 JSON 的脚本要写两套判据，等于把历史包袱固化进协议。
+        if (m_shell) {
+            reply["status"] = m_shell->statusJson();
+            // 提醒横幅的实际几何单独一段：它不是"状态"，是**布局结果**，
+            // 只有提醒可见时才有意义。混进 status 会让 status 的字段
+            // 随有无提醒而变形，读的人要处理两种形状。
+            if (m_shell->reminderVisible())
+                reply["reminderLayout"] = m_shell->reminderLayoutJson();
+        } else if (m_engine) {
             reply["status"] = m_engine->statusJson();
+        }
         replyTo(reply, client);
         return;
     }
@@ -536,10 +548,12 @@ void AppCore::handleCommand(const QString &line, QLocalSocket *client)
     // open-settings：打开设置面板（自动化截图/验证用；等价于右键菜单"打开设置"）
     if (cmd == QStringLiteral("open-settings")) {
         QJsonObject reply;
-        reply["ok"] = true;
+        reply["ok"] = m_shell != nullptr || m_engine != nullptr;
         reply["cmd"] = cmd;
         replyTo(reply, client);
-        if (m_engine)
+        if (m_shell)
+            m_shell->openSettings();
+        else if (m_engine)
             m_engine->openSettings();
         return;
     }
@@ -569,7 +583,14 @@ void AppCore::handleCommand(const QString &line, QLocalSocket *client)
             // 空 arg 是菜单的正常路径，停在默认分类。
             // 不校验 arg 是否合法：非法值会被 QML 的 categoryIndex 回退到第 0 类，
             // 而静默回退在这里是可接受的——它只是个展示参数，不影响任何数据。
-            emit openFeaturesRequested(arg.trimmed());
+            //
+            // T-288：外壳路径下由外壳自己切页并发信号；宠物路径保留原有
+            // AppCore 级信号（那条链路在 app/main.cpp 里直连宠物窗）。
+            // 两条路只走其一，避免主窗与宠物窗同时响应同一条命令。
+            if (m_shell)
+                m_shell->openFeatures();
+            else
+                emit openFeaturesRequested(arg.trimmed());
         }
         replyTo(reply, client);
         return;
@@ -579,9 +600,20 @@ void AppCore::handleCommand(const QString &line, QLocalSocket *client)
     // T-213 之后单击宠物不再弹对话卡片，E14 改走这条与菜单项等价、又不依赖 GUI 点击的路径。
     if (cmd == QStringLiteral("open-chat")) {
         QJsonObject reply;
-        reply["ok"] = m_conversation != nullptr;
+        reply["ok"] = m_shell != nullptr || m_conversation != nullptr;
         reply["cmd"] = cmd;
-        if (m_conversation) {
+        if (m_shell) {
+            // 外壳路径：「打开对话」= 切到对话页（对话页本身就是主窗的一页，
+            // 不需要再开一个独立面板）。仍然转调一次 conversation->openPanel()：
+            // 那是页面内"聚焦输入框"的动作，且 panelRequestCount 是
+            // 「QML→C++ 调用链是否通畅」的诊断计数器，E14 靠它判活。
+            m_shell->openChat();
+            if (m_conversation) {
+                m_conversation->openPanel();
+                reply["panelRequestCount"] = m_conversation->panelRequestCount();
+            }
+            reply["page"] = m_shell->currentPage();
+        } else if (m_conversation) {
             m_conversation->openPanel();
             reply["panelRequestCount"] = m_conversation->panelRequestCount();
         }

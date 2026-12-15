@@ -17,6 +17,7 @@ class CapabilityBus;
 class ExtensionManager;
 class PetEngine;
 class PetModel;
+class AppShell;
 class SingleInstanceGuard;
 class TodoExtension;
 class ConversationExtension;
@@ -57,7 +58,18 @@ public:
 
     QWindow *window() const { return m_window; }
     PetEngine *engine() const { return m_engine; }
+    // T-288：主窗外壳。存在时它才是命令通道的宿主（status / open-* / 提醒），
+    // PetEngine 只在旧宠物路径下被用到。两者互斥：
+    //   · 外壳路径（现在的默认）：m_shell 非空、m_engine 为空
+    //   · 宠物路径（已删除）：只剩 m_engine
+    // 用"哪个非空"而不是加一个 bool，是为了让调用点无法写错——
+    // 有 shell 就必须走 shell，不靠一个可能与实际状态不一致的开关。
+    void setShell(AppShell *shell) { m_shell = shell; }
+    AppShell *shell() const { return m_shell; }
     PetModel *model() const { return m_model; }
+    // T-288：外壳需要订阅总线上的到点提醒（原 PetEngine 订阅同一对信号）。
+    // 总线归组合根所有，外壳只作订阅方，所以这里只暴露只读指针。
+    CapabilityBus *bus() const { return m_bus; }
     SettingsStore *settings() const { return m_settings; }
     TodoExtension *todo() const { return m_todo; }
     ConversationExtension *conversation() const { return m_conversation; }
@@ -120,6 +132,9 @@ private:
     CapabilityBus *m_bus = nullptr;
     ExtensionManager *m_extensions = nullptr;
     PetEngine *m_engine = nullptr;
+    // T-288：主窗外壳。与 m_engine 互斥（见上方 setShell 的说明）。
+    // 声明紧邻 m_engine，是为了让读到这里的人一眼看出二者是"二选一"的关系。
+    AppShell *m_shell = nullptr;
     QWindow *m_window = nullptr;
     PetModel *m_model = nullptr;
     SingleInstanceGuard *m_guard = nullptr;

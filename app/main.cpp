@@ -229,6 +229,13 @@ int main(int argc, char *argv[])
     if (useShell) {
         auto *shell = new DeskMate::AppShell(&app);
 
+        // T-288：外壳成为唯一的业务宿主，必须拿到与宠物路径同一套总线与设置。
+        // 传的是 petApp 里那两个实例本身，不是拷贝——提醒开关、待办数据
+        // 都只有一份，复制就会出现"设了没生效"。
+        petApp.setShell(shell);
+        shell->setBus(petApp.bus());
+        shell->setSettings(petApp.settings());
+
         // 待办适配：能力层只经命令通道对外，没有 Q_PROPERTY。
         // 在外壳这一层做形状转换，不改能力层的接口形态（理由见 AppShell.h）。
         if (DeskMate::TodoExtension *todo = petApp.todo()) {
@@ -275,6 +282,16 @@ int main(int argc, char *argv[])
                 },
                 [todo](const QString &id) -> bool { return todo->complete(id); },
                 [todo](const QString &id) -> bool { return todo->remove(id); });
+
+            // T-288：提醒气泡上的「完成」必须真的处理待办（T-281 的判据）。
+            // 这条与上面 setTodoSource 的 completeFn 是**两个入口**：
+            //   · completeFn      = 待办页列表里勾选完成
+            //   · reminderComplete = 气泡上按「完成」
+            // 都指向 todo->complete，但调用时机不同（气泡那条要先收气泡）。
+            // 不能省成一条：省了之后气泡上的按钮就只会收气泡、数据不动，
+            // 表现是"点了完成，待办还在列表里"。
+            shell->setReminderCompleteHandler(
+                [todo](const QString &id) { todo->complete(id); });
         }
 
         engine.rootContext()->setContextProperty(QStringLiteral("appShell"), shell);
