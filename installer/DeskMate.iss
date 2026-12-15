@@ -24,7 +24,15 @@
 #endif
 
 [Setup]
-AppId={{B7E3F2A1-5C4D-4E8F-9A6B-1D2C3E4F5A6B}
+; AppId 是 Inno 判定「同一个产品」的唯一依据：GUID 相同 = 同一个程序，
+; 新装会走「升级」路径（接管旧安装记录、继承安装位置）。
+;
+; T-294：这里原本沿用改名前「灵宠 Spirit Pet」的 GUID
+; （{B7E3F2A1-5C4D-4E8F-9A6B-1D2C3E4F5A6B}），当时的意图是让老用户能原地升级。
+; 用户明确「没有老用户」后换成新 GUID —— 两个产品在系统里完全独立，
+; 装 DeskMate 不会去接管/覆盖灵宠的安装记录，卸载时也不会互相牵扯。
+; 现在本机已无灵宠（T-294 已用 unins000.exe 卸载干净），无遗留需要照顾。
+AppId={{39792553-DBE0-4C2B-BC31-A0AABB3595D4}
 AppName=DeskMate
 AppVersion={#AppVersion}
 AppPublisher=DeskMate
@@ -130,9 +138,14 @@ begin
   end
   else if CurUninstallStep = usPostUninstall then
   begin
-    MsgBox('DeskMate已卸载。' + #13#10 + #13#10 +
-           '您的设置和待办数据保留在：' + #13#10 +
-           ExpandConstant('{userprofile}') + '\.workbuddy\' + #13#10 + #13#10 +
-           '如不再需要，可手动删除该文件夹。', mbInformation, MB_OK);
+    // T-294：静默卸载（/SILENT、/VERYSILENT）时不弹这个框。
+    // 原因：静默意味着"不要问、不要等我"，弹框会让无人值守卸载卡在这里
+    // （实测：调用方带 /VERYSILENT 却仍被这个 MsgBox 挂住，必须有人点确定）。
+    // UninstallSilent() 是 Inno 自带判据，不要用 CheckSilentUninstall 之类自造标志。
+    if not UninstallSilent then
+      MsgBox('DeskMate已卸载。' + #13#10 + #13#10 +
+             '您的设置和待办数据保留在：' + #13#10 +
+             ExpandConstant('{userprofile}') + '\.workbuddy\' + #13#10 + #13#10 +
+             '如不再需要，可手动删除该文件夹。', mbInformation, MB_OK);
   end;
 end;
