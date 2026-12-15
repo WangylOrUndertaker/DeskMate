@@ -100,22 +100,22 @@ def check_branch(msg_file=None):
             return 0
 
         # 豁免一：环境变量（pre-commit 与 commit-msg 都可用）
-        if os.environ.get("SPIRITPET_ALLOW_MAIN_COMMIT") == "1":
+        if os.environ.get("DESKMATE_ALLOW_MAIN_COMMIT") == "1":
             # T-259：豁免必须留痕。原来"设个环境变量就静默放行"，按下它的成本是零，
             # 事后也查不到谁按的、为什么——那与没有这条规则没有区别。
             # 用户 2026-12-13："不需要给我们开发中太多自定义的空间"。
-            reason = (os.environ.get("SPIRITPET_ALLOW_MAIN_COMMIT_REASON") or "").strip()
+            reason = (os.environ.get("DESKMATE_ALLOW_MAIN_COMMIT_REASON") or "").strip()
             if len(reason) < 6:
                 return fail([
-                    "SPIRITPET_ALLOW_MAIN_COMMIT=1 已设置，但缺少 SPIRITPET_ALLOW_MAIN_COMMIT_REASON。",
+                    "DESKMATE_ALLOW_MAIN_COMMIT=1 已设置，但缺少 DESKMATE_ALLOW_MAIN_COMMIT_REASON。",
                     "本项目的豁免必须留痕，否则它与「没有门禁」没有区别。",
                     "修复：同时给出理由（至少 6 字）",
-                    "    $env:SPIRITPET_ALLOW_MAIN_COMMIT=1",
-                    "    $env:SPIRITPET_ALLOW_MAIN_COMMIT_REASON=\"紧急修复安装包脚本笔误\"",
+                    "    $env:DESKMATE_ALLOW_MAIN_COMMIT=1",
+                    "    $env:DESKMATE_ALLOW_MAIN_COMMIT_REASON=\"紧急修复安装包脚本笔误\"",
                     "更推荐的做法：开分支（git checkout -b fix/xxx），不豁免。",
                 ])
             print(f"     ⚠ main 直提已豁免，理由：{reason}")
-            say_ok("main 直提已由 SPIRITPET_ALLOW_MAIN_COMMIT=1 显式豁免（理由已记录）")
+            say_ok("main 直提已由 DESKMATE_ALLOW_MAIN_COMMIT=1 显式豁免（理由已记录）")
             return 0
 
         # 豁免二：提交信息含 [direct-main]（仅 commit-msg 钩子能判断）
@@ -136,7 +136,7 @@ def check_branch(msg_file=None):
             "    .\\tools\\dev\\branch.ps1 -Action Merge -Id T-### -Slug <slug>",
             "确需直改 main 时，二选一留痕（否则不予放行）：",
             "    ① 提交信息里加 [direct-main]（由 commit-msg 钩子判定）；",
-            "    ② 临时设置 SPIRITPET_ALLOW_MAIN_COMMIT=1",
+            "    ② 临时设置 DESKMATE_ALLOW_MAIN_COMMIT=1",
         ])
 
     allowed_prefixes = ("feature/", "fix/", "docs/", "refactor/", "test/", "chore/")
@@ -367,19 +367,19 @@ def check_selftest():
     # 显式豁免：允许，但**必须留痕且可审计**。
     # 原实现是"设个环境变量就静默放行"——那等于没有门禁，因为按下它的成本是零。
     # 现在要求同时给出理由，否则拒绝。理由会打进日志，事后能查。
-    if os.environ.get("SPIRITPET_SELFTEST_OK") == "1":
-        reason = (os.environ.get("SPIRITPET_SELFTEST_REASON") or "").strip()
+    if os.environ.get("DESKMATE_SELFTEST_OK") == "1":
+        reason = (os.environ.get("DESKMATE_SELFTEST_REASON") or "").strip()
         if len(reason) < 6:
             return fail([
-                "SPIRITPET_SELFTEST_OK=1 已设置，但缺少 SPIRITPET_SELFTEST_REASON。",
+                "DESKMATE_SELFTEST_OK=1 已设置，但缺少 DESKMATE_SELFTEST_REASON。",
                 "本项目的豁免必须留痕——否则它与「没有门禁」没有区别（用户 2026-12-13：",
                 "「不需要给我们开发中太多自定义的空间」）。",
                 "修复：同时设置理由，例如",
-                "    $env:SPIRITPET_SELFTEST_OK=1",
-                "    $env:SPIRITPET_SELFTEST_REASON=\"只改了注释，无行为变化\"",
+                "    $env:DESKMATE_SELFTEST_OK=1",
+                "    $env:DESKMATE_SELFTEST_REASON=\"只改了注释，无行为变化\"",
             ])
         print(f"     ⚠ 已显式豁免自测证据，理由：{reason}")
-        say_ok("已由 SPIRITPET_SELFTEST_OK=1 显式声明自测通过（理由已记录）")
+        say_ok("已由 DESKMATE_SELFTEST_OK=1 显式声明自测通过（理由已记录）")
         return 0
 
     if not os.path.isfile(SELFTEST_STAMP):

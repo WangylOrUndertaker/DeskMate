@@ -17,6 +17,18 @@
 白名单：明确标注为已删除的行（含「已删除/已删/已归档/不存在/无触发点」等词）
 不报——那是历史记录，本来就该提到不存在的名字。
 
+⚠ 2026-12-15 补：**必须同时扫描 fenced code block 里的裸路径**（T-916）。
+原先只用 `` `...` `` 反引号匹配，而文档里最容易失效的恰恰是**命令代码块**：
+
+    python tools/dev/check-selftest-restore.py     # ← 裸写，无反引号
+
+这个脚本已随宠物形态删除，而 `AI_WORK_GUIDE` 仍在教用户运行它，
+`check-doc-file-names.py` 却报「全部通过」——**因为它根本没看代码块**。
+读者照着做会得到"找不到文件"，然后怀疑自己环境坏了。
+
+判据教训：**一个只覆盖"部分写法"的检查，比没有检查更危险**，
+因为它给出的绿灯会被当成"整类问题都查过了"。
+
 用法：python tools/dev/check-doc-file-names.py [--fix-hint]
 退出码：0 = 全部可解析；1 = 有文档点名了不存在的文件
 """
@@ -32,6 +44,15 @@ SKIP_DIRS = {".git", ".workbuddy", "build-ninja", "build-debug", "build-vs",
 # 只查这些扩展名——它们指向"仓库内的具体代码/脚本/资源实体"
 EXT = ("qml", "cpp", "h", "py", "ps1", "sh", "qrc", "iss", "rc", "ico", "png", "gif")
 NAME_RE = re.compile(r"`([A-Za-z0-9_./\\-]+\.(?:" + "|".join(EXT) + r"))`")
+
+# 代码块里的**裸路径**（无反引号）——形如 `python tools\dev\xxx.py`、
+# `.\tools\dev\selftest.ps1`、`-File ui/qml/MainWindow.qml`。
+# 判据：以「路径分隔符 + 文件名 + 已知扩展名」结尾，且前面不是网址。
+BARE_RE = re.compile(
+    r"(?<![/\w.-])((?:[A-Za-z0-9_.-]+[/\\])+[A-Za-z0-9_.-]+\.(?:"
+    + "|".join(EXT) + r"))\b")
+# fenced code block 的边界（三个反引号或三个波浪号）
+FENCE_RE = re.compile(r"^\s*(```|~~~)")
 
 # 占位符 / 构建产物：文档里**故意**这么写的，不查
 PLACEHOLDER = re.compile(
@@ -92,11 +113,21 @@ def main():
         # 在这类文档上强求"只出现现役文件名"会让历史记录失真——比漏报更糟。
         if any(rel.startswith(p) for p in LEDGER_DOCS):
             continue
+        in_fence = False
         for ln, line in enumerate(read(doc).split("\n"), 1):
+            # 先更新代码块状态：围栏行本身不参与匹配（```powershell 里没有文件名）
+            if FENCE_RE.match(line):
+                in_fence = not in_fence
+                continue
             if any(h in line for h in HISTORY_HINT):
                 continue          # 已标注历史，允许提到不存在的名字
-            for m in NAME_RE.finditer(line):
-                tok = m.group(1).strip()
+            # ① 反引号包裹（任意位置）
+            spans = [(m.group(1).strip(), m.start()) for m in NAME_RE.finditer(line)]
+            # ② 代码块内的裸路径（T-916）。只扫代码块——正文里的裸路径
+            #    多是"某目录/某文件"的泛指，误报率高且没有修复价值。
+            if in_fence:
+                spans += [(m.group(1).strip(), m.start()) for m in BARE_RE.finditer(line)]
+            for tok, _pos in spans:
                 if tok.startswith(("http://", "https://")):
                     continue
                 if PLACEHOLDER.match(tok):
@@ -106,7 +137,7 @@ def main():
                 if base in names:
                     continue
                 # 带目录的写法：整个相对路径也要在仓库里
-                if "/" in tok:
+                if "/" in tok or "\\" in tok:
                     t = tok.replace("\\", "/").lstrip("./")
                     if t in paths or any(p.endswith("/" + t) for p in paths):
                         continue

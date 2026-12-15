@@ -11,11 +11,11 @@
 # 其余检查仍在 pre-commit 里做，避免重复跑导致耗时翻倍。
 
 if [ -f tools/dev/check-gate.py ]; then
-    python tools/dev/check-gate.py branch "$1" >/tmp/spiritpet-gate-commitmsg.log 2>&1
+    python tools/dev/check-gate.py branch "$1" >/tmp/deskmate-gate-commitmsg.log 2>&1
     rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "── 提交信息门禁 ──────────────────────────────"
-        sed 's/^/  /' /tmp/spiritpet-gate-commitmsg.log
+        sed 's/^/  /' /tmp/deskmate-gate-commitmsg.log
         echo ""
         echo "提交被拒绝（阶段 3：分支约束）。"
         echo "（不得使用 --no-verify 绕过——这是项目铁律 18 的物理门禁）"
