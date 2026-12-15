@@ -43,6 +43,7 @@
 
 #include "core/PetApplication.h"
 #include "core/PetEngine.h"
+#include "core/AppShell.h"
 #include "core/SettingsStore.h"
 #include "platform/AutoStart.h"
 #include "features/pet/PetModel.h"
@@ -114,6 +115,21 @@ int main(int argc, char *argv[])
         snapshotPath = args.at(snapIdx + 1);
     selfTest = args.contains(QStringLiteral("--selftest"));
     skipHeavy = args.contains(QStringLiteral("--skip-heavy"));
+
+    // --shell：走新版主窗口外壳（T-286 形态大改版），不加载宠物窗。
+    //
+    // ── 为什么用参数分流而不是直接替换 ──────────────────────────────
+    // main.cpp 里住着 E1~E28 全部行为断言（2600+ 行），它们全部建立在
+    // 「根窗口是宠物窗，petEngine 附着在它上面」这个前提上。
+    // 直接把 Main.qml 换成 MainWindow.qml 会让这些断言集体失效——
+    // 那不是"改版"，是"把回归测试全删了"。
+    //
+    // 分流期间两条路径并存：
+    //   · 默认（无 --shell）：旧宠物路径，全部断言照常可跑；
+    //   · --shell：新外壳路径，用于开发和验证新形态。
+    // T-288（删宠物）完成时把默认切到 --shell 并删除旧路径，
+    // 届时断言也要一并改写——那是一个独立任务，不该混在搭壳里。
+    const bool useShell = args.contains(QStringLiteral("--shell"));
 
     const int logIdx = args.indexOf(QStringLiteral("--log"));
     if (logIdx >= 0 && logIdx + 1 < args.size()) {
@@ -204,6 +220,135 @@ int main(int argc, char *argv[])
     // 同名会让 QML 侧读到自己（id 优先于 context property），表现为"分类列表为空"。
     if (SpiritPet::FeatureManual *manual = petApp.manual())
         engine.rootContext()->setContextProperty(QStringLiteral("featureManualModel"), manual);
+
+    // ============================================================
+    // T-286：新版主窗口外壳（--shell）
+    // ============================================================
+    // 这一支完全绕开宠物窗：不建气泡窗/菜单窗/宠物引擎窗口集成，
+    // 只把功能扩展（conversation / todo / featureManual）接到新外壳上。
+    if (useShell) {
+        auto *shell = new DeskMate::AppShell(&app);
+
+        // 待办适配：能力层只经命令通道对外，没有 Q_PROPERTY。
+        // 在外壳这一层做形状转换，不改能力层的接口形态（理由见 AppShell.h）。
+        if (SpiritPet::TodoExtension *todo = petApp.todo()) {
+            shell->setTodoSource(
+                [todo]() -> QVariantList {
+                    // listJson 已排好序，但 dueAt 是**原始 ISO 字符串**
+                    // （形如 2026-12-16T09:00:00）。直接显示会变成一长串
+                    // 机器时间，用户在列表里读不出"什么时候提醒我"。
+                    //
+                    // 在这里转成人话：今天/明天/后天 + 时分，其余显示月日。
+                    // 判断放在适配层而不是 QML：日期语义属于展示逻辑，
+                    // 但 QML 里做会让每个视图各写一遍、且时区处理容易错。
+                    QVariantList out;
+                    const QJsonArray arr = todo->listJson();
+                    const QDateTime now = QDateTime::currentDateTime();
+                    for (const QJsonValue &v : arr) {
+                        QVariantMap m = v.toObject().toVariantMap();
+                        const QDateTime due = QDateTime::fromString(
+                            m.value(QStringLiteral("dueAt")).toString(), Qt::ISODate);
+                        if (due.isValid()) {
+                            const int days = now.date().daysTo(due.date());
+                            QString when;
+                            if (days == 0)       when = QStringLiteral("今天 ");
+                            else if (days == 1)  when = QStringLiteral("明天 ");
+                            else if (days == 2)  when = QStringLiteral("后天 ");
+                            else if (days < 0)   when = QStringLiteral("已逾期 ");
+                            else                 when = QStringLiteral("%1月%2日 ")
+                                     .arg(due.date().month()).arg(due.date().day());
+                            m.insert(QStringLiteral("dueText"),
+                                     when + due.time().toString(QStringLiteral("HH:mm")));
+                            // overdue 单独给一个布尔：QML 不该靠字符串前缀
+                            // 判断"是不是逾期了"（那是脆弱的隐式契约——
+                            // 改一次文案就静默失效）。
+                            m.insert(QStringLiteral("overdue"), days < 0);
+                        } else {
+                            m.insert(QStringLiteral("dueText"), QString());
+                        }
+                        out.append(m);
+                    }
+                    return out;
+                },
+                [todo](const QString &title, const QDateTime &dueAt) -> QString {
+                    return todo->add(title, dueAt);
+                },
+                [todo](const QString &id) -> bool { return todo->complete(id); },
+                [todo](const QString &id) -> bool { return todo->remove(id); });
+        }
+
+        engine.rootContext()->setContextProperty(QStringLiteral("appShell"), shell);
+
+        engine.load(QUrl(QStringLiteral("qrc:/qml/MainWindow.qml")));
+        if (engine.rootObjects().isEmpty()) {
+            // ⚠ QQmlApplicationEngine 没有 errors()——那是 QQmlComponent 的。
+            // Qt 5 里引擎级的 QML 错误只能从对象树是否建成为空来判断；
+            // 具体错误已经由 Qt 自己打到日志（qWarning）里了。
+            qCritical() << "[DeskMate] MainWindow.qml load failed（详见上方 QML 报错）";
+            return -1;
+        }
+
+        QWindow *shellWindow = qobject_cast<QWindow *>(engine.rootObjects().constFirst());
+        if (shellWindow) {
+            shell->attachWindow(shellWindow);
+            shell->setupTray();
+        }
+
+        // --page <name>：指定初始页。供截图核对与冒烟检查用——
+        // 否则要核对「设置页长什么样」就得靠人手动点，不可自动化。
+        const int pageIdx = args.indexOf(QStringLiteral("--page"));
+        if (pageIdx >= 0 && pageIdx + 1 < args.size())
+            shell->setCurrentPage(args.at(pageIdx + 1));
+
+        QObject::connect(shell, &DeskMate::AppShell::quitRequested,
+                         &app, [&app]() { app.quit(); });
+
+        // 自检模式：外壳路径下也允许 --selftest，但只做外壳级断言
+        // （窗口/托盘/导航/待办往返），不复用宠物那套 E1~E28。
+        // 说明写在输出里，避免被误认为"全量自测通过了"。
+        if (selfTest) {
+            QTimer::singleShot(1200, &app, [shell, &app]() {
+                int pass = 0, fail = 0;
+                auto check = [&](bool cond, const char *name) {
+                    if (cond) { ++pass; qInfo().noquote() << "  ✅" << name; }
+                    else { ++fail; qWarning().noquote() << "  ❌" << name; }
+                };
+                qInfo().noquote() << "[DeskMate][shell-selftest] 外壳级断言：";
+                check(shell->isWindowVisible(), "主窗可见");
+                check(shell->isTrayCreated(), "托盘图标已创建");
+                check(shell->pages().size() == 4, "导航 4 页");
+                check(shell->currentPage() == QStringLiteral("chat"), "默认页=对话");
+                shell->setCurrentPage(QStringLiteral("todo"));
+                check(shell->currentPage() == QStringLiteral("todo"), "切页生效");
+                // 待办往返：加一条→出现在列表→完成→列表里没有
+                const QString id = shell->addTodo(QStringLiteral("__shell_selftest__"),
+                                                  QDateTime::currentDateTime().addSecs(3600));
+                check(!id.isEmpty(), "新增待办返回 id");
+                bool found = false;
+                for (const QVariant &v : shell->todos())
+                    if (v.toMap().value(QStringLiteral("id")).toString() == id) found = true;
+                check(found, "新增后出现在列表");
+                check(shell->completeTodo(id), "完成待办");
+                bool stillThere = false;
+                for (const QVariant &v : shell->todos())
+                    if (v.toMap().value(QStringLiteral("id")).toString() == id) stillThere = true;
+                check(!stillThere, "完成后从列表移除");
+                // 托盘显隐往返
+                shell->hideToTray();
+                check(!shell->isWindowVisible(), "隐藏到托盘");
+                shell->showWindow();
+                check(shell->isWindowVisible(), "从托盘恢复");
+
+                qInfo().noquote() << QStringLiteral("[DeskMate][shell-selftest] 结果：%1 PASS / %2 FAIL")
+                                         .arg(pass).arg(fail);
+                app.exit(fail == 0 ? 0 : 1);
+            });
+        }
+
+        const int rc = app.exec();
+        delete shell;
+        return rc;
+    }
 
     engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) {

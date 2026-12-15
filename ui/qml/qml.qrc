@@ -24,6 +24,12 @@
         <file>PetTextButton.qml</file>
         <!-- T-257 设置页 hover 提示图标（减少常驻说明文字） -->
         <file>PetHintIcon.qml</file>
+        <!-- T-286 形态大改版：主窗口外壳（托盘 + 侧边导航 + 内容区） -->
+        <file>MainWindow.qml</file>
+        <file>pages/ChatPage.qml</file>
+        <file>pages/TodoPage.qml</file>
+        <file>pages/FeaturesPage.qml</file>
+        <file>pages/SettingsPage.qml</file>
         <!-- T-215 桌面宠物逐帧素材（横向 sprite sheet，512x512/帧） -->
         <file alias="pet/grayblue/breathing.png">../assets/pet/grayblue/breathing.png</file>
         <file alias="pet/grayblue/keyboard.png">../assets/pet/grayblue/keyboard.png</file>

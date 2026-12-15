@@ -27,6 +27,7 @@ set(PET_SOURCES
     app/main.cpp
     core/PetApplication.cpp
     core/PetEngine.cpp
+    core/AppShell.cpp
     core/EmotionStateMachine.cpp
     core/SettingsStore.cpp
     core/CapabilityBus.cpp
@@ -59,6 +60,7 @@ set(PET_SOURCES
 set(PET_HEADERS
     core/PetApplication.h
     core/PetEngine.h
+    core/AppShell.h
     core/EmotionStateMachine.h
     core/SettingsStore.h
     core/CapabilityBus.h
