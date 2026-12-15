@@ -5,16 +5,20 @@
 
 #include <windows.h>
 
-namespace SpiritPet {
+namespace DeskMate {
 namespace AutoStart {
 
 static const wchar_t *kRunKeyPath =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-// 自启值名 = 仓库名（v0.2 起由 SpiritPetSpiritPet 改名为 SpiritPet）
-static const wchar_t *kValueName = L"SpiritPet";
-// 历史版本遗留值名：启动时主动清理，避免改名后旧值残留导致开机启动旧 exe
+// 自启值名 = 产品名（T-287 起由 SpiritPet 改名为 DeskMate）
+static const wchar_t *kValueName = L"DeskMate";
+// 历史版本遗留值名：两个旧值名都要认，否则老用户升级后开机启动项指向旧 exe
+// （旧 exe 已被卸载/改名 → 开机报错，且用户在新版里看不到"自启已开"）。
+//   · "SpiritPetSpiritPet"：v0.2 之前的双写 bug 产物
+//   · "SpiritPet"：T-287 改名前的值名，**必须迁移**
 static const wchar_t *kLegacyValueNames[] = {
     L"SpiritPetSpiritPet",
+    L"SpiritPet",
 };
 
 static void removeLegacyValues(HKEY key)
@@ -112,4 +116,4 @@ bool setEnabled(bool enabled, const QString &exePath)
 }
 
 } // namespace AutoStart
-} // namespace SpiritPet
+} // namespace DeskMate

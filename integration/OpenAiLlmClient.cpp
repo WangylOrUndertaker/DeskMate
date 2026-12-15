@@ -14,7 +14,7 @@
 #include <QDateTime>
 #include <QUrl>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 namespace {
 // 按扩展名推断 MIME（T-240）。
@@ -77,7 +77,7 @@ QString saveReplyImageFromUrl(const QString &url, const QString &idHint)
     if (raw.isEmpty())
         return QString();
 
-    QDir tmpDir(QDir::temp().filePath(QStringLiteral("SpiritPet")));
+    QDir tmpDir(QDir::temp().filePath(QStringLiteral("DeskMate")));
     if (!tmpDir.exists() && !tmpDir.mkpath(QStringLiteral(".")))
         return QString();
     const QString path = tmpDir.filePath(
@@ -413,4 +413,4 @@ QString OpenAiLlmClient::friendlyError(const QString &raw, int httpCode) const
     return QStringLiteral("连接模型服务失败：%1").arg(raw);
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

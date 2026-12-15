@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""灵宠（Spirit Pet）E2E 黑盒自动化测试。
+"""DeskMate（Spirit Pet）E2E 黑盒自动化测试。
 
 目标（铁律 11：测试自动化，零人工测试）：把 DELIVERY.md 中所有"人工确认"项
 变成可重复执行的脚本断言。用户只负责体验，不承担测试劳动。
 
-被测对象：build-ninja/bin/SpiritPet.exe（Release 构建）
+被测对象：build-ninja/bin/DeskMate.exe（Release 构建）
 驱动方式：本地命名管道命令通道（SingleInstanceGuard 命令协议）+ Win32 API（ctypes）
 
 用法（在项目根目录）：
@@ -34,7 +34,7 @@ import tempfile
 import time
 from ctypes import wintypes
 
-PIPE_NAME = r"\\.\pipe\SpiritPet-pet3d"
+PIPE_NAME = r"\\.\pipe\DeskMate-pet3d"
 CRED_TYPE_GENERIC = 1
 CRED_PERSIST_LOCAL_MACHINE = 2
 
@@ -318,7 +318,7 @@ class Report:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--exe", default=os.path.join("build-ninja", "bin", "SpiritPet.exe"))
+    ap.add_argument("--exe", default=os.path.join("build-ninja", "bin", "DeskMate.exe"))
     ap.add_argument("--only", default="", help="逗号分隔的用例 id 子集")
     ap.add_argument("--keep-running", action="store_true")
     ap.add_argument("--report", default="e2e-report.json")
@@ -367,7 +367,7 @@ def main():
     if want("I4"):
         key = "e2e/cross-process"
         secret = "e2e-token-" + str(int(time.time()))
-        target = "SpiritPet/" + key
+        target = "DeskMate/" + key
         blob = secret.encode("utf-8")
         cred = _CREDENTIALW()
         cred.Type = CRED_TYPE_GENERIC

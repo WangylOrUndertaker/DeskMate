@@ -1,6 +1,6 @@
 #include "PetModel.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 三款皮肤（需求单 9.2 皮肤系统），猫咪毛色方案：
 //   body  = 主体毛色
@@ -83,4 +83,4 @@ void PetModel::applySkin()
     emit paletteChanged();
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

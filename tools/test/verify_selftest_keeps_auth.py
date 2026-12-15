@@ -30,7 +30,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.dirname(__file__))
 from e2e_test import ipc  # noqa: E402
 
-EXE = os.path.join(ROOT, "build-ninja", "bin", "SpiritPet.exe")
+EXE = os.path.join(ROOT, "build-ninja", "bin", "DeskMate.exe")
 
 CRED_TYPE_GENERIC = 1
 
@@ -56,7 +56,7 @@ advapi.CredReadW.restype = wt.BOOL
 def cred_value(name):
     """读一条凭据的内容；不存在返回 None。"""
     p = ctypes.POINTER(CREDENTIAL)()
-    if not advapi.CredReadW("SpiritPet/" + name, CRED_TYPE_GENERIC, 0, ctypes.byref(p)):
+    if not advapi.CredReadW("DeskMate/" + name, CRED_TYPE_GENERIC, 0, ctypes.byref(p)):
         return None
     try:
         n = p.contents.CredentialBlobSize
@@ -101,7 +101,7 @@ def stop_app(p):
             p.wait(timeout=10)
         except Exception:
             pass
-    subprocess.run(["taskkill", "/F", "/IM", "SpiritPet.exe"], capture_output=True)
+    subprocess.run(["taskkill", "/F", "/IM", "DeskMate.exe"], capture_output=True)
     time.sleep(1.0)
     end = time.time() + 15
     while time.time() < end:
@@ -173,7 +173,7 @@ def main():
 
     # 跑自测前确保没有残留进程：selftest.ps1 遇到已在运行的实例会直接 ABORTED，
     # 那会表现成"退出码 1"，看起来像断言失败，实际是环境污染（D-35 同类陷阱）。
-    subprocess.run(["taskkill", "/F", "/IM", "SpiritPet.exe"], capture_output=True)
+    subprocess.run(["taskkill", "/F", "/IM", "DeskMate.exe"], capture_output=True)
     time.sleep(1.2)
 
     print("\n[1] 跑完整自测（含 E20 那条会 disconnect 的断言）")

@@ -6,7 +6,7 @@
 #include <QString>
 #include <optional>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 集成层接口：联网基建。
 // 所有外部 HTTP 调用经本接口，便于统一超时/重试/代理与测试替身。
@@ -32,6 +32,6 @@ public:
     virtual QString lastError() const = 0;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // IHTTPCLIENT_H

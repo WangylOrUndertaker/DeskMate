@@ -4,7 +4,7 @@
 #include <QObject>
 #include <QTimer>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 基础层情绪（互斥，由任务/时间驱动；需求单 6.1）
 enum class BaseMood {
@@ -77,6 +77,6 @@ private:
     QTimer m_idleTimer;       // 困倦计时（30 分钟）
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // EMOTIONSTATEMACHINE_H

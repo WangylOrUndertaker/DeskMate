@@ -1,5 +1,5 @@
-#ifndef PETAPPLICATION_H
-#define PETAPPLICATION_H
+#ifndef APPCORE_H
+#define APPCORE_H
 
 #include <QObject>
 #include <QWindow>
@@ -10,7 +10,7 @@
 
 class QLocalSocket;
 
-namespace SpiritPet {
+namespace DeskMate {
 
 class SettingsStore;
 class CapabilityBus;
@@ -32,12 +32,12 @@ class ICredentialStore;
 // 职责：按依赖顺序创建各层对象并连线，是唯一知道“有哪些扩展”的地方。
 // 新增扩展：实现 IFeature 接口后，在 setupExtensions() 中注册一行即可，
 // 内核（PetEngine/窗口/QML）无需任何改动——即“注册即接入”。
-class PetApplication : public QObject
+class AppCore : public QObject
 {
     Q_OBJECT
 public:
-    explicit PetApplication(QObject *parent = nullptr);
-    ~PetApplication() override;
+    explicit AppCore(QObject *parent = nullptr);
+    ~AppCore() override;
 
     // 初始化全部组件；返回 false 表示初始化失败（如已有实例在运行）
     bool initialize();
@@ -52,7 +52,7 @@ public:
 
     // 注入调度器（组合根 main.cpp 调用）。内核只持有抽象接口指针，
     // 不 include integration/ 的实现，遵守"内核不依赖集成层"规则（ARCHITECTURE R8）。
-    // 待办提醒等需要定时能力的扩展经 PetApplication 取得同一实例。
+    // 待办提醒等需要定时能力的扩展经 AppCore 取得同一实例。
     void setScheduler(IScheduler *scheduler);
 
     QWindow *window() const { return m_window; }
@@ -65,7 +65,7 @@ public:
     FeatureManual *manual() const { return m_manual; }
     // 飞书连接器由组合根（app 层）创建并注入：内核不认识 OAuth/后端这些集成细节，
     // 只把它当 IConnector 使用（R1 内核不依赖集成层）。
-    // 所有权转交给 PetApplication（setParent），组合根不要再 delete。
+    // 所有权转交给 AppCore（setParent），组合根不要再 delete。
     void setFeishuConnector(FeishuConnector *connector) { m_injectedConnector = connector; }
     ILlmClient *llmClient() const { return m_llm; }
 
@@ -152,6 +152,6 @@ private:
     bool m_initialized = false;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
-#endif // PETAPPLICATION_H
+#endif // APPCORE_H

@@ -4,7 +4,7 @@
 #include <QString>
 #include <optional>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 集成层接口：凭据存取（飞书 token 等）。
 // 实现必须落到操作系统安全存储（Windows 凭据管理器），禁止明文文件。
@@ -31,6 +31,6 @@ public:
     virtual unsigned long lastError() const { return 0; }
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // ICREDENTIALSTORE_H

@@ -1,6 +1,6 @@
 #include "integration/FeishuCapabilities.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 const QVector<FeishuCapability> &feishuCapabilities()
 {
@@ -118,4 +118,4 @@ bool isFeishuStatusQuery(const QString &text)
     return false;
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

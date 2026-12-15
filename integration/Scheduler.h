@@ -6,7 +6,7 @@
 #include <QTimer>
 #include "integration/IScheduler.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // IScheduler 的默认实现：基于 QTimer，回调在主线程执行。
 // 所有定时器以本对象为父，宿主析构时自动停止，不留悬挂回调。
@@ -28,6 +28,6 @@ private:
     int m_nextId = 1;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // SCHEDULER_H

@@ -6,7 +6,7 @@
 #include <QJsonArray>
 #include <QTimer>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // WorkBuddy 主程序 IPC 客户端（预留通道，当前协议未定，仅实现骨架）。
 // 通道优先级（测试指南“数据同步”C1/C2）：IPC（未就绪）> 进度文件（当前主通道）> 数据库快照（兜底）。
@@ -39,6 +39,6 @@ private:
     bool m_connected = false;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // IPCCLIENT_H

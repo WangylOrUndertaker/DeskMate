@@ -73,12 +73,12 @@ if ($Only.Count -gt 0) {
 
 & (Join-Path $PSScriptRoot 'build.ps1') -Config $Config
 
-$exe = if ($Config -eq 'Debug') { 'build-debug\bin\SpiritPet.exe' } else { 'build-ninja\bin\SpiritPet.exe' }
+$exe = if ($Config -eq 'Debug') { 'build-debug\bin\DeskMate.exe' } else { 'build-ninja\bin\DeskMate.exe' }
 if (-not (Test-Path $exe)) { throw "未找到可执行文件：$exe" }
 
 # T-217：exe 已是 GUI 子系统（不再弹控制台），stdout 没有承载者。
 # 日志改由 --log <file> 落盘，本脚本读文件断言——这是唯一可靠的日志获取方式。
-$logFile = Join-Path $env:TEMP ('spiritpet-selftest-' + $PID + '.log')
+$logFile = Join-Path $env:TEMP ('deskmate-selftest-' + $PID + '.log')
 if (Test-Path $logFile) { Remove-Item $logFile -Force -Confirm:$false }
 
 $env:QT_FORCE_STDERR_LOGGING = '1'
@@ -95,10 +95,10 @@ if (-not (Test-Path $logFile)) { throw "未生成日志文件：$logFile（--log
 $out = Get-Content $logFile -Encoding UTF8
 $out | ForEach-Object { Write-Host $_ }
 
-# 单实例拦截防护：若已有 SpiritPet 在运行，本进程会秒退（退出码 2、日志只有一行 ABORTED）。
+# 单实例拦截防护：若已有 DeskMate 在运行，本进程会秒退（退出码 2、日志只有一行 ABORTED）。
 # 这种"看起来跑完了"最容易骗过自动化 —— 必须显式拦下，不能靠命令行里的断言去"恰好失败"。
-if ($code -eq 2 -or ($out -join '') -match 'ABORTED: 已有 SpiritPet 实例在运行') {
-    throw "自测被单实例机制拦下：已有 SpiritPet 进程在运行。先执行 Get-Process SpiritPet | Stop-Process -Force 再重试。"
+if ($code -eq 2 -or ($out -join '') -match 'ABORTED: 已有 DeskMate 实例在运行') {
+    throw "自测被单实例机制拦下：已有 DeskMate 进程在运行。先执行 Get-Process DeskMate | Stop-Process -Force 再重试。"
 }
 
 $failed = $false

@@ -74,11 +74,27 @@ void AppShell::setupTray()
     icon->uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     icon->uCallbackMessage = kTrayCallbackMsg;
 
-    // 托盘图标：加载 exe 内嵌的品牌图标（ui/assets/app.rc，IDI 资源 1），
-    // 失败退回系统默认图标——否则托盘里会出现一个空白方块。
+    // 托盘图标：加载 exe 内嵌的品牌图标（ui/assets/app.rc）。
+    //
+    // ⚠ 这里**必须按名称加载，不能用 MAKEINTRESOURCEW(1)**（T-287 实测踩到）：
+    // app.rc 写的是 `IDI_APPICON ICON "deskmate.ico"`，而 app.rc 没有 #define
+    // IDI_APPICON —— 于是 rc.exe 把 IDI_APPICON 当成**字符串名**编进资源表。
+    // 实际资源表里：RT_ICON 的 ID 是 1..7（各尺寸位图，由 .ico 自动展开），
+    // 而 **RT_GROUP_ICON 的 ID 是名称 "IDI_APPICON"**，不是数字 1。
+    // LoadImage 找 IMAGE_ICON 时查的是 RT_GROUP_ICON，所以 MAKEINTRESOURCEW(1)
+    // 永远失败 → 静默退回系统默认图标 → 托盘里是个白方块，而
+    // isTrayCreated() 依然返回 true（NIM_ADD 用的是回退图标，照样成功）。
+    // 这个 bug 之前一直存在，是 T-287 新加的"内嵌图标可加载"断言才暴露出来的。
     HICON appIcon = static_cast<HICON>(
-        LoadImageW(GetModuleHandle(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0,
+        LoadImageW(GetModuleHandle(nullptr), L"IDI_APPICON", IMAGE_ICON, 0, 0,
                    LR_DEFAULTSIZE | LR_SHARED));
+    if (!appIcon) {
+        // 名称没命中时再退一步试数字 ID：将来若给 app.rc 补上 #define，资源会变成
+        // 数字 ID，那时两条路径都能命中。两种情况都试，避免又静默退回默认图标。
+        appIcon = static_cast<HICON>(
+            LoadImageW(GetModuleHandle(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0,
+                       LR_DEFAULTSIZE | LR_SHARED));
+    }
     icon->hIcon = appIcon ? appIcon : LoadIcon(nullptr, IDI_APPLICATION);
 
     wcscpy_s(icon->szTip, L"DeskMate");
@@ -245,6 +261,14 @@ bool AppShell::isWindowVisible() const
 bool AppShell::isTrayCreated() const
 {
     return m_trayCreated;
+}
+
+QString AppShell::trayTip() const
+{
+    auto *icon = static_cast<NOTIFYICONDATAW *>(m_trayData);
+    if (!icon)
+        return QString();
+    return QString::fromWCharArray(icon->szTip);
 }
 
 QStringList AppShell::pages() const

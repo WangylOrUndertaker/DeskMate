@@ -6,7 +6,7 @@
 #include <functional>
 #include "interfaces/ITaskSource.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 能力总线（需求单 11.4）：内核与扩展之间的通信中枢。
 // 扩展通过总线注册扩展点（task-source / actions / notifications 等），
@@ -64,6 +64,6 @@ private:
     QList<TaskSourceEntry> m_taskSources;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // CAPABILITYBUS_H

@@ -7,7 +7,7 @@
 #include "interfaces/IFeature.h"
 #include "interfaces/ITaskSource.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 class CapabilityBus;
 class ProgressFileReader;
@@ -59,6 +59,6 @@ private:
     bool m_initialized = false;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // WORKBUDDYLINKEXTENSION_H

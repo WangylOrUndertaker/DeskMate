@@ -106,7 +106,7 @@ fi
 #
 # 标记缺失/过期时不静默放行：明确报"请先跑完整自测"，把校验前移到提交之前。
 STAMP=build-ninja/.selftest-passed
-if [ -f build-ninja/bin/SpiritPet.exe ]; then
+if [ -f build-ninja/bin/DeskMate.exe ]; then
     if [ ! -f "$STAMP" ]; then
         echo "  ❌ 缺少完整自测标记（$STAMP）"
         echo "     修复：.\\tools\\dev\\selftest.ps1"

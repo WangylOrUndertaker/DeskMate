@@ -128,7 +128,7 @@ public:
 | R5 | 一功能一目录：删除 `features/<name>/` 后编译仍通过（在 CMake 中移除该目录后） | 删除后构建 exit=0 |
 | R6 | QML 零业务逻辑（铁律 4） | 代码审查 |
 | R7 | 凭据不落明文：token 只经 `ICredentialStore` | `grep -r "token" features/ core/` 无硬编码；E7/I4 |
-| R8 | 内核需要集成层能力时，由组合根（`app/main.cpp`）以 `std::function` 或抽象指针注入，内核不 include `integration/` | `check-deps.py` 通过（T-103 的 cred-probe 用 std::function；T-204 的 `PetApplication::setScheduler(IScheduler*)`、T-205 的 `setLlmClient(ILlmClient*)` / `setCredentialStore(ICredentialStore*)` 用抽象指针） |
+| R8 | 内核需要集成层能力时，由组合根（`app/main.cpp`）以 `std::function` 或抽象指针注入，内核不 include `integration/` | `check-deps.py` 通过（T-103 的 cred-probe 用 std::function；T-204 的 `AppCore::setScheduler(IScheduler*)`、T-205 的 `setLlmClient(ILlmClient*)` / `setCredentialStore(ICredentialStore*)` 用抽象指针） |
 
 ---
 
@@ -142,12 +142,12 @@ public:
 | 新的内核事件 | `core/CapabilityBus` 加信号 + `interfaces/` 加类型 | `notificationPosted`、`reminderPosted`（T-204） |
 | 新的扩展点 | `interfaces/` 加纯虚接口 | `IPanelProvider` |
 | 新的视觉组件 | `ui/qml/` | `NotificationBubble.qml`、`ReminderBubble.qml` |
-| 图标等静态资源 | `ui/assets/`（图标经 `app.rc` 内嵌进 exe，改图标改 `gen-icon.py` 后重新生成） | `spiritpet.ico`、`design-tokens.json` |
+| 图标等静态资源 | `ui/assets/`（图标经 `app.rc` 内嵌进 exe，改图标改 `gen-icon.py` 后重新生成） | `deskmate.ico`、`design-tokens.json` |
 | 动画素材（序列帧） | `ui/assets/pet/<skin>/`，由 `ui/assets/pet/tools/generate_pet_assets.py` 产出后再登记 `ui/qml/qml.qrc`；**帧数/帧时长必须与 `PetView.qml` 的 `stateDefs` 一致** | `orange/breathing.png`（8 帧 × 512px 横向 sheet） |
-| 需要定时能力的扩展 | 构造注入 `IScheduler*`；调度器实例由 `app/main.cpp` 创建并经 `PetApplication::setScheduler()` 注入 | `features/todo/TodoExtension` |
-| 需要调用大模型的扩展 | 构造注入 `ILlmClient*` + `ICredentialStore*`；两者由 `app/main.cpp` 创建并经 `PetApplication::setLlmClient()` / `setCredentialStore()` 注入；**必须在 `petApp.initialize()` 之前注入**（扩展在 initialize 内注册）。情绪联动用 `setMoodTrigger(std::function)`，扩展不直接依赖 PetEngine | `features/conversation/ConversationExtension` |
+| 需要定时能力的扩展 | 构造注入 `IScheduler*`；调度器实例由 `app/main.cpp` 创建并经 `AppCore::setScheduler()` 注入 | `features/todo/TodoExtension` |
+| 需要调用大模型的扩展 | 构造注入 `ILlmClient*` + `ICredentialStore*`；两者由 `app/main.cpp` 创建并经 `AppCore::setLlmClient()` / `setCredentialStore()` 注入；**必须在 `petApp.initialize()` 之前注入**（扩展在 initialize 内注册）。情绪联动用 `setMoodTrigger(std::function)`，扩展不直接依赖 PetEngine | `features/conversation/ConversationExtension` |
 | 开发脚本 | `tools/dev/` | `build.ps1`、`build-installer.ps1`、`check-deps.py`、`check-doc-sync.py`、`gen-html-docs.py`；提交门禁 `tools/dev/hooks/pre-commit` |
-| 安装包定义 | `installer/`（Inno Setup 脚本 + 语言文件；产物在 `dist/`，不入库） | `SpiritPet.iss` |
+| 安装包定义 | `installer/`（Inno Setup 脚本 + 语言文件；产物在 `dist/`，不入库） | `DeskMate.iss` |
 | 测试脚本 | `tools/test/` | `e2e_test.py` |
 
 ---
@@ -155,7 +155,7 @@ public:
 ## 六、关键生命周期（铁律 12 的架构依据）
 
 ```
-PetApplication（组合根，派生类析构体）
+AppCore（组合根，派生类析构体）
  ├─ CapabilityBus        ← 先创建 → 先销毁（QObject deleteChildren 正序）
  ├─ ExtensionManager
  │    ├─ WorkBuddyLinkExtension ──持有──> CapabilityBus*
@@ -164,6 +164,6 @@ PetApplication（组合根，派生类析构体）
 （app/main.cpp 栈对象）Scheduler ← 先于 petApp 构造 → 晚于 petApp 析构，扩展 shutdown 后才销毁
 ```
 
-退出顺序：`~PetApplication()` → `ExtensionManager::shutdownAll()`（扩展解除对 bus/scheduler/sink 的引用）→ 子对象按创建顺序销毁（bus 先于扩展管理器）→ 扩展析构时已不持有任何内核指针，安全。
+退出顺序：`~AppCore()` → `ExtensionManager::shutdownAll()`（扩展解除对 bus/scheduler/sink 的引用）→ 子对象按创建顺序销毁（bus 先于扩展管理器）→ 扩展析构时已不持有任何内核指针，安全。
 
 **因此**：任何新增的、持有内核对象指针的模块，**必须**实现 `IFeature::shutdown()` 并在其中置空指针。`TodoExtension::shutdown()` 即此契约的第二个实例。

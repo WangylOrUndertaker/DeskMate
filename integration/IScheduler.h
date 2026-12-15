@@ -3,7 +3,7 @@
 
 #include <functional>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 集成层接口：定时与延迟任务（待办提醒、轮询等）。
 // 实现基于 QTimer；回调在主线程执行。所有任务在宿主析构时自动取消。
@@ -22,6 +22,6 @@ public:
     virtual void cancel(int taskId) = 0;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // ISCHEDULER_H

@@ -13,7 +13,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.dirname(__file__))
 from e2e_test import ipc  # noqa: E402
 
-EXE = os.path.join(ROOT, "build-ninja", "bin", "SpiritPet.exe")
+EXE = os.path.join(ROOT, "build-ninja", "bin", "DeskMate.exe")
 results = []
 
 
@@ -25,7 +25,7 @@ def check(name, ok, detail=""):
 
 
 def kill():
-    subprocess.run(["taskkill", "/F", "/IM", "SpiritPet.exe"], capture_output=True)
+    subprocess.run(["taskkill", "/F", "/IM", "DeskMate.exe"], capture_output=True)
 
 
 def start():

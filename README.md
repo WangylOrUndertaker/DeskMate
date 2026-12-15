@@ -1,9 +1,9 @@
-# 灵宠 Spirit Pet
+# DeskMate Spirit Pet
 
 > 一个 Windows 桌面办公助手。当前以桌面宠物的形态陪伴你工作：展示 WorkBuddy 任务进度、任务完成时提醒你、有情绪可互动。
 > 产品定位是**办公助手**，桌面宠物是它的第一种表现形态；后期会连接飞书等办公系统，提供消息提醒、待办提醒等能力。
 
-![灵宠预览](preview-final.png)
+![DeskMate预览](preview-final.png)
 
 ## 它现在能做什么
 
@@ -21,7 +21,7 @@
 
 ### 方式一：安装包（推荐）
 
-运行安装包 `dist\SpiritPet-Setup-<版本>.exe`，按向导安装即可。默认装到当前用户目录（不需要管理员权限），可勾选开机自启与桌面快捷方式；卸载时不会删除你的设置和待办数据。
+运行安装包 `dist\DeskMate-Setup-<版本>.exe`，按向导安装即可。默认装到当前用户目录（不需要管理员权限），可勾选开机自启与桌面快捷方式；卸载时不会删除你的设置和待办数据。
 
 要生成安装包，在项目根目录执行（需要先装 [Inno Setup 6](https://jrsoftware.org/isinfo.php)，`winget install --id JRSoftware.InnoSetup --exact`）：
 
@@ -33,7 +33,7 @@
 ### 方式二：直接运行已构建版本
 
 ```powershell
-build-ninja\bin\SpiritPet.exe
+build-ninja\bin\DeskMate.exe
 ```
 
 ### 方式三：从源码构建
@@ -43,9 +43,9 @@ build-ninja\bin\SpiritPet.exe
 ```powershell
 # 在 "x64 Native Tools Command Prompt for VS 2019" 中执行
 cmake -S . -B build-ninja -G Ninja -DCMAKE_PREFIX_PATH="F:\Qt\5.15.2\msvc2019_64"
-cmake --build build-ninja --target SpiritPet
-F:\Qt\5.15.2\msvc2019_64\bin\windeployqt.exe build-ninja\bin\SpiritPet.exe --qmldir ui\qml --no-translations
-build-ninja\bin\SpiritPet.exe
+cmake --build build-ninja --target DeskMate
+F:\Qt\5.15.2\msvc2019_64\bin\windeployqt.exe build-ninja\bin\DeskMate.exe --qmldir ui\qml --no-translations
+build-ninja\bin\DeskMate.exe
 ```
 
 详细的构建说明、环境排错（MSVC 环境变量、代理变量冲突等）见 [AI 工作指南](AI_WORK_GUIDE.md)。
@@ -55,7 +55,7 @@ build-ninja\bin\SpiritPet.exe
 | 维度 | 状态 |
 |---|---|
 | 版本 | v0.3.0（桌面宠物 P0 已交付；办公助手基座 M1 已完成；待办提醒 M3 已起步；**AI 对话已上线**（支持图片输入）；**飞书连接与通用查询已上线**） |
-| 安装包 | `dist\SpiritPet-Setup-0.3.0.exe`（约 13.8 MB，已裁掉全部 3D 组件） |
+| 安装包 | `dist\DeskMate-Setup-0.3.0.exe`（约 13.8 MB，已裁掉全部 3D 组件） |
 | 自动化验证 | `--selftest` 五步 + 进程内断言 E1~E28 全部通过，退出码 0 |
 | 交付项 | 62 项功能条目：53 项完全自动化通过；9 项标注 🤖（其中 4 项已有进程内断言、另需真实输入注入复核；4 项仅 E2E 可验；1 项为飞书真实查询，需正常桌面会话），待沙箱外执行 |
 | 已知缺陷 | 见 [交付清单](docs/test/DELIVERY.md) 第三章（1 项：QML 缓存；另安装包未做代码签名、子窗口缩放待定） |
@@ -98,8 +98,8 @@ python tools\dev\plan-tests.py        # 按本次改动自动推导该测哪些�
 ├── interfaces/               扩展契约
 ├── integration/              集成层：大模型（OpenAI 兼容流式）/ HTTP / 凭据 / 调度 / 飞书连接器（OAuth 授权码 + 本地回环回调，后端可替换）
 ├── features/                 功能模块：pet（宠物本体）、workbuddy（任务联动）、todo（待办提醒）、conversation（AI 对话）、feishu（飞书查询装配）
-├── ui/                       QML 视图与设计资产（assets/ 含应用图标 spiritpet.ico 及其生成脚本产物；assets/pet/ 含桌宠逐帧动画素材与生成脚本）
-├── installer/                安装包定义：SpiritPet.iss（Inno Setup 脚本）+ 简体中文语言文件
+├── ui/                       QML 视图与设计资产（assets/ 含应用图标 deskmate.ico 及其生成脚本产物；assets/pet/ 含桌宠逐帧动画素材与生成脚本）
+├── installer/                安装包定义：DeskMate.iss（Inno Setup 脚本）+ 简体中文语言文件
 ├── dist/                     安装包输出目录（由 build-installer.ps1 生成，不入库）
 ├── tools/dev/                开发脚本：构建、打包、图标生成、分支、同步、新建任务、规则校验、提交门禁（hooks/）
 ├── tools/test/               测试脚本：E2E 黑盒测试、模拟数据

@@ -1,6 +1,6 @@
 import QtQuick 2.15
 
-// 灵宠形象（T-215 视觉改造）：逐帧图片驱动的 Q 版坐姿猫。
+// DeskMate形象（T-215 视觉改造）：逐帧图片驱动的 Q 版坐姿猫。
 //
 // 素材：ui/assets/pet/grayblue/<state>.png —— 横向 sprite sheet，
 //       每帧 512x512，角色居中、四周留安全边距。T-279 起只有灰蓝一套。

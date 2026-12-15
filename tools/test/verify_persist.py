@@ -19,7 +19,7 @@
 ----
     python tools/test/verify_persist.py
 
-本脚本自己启停 SpiritPet.exe，不要先手动开着（单实例机制会让它抢不到管道）。
+本脚本自己启停 DeskMate.exe，不要先手动开着（单实例机制会让它抢不到管道）。
 """
 import json
 import os
@@ -29,8 +29,8 @@ import tempfile
 import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-PIPE = r"\\.\pipe\SpiritPet-pet3d"
-EXE_CANDIDATES = ("build-ninja/bin/SpiritPet.exe", "build-debug/bin/SpiritPet.exe")
+PIPE = r"\\.\pipe\DeskMate-pet3d"
+EXE_CANDIDATES = ("build-ninja/bin/DeskMate.exe", "build-debug/bin/DeskMate.exe")
 
 # 测试用的假配置：地址/模型都是明显可辨识的占位值，绝不会被误当真实接口调用
 TEST_BASE = "https://example.invalid/v1/chat/completions"
@@ -46,7 +46,7 @@ def find_exe():
 
 
 def pipe_call(command, timeout=17.0):
-    """向灵宠的命名管道发一条命令，读一行 JSON 回复。
+    """向DeskMate的命名管道发一条命令，读一行 JSON 回复。
 
     管道是**换行分隔的 JSON**，读一次 readline 即可（不能读到 EOF——服务端不关连接）。
     """
@@ -98,11 +98,11 @@ def stop(p):
 def main():
     exe = find_exe()
     if not exe:
-        print("未找到 SpiritPet.exe，请先构建")
+        print("未找到 DeskMate.exe，请先构建")
         return 2
 
     # 前置清理：残留实例会占着单实例管道，新进程启动即退（T-232 踩过）
-    subprocess.run(["taskkill", "/F", "/IM", "SpiritPet.exe"], capture_output=True)
+    subprocess.run(["taskkill", "/F", "/IM", "DeskMate.exe"], capture_output=True)
     time.sleep(1.0)
 
     proc = None

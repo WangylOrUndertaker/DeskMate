@@ -6,7 +6,7 @@
 #include <QTime>
 #include <algorithm>
 
-namespace SpiritPet {
+namespace DeskMate {
 namespace {
 
 // ---------- 词表（这是本模块唯一的"知识"，全部集中在这里方便对照维护）----------
@@ -399,4 +399,4 @@ TodoIntent parseTodoIntent(const QString &text, const QDateTime &now)
     return out;
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

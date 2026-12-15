@@ -1,4 +1,4 @@
-# 灵宠（Spirit Pet）测试建议
+# DeskMate（Spirit Pet）测试建议
 
 > 配合[DELIVERY.md](DELIVERY.md)使用：DELIVERY.md 定义"交付标准"，本文档定义"怎么测"。
 > 供人工验收或其他 AI 验证交付标准时使用。
@@ -12,10 +12,10 @@
 ```powershell
 # 前置：Qt 5.15.2 msvc2019_64、VS2019、Windows SDK 10.0.22621.0
 # 在 PowerShell 中设置 MSVC 环境（详见 README"构建"章节）
-cmake --build build-ninja --target SpiritPet
+cmake --build build-ninja --target DeskMate
 ```
 
-**通过标准**：exit=0，生成 `build-ninja/bin/SpiritPet.exe`。
+**通过标准**：exit=0，生成 `build-ninja/bin/DeskMate.exe`。
 
 ### 2. 交互自检（核心功能链路）
 
@@ -65,7 +65,7 @@ python tools\dev\plan-tests.py
 ```powershell
 cd build-ninja\bin
 $log = "$env:TEMP\sp.log"
-.\SpiritPet.exe --selftest --log $log
+.\DeskMate.exe --selftest --log $log
 Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 
@@ -99,7 +99,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E18 子窗口可拖动（设置页/对话页） | T-222 / 用户实测"拖不动" | **"调用返回 true 但窗口不动"的照妖镜**。设置页/对话页是 `FramelessWindowHint`（`WS_POPUP`），没有可拖动非客户区，Qt 的 `startSystemMove()` 在 Windows 上被实现为 `PostMessage(WM_SYSCOMMAND, SC_DRAGMOVE)`，依赖非客户区 → **静默失败**（返回 true、窗口纹丝不动）。<br>**验证方式不是"看代码有没有调用 `startSystemMove`"**，而是注入假光标（与 E10 同一手法）走 `WindowDragHelper` 的 begin/moveStep/end 真实路径，断言窗口位置发生**预期位移**。四项子断言：① **起手不拖**（`begin()` 后未达阈值前 `isDragging()` 为假）；② **位移跟手**（光标移 (80,60) → 窗口恰移 (80,60)）；③ **松手复位**（`end()` 后 `isDragging()` 为假）；④ **阈值防抖**（位移 1px < `kDragThresholdPx` 时窗口不动，即"点关闭按钮"不会引起抖动）。<br>**踩过的坑**：②的第二次调用前必须把假光标**归位到基准**，否则会拿上一次的终点当起点，断言误判（已修）。<br>负向验证：把 `moveStep()` 里的 `setPosition` 删掉 → ② FAIL |
 | E19 飞书连接器 | REQ-232 验收 1~6 / T-232 | **"连不上与没数据必须能区分"的照妖镜**。用假后端（`IFeishuBackend` 注入）构造场景，避免断言随本机授权状态漂移。断言内容：① **状态机**——初始 `Disconnected` → `connect()` 后 `Connected` → `disconnect()` 后必须回 `Disconnected`（断言 `state()` 真实返回值，不是信号发没发）；② **未连接拒查询**——`Disconnected` 下 `query()` 必须返回 false 且错误文案含"连接"（**不能返回空结果冒充"那天没打卡"**）；③ **能力表**——`capabilities()` 含 `attendance`，且该能力有显示名与所需 scope；④ **未知能力**——即使已连接，`query("not_exist")` 也必须明确报"不支持"；⑤ **权限错误分类**——飞书 `99991672`/`missing_scope` 必须转成"缺少 X 权限"并附可复制的授权命令；⑥ **连接失败态**——`probe` 失败时转 `Error` 且保留中文原因。负向验证：把 `query()` 里的状态判断删掉 → ② 变成返回 true FAIL；把 `capabilities()` 改成返回空 → ③ FAIL |
 | E20 对话入口 | REQ-232 验收 7~8 / T-234 | **"根本没调接口却像查过了"的照妖镜**。① **意图命中**——"查我这周的打卡"、"我这个月工时多少"都必须命中 `attendance`（工时本质是查打卡，产品不提供口径）；"今天天气怎么样"必须**不命中**（不能把普通聊天误判成查数据）；② **未连接引导**——断开后 `runIntent("attendance", …)` 必须返回 false 且原因含"连接"字样，让用户知道该去连而不是以为没有记录。**只断言"回复里有字"是无效的**——那样即使根本不调接口也能过。 |
-| E21 飞书状态询问 | T-243 / 用户报告 | **"模型编造自己没这个能力"的照妖镜**。用户实测：设置页显示飞书已连接，对话里问"飞书连接成功了吗"却回"我本身不支持接入飞书，你可以打开飞书 App 去打卡"。根因不是程序说错，而是**这类问法不含"考勤/待办/日历"关键词 → 意图匹配为空 → bridge 不触发 → 问题被当普通聊天丢给模型**，模型不知道灵宠有飞书能力，就按通用知识编了一句。断言三项：① **认得出**——"飞书连接成功了吗 / 飞书连上了吗 / 飞书能连上吗 / 飞书授权了吗"都必须识别为状态询问（**每条都含「飞书」归属词**，见下）；② **不误判**——"今天天气怎么样 / 你好 / 帮我写个函数"不能被当成状态询问（否则每句话都去查状态）；③ **答得实**——`describeStatus()` 必须给出实质内容且指向可操作位置（设置页 / 已连接 / 授权），不能是空话；④ **通用词不触发**（D-56 / T-275 新增）——"连接 / 连接好了吗 / 我要连接一下网络"不得识别为飞书状态询问，"我今天的任务好多 / 这个安排挺好"必须返回空意图。<br>**为什么补第 ④ 项**：用户原话「我说连接这个词语，其实跟飞书没有任何关系，它自动就跟飞书关联在一起了」。根因是判据写成 `if (!mentionsFeishu && !mentionsConnect) return false;`——`&&` 的语义是"提到一个就放行"，而状态词表里又有「连接」，于是"连接"一词自相命中直接返回 true。**原来第 ① 项里的"连接好了吗"恰好就是被用户点名的错误行为**，已从正例移到第 ④ 项反例组。<br>**负向验证 2 组**：判据改回 `&&` → `通用词不触发=0` FAIL；把「任务」加回关键词表 → 同样 FAIL。 |
+| E21 飞书状态询问 | T-243 / 用户报告 | **"模型编造自己没这个能力"的照妖镜**。用户实测：设置页显示飞书已连接，对话里问"飞书连接成功了吗"却回"我本身不支持接入飞书，你可以打开飞书 App 去打卡"。根因不是程序说错，而是**这类问法不含"考勤/待办/日历"关键词 → 意图匹配为空 → bridge 不触发 → 问题被当普通聊天丢给模型**，模型不知道DeskMate有飞书能力，就按通用知识编了一句。断言三项：① **认得出**——"飞书连接成功了吗 / 飞书连上了吗 / 飞书能连上吗 / 飞书授权了吗"都必须识别为状态询问（**每条都含「飞书」归属词**，见下）；② **不误判**——"今天天气怎么样 / 你好 / 帮我写个函数"不能被当成状态询问（否则每句话都去查状态）；③ **答得实**——`describeStatus()` 必须给出实质内容且指向可操作位置（设置页 / 已连接 / 授权），不能是空话；④ **通用词不触发**（D-56 / T-275 新增）——"连接 / 连接好了吗 / 我要连接一下网络"不得识别为飞书状态询问，"我今天的任务好多 / 这个安排挺好"必须返回空意图。<br>**为什么补第 ④ 项**：用户原话「我说连接这个词语，其实跟飞书没有任何关系，它自动就跟飞书关联在一起了」。根因是判据写成 `if (!mentionsFeishu && !mentionsConnect) return false;`——`&&` 的语义是"提到一个就放行"，而状态词表里又有「连接」，于是"连接"一词自相命中直接返回 true。**原来第 ① 项里的"连接好了吗"恰好就是被用户点名的错误行为**，已从正例移到第 ④ 项反例组。<br>**负向验证 2 组**：判据改回 `&&` → `通用词不触发=0` FAIL；把「任务」加回关键词表 → 同样 FAIL。 |
 | E22 考勤请求参数 | T-248 / 用户报告 `99992402` | **"参数写错只会报一句看不懂的英文"的照妖镜**。用户实测报 `飞书返回错误：Invalid request param.（错误码 99992402）`，设置页却显示已连接。真实原因有三层，缺一层下次照样复发：<br>① **`employee_type` 用了 `open_id`**——该接口只收 `employee_id` / `employee_no`。飞书 `field_violations` 原文写得很清楚：`employee_type is optional, options: [employee_id,employee_no]`。`open_id` 在本产品其他接口到处都用，唯独这个接口不收，所以"复用同一个 ID"这个直觉是错的。<br>② **`user_ids` 塞了 `[open_id]`**——即使类型改对，拿 `ou_` 开头的东西当工号也查不到人。正解是传**空数组**＝查当前授权用户自己，顺带绕开"要取哪个 ID"这个结构性难题（`user_id`/`employee_no` 在 `user_info` 里都是需要额外字段权限才返回的敏感字段）。<br>③ **身份必须是 `user_access_token`**——文档请求头写的是 `tenant_access_token`，照抄会得到 `99991672`：应用身份要另在后台开通 `attendance:task:readonly` 并发布版本；而用户身份在授权时就已经带了这个 scope，直接可用。<br>**断言方式**：用 `IHttpClient` 捕获型替身 + 真实 `FeishuOAuthBackend`，断言 URL 含 `employee_type=employee_no`、不含 `employee_type=open_id`、body 的 `user_ids` 是空数组、body 里不出现 `ou_` 前缀、日期转成 `yyyyMMdd` 整数。**用假后端测不出来**——要验的正是"URL 与 body 怎么拼"，假后端根本走不到那段代码。负向验证：把 `employee_no` 改回 `open_id` → 三项子断言同时 FAIL。 |
 | E23 正文安全富文本 | T-254 / 用户要求「消息列表支持发送链接，直接可以打开浏览器」 | **「链接能点」背后真正的风险是「不该点的也能点」**。气泡从 `PlainText` 改成 `StyledText` 后，模型输出会经过一次 HTML 解释——这是链接可点的代价，也是新的攻击面。<br>**为什么不用 `RichText`**：它是完整 HTML 子集，模型被诱导写 `<img src="file:///C:/Users/...">` 时 Qt 会真的去读那个文件，等于把本地磁盘探测能力交给模型。`StyledText` 只支持 `<a>/<b>/<i>/<u>/<br>`，不支持 `<img>`，是安全与可用之间唯一合适的档位。<br>**断言五项**：① **转义**——正文里的 `<` `>` `&` 必须变成实体，不能当标签解释（`a<b` 不能被吞掉）；② **换行**——`\n` 必须转 `<br>`。这条是**实测踩过的真回归**：改 `StyledText` 后同一条 176 字回复从 213.05px 掉到 177.95px，正好少 2 行，因为富文本排版把裸 `\n` 折叠成了空格——E14 的几何断言偶然抓到了它；③ **链接**——http(s) 变 `<a href>`，且句末标点不能被吞进链接；④ **负向：危险协议不许变链接**——`file:` / `javascript:` / `data:` 命中任一即 FAIL（这是本断言的核心）；⑤ **负向：`<img>` 注入不能穿透**。<br>**为什么放在 C++ 而不是 QML**：安全边界必须能被自动断言覆盖。QML 里的 JS 函数 C++ 自测够不着，只能靠人肉看截图——而这类问题截图根本看不出来。本轮为此把 `renderMessageBody` 从 QML 迁到 `ConversationExtension`。<br>负向验证：把 `renderMessageBody` 的转义步骤去掉 → ①②⑤ 同时 FAIL；把 URL 正则从 `https?://` 放宽成 `[a-z]+://` → ④ FAIL |
 | E24 待办解析 | T-276 / D-56，用户原话「我如果模糊的说一个事情，它如果不懂可以问我，而不是自己就去做」 | **"不懂就问"必须是一等公民，不是兜底**。<br>**四类路径**：① 时间✅事由✅ → Ready，直接建；② 有动作有事由但**没时间** → NeedTime，反问"什么时候提醒你？"；③ 有时间有动作但**没事由** → NeedTitle，反问"提醒你做什么？"；④ 时间**模糊**（月底/年底/下个月）→ Ambiguous，反问确认。<br>**为什么"反问"比"猜"重要**：用户遇到过最坏的情况是模型编造"已经设好了"——用户以为办成了、到点没反应，而他不会去验证。猜错的代价是"静默失败"，反问的代价只是多一轮对话。<br>**防骚扰的第一道闸**：必须先命中动作词（提醒我/记得/别忘/叫我…）才进入解析。没有这道闸，用户聊十句会被问八次。动作词准入标准与 T-275 一致——"脱离提醒语境也极常用"的词不许放进来（反例：要/想/帮我）。<br>**断言两层**：① **纯函数层** `parseTodoIntent` 验抽槽——Ready/NeedTime/NeedTitle/Ambiguous/Ignore 各一条核心用例，并校验 `title` 与 `dueAt` 的**具体值**（"明天九点提醒我交周报"→ title=交周报、due=2026-12-15 09:00）；② **真实链路层** 经命令通道 `todo-say` → `ConversationExtension::invokeTodoBridgeForTest` → **对话里同一份** `m_todoBridge`，验"缺时间→反问且数量不变"与"补时间→真的 +1"。<br>**为什么必须验真实链路**：T-274 那次踩过——类写得完全正确、单测全过，但组合根忘了 connect，用户说"提醒我"毫无反应。自己 new 一个 lambda 去调用，验的只是"我这段代码能跑"。<br>**踩到的一个假 FAIL（值得记住）**：第一版用未连接的 `QLocalSocket` 当 `handleCommand` 的替身，`write+flush` 在未连接状态下把数据丢了，读回空 → 断言看到 `handled=false`，而**真机脚本跑同一条命令 4/4 全过**。修法：给回复加一个内存捕获出口（`replyTo`），测试入口与真实链路共用**同一条** handleCommand。**替身选错会被误读成产品缺陷**——这是最浪费时间的假 FAIL。<br>**负向验证 2 组**：① 缺时间改成"默认明天九点" → `问时间=0 反问=0 数=0→1→1` FAIL；② 去掉动作词闸门 → `闲聊=0` FAIL（"我今天好累"被误判成要建待办）。 |
@@ -122,7 +122,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 # 用 Debug 构建复现（Debug CRT 会把堆损坏提前暴露为访问冲突，栈更接近根因）
 cmake -S . -B build-debug -G Ninja -DCMAKE_MAKE_PROGRAM="F:\Qt\Tools\Ninja\ninja.exe" -DCMAKE_PREFIX_PATH="F:\Qt\5.15.2\msvc2019_64" -DCMAKE_BUILD_TYPE=Debug
 cmake --build build-debug
-& "D:\Windows Kits\10\Debuggers\x64\cdb.exe" -o -G -g -c "sxe av; g; .echo ===CRASH===; .ecxr; k 30; q" build-debug\bin\SpiritPet.exe --selftest
+& "D:\Windows Kits\10\Debuggers\x64\cdb.exe" -o -G -g -c "sxe av; g; .echo ===CRASH===; .ecxr; k 30; q" build-debug\bin\DeskMate.exe --selftest
 ```
 
 读取 `===CRASH===` 之后的调用栈：崩溃帧落在哪个类的析构函数中，即说明该对象在析构时访问了已销毁的依赖。
@@ -130,7 +130,7 @@ cmake --build build-debug
 ### 3. 形象快照
 
 ```powershell
-.\SpiritPet.exe --snapshot out.png
+.\DeskMate.exe --snapshot out.png
 ```
 
 **通过标准**：生成 260×370 PNG（宠物区 200 + 气泡预留区 170），橘猫完整（耳/眼/鼻/胡须/围巾/尾巴），背景透明，**退出码 0**。
@@ -151,7 +151,7 @@ cmake --build build-debug
 
 ```powershell
 .\tools\test\mock-progress.exe "验证任务" 60 running
-.\SpiritPet.exe --snapshot bubble.png
+.\DeskMate.exe --snapshot bubble.png
 .\tools\test\mock-progress.exe --clear
 ```
 
@@ -193,7 +193,7 @@ python tools/test/e2e_test.py --only B3,C1,C2  # 子集
 | `open-chat` | `{"ok":bool,"panelRequestCount":int}`（打开对话面板；等价右键菜单"打开对话"。T-213 之后单击宠物不再弹面板，自动化改走这条入口） |
 | `conv-fallback-switch <0\|1>` | `{"ok":true,"fallbackEnabled":bool,"fallbackReady":bool}`（备用通道开关；`0`=关、其他=开。默认关闭，未开启时额度用尽不会自动切换） |
 
-管道名：`\\.\pipe\SpiritPet-pet3d`。请求/响应均为单行，`\n` 结尾。
+管道名：`\\.\pipe\DeskMate-pet3d`。请求/响应均为单行，`\n` 结尾。
 
 > 命令中的 ` \| ` 在 Markdown 表格内为转义写法，实际发送时就是一个竖线 `|`。
 
@@ -207,17 +207,17 @@ python tools/test/e2e_test.py --only B3,C1,C2  # 子集
 |------|------|------|
 | 1 | 启动程序，左键按住宠物拖到屏幕另一位置 | 宠物**紧跟鼠标**移动，无滞后、无拖尾（T-906 修复后位移按屏幕坐标计算） |
 | 2 | 松开鼠标 | 宠物停留在新位置 |
-| 3 | 右键→退出灵宠，再重新启动 | 宠物出现在步骤 2 的位置 |
+| 3 | 右键→退出 DeskMate，再重新启动 | 宠物出现在步骤 2 的位置 |
 
 ### T2 右键菜单（对应 C2/C3）
 
 | 步骤 | 操作 | 预期 |
 |------|------|------|
-| 1 | 右键宠物 | 弹出 4 项菜单：**打开对话 / 查看功能 / 打开设置 / 退出灵宠**（T-213 去掉"切换大小"，设置页已有；"勿扰模式"已按用户要求移除，T-910；T-277 新增"查看功能"= 功能手册入口，D-58） |
+| 1 | 右键宠物 | 弹出 4 项菜单：**打开对话 / 查看功能 / 打开设置 / 退出 DeskMate**（T-213 去掉"切换大小"，设置页已有；"勿扰模式"已按用户要求移除，T-910；T-277 新增"查看功能"= 功能手册入口，D-58） |
 | 2 | 单击宠物本身 | **不**弹对话卡片（T-213 起避免误触）；要聊天请走菜单"打开对话" |
 | 3 | 点击"打开对话" | 弹出对话卡片 |
 | 4 | 点击"查看功能" | 打开**功能手册页**（独立窗口，与设置平级）：顶部 4 个分类页签（时间提醒 3 / 网络查询 4 / 飞书办公 3 / 对话 AI 1），默认停在"时间提醒"；表格列出功能名 + 说明 + 「你可以这么说」示例话术。切到"飞书办公"时下方出现**开通飞书**配置区（凭证、重定向地址、连接/断开）。设置页里**没有**飞书区块 |
-| 5 | 点击"退出灵宠" | 程序完全退出，任务管理器无 SpiritPet.exe |
+| 5 | 点击"退出 DeskMate" | 程序完全退出，任务管理器无 DeskMate.exe |
 
 ### T3 点击互动与待机小动作（对应 C1 / E3，T-908/T-909 用户验收）
 
@@ -235,7 +235,7 @@ python tools/test/e2e_test.py --only B3,C1,C2  # 子集
 
 | 步骤 | 操作 | 预期 |
 |------|------|------|
-| 1 | 打开设置，勾选"开机自启" | 注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 出现 `SpiritPet` 值 |
+| 1 | 打开设置，勾选"开机自启" | 注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 出现 `DeskMate` 值 |
 | 2 | 取消勾选 | 该注册表值被删除 |
 
 ### T6 任务完成通知（对应 F3/F4）
@@ -260,7 +260,7 @@ python tools/test/e2e_test.py --only B3,C1,C2  # 子集
 | 步骤 | 操作 | 预期 |
 |------|------|------|
 | 1 | 关闭程序，删除 `%USERPROFILE%\.workbuddy\pet3d-state.json` | — |
-| 2 | 启动程序 | 宠物下方显示"你好，我是灵宠…"引导气泡 |
+| 2 | 启动程序 | 宠物下方显示"你好，我是DeskMate…"引导气泡 |
 | 3 | 点击"开始使用" | 气泡消失，不再出现 |
 
 ### T8 性能红线（对应 H1/H2/H3）

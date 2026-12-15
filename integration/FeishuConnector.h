@@ -9,7 +9,7 @@
 #include <QJsonValue>
 #include <memory>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 飞书连接器（REQ-232）。实现既有 IConnector 契约，不另造一套生命周期。
 //
@@ -18,7 +18,7 @@ namespace SpiritPet {
 //   · 探测失败转 Error 并保留中文原因，用户可看原因、可重试
 //   · disconnect() 同步回到 Disconnected，之后 query() 必须被拒
 //
-// 后端可替换：生产环境由 app 层注入 FeishuOAuthBackend（灵宠自己完成授权）；
+// 后端可替换：生产环境由 app 层注入 FeishuOAuthBackend（DeskMate自己完成授权）；
 // 测试注入假后端，即可在无网络、无授权的环境断言全部状态（E19 即如此）。
 class FeishuConnector : public QObject, public IConnector
 {
@@ -66,7 +66,7 @@ public:
     void forceStateForTest(ConnectorState s, const QString &err = QString());
 
 signals:
-    void stateChanged(SpiritPet::ConnectorState state);
+    void stateChanged(DeskMate::ConnectorState state);
     void errorChanged();
 
 private:
@@ -77,8 +77,8 @@ private:
     QString m_lastError;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
-Q_DECLARE_METATYPE(SpiritPet::ConnectorState)
+Q_DECLARE_METATYPE(DeskMate::ConnectorState)
 
 #endif // FEISHUCONNECTOR_H

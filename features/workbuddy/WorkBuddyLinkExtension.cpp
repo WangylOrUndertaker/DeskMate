@@ -8,7 +8,7 @@
 #include <QDir>
 #include <QJsonObject>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 进度文件与数据库快照的标准路径（与 WorkBuddy 主程序约定的固定位置）
 static QString progressFilePath()
@@ -159,4 +159,4 @@ void WorkBuddyLinkExtension::publish()
         m_bus->emitTasksChanged();
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

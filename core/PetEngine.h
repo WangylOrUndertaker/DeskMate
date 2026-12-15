@@ -10,7 +10,7 @@
 #include "core/EmotionStateMachine.h"
 #include "interfaces/INotificationSink.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 class CapabilityBus;
 class ExtensionManager;
@@ -283,6 +283,6 @@ private:
     static constexpr int kMenuGap = 8;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // PETENGINE_H

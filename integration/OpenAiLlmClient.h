@@ -10,7 +10,7 @@
 
 #include "integration/ILlmClient.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // ILlmClient 的默认实现：OpenAI 兼容接口的流式（SSE）客户端。
 //
@@ -92,6 +92,6 @@ private:
     QString consumeContent(const QJsonValue &content, int requestId);
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // OPENAILLMCLIENT_H

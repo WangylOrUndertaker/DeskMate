@@ -11,15 +11,15 @@
 #include "interfaces/IFeature.h"
 #include "integration/IConnector.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 class FeishuConnector;
 class ICredentialStore;
 
 // 飞书扩展（REQ-232 / D-33）：把连接器包装成对用户可见、可配置、可对话的能力。
 //
-// D-33 的关键定性与上一轮不同：灵宠是**独立分发**的程序，用户机器上不会有
-// WorkBuddy 装的 CLI。因此授权必须由灵宠自己完成（OAuth 授权码 + 本地回环回调），
+// D-33 的关键定性与上一轮不同：DeskMate是**独立分发**的程序，用户机器上不会有
+// WorkBuddy 装的 CLI。因此授权必须由DeskMate自己完成（OAuth 授权码 + 本地回环回调），
 // 不能借任何外部工具。
 //
 // 本类承担四件事：
@@ -169,6 +169,6 @@ private:
     QString m_lastConnectedAt; // 上次成功连接时间（ISO），空 = 从未成功
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // FEISHUEXTENSION_H

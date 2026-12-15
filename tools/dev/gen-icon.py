@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成应用图标：从矢量绘制 -> ui/assets/spiritpet.png（512 源图）+ spiritpet.ico（多尺寸）。
+"""生成应用图标：从矢量绘制 -> ui/assets/deskmate.png（512 源图）+ deskmate.ico（多尺寸）。
 
 为什么不用截图：宠物预览图只有 160x160 且白底，放大做图标会模糊；这里用几何图形
 按品牌色（design-tokens.json 的 brandOrange）绘制一只简笔猫头，任何尺寸都清晰。
@@ -78,11 +78,11 @@ def main():
     base = draw_icon(1024)
     os.makedirs(ASSETS, exist_ok=True)
 
-    png_path = os.path.join(ASSETS, "spiritpet.png")
+    png_path = os.path.join(ASSETS, "deskmate.png")
     base.resize((512, 512), Image.LANCZOS).save(png_path, optimize=True)
     print("写入", png_path)
 
-    ico_path = os.path.join(ASSETS, "spiritpet.ico")
+    ico_path = os.path.join(ASSETS, "deskmate.ico")
     # Pillow 的 ICO 保存只保留 <= 传入图像尺寸的条目，所以必须用 1024 源图作为主图
     base.save(ico_path, format="ICO", sizes=[(s, s) for s in sizes])
     print("写入", ico_path, "尺寸", sizes)

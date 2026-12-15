@@ -1,4 +1,4 @@
-#include "PetApplication.h"
+#include "AppCore.h"
 
 #include "SettingsStore.h"
 #include "CapabilityBus.h"
@@ -23,14 +23,14 @@
 #include "integration/FeishuConnector.h"
 #include "integration/ICredentialStore.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
-PetApplication::PetApplication(QObject *parent)
+AppCore::AppCore(QObject *parent)
     : QObject(parent)
 {
 }
 
-PetApplication::~PetApplication()
+AppCore::~AppCore()
 {
     if (m_settings)
         m_settings->save();
@@ -42,7 +42,7 @@ PetApplication::~PetApplication()
         m_extensions->shutdownAll();
 }
 
-bool PetApplication::initialize()
+bool AppCore::initialize()
 {
     if (m_initialized)
         return true;
@@ -53,9 +53,9 @@ bool PetApplication::initialize()
         return false;
     }
     connect(m_guard, &SingleInstanceGuard::activationRequested,
-            this, &PetApplication::onActivationRequested);
+            this, &AppCore::onActivationRequested);
     connect(m_guard, &SingleInstanceGuard::commandReceived,
-            this, &PetApplication::handleCommand);
+            this, &AppCore::handleCommand);
 
     // 2. 配置存储
     m_settings = new SettingsStore(this);
@@ -77,7 +77,7 @@ bool PetApplication::initialize()
     return true;
 }
 
-void PetApplication::setupExtensions()
+void AppCore::setupExtensions()
 {
     // 功能手册（T-277 / REQ-277）：能力表的持有者。
     //
@@ -129,7 +129,7 @@ void PetApplication::setupExtensions()
         m_extensions->registerExtension(std::move(conv));
     }
 
-    // 飞书连接（REQ-232）：用户要的是"能在灵宠上连上飞书，然后自己去问"。
+    // 飞书连接（REQ-232）：用户要的是"能在DeskMate上连上飞书，然后自己去问"。
     // 连接器不依赖 LLM，因此独立于对话扩展注册——没配 AI 接口也能连接与查询，
     // 只是答案要自己看原始数据。顺序上先注册飞书，再让对话扩展拿到它（见下）。
     {
@@ -335,22 +335,22 @@ void PetApplication::setupExtensions()
         m_conversation->restoreModelConnectionOnStartup();
 }
 
-void PetApplication::setLlmClient(ILlmClient *llm)
+void AppCore::setLlmClient(ILlmClient *llm)
 {
     m_llm = llm;
 }
 
-void PetApplication::setCredentialStore(ICredentialStore *store)
+void AppCore::setCredentialStore(ICredentialStore *store)
 {
     m_credentialStore = store;
 }
 
-void PetApplication::setScheduler(IScheduler *scheduler)
+void AppCore::setScheduler(IScheduler *scheduler)
 {
     m_scheduler = scheduler;
 }
 
-void PetApplication::attachWindow(QWindow *window)
+void AppCore::attachWindow(QWindow *window)
 {
     m_window = window;
     // QML 根窗口就绪后接入系统能力（置顶 + 任务栏隐藏 + 交互信号）
@@ -358,7 +358,7 @@ void PetApplication::attachWindow(QWindow *window)
         m_engine->attachWindow(window);
 }
 
-void PetApplication::onActivationRequested()
+void AppCore::onActivationRequested()
 {
     // 已有实例收到二次启动信号：把窗口唤回前台
     if (!m_window)
@@ -375,7 +375,7 @@ void PetApplication::onActivationRequested()
 //   ② 无 socket 但在测试捕获态（handleCommandForTest）→ 写进成员串
 // 这样测试入口与真实链路共用**同一条** handleCommand 代码，
 // 断言的才是产品行为，而不是"我另抄的一份能跑"。
-void PetApplication::replyTo(const QJsonObject &obj, QLocalSocket *client)
+void AppCore::replyTo(const QJsonObject &obj, QLocalSocket *client)
 {
     const QByteArray payload = QJsonDocument(obj).toJson(QJsonDocument::Compact) + "\n";
     if (client) {
@@ -387,7 +387,7 @@ void PetApplication::replyTo(const QJsonObject &obj, QLocalSocket *client)
         m_testReplySink += payload;
 }
 
-QJsonObject PetApplication::handleCommandForTest(const QString &cmd, const QString &arg)
+QJsonObject AppCore::handleCommandForTest(const QString &cmd, const QString &arg)
 {
     // 走**真实的** handleCommand，只把"回写通道"换成一个内存捕获器。
     //
@@ -411,12 +411,12 @@ QJsonObject PetApplication::handleCommandForTest(const QString &cmd, const QStri
     return QJsonDocument::fromJson(raw.trimmed()).object();
 }
 
-void PetApplication::setCredentialProbe(std::function<std::optional<QString>(const QString &)> probe)
+void AppCore::setCredentialProbe(std::function<std::optional<QString>(const QString &)> probe)
 {
     m_credentialProbe = std::move(probe);
 }
 
-void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
+void AppCore::handleCommand(const QString &line, QLocalSocket *client)
 {
     const QString cmd = line.section(' ', 0, 0).trimmed().toLower();
     const QString arg = line.section(' ', 1).trimmed();
@@ -847,7 +847,7 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
     // 分片逻辑在 C++ 侧实现，Python 只能模拟同样的约定，不能证明**真实代码**
     // 走通了。这个命令直接调 WindowsCredentialStore::set/get/remove，
     // 是唯一能证明"程序自己的凭据层能存超长 token"的手段。
-    // 会写一个临时键 SpiritPet/_credSelfTest，结束后删除，不动真实凭证。
+    // 会写一个临时键 DeskMate/_credSelfTest，结束后删除，不动真实凭证。
     if (cmd == QStringLiteral("feishu-cred-selftest")) {
         QJsonObject reply;
         reply["cmd"] = cmd;
@@ -1165,4 +1165,4 @@ void PetApplication::handleCommand(const QString &line, QLocalSocket *client)
     onActivationRequested();
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

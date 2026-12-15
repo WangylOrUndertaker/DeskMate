@@ -24,7 +24,7 @@
 #include <windows.h>
 #include <shellapi.h>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // T-236：大小档位（small/medium/large）已按用户要求删除，尺寸固定为唯一值。
 // 保留 petSize 字段的读写只为兼容旧配置文件（读到 "medium"/"large" 也按固定尺寸显示），
@@ -342,7 +342,7 @@ QPoint PetEngine::clampToScreen(const QPoint &pos) const
     // 现在只有一份实现，语义统一为「整窗完整在屏幕内」。
     if (!m_window)
         return pos;
-    return SpiritPet::WindowDragHelper::clampToScreen(pos, m_window->size());
+    return DeskMate::WindowDragHelper::clampToScreen(pos, m_window->size());
 }
 
 void PetEngine::beginDrag()
@@ -708,7 +708,7 @@ void PetEngine::resetPositionToCenter()
     // 居中摆放后再过一遍 clamp：万一窗口比屏幕还大，clamp 会保证左上角可见。
     const QPoint centered(avail.left() + (avail.width() - win.width()) / 2,
                           avail.top() + (avail.height() - win.height()) / 2);
-    m_window->setPosition(SpiritPet::WindowDragHelper::clampToScreen(centered, win));
+    m_window->setPosition(DeskMate::WindowDragHelper::clampToScreen(centered, win));
     if (m_settings)
         m_settings->setPetPosition(QPointF(m_window->position()));
     // T-280：宠物回到屏幕中央，气泡也要跟回来。
@@ -730,8 +730,8 @@ void PetEngine::applyAutoStart()
 {
     if (!m_settings)
         return;
-    // 过渡期迁移：历史版本（SpiritPetSpiritPet）注册过自启但设置文件里没有记录时，
-    // 视为用户已开启自启，同步到设置文件，避免改名后“开机自启莫名失效”
+    // 过渡期迁移：历史版本（SpiritPet / SpiritPetSpiritPet）注册过自启但设置文件里
+    // 没有记录时，视为用户已开启自启，同步到设置文件，避免改名后"开机自启莫名失效"
     if (!m_settings->autoStart() && AutoStart::isEnabledOrLegacy()) {
         m_settings->setAutoStart(true);
         return;   // setAutoStart 会触发 settingsChanged -> 再次进入本函数写入新值名
@@ -751,13 +751,21 @@ void PetEngine::ensureTrayIcon()
     icon->hWnd = reinterpret_cast<HWND>(m_window->winId());
     icon->uID = 1;
     icon->uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
-    // 托盘图标：加载 exe 内嵌的品牌图标（ui/assets/app.rc），失败则退回系统默认图标
+    // 托盘图标：加载 exe 内嵌的品牌图标（ui/assets/app.rc），失败则退回系统默认图标。
+    // ⚠ 必须用**名称** L"IDI_APPICON"，不能用 MAKEINTRESOURCEW(1)：
+    // app.rc 里 IDI_APPICON 没有 #define，rc.exe 把它编成字符串名，
+    // 资源表中 RT_GROUP_ICON 的 ID 是名称而非数字 1（T-287 实测，详见 AppShell.cpp）。
     HICON appIcon = static_cast<HICON>(
-        LoadImageW(GetModuleHandle(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0,
+        LoadImageW(GetModuleHandle(nullptr), L"IDI_APPICON", IMAGE_ICON, 0, 0,
                    LR_DEFAULTSIZE | LR_SHARED));
+    if (!appIcon) {
+        appIcon = static_cast<HICON>(
+            LoadImageW(GetModuleHandle(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0,
+                       LR_DEFAULTSIZE | LR_SHARED));
+    }
     icon->hIcon = appIcon ? appIcon : LoadIcon(nullptr, IDI_APPLICATION);
     icon->uCallbackMessage = WM_APP + 1;
-    wcscpy_s(icon->szTip, L"灵宠");
+    wcscpy_s(icon->szTip, L"DeskMate");
     Shell_NotifyIconW(NIM_ADD, icon);
     m_trayIconData = icon;
     m_trayIconCreated = true;
@@ -787,7 +795,7 @@ PetEngine::~PetEngine()
 QJsonObject PetEngine::statusJson() const
 {
     QJsonObject root;
-    root["app"] = QStringLiteral("SpiritPet");
+    root["app"] = QStringLiteral("DeskMate");
     root["version"] = QStringLiteral("0.2.0");
 
     QJsonObject win;
@@ -903,4 +911,4 @@ void PetEngine::showSystemNotification(const QString &title, const QString &body
     Shell_NotifyIconW(NIM_MODIFY, &notify);
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

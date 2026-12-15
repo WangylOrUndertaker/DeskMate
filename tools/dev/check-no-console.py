@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T-217：验证 SpiritPet 不会弹出控制台窗口。
+"""T-217：验证 DeskMate 不会弹出控制台窗口。
 
 背景
 ----
@@ -162,13 +162,13 @@ def main():
     else:
         root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
         exe = None
-        for rel in ("build-ninja/bin/SpiritPet.exe", "build-debug/bin/SpiritPet.exe"):
+        for rel in ("build-ninja/bin/DeskMate.exe", "build-debug/bin/DeskMate.exe"):
             cand = os.path.join(root, rel)
             if os.path.exists(cand):
                 exe = cand
                 break
         if not exe:
-            print("未找到 SpiritPet.exe，请先构建：tools/dev/build.ps1")
+            print("未找到 DeskMate.exe，请先构建：tools/dev/build.ps1")
             return 2
 
     print("=" * 68)
@@ -178,18 +178,18 @@ def main():
                       "负向-cmd.exe", expect_console=True, settle=1.5)
 
     print("=" * 68)
-    print("正向验证：SpiritPet.exe 必须被判定为“不会弹控制台”")
+    print("正向验证：DeskMate.exe 必须被判定为“不会弹控制台”")
     print("=" * 68)
-    pos_ok, _ = probe(exe, "正向-SpiritPet", expect_console=False)
+    pos_ok, _ = probe(exe, "正向-DeskMate", expect_console=False)
 
     print("=" * 68)
     if neg_ok and pos_ok:
-        print("PASS：判据有效，且 SpiritPet 使用 GUI 子系统、不弹控制台")
+        print("PASS：判据有效，且 DeskMate 使用 GUI 子系统、不弹控制台")
         return 0
     if not neg_ok:
         print("FAIL：负向验证未通过——判据识别不出控制台，正向结论不可信")
         return 1
-    print("FAIL：SpiritPet 仍会弹控制台（检查 CMakeLists 的 WIN32_EXECUTABLE）")
+    print("FAIL：DeskMate 仍会弹控制台（检查 CMakeLists 的 WIN32_EXECUTABLE）")
     return 1
 
 

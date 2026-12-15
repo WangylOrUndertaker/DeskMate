@@ -54,7 +54,7 @@ FEATURE_GROUPS = [
         ("D5", "恢复默认", "一键回到初始状态", "设置面板 → 恢复默认"),
     ]),
     ("AI 对话", "点一下它，就能直接聊天", [
-        ("T-206", "和灵宠聊天", "旁边弹出对话卡片，可以直接打字和它说话；它回答时一个字一个字地出现，还会根据回答的内容开心或疑惑。窗口有清空 / 最小化 / 关闭三个按钮", "右键宠物 → 打开对话 → 输入 → Enter 发送；Esc 关闭"),
+        ("T-206", "和DeskMate聊天", "旁边弹出对话卡片，可以直接打字和它说话；它回答时一个字一个字地出现，还会根据回答的内容开心或疑惑。窗口有清空 / 最小化 / 关闭三个按钮", "右键宠物 → 打开对话 → 输入 → Enter 发送；Esc 关闭"),
         ("T-913", "像微信一样的消息体验", "消息少时贴着底部，消息多了可以向上滚动翻看历史；翻到上面时点\"↓ 回到最新消息\"回来；输入框可以写多行", "鼠标滚轮上翻；Shift+Enter 换行"),
         ("T-209", "开箱即用的 AI（免费）", "默认就走免费通道，装好就能直接聊天，免费、不需要密钥；用自己的 AI 需要手动打开开关并导入配置文件", "右键宠物 → 打开对话；设置 → AI 对话接口 可更换"),
         ("T-205", "接入自己的 AI（手动开启）", "打开“使用自定义接口”开关后，把配置文件拖进设置页的虚线框、点保存，就换成自己的 AI；未开启时这块是灰的、不可用", "右键宠物 → 打开设置 → 使用自定义接口 → 拖入配置文件 → 保存"),
@@ -68,14 +68,14 @@ FEATURE_GROUPS = [
         ("T-204", "待办提醒", "告诉宠物“30 分钟后提醒我喝水”，到点它提醒你；重启后未到期的待办不会丢", "命令：todo-add 喝水 | +30m"),
     ]),
     ("工程", "看不见但重要的部分", [
-        ("T-904", "安装包", "双击安装包就能装好，不用自己搭开发环境；卸载时不会删掉你的设置和待办", "dist\\SpiritPet-Setup-<版本>.exe"),
+        ("T-904", "安装包", "双击安装包就能装好，不用自己搭开发环境；卸载时不会删掉你的设置和待办", "dist\\DeskMate-Setup-<版本>.exe"),
         ("T-903", "应用图标", "任务栏托盘和程序文件显示橘猫图标，而不是 Windows 默认的空白图标", "—"),
         ("F6", "可拆卸", "任务联动是独立模块，拿掉后宠物照常工作", "—"),
-        ("G1", "自动化验证", "每次交付前自动跑一遍全部检查项，不留人工测试", "SpiritPet.exe --selftest"),
+        ("G1", "自动化验证", "每次交付前自动跑一遍全部检查项，不留人工测试", "DeskMate.exe --selftest"),
     ]),
     ("即将推出", "方案已出，等你评估后开工", [
         ("T-207", "用说话代替操作", "对它说“30 分钟后提醒我喝水”就会建好待办；问“我有什么任务”它会列出来", "规划中"),
-        ("T-201", "飞书连接", "飞书里有新消息，宠物会提醒你；在飞书里 @机器人 也能和同一只灵宠聊天", "规划中"),
+        ("T-201", "飞书连接", "飞书里有新消息，宠物会提醒你；在飞书里 @机器人 也能和同一只DeskMate聊天", "规划中"),
     ]),
 ]
 # 任务 ID（非 DELIVERY ID）到状态的映射，下面从 TASKS.md 读
@@ -344,10 +344,10 @@ def build_features_html(deliv_status, task_status):
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>灵宠 · 功能介绍</title>
+<title>DeskMate · 功能介绍</title>
 <style>{CSS}</style></head>
 <body><div class="wrap">
-<header><div class="eyebrow">SPIRIT PET</div><h1>灵宠能做什么</h1>
+<header><div class="eyebrow">SPIRIT PET</div><h1>DeskMate能做什么</h1>
 <p>一只住在桌面上的办公助手 —— 陪着你，也帮着你</p></header>
 <div class="meta">本页由项目交付清单自动生成 · 状态以代码为准</div>
 {body}
@@ -363,7 +363,7 @@ def build_roadmap_html(tasks, milestones, pool=None):
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>灵宠 · 需求路线图</title>
+<title>DeskMate · 需求路线图</title>
 <style>{CSS}</style></head>
 <body><div class="wrap">
 <header><div class="eyebrow">SPIRIT PET</div><h1>接下来会做什么</h1>

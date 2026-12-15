@@ -20,7 +20,7 @@
 // 2026-12-14：原先这里还有 <windows.h> / <commdlg.h>，只为 pickImageFile() 的
 // GetOpenFileNameW 服务。该函数删除后本文件不再调用任何 Win32 API，一并移除。
 
-namespace SpiritPet {
+namespace DeskMate {
 
 namespace {
 // 把 ISO 时间转成用户看得懂的相对说法（T-243）。
@@ -478,7 +478,7 @@ QString ConversationExtension::saveClipboardImage()
         scaled = img.scaled(kMaxSide, kMaxSide, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 
     // 临时目录：与对话图片同源，便于统一清理（QDir::temp 下固定子目录）
-    QDir tmpDir(QDir::temp().filePath(QStringLiteral("SpiritPet")));
+    QDir tmpDir(QDir::temp().filePath(QStringLiteral("DeskMate")));
     if (!tmpDir.exists() && !tmpDir.mkpath(QStringLiteral("."))) {
         m_lastError = QStringLiteral("无法创建临时目录，粘贴图片失败");
         emit errorChanged();
@@ -618,7 +618,7 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
     QList<ChatMessage> context;
     ChatMessage sys;
     sys.role = QStringLiteral("system");
-    sys.content = QStringLiteral("你是灵宠，一只住在用户桌面上的办公助手。回答简洁、友好，用中文。");
+    sys.content = QStringLiteral("你是 DeskMate，一个常驻用户桌面的办公助手。回答简洁、友好，用中文。");
     // T-243：明确告诉模型"你这边接了飞书"。不写这句时，用户问"飞书连上了吗"，
     // 模型按自己的通用知识回答"我是一个语言模型，没有接入飞书的能力"——
     // 这句话是它编的，但用户会当成官方答复。能力边界必须由程序告知，不能让模型猜。
@@ -646,7 +646,7 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
                 ctxMsg.content = QStringLiteral(
                     "用户在问飞书连接状态。以下是程序刚查到的**真实状态**，"
                     "请照实转述给用户，不要加入你自己的推测，"
-                    "也不要说自己\"没有接入飞书的能力\"——灵宠确实有飞书能力，"
+                    "也不要说自己\"没有接入飞书的能力\"——DeskMate确实有飞书能力，"
                     "状态如下：\n%1").arg(dataText);
             } else if (feishuErr.isEmpty()) {
                 ctxMsg.content = QStringLiteral(
@@ -914,4 +914,4 @@ QString ConversationExtension::detectMood(const QString &reply) const
     return QString();
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

@@ -82,6 +82,15 @@ public:
     Q_INVOKABLE bool isTrayCreated() const;
     Q_INVOKABLE QStringList pages() const;
 
+    // 托盘提示文本，**从系统登记的状态读回**（Shell_NotifyIconW NIM_GETICON 之类
+    // 只返回句柄，取文本要靠自己保存的条目，所以这里读的是我们登记时那份
+    // NOTIFYICONDATAW 的 szTip）。
+    //
+    // 为什么需要它：改名（T-287）最容易漏的就是这类"用户能看到但没人断言"的字符串。
+    // isTrayCreated() 只证明 NIM_ADD 返回成功，不证明提示里是新品牌名——
+    // 而托盘提示恰恰是用户唯一能在图形界面里看到产品名的地方。
+    Q_INVOKABLE QString trayTip() const;
+
     // ---- 待办的 QML 适配（T-286）------------------------------------
     // 为什么适配放在外壳而不是让 QML 直接读 TodoExtension：
     //   TodoExtension 只经命令通道（todo-add/list/remove）对外，没有

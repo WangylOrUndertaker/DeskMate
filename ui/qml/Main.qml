@@ -1,7 +1,7 @@
 import QtQuick 2.15
 import QtQuick.Window 2.15
 
-// 灵宠主窗口 = **只剩宠物本体**（T-280）。
+// DeskMate主窗口 = **只剩宠物本体**（T-280）。
 // 职责：只负责宠物区的布局与交互转发，不含任何业务逻辑。
 // 所有数据与行为来自 C++ 注入的 petEngine / petModel / petSettings。
 //

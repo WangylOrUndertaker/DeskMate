@@ -41,7 +41,7 @@
 
 #include <windows.h>
 
-#include "core/PetApplication.h"
+#include "core/AppCore.h"
 #include "core/PetEngine.h"
 #include "core/AppShell.h"
 #include "core/SettingsStore.h"
@@ -62,7 +62,7 @@
 // 程序是 GUI 子系统（CMakeLists: WIN32_EXECUTABLE），双击运行不会分配控制台，
 // 从 PowerShell 启动也不会自动附加到父控制台 → stdout/stderr 无处可去，qInfo 全部丢失。
 // 自动化（selftest.ps1 / e2e_test.py）靠解析日志断言，因此必须留一个可靠的落盘通道：
-//   SpiritPet.exe --selftest --log <file>   把全部日志写入文件（同时尽量仍写 stderr）
+//   DeskMate.exe --selftest --log <file>   把全部日志写入文件（同时尽量仍写 stderr）
 // 不传 --log 时行为与以前一致（照常写 stderr，只是没有控制台时看不到）。
 static QString g_logFilePath;
 static QtMessageHandler g_prevMessageHandler = nullptr;
@@ -95,8 +95,8 @@ int main(int argc, char *argv[])
     // 高 DPI 支持
     QGuiApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QGuiApplication app(argc, argv);
-    app.setApplicationName(QStringLiteral("SpiritPet"));
-    app.setOrganizationName(QStringLiteral("SpiritPet"));
+    app.setApplicationName(QStringLiteral("DeskMate"));
+    app.setOrganizationName(QStringLiteral("DeskMate"));
 
     // --snapshot <file>：自检模式，启动 1.5 秒后截图保存并退出（供开发期验证形象）
     // --selftest：交互自检模式，启动后依次自动触发"打开设置→改皮肤→改大小→关闭设置"
@@ -146,10 +146,10 @@ int main(int argc, char *argv[])
     QSurfaceFormat::setDefaultFormat(format);
 
     // 组合根注入 ①：调度器实例由 app 层创建，内核与扩展只持有 IScheduler*（ARCHITECTURE R8）。
-    // 必须在 PetApplication::initialize() 之前存在——待办扩展（T-204）在注册时即取得该指针。
+    // 必须在 AppCore::initialize() 之前存在——待办扩展（T-204）在注册时即取得该指针。
     // 栈对象析构顺序为构造逆序：scheduler 先于 petApp 构造 → 晚于 petApp 析构，
     // 保证扩展 shutdown() 解除引用后调度器才被销毁，不会留下悬挂定时器回调。
-    SpiritPet::Scheduler scheduler;
+    DeskMate::Scheduler scheduler;
 
     // 组合根注入 ②：凭据存储由 app 层创建并注入内核（内核只持 std::function，不依赖 integration/）。
     // 组合根注入 ③（T-205）：LLM 客户端 + 凭据存储 → AI 对话扩展。
@@ -158,20 +158,20 @@ int main(int argc, char *argv[])
     // 届时扩展就要取得这些指针（与调度器同样的道理）。
     // 栈对象析构顺序为构造逆序：先于 petApp 构造 → 晚于 petApp 析构，
     // 保证扩展 shutdown() 解除引用后它们才被销毁（铁律 12）。
-    SpiritPet::WindowsCredentialStore credentialStore;
-    SpiritPet::OpenAiLlmClient llmClient;
-    // 飞书 OAuth 后端（D-33）：灵宠**自己**完成授权，不依赖任何外部 CLI。
+    DeskMate::WindowsCredentialStore credentialStore;
+    DeskMate::OpenAiLlmClient llmClient;
+    // 飞书 OAuth 后端（D-33）：DeskMate**自己**完成授权，不依赖任何外部 CLI。
     // 依赖凭据存储 + HTTP 客户端，都在 app 层组装后注入，内核不认识这些细节。
-    SpiritPet::HttpClient httpClient;
-    // 堆分配：所有权在 initialize() 时转交 PetApplication（setParent），
+    DeskMate::HttpClient httpClient;
+    // 堆分配：所有权在 initialize() 时转交 AppCore（setParent），
     // 由它随内核一起销毁。绝不能用栈对象——setParent 后会被 Qt 二次析构。
-    auto *feishuConnector = new SpiritPet::FeishuConnector(
-        std::unique_ptr<SpiritPet::IFeishuBackend>(
-            new SpiritPet::FeishuOAuthBackend(&credentialStore, &httpClient)));
+    auto *feishuConnector = new DeskMate::FeishuConnector(
+        std::unique_ptr<DeskMate::IFeishuBackend>(
+            new DeskMate::FeishuOAuthBackend(&credentialStore, &httpClient)));
 
-    SpiritPet::PetApplication petApp;
+    DeskMate::AppCore petApp;
     // 调度器必须在 initialize() 之前注入：setupExtensions() 在 initialize() 内部注册待办扩展，
-    // 届时扩展就要取得 IScheduler*（见 PetApplication::setupExtensions）
+    // 届时扩展就要取得 IScheduler*（见 AppCore::setupExtensions）
     petApp.setScheduler(&scheduler);
     petApp.setCredentialProbe([&credentialStore](const QString &key) { return credentialStore.get(key); });
     petApp.setLlmClient(&llmClient);
@@ -183,8 +183,8 @@ int main(int argc, char *argv[])
         // ⚠ 但 --selftest 时不能静默——自测被单实例拦下会表现为"秒退 + 无日志"，
         // 自动化从日志里读不到任何断言，容易被误认为"跑完了"。明确报错退出。
         if (selfTest) {
-            qWarning() << "[SpiritPet][selftest] ABORTED: 已有 SpiritPet 实例在运行，"
-                          "自测无法执行。请先退出已运行的实例（或 Stop-Process SpiritPet）后重试。";
+            qWarning() << "[DeskMate][selftest] ABORTED: 已有 DeskMate 实例在运行，"
+                          "自测无法执行。请先退出已运行的实例（或 Stop-Process DeskMate）后重试。";
             return 2;
         }
         return 0;
@@ -194,10 +194,10 @@ int main(int argc, char *argv[])
     QQmlApplicationEngine engine;
 
     // 暴露 C++ 对象给 QML（QML 仅做视图层，业务逻辑全部在 C++）
-    // PetApplication 负责所有对象的创建与连线，这里只做注入
-    SpiritPet::PetEngine *petEngine = petApp.engine();
-    SpiritPet::PetModel *petModel = petApp.model();
-    SpiritPet::SettingsStore *settings = petApp.settings();
+    // AppCore 负责所有对象的创建与连线，这里只做注入
+    DeskMate::PetEngine *petEngine = petApp.engine();
+    DeskMate::PetModel *petModel = petApp.model();
+    DeskMate::SettingsStore *settings = petApp.settings();
     if (petEngine)
         engine.rootContext()->setContextProperty(QStringLiteral("petEngine"), petEngine);
     if (petModel)
@@ -206,19 +206,19 @@ int main(int argc, char *argv[])
         engine.rootContext()->setContextProperty(QStringLiteral("petSettings"), settings);
     // conversation 必须在 engine.load() 之前注入：QML 在加载时解析标识符，
     // 之后注入的 context property 对已加载组件不可见（曾因注入过晚导致单击无响应）。
-    SpiritPet::ConversationExtension *conversation = petApp.conversation();
+    DeskMate::ConversationExtension *conversation = petApp.conversation();
     if (conversation)
         engine.rootContext()->setContextProperty(QStringLiteral("conversation"), conversation);
 
     // 飞书（REQ-232）：手册页的「飞书办公」分类与其配置卡片绑定它。
     // 注意它已不在设置页——T-277 把飞书配置整体迁到功能手册（REQ-277）。
-    if (SpiritPet::FeishuExtension *feishu = petApp.feishu())
+    if (DeskMate::FeishuExtension *feishu = petApp.feishu())
         engine.rootContext()->setContextProperty(QStringLiteral("feishu"), feishu);
 
     // 功能手册的能力表（T-277）：手册页按分类渲染它。
     // 名字用 featureManualModel 而不是 featureManual——后者是 QML 里根窗口的 id，
     // 同名会让 QML 侧读到自己（id 优先于 context property），表现为"分类列表为空"。
-    if (SpiritPet::FeatureManual *manual = petApp.manual())
+    if (DeskMate::FeatureManual *manual = petApp.manual())
         engine.rootContext()->setContextProperty(QStringLiteral("featureManualModel"), manual);
 
     // ============================================================
@@ -231,7 +231,7 @@ int main(int argc, char *argv[])
 
         // 待办适配：能力层只经命令通道对外，没有 Q_PROPERTY。
         // 在外壳这一层做形状转换，不改能力层的接口形态（理由见 AppShell.h）。
-        if (SpiritPet::TodoExtension *todo = petApp.todo()) {
+        if (DeskMate::TodoExtension *todo = petApp.todo()) {
             shell->setTodoSource(
                 [todo]() -> QVariantList {
                     // listJson 已排好序，但 dueAt 是**原始 ISO 字符串**
@@ -316,6 +316,23 @@ int main(int argc, char *argv[])
                 qInfo().noquote() << "[DeskMate][shell-selftest] 外壳级断言：";
                 check(shell->isWindowVisible(), "主窗可见");
                 check(shell->isTrayCreated(), "托盘图标已创建");
+                // T-287：改名后"托盘提示是不是新品牌名"没人守着，加一条。
+                // 为什么值得单独断言：isTrayCreated() 只证明 NIM_ADD 成功，
+                // 提示文本可以是任何值（旧品牌名、空串、乱码）都不影响它返回 true。
+                // 而托盘提示是用户在图形界面里唯一能看到产品名的地方。
+                check(shell->trayTip() == QStringLiteral("DeskMate"),
+                      "托盘提示=DeskMate");
+                // 内嵌图标能否被加载：托盘 hIcon 若加载失败会退回系统默认图标，
+                // 表现为"托盘里是个空白方块"——断言不到就会一直错下去。
+                // ⚠ 用名称 L"IDI_APPICON"（app.rc 里没 #define，被编成字符串名），
+                // 不是 MAKEINTRESOURCEW(1)：后者查 RT_GROUP_ICON 永远失败。
+                // 这条断言在 T-287 首次运行时**真的失败了**，暴露了托盘一直
+                // 在用系统默认图标的既有 bug。
+                check(static_cast<HICON>(LoadImageW(GetModuleHandle(nullptr),
+                                                    L"IDI_APPICON", IMAGE_ICON,
+                                                    0, 0, LR_DEFAULTSIZE | LR_SHARED))
+                          != nullptr,
+                      "exe 内嵌品牌图标可加载");
                 check(shell->pages().size() == 4, "导航 4 页");
                 check(shell->currentPage() == QStringLiteral("chat"), "默认页=对话");
                 shell->setCurrentPage(QStringLiteral("todo"));
@@ -352,7 +369,7 @@ int main(int argc, char *argv[])
 
     engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) {
-        qCritical() << "[SpiritPet] Main.qml load failed";
+        qCritical() << "[DeskMate] Main.qml load failed";
         return -1;    // QML 加载失败
     }
 
@@ -373,15 +390,15 @@ int main(int argc, char *argv[])
         if (bubbleComp.isError()) {
             // 气泡窗加载失败不应拖垮整个应用：宠物本体是可用的，只少了气泡提示。
             // 因此这里只告警，不 return —— 与设置页/对话页"必须成功"的处理不同。
-            qWarning() << "[SpiritPet] BubbleWindow load failed (气泡功能停用):"
+            qWarning() << "[DeskMate] BubbleWindow load failed (气泡功能停用):"
                        << bubbleComp.errors();
         } else if (QObject *obj = bubbleComp.create()) {
             bubbleWindow = qobject_cast<QQuickWindow *>(obj);
             if (!bubbleWindow) {
-                qWarning() << "[SpiritPet] BubbleWindow root is not a window (气泡功能停用)";
+                qWarning() << "[DeskMate] BubbleWindow root is not a window (气泡功能停用)";
                 delete obj;
             } else {
-                bubbleWindow->setTitle(QStringLiteral("灵宠气泡"));
+                bubbleWindow->setTitle(QStringLiteral("DeskMate 气泡"));
                 if (petEngine)
                     petEngine->attachBubbleWindow(bubbleWindow);
             }
@@ -399,20 +416,20 @@ int main(int argc, char *argv[])
         if (menuComp.isError()) {
             // 菜单加载失败不拖垮应用：宠物本体与气泡仍可用，只是右键没反应。
             // 与气泡窗同样的取舍——只有设置/对话页才要求"必须成功"。
-            QFile ef(QDir::temp().filePath(QStringLiteral("spiritpet-menu-error.txt")));
+            QFile ef(QDir::temp().filePath(QStringLiteral("deskmate-menu-error.txt")));
             if (ef.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
                 for (const QQmlError &e : menuComp.errors())
                     ef.write(e.toString().toUtf8() + "\n");
             }
-            qWarning() << "[SpiritPet] PetMenu load failed (右键菜单停用):"
+            qWarning() << "[DeskMate] PetMenu load failed (右键菜单停用):"
                        << menuComp.errors();
         } else if (QObject *obj = menuComp.create()) {
             menuWindow = qobject_cast<QQuickWindow *>(obj);
             if (!menuWindow) {
-                qWarning() << "[SpiritPet] PetMenu root is not a window (右键菜单停用)";
+                qWarning() << "[DeskMate] PetMenu root is not a window (右键菜单停用)";
                 delete obj;
             } else {
-                menuWindow->setTitle(QStringLiteral("灵宠菜单"));
+                menuWindow->setTitle(QStringLiteral("DeskMate 菜单"));
                 if (petEngine)
                     petEngine->attachMenuWindow(menuWindow);
             }
@@ -424,7 +441,7 @@ int main(int argc, char *argv[])
     QQuickWindow *settingsWindow = nullptr;
     // 无边框窗口拖动助手（T-222）：每个窗口一个实例，避免两个窗口共享按下状态。
     // 生命周期跟随 app：窗口被销毁时助手仍存活，但 begin() 时会重新取窗口指针，无悬空。
-    SpiritPet::WindowDragHelper settingsDrag;
+    DeskMate::WindowDragHelper settingsDrag;
     auto showSettings = [&]() {
         if (!settingsWindow) {
             // 拖动助手必须在组件创建前注入：QML 根对象一创建就会读取 context property，
@@ -432,31 +449,31 @@ int main(int argc, char *argv[])
             engine.rootContext()->setContextProperty(QStringLiteral("windowDrag"), &settingsDrag);
             QQmlComponent settingsComp(&engine, QUrl(QStringLiteral("qrc:/qml/SettingsPanel.qml")));
             if (settingsComp.isError()) {
-                qCritical() << "[SpiritPet] SettingsPanel load failed:" << settingsComp.errors();
+                qCritical() << "[DeskMate] SettingsPanel load failed:" << settingsComp.errors();
                 return;
             }
             QObject *obj = settingsComp.create();
             if (!obj) {
-                qCritical() << "[SpiritPet] SettingsPanel create failed:" << settingsComp.errors();
+                qCritical() << "[DeskMate] SettingsPanel create failed:" << settingsComp.errors();
                 return;
             }
             settingsWindow = qobject_cast<QQuickWindow *>(obj);
             if (!settingsWindow) {
-                qCritical() << "[SpiritPet] SettingsPanel root is not a window";
+                qCritical() << "[DeskMate] SettingsPanel root is not a window";
                 delete obj;
                 return;
             }
-            settingsWindow->setTitle(QStringLiteral("灵宠设置"));
+            settingsWindow->setTitle(QStringLiteral("DeskMate 设置"));
 
             // T-257：设置页提示气泡的截图探针。
             // 本环境注入不了真实鼠标移动（hover 无法端到端触发），而"气泡是否出界/被裁"
             // 只能靠真机截图发现（规范 §10.4）。这里把环境变量里指定的图标名交给 QML，
             // 由它调 probeHint() 弹出气泡——与 hover 走同一条渲染与定位路径。
             // 不设该变量时值为空，QML 侧完全无行为，生产路径不受影响。
-            const QByteArray hintProbe = qgetenv("SPIRITPET_HINT_PROBE");
+            const QByteArray hintProbe = qgetenv("DESKMATE_HINT_PROBE");
             if (!hintProbe.isEmpty()) {
                 settingsWindow->setProperty("hintProbeName", QString::fromUtf8(hintProbe));
-                qInfo() << "[SpiritPet] 提示气泡截图探针：" << QString::fromUtf8(hintProbe);
+                qInfo() << "[DeskMate] 提示气泡截图探针：" << QString::fromUtf8(hintProbe);
             }
         }
         settingsWindow->show();
@@ -468,7 +485,7 @@ int main(int argc, char *argv[])
     if (conversation) {
         const bool customOn = conversation->customEnabled();
         const bool customOk = conversation->customReady();
-        qInfo() << "[SpiritPet] AI 通道："
+        qInfo() << "[DeskMate] AI 通道："
                 << (customOn && customOk ? "自定义接口" : "内置免费通道")
                 << (customOn && !customOk ? "（自定义配置不完整，已回落到内置免费通道）" : "");
     }
@@ -478,7 +495,7 @@ int main(int argc, char *argv[])
     // 用户拍板 Q1："主界面里的一个页面，和设置平级"。所以它是一个**独立窗口**，
     // 不是弹窗、不是对话框、不是 HTML 文件——与设置页完全对等的地位。
     QQuickWindow *featureWindow = nullptr;
-    SpiritPet::WindowDragHelper featureDrag;
+    DeskMate::WindowDragHelper featureDrag;
     auto showFeatures = [&](const QString &category) {
         if (!featureWindow) {
             // 同设置页：拖动助手必须在组件创建前注入，
@@ -486,21 +503,21 @@ int main(int argc, char *argv[])
             engine.rootContext()->setContextProperty(QStringLiteral("windowDrag"), &featureDrag);
             QQmlComponent featComp(&engine, QUrl(QStringLiteral("qrc:/qml/FeatureManual.qml")));
             if (featComp.isError()) {
-                qCritical() << "[SpiritPet] FeatureManual load failed:" << featComp.errors();
+                qCritical() << "[DeskMate] FeatureManual load failed:" << featComp.errors();
                 return;
             }
             QObject *obj = featComp.create();
             if (!obj) {
-                qCritical() << "[SpiritPet] FeatureManual create failed:" << featComp.errors();
+                qCritical() << "[DeskMate] FeatureManual create failed:" << featComp.errors();
                 return;
             }
             featureWindow = qobject_cast<QQuickWindow *>(obj);
             if (!featureWindow) {
-                qCritical() << "[SpiritPet] FeatureManual root is not a window";
+                qCritical() << "[DeskMate] FeatureManual root is not a window";
                 delete obj;
                 return;
             }
-            featureWindow->setTitle(QStringLiteral("灵宠能做什么"));
+            featureWindow->setTitle(QStringLiteral("DeskMate 能做什么"));
         }
         // 切分类：category 非空时设置 QML 属性。走的是与点击页签**完全相同**的
         // 绑定链（页签的 onClicked 只做 currentCategory = modelData.id）。
@@ -518,61 +535,61 @@ int main(int argc, char *argv[])
         featureWindow->raise();
         featureWindow->requestActivate();
     };
-    QObject::connect(&petApp, &SpiritPet::PetApplication::openFeaturesRequested,
+    QObject::connect(&petApp, &DeskMate::AppCore::openFeaturesRequested,
                      &app, showFeatures);   // 签名匹配：都带 const QString &
     // 两个来源都要接：
     //   ① 右键菜单 → PetEngine::openFeatures() → PetEngine::openFeaturesRequested
-    //   ② 命令通道 open-features → PetApplication::openFeaturesRequested
+    //   ② 命令通道 open-features → AppCore::openFeaturesRequested
     // 只接一个的后果是"菜单能开、自测开不了"（或反之），
     // 而自测看不到窗口就会把功能判成坏的——E11 当年踩过同类坑。
     if (petEngine) {
-        QObject::connect(petEngine, &SpiritPet::PetEngine::openFeaturesRequested,
+        QObject::connect(petEngine, &DeskMate::PetEngine::openFeaturesRequested,
                          &app, [showFeatures]() { showFeatures(QString()); });
     }
 
     // ---- AI 对话卡片（T-206）：与设置面板同模式，单例窗口 ----
     QQuickWindow *chatWindow = nullptr;
-    SpiritPet::WindowDragHelper chatDrag;
+    DeskMate::WindowDragHelper chatDrag;
     auto showChat = [&]() {
         if (!chatWindow) {
             engine.rootContext()->setContextProperty(QStringLiteral("windowDrag"), &chatDrag);
             QQmlComponent chatComp(&engine, QUrl(QStringLiteral("qrc:/qml/ChatPanel.qml")));
             if (chatComp.isError()) {
-                qCritical() << "[SpiritPet] ChatPanel load failed:" << chatComp.errors();
+                qCritical() << "[DeskMate] ChatPanel load failed:" << chatComp.errors();
                 return;
             }
             QObject *obj = chatComp.create();
             if (!obj) {
-                qCritical() << "[SpiritPet] ChatPanel create failed:" << chatComp.errors();
+                qCritical() << "[DeskMate] ChatPanel create failed:" << chatComp.errors();
                 return;
             }
             chatWindow = qobject_cast<QQuickWindow *>(obj);
             if (!chatWindow) {
-                qCritical() << "[SpiritPet] ChatPanel root is not a window";
+                qCritical() << "[DeskMate] ChatPanel root is not a window";
                 delete obj;
                 return;
             }
-            chatWindow->setTitle(QStringLiteral("和灵宠聊聊"));
+            chatWindow->setTitle(QStringLiteral("和 DeskMate 聊聊"));
         }
         chatWindow->show();
         chatWindow->raise();
         chatWindow->requestActivate();
     };
     if (conversation) {
-        QObject::connect(conversation, &SpiritPet::ConversationExtension::panelRequested, &app, showChat);
+        QObject::connect(conversation, &DeskMate::ConversationExtension::panelRequested, &app, showChat);
     }
 
     if (petEngine) {
-        QObject::connect(petEngine, &SpiritPet::PetEngine::openSettingsRequested, &app, showSettings);
+        QObject::connect(petEngine, &DeskMate::PetEngine::openSettingsRequested, &app, showSettings);
         // 退出：保存设置后结束事件循环
-        QObject::connect(petEngine, &SpiritPet::PetEngine::quitRequested, &app, [&]() {
+        QObject::connect(petEngine, &DeskMate::PetEngine::quitRequested, &app, [&]() {
             if (settings)
                 settings->save();
             app.quit();
         });
     }
     // 命令通道 quit：与菜单退出走同一路径
-    QObject::connect(&petApp, &SpiritPet::PetApplication::quitRequested, &app, [&]() {
+    QObject::connect(&petApp, &DeskMate::AppCore::quitRequested, &app, [&]() {
         if (settings)
             settings->save();
         app.quit();
@@ -615,7 +632,7 @@ int main(int argc, char *argv[])
             QQuickWindow *quickWindow = qobject_cast<QQuickWindow *>(qmlWindow);
             if (!quickWindow)
                 return;
-            qInfo() << "[SpiritPet][selftest] snapshot mode: grabbing window ->" << snapshotPath;
+            qInfo() << "[DeskMate][selftest] snapshot mode: grabbing window ->" << snapshotPath;
 
             const QImage petImg = quickWindow->grabWindow();
             QImage combined = petImg;
@@ -639,9 +656,9 @@ int main(int argc, char *argv[])
             }
 
             if (combined.save(snapshotPath))
-                qInfo() << "[SpiritPet][selftest] snapshot saved";
+                qInfo() << "[DeskMate][selftest] snapshot saved";
             else
-                qWarning() << "[SpiritPet][selftest] snapshot save FAILED";
+                qWarning() << "[DeskMate][selftest] snapshot save FAILED";
             app.quit();
         });
     }
@@ -685,7 +702,7 @@ int main(int argc, char *argv[])
             sf.write(saved);
             sf.close();
             QFile::remove(backupPath);
-            qInfo() << "[SpiritPet][selftest] 检测到上次自测残留备份，已先还原用户设置";
+            qInfo() << "[DeskMate][selftest] 检测到上次自测残留备份，已先还原用户设置";
             return true;
         };
         const bool restoredLeftover = restoreFromLeftoverBackup();
@@ -728,7 +745,7 @@ int main(int argc, char *argv[])
             const bool baseClean = !restoredLeftover
                                    || settings->skin() != QLatin1String("grayblue");
             const bool e17 = backupExists && backupValid && baseClean;
-            qInfo() << "[SpiritPet][e2e] E17 自测兜底还原 备份存在/格式合法/基线干净 ="
+            qInfo() << "[DeskMate][e2e] E17 自测兜底还原 备份存在/格式合法/基线干净 ="
                     << e17 << (e17 ? "PASS" : "FAIL")
                     << QString("(backupExists=%1 backupValid=%2 restoredLeftover=%3 baseClean=%4)")
                            .arg(backupExists).arg(backupValid).arg(restoredLeftover).arg(baseClean);
@@ -741,21 +758,21 @@ int main(int argc, char *argv[])
         //   4) 关闭设置面板
         //   5) 触发退出（验证 quitRequested -> app.quit）
         QTimer::singleShot(800, [&]() {
-            qInfo() << "[SpiritPet][selftest] STEP1: call petEngine->openSettings()";
+            qInfo() << "[DeskMate][selftest] STEP1: call petEngine->openSettings()";
             petEngine->openSettings();
             if (settingsWindow) {
-                qInfo() << "[SpiritPet][selftest] STEP1 result: settings window created, visible =" << settingsWindow->isVisible();
+                qInfo() << "[DeskMate][selftest] STEP1 result: settings window created, visible =" << settingsWindow->isVisible();
             } else {
-                qWarning() << "[SpiritPet][selftest] STEP1 FAILED: settings window NOT created";
+                qWarning() << "[DeskMate][selftest] STEP1 FAILED: settings window NOT created";
             }
         });
         QTimer::singleShot(1200, [&]() {
             // T-279：皮肤只剩一种，STEP2 从"切到 grayblue 看值变了"改为
             // "确认皮肤不可被外部改动"——与 STEP3 的尺寸检查同构。
             // 若将来有人把三档皮肤加回来，setSkin 会重新生效，这里就会失败。
-            qInfo() << "[SpiritPet][selftest] STEP2: 皮肤固定性检查，current skin =" << settings->skin();
+            qInfo() << "[DeskMate][selftest] STEP2: 皮肤固定性检查，current skin =" << settings->skin();
             settings->setSkin(QStringLiteral("orange"));
-            qInfo() << "[SpiritPet][selftest] STEP2 result: 设 orange 后 skin =" << settings->skin()
+            qInfo() << "[DeskMate][selftest] STEP2 result: 设 orange 后 skin =" << settings->skin()
                     << " model.skinId =" << petModel->skinId()
                     << "（皮肤已固定，期望仍为 grayblue）";
         });
@@ -763,10 +780,10 @@ int main(int argc, char *argv[])
             // T-236：尺寸切换已删除，STEP3 从"设成 large 看值变了"改为
             // "确认尺寸不可被外部改动"——这仍然是一条有意义的断言：
             // 若将来有人把三档加回来，setPetSize 会重新生效，这里就会失败。
-            qInfo() << "[SpiritPet][selftest] STEP3: 尺寸固定性检查，current size =" << settings->petSize();
+            qInfo() << "[DeskMate][selftest] STEP3: 尺寸固定性检查，current size =" << settings->petSize();
             settings->setPetSize(QStringLiteral("large"));
             const bool sizeStillFixed = petModel->sizeId() == QStringLiteral("small");
-            qInfo() << "[SpiritPet][selftest] STEP3 result: 设 large 后 model.sizeId =" << petModel->sizeId()
+            qInfo() << "[DeskMate][selftest] STEP3 result: 设 large 后 model.sizeId =" << petModel->sizeId()
                     << "（尺寸已固定，期望仍为 small）固定性 =" << sizeStillFixed;
         });
         QTimer::singleShot(2000, [&app, petEngine, petModel, settings, &settingsWindow, qmlWindow,
@@ -774,7 +791,7 @@ int main(int argc, char *argv[])
                                    skipHeavy, &petApp, &credentialStore, &featureWindow]() {
             if (settingsWindow) {
                 settingsWindow->close();
-                qInfo() << "[SpiritPet][selftest] STEP4: settings window closed";
+                qInfo() << "[DeskMate][selftest] STEP4: settings window closed";
             }
 
             // ---- 系统能力断言（进程内 Win32 API，覆盖 DELIVERY B1/B2/C4，零人工）----
@@ -783,8 +800,8 @@ int main(int argc, char *argv[])
             const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             const bool topmost = (ex & WS_EX_TOPMOST) != 0;
             const bool toolwin = (ex & WS_EX_TOOLWINDOW) != 0;
-            qInfo() << "[SpiritPet][e2e] E1 置顶 WS_EX_TOPMOST =" << topmost << (topmost ? "PASS" : "FAIL");
-            qInfo() << "[SpiritPet][e2e] E2 任务栏隐藏 WS_EX_TOOLWINDOW =" << toolwin << (toolwin ? "PASS" : "FAIL");
+            qInfo() << "[DeskMate][e2e] E1 置顶 WS_EX_TOPMOST =" << topmost << (topmost ? "PASS" : "FAIL");
+            qInfo() << "[DeskMate][e2e] E2 任务栏隐藏 WS_EX_TOOLWINDOW =" << toolwin << (toolwin ? "PASS" : "FAIL");
 
             // E3 鼠标穿透：开启后应同时具备 WS_EX_TRANSPARENT | WS_EX_LAYERED，关闭后两者都清除
             petEngine->setClickThrough(true);
@@ -793,7 +810,7 @@ int main(int argc, char *argv[])
             petEngine->setClickThrough(false);
             LONG_PTR exOff = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             const bool offOk = !(exOff & WS_EX_TRANSPARENT) && !petEngine->isClickThrough();
-            qInfo() << "[SpiritPet][e2e] E3 穿透开关 on=" << onOk << "off=" << offOk
+            qInfo() << "[DeskMate][e2e] E3 穿透开关 on=" << onOk << "off=" << offOk
                     << ((onOk && offOk) ? "PASS" : "FAIL");
 
             // E12 点击重触发（T-908）：Happy 持续期内（5s）再点一次，叠加态必须重播。
@@ -819,7 +836,7 @@ int main(int argc, char *argv[])
                 petEngine->simulateClickInteraction();      // 5 秒内再点一次
                 const int after = petEngine->overlayRetriggerCount();
                 const bool e12 = draggedState && clearedState && firstOk && after == before + 1;
-                qInfo() << "[SpiritPet][e2e] E12 点击重触发 first=" << firstOk
+                qInfo() << "[DeskMate][e2e] E12 点击重触发 first=" << firstOk
                         << " dragged=" << draggedState << " cleared=" << clearedState
                         << " retrigger" << before << "->" << after << (e12 ? "PASS" : "FAIL");
             }
@@ -832,7 +849,7 @@ int main(int argc, char *argv[])
                                   && geo.value("width").toInt() > 0
                                   && win.value("hwnd").toVariant().toLongLong()
                                          == static_cast<qint64>(reinterpret_cast<quintptr>(hwnd));
-            qInfo() << "[SpiritPet][e2e] E4 statusJson 完整性 =" << statusOk << (statusOk ? "PASS" : "FAIL")
+            qInfo() << "[DeskMate][e2e] E4 statusJson 完整性 =" << statusOk << (statusOk ? "PASS" : "FAIL")
                     << " size=" << geo.value("width").toInt() << "x" << geo.value("height").toInt()
                     << " skin=" << st.value("settings").toObject().value("skin").toString();
 
@@ -840,7 +857,7 @@ int main(int argc, char *argv[])
             //     （行协议、JSON 响应、GUI 线程内处理）。这是 tools/test/e2e_test.py 的依赖前提。
             {
                 QLocalSocket probe;
-                probe.connectToServer(SpiritPet::SingleInstanceGuard::serverNameStatic());
+                probe.connectToServer(DeskMate::SingleInstanceGuard::serverNameStatic());
                 const bool connected = probe.waitForConnected(1000);
                 bool e5 = false;
                 QString e5Detail;
@@ -861,7 +878,7 @@ int main(int argc, char *argv[])
                 } else {
                     e5Detail = "connect failed";
                 }
-                qInfo() << "[SpiritPet][e2e] E5 命令通道 status 回环 =" << e5 << (e5 ? "PASS" : "FAIL") << e5Detail;
+                qInfo() << "[DeskMate][e2e] E5 命令通道 status 回环 =" << e5 << (e5 ? "PASS" : "FAIL") << e5Detail;
             }
 
             // E6 集成层骨架：IScheduler（延迟触发 / 取消）+ IConnector（状态机）。
@@ -869,7 +886,7 @@ int main(int argc, char *argv[])
             {
                 bool e6a = false, e6b = false, e6c = false;
                 {
-                    SpiritPet::Scheduler scheduler;
+                    DeskMate::Scheduler scheduler;
                     bool fired = false, cancelledFired = false;
                     scheduler.scheduleDelay([&]() { fired = true; }, 50);
                     const int cancelId = scheduler.scheduleDelay([&]() { cancelledFired = true; }, 50);
@@ -881,14 +898,14 @@ int main(int argc, char *argv[])
                     e6b = !cancelledFired;
                 }
                 {
-                    SpiritPet::MockConnector connector;
+                    DeskMate::MockConnector connector;
                     connector.connect();
-                    const bool connectedNow = connector.state() == SpiritPet::ConnectorState::Connected;
+                    const bool connectedNow = connector.state() == DeskMate::ConnectorState::Connected;
                     connector.disconnect();
-                    e6c = connectedNow && connector.state() == SpiritPet::ConnectorState::Disconnected;
+                    e6c = connectedNow && connector.state() == DeskMate::ConnectorState::Disconnected;
                 }
                 const bool e6 = e6a && e6b && e6c;
-                qInfo() << "[SpiritPet][e2e] E6 集成层 调度器触发/取消/连接器 =" << e6
+                qInfo() << "[DeskMate][e2e] E6 集成层 调度器触发/取消/连接器 =" << e6
                         << (e6 ? "PASS" : "FAIL")
                         << QString("(fired=%1 cancelledQuiet=%2 connectorCycle=%3)").arg(e6a).arg(e6b).arg(e6c);
             }
@@ -897,7 +914,7 @@ int main(int argc, char *argv[])
             //     set→get 一致 / 覆盖写入生效 / remove 后读回为空。
             //     若沙箱策略拦截 CredWrite，记录告警但不判失败（E2E 脚本在沙箱外复核）。
             {
-                SpiritPet::WindowsCredentialStore &store = credentialStore;
+                DeskMate::WindowsCredentialStore &store = credentialStore;
                 const QString key = QStringLiteral("selftest/probe");
                 const QString v1 = QStringLiteral("token-alpha");
                 const QString v2 = QStringLiteral("token-beta");
@@ -914,11 +931,11 @@ int main(int argc, char *argv[])
                 }
                 const bool e7 = e7a && e7b && e7c;
                 if (e7) {
-                    qInfo() << "[SpiritPet][e2e] E7 凭据存储 set/get/覆盖/remove = true PASS";
+                    qInfo() << "[DeskMate][e2e] E7 凭据存储 set/get/覆盖/remove = true PASS";
                 } else if (store.lastError() == ERROR_ACCESS_DENIED) {
-                    qWarning() << "[SpiritPet][e2e] E7 凭据存储 被环境拦截 (ERROR_ACCESS_DENIED)，沙箱外由 e2e_test.py 复核";
+                    qWarning() << "[DeskMate][e2e] E7 凭据存储 被环境拦截 (ERROR_ACCESS_DENIED)，沙箱外由 e2e_test.py 复核";
                 } else {
-                    qWarning() << "[SpiritPet][e2e] E7 凭据存储 = FAIL"
+                    qWarning() << "[DeskMate][e2e] E7 凭据存储 = FAIL"
                                << QString("(roundtrip=%1 overwrite=%2 remove=%3 err=%4)")
                                       .arg(e7a).arg(e7b).arg(e7c).arg(store.lastError());
                 }
@@ -927,7 +944,7 @@ int main(int argc, char *argv[])
             // E8 通知出口抑制规则（T-105）：经 INotificationSink* 接口调用，不依赖 PetEngine。
             //     放行 / 勿扰抑制 / 用户开关抑制 三条路径；验证后恢复原设置。
             {
-                SpiritPet::INotificationSink *sink = petEngine;   // 内核实现接口
+                DeskMate::INotificationSink *sink = petEngine;   // 内核实现接口
                 const bool savedNotify = settings->taskNotification();
                 const bool savedClick = petEngine->isClickThrough();
                 bool e8a = false, e8b = false, e8c = false;
@@ -946,7 +963,7 @@ int main(int argc, char *argv[])
                 settings->setTaskNotification(savedNotify);
                 petEngine->setClickThrough(savedClick);
                 const bool e8 = e8a && e8b && e8c;
-                qInfo() << "[SpiritPet][e2e] E8 通知出口 放行/勿扰抑制/开关抑制 =" << e8
+                qInfo() << "[DeskMate][e2e] E8 通知出口 放行/勿扰抑制/开关抑制 =" << e8
                         << (e8 ? "PASS" : "FAIL")
                         << QString("(pass=%1 dnd=%2 off=%3)").arg(e8a).arg(e8b).arg(e8c);
             }
@@ -965,13 +982,13 @@ int main(int argc, char *argv[])
             //   这才是"到点提醒发生了"的直接证据；系统通知是否存在属于另一件事
             //   （「任务完成系统通知」仍走 notify，由 E8 覆盖）。
             {
-                SpiritPet::TodoExtension *todo = petApp.todo();
+                DeskMate::TodoExtension *todo = petApp.todo();
                 if (!todo) {
-                    qWarning() << "[SpiritPet][e2e] E9 待办提醒 = FAIL (todo extension not registered)";
+                    qWarning() << "[DeskMate][e2e] E9 待办提醒 = FAIL (todo extension not registered)";
                 } else {
                     auto sendCmd = [&](const QString &line) -> QJsonObject {
                         QLocalSocket s;
-                        s.connectToServer(SpiritPet::SingleInstanceGuard::serverNameStatic());
+                        s.connectToServer(DeskMate::SingleInstanceGuard::serverNameStatic());
                         if (!s.waitForConnected(1000))
                             return QJsonObject();
                         s.write(line.toUtf8() + "\n");
@@ -1020,14 +1037,14 @@ int main(int argc, char *argv[])
 
                     // c) 可查 + 持久化
                     const QJsonObject listReply = sendCmd(QStringLiteral("todo-list"));
-                    const QFileInfo storageInfo(SpiritPet::TodoExtension::storagePath());
+                    const QFileInfo storageInfo(DeskMate::TodoExtension::storagePath());
                     const bool e9c = listReply.value("ok").toBool() && listReply.contains("todos")
                                      && storageInfo.exists();
 
                     settings->setTaskNotification(savedNotify);
                     petEngine->setClickThrough(savedClick);
                     const bool e9 = e9a && e9b && e9c;
-                    qInfo() << "[SpiritPet][e2e] E9 待办提醒 到点/删除静默/持久化 =" << e9
+                    qInfo() << "[DeskMate][e2e] E9 待办提醒 到点/删除静默/持久化 =" << e9
                             << (e9 ? "PASS" : "FAIL")
                             << QString("(fired=%1 removedQuiet=%2 persisted=%3)").arg(e9a).arg(e9b).arg(e9c);
                 }
@@ -1113,7 +1130,7 @@ int main(int argc, char *argv[])
                     //    再走一次 clamp，必须被拉回屏内。这是"用户升级后宠物能自己回来"的保证。
                     qmlWindow->setPosition(QPoint(avail.right() + 200, avail.bottom() + 200));
                     const QPoint recovered =
-                        SpiritPet::WindowDragHelper::clampToScreen(qmlWindow->position(), winSize);
+                        DeskMate::WindowDragHelper::clampToScreen(qmlWindow->position(), winSize);
                     const bool e10f = avail.adjusted(-1, -1, 1, 1).contains(QRect(recovered, winSize));
                     e10Detail = QStringLiteral("start=(%1,%2) after1=(%3,%4) after2=(%5,%6) after3=(%7,%8) err=%9/%10/%11 persisted=%12 clamp=(%13,%14) size=%15x%16 越界恢复=%17")
                                     .arg(start.x()).arg(start.y()).arg(after1.x()).arg(after1.y())
@@ -1126,7 +1143,7 @@ int main(int argc, char *argv[])
                     e10c = e10c && e10d && e10e && e10f;
                 }
                 const bool e10 = e10a && e10b && e10c;
-                qInfo() << "[SpiritPet][e2e] E10 拖拽跟手 正向/反向/抗窗口漂移+持久化+屏幕边界 =" << e10
+                qInfo() << "[DeskMate][e2e] E10 拖拽跟手 正向/反向/抗窗口漂移+持久化+屏幕边界 =" << e10
                         << (e10 ? "PASS" : "FAIL") << e10Detail;
             }
 
@@ -1219,7 +1236,7 @@ int main(int argc, char *argv[])
                     //   处理办法：先记下自启的真实状态，若注册表里有项则临时清掉，
                     //   让迁移逻辑不再触发；测完由退出前的"还原用户设置"块恢复。
                     const bool autoStartWasOn = settings->autoStart();
-                    SpiritPet::AutoStart::setEnabled(false);   // 清注册表项，避开迁移逻辑干扰
+                    DeskMate::AutoStart::setEnabled(false);   // 清注册表项，避开迁移逻辑干扰
                     app.processEvents(QEventLoop::AllEvents, 50);
                     const QList<QPair<QString, bool>> toggles = {
                         { QStringLiteral("toggleAutoStart"), settings->autoStart() },
@@ -1263,7 +1280,7 @@ int main(int argc, char *argv[])
                                             : (controlTouched || now != t.second);
                         // 逐个打印，FAIL 时必须能看出是"哪个开关没点动"，
                         // 而不是只看到 toggles=1/2 然后猜。
-                        qInfo() << "[SpiritPet][e2e] E11 开关" << t.first
+                        qInfo() << "[DeskMate][e2e] E11 开关" << t.first
                                 << "before=" << before << "after=" << after
                                 << "settingBefore=" << t.second << "settingNow=" << now
                                 << "ok=" << ok
@@ -1286,8 +1303,8 @@ int main(int argc, char *argv[])
                         app.processEvents(QEventLoop::AllEvents, 120);
                     }
                     // 恢复自启：把注册表项按用户原本的意愿写回（测完不留下副作用）
-                    SpiritPet::AutoStart::setEnabled(autoStartWasOn);
-                    qInfo() << "[SpiritPet][e2e] E11 自启注册表已按原值恢复 =" << autoStartWasOn;
+                    DeskMate::AutoStart::setEnabled(autoStartWasOn);
+                    qInfo() << "[DeskMate][e2e] E11 自启注册表已按原值恢复 =" << autoStartWasOn;
 
                     // 额外确认"行为区只有这两个开关"：行为卡片里不得再出现第三个开关。
                     // 判据用"枚举行为卡片下的全部 PetSwitch，数量必须等于 toggles.size()"，
@@ -1339,7 +1356,7 @@ int main(int argc, char *argv[])
                         const bool noCycleApi = petEngine->metaObject()->indexOfMethod("cyclePetSize()") < 0;
 
                         e11b = noSkinControl && noSizeControl && skinFixed && sizeFixed && noCycleApi;
-                        qInfo() << "[SpiritPet][e2e] E11 子项 皮肤/尺寸均固定 ="
+                        qInfo() << "[DeskMate][e2e] E11 子项 皮肤/尺寸均固定 ="
                                 << (skinFixed && sizeFixed)
                                 << "| 无皮肤控件 =" << noSkinControl
                                 << "| 无尺寸控件 =" << noSizeControl
@@ -1391,7 +1408,7 @@ int main(int argc, char *argv[])
                             const QJsonObject after2 = readStateJson();
                             directResetOk = !after2.contains(QStringLiteral("skin"))
                                          && !after2.contains(QStringLiteral("petSize"));
-                            qInfo() << "[SpiritPet][e2e] E11 合成点击未生效，直接调 resetAll 结果 ="
+                            qInfo() << "[DeskMate][e2e] E11 合成点击未生效，直接调 resetAll 结果 ="
                                     << directResetOk << "（true=产品正常，仅点击手法失效）";
                         }
                         e11d = !after.contains(QStringLiteral("skin"))
@@ -1411,7 +1428,7 @@ int main(int argc, char *argv[])
                         panel->close();
                 }
                 const bool e11 = e11a && e11b && e11c && e11d;
-                qInfo() << "[SpiritPet][e2e] E11 设置面板 开关/皮肤尺寸/持久化/恢复默认 =" << e11
+                qInfo() << "[DeskMate][e2e] E11 设置面板 开关/皮肤尺寸/持久化/恢复默认 =" << e11
                         << (e11 ? "PASS" : "FAIL") << e11Detail;
             }
 
@@ -1424,12 +1441,12 @@ int main(int argc, char *argv[])
             {
                 QTcpServer server;
                 int mode = 0;   // 0=正常流 1=401 2=无 [DONE] 3=挂起（用于取消测试）
-                SpiritPet::ConversationExtension *conv = petApp.conversation();
-                auto *openAi = qobject_cast<SpiritPet::OpenAiLlmClient *>(petApp.llmClient());
+                DeskMate::ConversationExtension *conv = petApp.conversation();
+                auto *openAi = qobject_cast<DeskMate::OpenAiLlmClient *>(petApp.llmClient());
                 if (!server.listen(QHostAddress::LocalHost, 0)) {
-                    qWarning() << "[SpiritPet][e2e] E13 对话流式 = FAIL (mock server listen failed)";
+                    qWarning() << "[DeskMate][e2e] E13 对话流式 = FAIL (mock server listen failed)";
                 } else if (!conv || !openAi) {
-                    qWarning() << "[SpiritPet][e2e] E13 对话流式 = FAIL (conversation/llm not registered)";
+                    qWarning() << "[DeskMate][e2e] E13 对话流式 = FAIL (conversation/llm not registered)";
                 } else {
                     // 非阻塞 mock：用 readyRead 信号累积请求，收齐后再回包。
                     // 旧版在 newConnection 里用 waitForReadyRead 阻塞 GUI 线程，
@@ -1488,11 +1505,11 @@ int main(int argc, char *argv[])
                     QString gotError;
                     int finishedCount = 0;
                     QString finishedText;
-                    auto cDelta = QObject::connect(openAi, &SpiritPet::ILlmClient::deltaReceived, &app,
+                    auto cDelta = QObject::connect(openAi, &DeskMate::ILlmClient::deltaReceived, &app,
                                                    [&](int, const QString &t) { ++deltaCount; joined += t; });
-                    auto cFin = QObject::connect(openAi, &SpiritPet::ILlmClient::finished, &app,
+                    auto cFin = QObject::connect(openAi, &DeskMate::ILlmClient::finished, &app,
                                                  [&](int, const QString &t) { ++finishedCount; finishedText = t; });
-                    auto cFail = QObject::connect(openAi, &SpiritPet::ILlmClient::failed, &app,
+                    auto cFail = QObject::connect(openAi, &DeskMate::ILlmClient::failed, &app,
                                                   [&](int, const QString &m) { gotError = m; });
                     auto waitMs = [&](int ms) {
                         QDeadlineTimer dl(ms);
@@ -1542,7 +1559,7 @@ int main(int argc, char *argv[])
                     server.close();
 
                     const bool e13 = e13a && e13b && e13c && e13d;
-                    qInfo() << "[SpiritPet][e2e] E13 对话流式 拼接/错误/断流/取消 =" << e13
+                    qInfo() << "[DeskMate][e2e] E13 对话流式 拼接/错误/断流/取消 =" << e13
                             << (e13 ? "PASS" : "FAIL")
                             << QString("(joined=%1 err=%2 interrupted=%3 cancel=%4)").arg(e13a).arg(e13b).arg(e13c).arg(e13d);
                 }
@@ -1556,7 +1573,7 @@ int main(int argc, char *argv[])
             //     （曾因 ChatPanel 缺 import QtQuick.Window、conversation 注入晚于 engine.load 而失效，
             //      但 E13 只测 C++ 层 mock 流式，完全没覆盖到——本断言即为补上这个缺口）。
             {
-                SpiritPet::ConversationExtension *conv = petApp.conversation();
+                DeskMate::ConversationExtension *conv = petApp.conversation();
                 const int before = conv ? conv->panelRequestCount() : -1;
                 // 找宠物区（Main.qml 里 objectName 为 petArea 的 Item）
                 QQuickItem *petArea = nullptr;
@@ -1630,6 +1647,37 @@ int main(int argc, char *argv[])
                     // 几何检查：每个 delegate 的行高必须容纳其内部气泡（bubble.height ≤ 行高），
                     // 且相邻行不重叠。只比较行高不够——行高被压成 8px 时行与行之间仍"不重叠"，
                     // 但 33px 高的气泡会溢出行外、视觉上全部层叠（这正是用户报告的缺陷）。
+                    //
+                    // ⚠ 读几何前必须让布局**真的跑完**（T-287 实测踩到）：
+                    // 上面那个 while 在 `bubbles` 变 true 时就退出，而 bubbles 只表示
+                    // "delegate 数量够了"，Column 可能还没给子项排位——此时读到的是
+                    // 全部 y=0、行高=内容最小高度的中间态，判据必然报 noOverlap=0。
+                    // 本轮 E14 因此偶发失败过一次：单跑三次全 PASS，只有接在整体流程
+                    // 后面那次撞上了没布局完的时刻（那一轮 geom 全是 y=0）。
+                    //
+                    // 修法就是"再转几圈事件循环"。注意**不要**写成"等某个条件成立"：
+                    // 实测把条件换成永不满足（seen>=999）结果仍然 PASS —— 因为
+                    // processEvents 本身就把布局做完了，条件只是顺带满足。
+                    // 写个假判据会让人以为这里真在校验布局，反而误导后来者。
+                    if (listObj) {
+                        QDeadlineTimer dlLayout(300);
+                        while (!dlLayout.hasExpired()) {
+                            app.processEvents(QEventLoop::AllEvents, 20);
+                            // 看到非零 y 就说明 Column 已排位，可以走了
+                            bool placed = false;
+                            if (auto *cw = listObj->findChild<QQuickItem *>(
+                                    QStringLiteral("messageColumn"))) {
+                                for (QQuickItem *it : cw->childItems()) {
+                                    if (it->height() > 0.5 && it->y() > 0.5) {
+                                        placed = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (placed)
+                                break;
+                        }
+                    }
                     if (listObj) {
                         QQuickItem *column = listObj->findChild<QQuickItem *>(QStringLiteral("messageColumn"));
                         if (column) {
@@ -1659,12 +1707,12 @@ int main(int argc, char *argv[])
                                     noOverlap = false;
                                 geom += QString("(y=%1,h=%2,bubble=%3) ").arg(row->y()).arg(row->height()).arg(bubbleH);
                             }
-                            qInfo() << "[SpiritPet][e2e] E14 row geometry:" << geom << "rows=" << rows.size();
+                            qInfo() << "[DeskMate][e2e] E14 row geometry:" << geom << "rows=" << rows.size();
                         }
                     }
                 }
                 const bool e14 = clickIgnored && panelOpened && sent && conv && bubbles && noOverlap;
-                qInfo() << "[SpiritPet][e2e] E14 对话卡片 点击不弹+菜单路径打开+气泡不层叠 =" << e14 << (e14 ? "PASS" : "FAIL")
+                qInfo() << "[DeskMate][e2e] E14 对话卡片 点击不弹+菜单路径打开+气泡不层叠 =" << e14 << (e14 ? "PASS" : "FAIL")
                         << QString("(clickIgnored=%1 opened=%2 sent=%3 bubbles=%4 noOverlap=%5)")
                                .arg(clickIgnored).arg(panelOpened).arg(sent).arg(bubbles).arg(noOverlap);
                 // 恢复用户对话历史（撤掉 e14-probe 这条测试消息）
@@ -1679,7 +1727,7 @@ int main(int argc, char *argv[])
             // 原因：开发沙箱会拦截凭据写入，一旦在断言里改写密钥，还原阶段就无法可信地
             // 恢复原值——2026-12-10 曾因此清空过用户真实的接口地址与主密钥。
             if (petApp.conversation()) {
-                SpiritPet::ConversationExtension *conversation = petApp.conversation();   // lambda 未默认捕获，需就地获取
+                DeskMate::ConversationExtension *conversation = petApp.conversation();   // lambda 未默认捕获，需就地获取
                 const bool switchBefore = conversation->customEnabled();     // 唯一会被改动的状态，测完还原
                 const bool readyBefore = conversation->customReady();
 
@@ -1707,7 +1755,7 @@ int main(int argc, char *argv[])
                            && conversation->customReady() == readyBefore;
 
                 const bool e15 = e15a && e15b && e15d && restored && (!e15cCovered || e15c);
-                qInfo() << "[SpiritPet][e2e] E15 自定义接口开关 关=免费/有配置未开=免费/再关=免费 ="
+                qInfo() << "[DeskMate][e2e] E15 自定义接口开关 关=免费/有配置未开=免费/再关=免费 ="
                         << e15 << (e15 ? "PASS" : "FAIL")
                         << QString("(off=%1 cfgOff=%2 onCustom=%3 covered=%4 offAgain=%5 restored=%6)")
                                .arg(e15a).arg(e15b).arg(e15c).arg(e15cCovered).arg(e15d).arg(restored);
@@ -1719,7 +1767,7 @@ int main(int argc, char *argv[])
             //      验证的是**可切换的通道只有两条**，且切换语义没变：
             //      关开关=走免费通道；开开关且配置完整=走自定义。不读私有字段。
             if (petApp.conversation()) {
-                SpiritPet::ConversationExtension *conversation = petApp.conversation();
+                DeskMate::ConversationExtension *conversation = petApp.conversation();
                 const bool switchBefore = conversation->customEnabled();
                 const bool readyBefore = conversation->customReady();
 
@@ -1736,7 +1784,7 @@ int main(int argc, char *argv[])
                                       && conversation->customReady() == readyBefore;
 
                 const bool e16 = e16a && restored && (!covered || e16b);
-                qInfo() << "[SpiritPet][e2e] E16 通道唯一性 免费/自定义两条且切换正确 ="
+                qInfo() << "[DeskMate][e2e] E16 通道唯一性 免费/自定义两条且切换正确 ="
                         << e16 << (e16 ? "PASS" : "FAIL")
                         << QString("(free=%1 custom=%2 covered=%3 restored=%4)")
                                .arg(e16a).arg(e16b).arg(covered).arg(restored);
@@ -1752,7 +1800,7 @@ int main(int argc, char *argv[])
                 auto dragWorks = [&](QQuickWindow *win, const char *name) -> bool {
                     if (!win)
                         return false;
-                    SpiritPet::WindowDragHelper helper;
+                    DeskMate::WindowDragHelper helper;
                     QPoint fake(1200, 600);
                     helper.setCursorPositionProvider([&fake]() { return fake; });
 
@@ -1787,7 +1835,7 @@ int main(int argc, char *argv[])
                     helper.end();
 
                     const bool ok = notDraggingYet && movedOk && ended && noJitter;
-                    qInfo() << "[SpiritPet][e2e] E18" << name
+                    qInfo() << "[DeskMate][e2e] E18" << name
                             << "窗口拖动 起手不拖/位移跟手/松手复位/阈值防抖 ="
                             << ok << (ok ? "PASS" : "FAIL")
                             << QString("(start=%1,%2 movedTo=%3,%4 delta=%5,%6 noJitter=%7)")
@@ -1805,7 +1853,7 @@ int main(int argc, char *argv[])
 
                 const bool e18a = dragWorks(settingsWindow, "设置页");
                 const bool e18b = dragWorks(chatWindow, "对话页");
-                qInfo() << "[SpiritPet][e2e] E18 子窗口可拖动 设置页/对话页 =" << (e18a && e18b)
+                qInfo() << "[DeskMate][e2e] E18 子窗口可拖动 设置页/对话页 =" << (e18a && e18b)
                         << ((e18a && e18b) ? "PASS" : "FAIL")
                         << QString("(settings=%1 chat=%2)").arg(e18a).arg(e18b);
             }
@@ -1815,9 +1863,9 @@ int main(int argc, char *argv[])
             //     假后端能精确构造"未连接/连接成功/连接失败/缺权限"四种场景，断言才稳定。
             //     关键在于断言**真实判定路径**：state()/query() 的返回值，而不是信号发没发。
             {
-                using SpiritPet::FeishuConnector;
-                using SpiritPet::ConnectorState;
-                using SpiritPet::IFeishuBackend;
+                using DeskMate::FeishuConnector;
+                using DeskMate::ConnectorState;
+                using DeskMate::IFeishuBackend;
 
                 bool e19States = false;
                 bool e19RejectWhenDisconnected = false;
@@ -1849,7 +1897,7 @@ int main(int argc, char *argv[])
                     }
                     QString authHint(const QStringList &scopes) override {
                         // 与真实后端保持同一语义：告诉用户"去设置页开通权限"，
-                        // 而不是给出命令行（D-33 之后灵宠不依赖任何外部 CLI）。
+                        // 而不是给出命令行（D-33 之后DeskMate不依赖任何外部 CLI）。
                         return QStringLiteral("请在飞书开放平台开通权限：%1").arg(scopes.join(QStringLiteral("、")));
                     }
                 };
@@ -1874,7 +1922,7 @@ int main(int argc, char *argv[])
 
                     // ③ 能力表：含 attendance，字段齐全
                     const QStringList caps = conn.capabilities();
-                    const SpiritPet::FeishuCapability *att = SpiritPet::findFeishuCapability(QStringLiteral("attendance"));
+                    const DeskMate::FeishuCapability *att = DeskMate::findFeishuCapability(QStringLiteral("attendance"));
                     e19Capabilities = caps.contains(QStringLiteral("attendance"))
                         && att != nullptr
                         && !att->displayName.isEmpty()
@@ -1910,7 +1958,7 @@ int main(int argc, char *argv[])
 
                 const bool e19 = e19States && e19RejectWhenDisconnected && e19Capabilities
                                  && e19UnknownCapability && e19ScopeError && e19ErrorState;
-                qInfo() << "[SpiritPet][e2e] E19 飞书连接器 状态机/拒未连接/能力表/未知能力/权限分类/失败态 ="
+                qInfo() << "[DeskMate][e2e] E19 飞书连接器 状态机/拒未连接/能力表/未知能力/权限分类/失败态 ="
                         << e19 << (e19 ? "PASS" : "FAIL") << "|" << e19Detail
                         << QString("失败态=%1").arg(e19ErrorState);
             }
@@ -1928,9 +1976,9 @@ int main(int argc, char *argv[])
                 QString e20Detail;
 
                 // ① 意图识别：中文口语能命中对应能力
-                const QString hitAttendance = SpiritPet::matchFeishuIntent(QStringLiteral("查我这周的打卡"));
-                const QString hitWorkHours = SpiritPet::matchFeishuIntent(QStringLiteral("我这个月工时多少"));
-                const QString miss = SpiritPet::matchFeishuIntent(QStringLiteral("今天天气怎么样"));
+                const QString hitAttendance = DeskMate::matchFeishuIntent(QStringLiteral("查我这周的打卡"));
+                const QString hitWorkHours = DeskMate::matchFeishuIntent(QStringLiteral("我这个月工时多少"));
+                const QString miss = DeskMate::matchFeishuIntent(QStringLiteral("今天天气怎么样"));
                 e20Hit = hitAttendance == QStringLiteral("attendance")
                          && hitWorkHours == QStringLiteral("attendance")
                          && miss.isEmpty();
@@ -1976,7 +2024,7 @@ int main(int argc, char *argv[])
                 }
 
                 const bool e20 = e20Hit && e20Guide && e20Restored;
-                qInfo() << "[SpiritPet][e2e] E20 对话入口 意图命中/未连接引导 ="
+                qInfo() << "[DeskMate][e2e] E20 对话入口 意图命中/未连接引导 ="
                         << e20 << (e20 ? "PASS" : "FAIL") << "|" << e20Detail;
             }
 
@@ -1984,7 +2032,7 @@ int main(int argc, char *argv[])
             //     用户实测：设置页显示已连接，对话里问"飞书连接成功了吗"却回
             //     "我本身不支持接入飞书，你可以打开飞书 App 去打卡"——那句话是模型编的。
             //     根因：这类问法不含"考勤/待办/日历"关键词，意图匹配为空，bridge 不触发，
-            //     问题被当普通聊天丢给模型，而模型不知道灵宠有飞书能力。
+            //     问题被当普通聊天丢给模型，而模型不知道DeskMate有飞书能力。
             //     断言两件事：①这些问法能被识别为状态询问；②普通聊天不会被误判。
             {
                 // D-56（2026-12-14）用户原话：「我说连接这个词语，其实跟飞书没有任何关系，
@@ -1992,16 +2040,16 @@ int main(int argc, char *argv[])
                 // 故正例必须都**带「飞书」归属词**——原来这里有一条「连接好了吗」要求为 true，
                 // 那恰好就是被用户点名的错误行为，已移到下面的反例组。
                 const bool e21Live =
-                    SpiritPet::isFeishuStatusQuery(QStringLiteral("飞书连接成功了吗"))
-                    && SpiritPet::isFeishuStatusQuery(QStringLiteral("飞书连上了吗"))
-                    && SpiritPet::isFeishuStatusQuery(QStringLiteral("飞书能连上吗"))
-                    && SpiritPet::isFeishuStatusQuery(QStringLiteral("飞书授权了吗"));
+                    DeskMate::isFeishuStatusQuery(QStringLiteral("飞书连接成功了吗"))
+                    && DeskMate::isFeishuStatusQuery(QStringLiteral("飞书连上了吗"))
+                    && DeskMate::isFeishuStatusQuery(QStringLiteral("飞书能连上吗"))
+                    && DeskMate::isFeishuStatusQuery(QStringLiteral("飞书授权了吗"));
 
                 // 负向：普通闲聊/查数据不能被当成状态询问（否则每句话都去查状态）
                 const bool e21Neg =
-                    !SpiritPet::isFeishuStatusQuery(QStringLiteral("今天天气怎么样"))
-                    && !SpiritPet::isFeishuStatusQuery(QStringLiteral("你好"))
-                    && !SpiritPet::isFeishuStatusQuery(QStringLiteral("帮我写个函数"));
+                    !DeskMate::isFeishuStatusQuery(QStringLiteral("今天天气怎么样"))
+                    && !DeskMate::isFeishuStatusQuery(QStringLiteral("你好"))
+                    && !DeskMate::isFeishuStatusQuery(QStringLiteral("帮我写个函数"));
 
                 // 负向（D-56 新增）：**通用词单独出现不得触发飞书**。
                 // 这一组是用户点名的问题，每条都对应一个真实的误触发场景：
@@ -2011,11 +2059,11 @@ int main(int argc, char *argv[])
                 //   「我今天的任务好多」——旧词表里有"任务"，会拽去查飞书待办
                 //   「这个安排挺好」——旧词表里有"安排"，会拽去查飞书日历
                 const bool e21NoBare =
-                    !SpiritPet::isFeishuStatusQuery(QStringLiteral("连接"))
-                    && !SpiritPet::isFeishuStatusQuery(QStringLiteral("连接好了吗"))
-                    && !SpiritPet::isFeishuStatusQuery(QStringLiteral("我要连接一下网络"))
-                    && SpiritPet::matchFeishuIntent(QStringLiteral("我今天的任务好多")).isEmpty()
-                    && SpiritPet::matchFeishuIntent(QStringLiteral("这个安排挺好")).isEmpty();
+                    !DeskMate::isFeishuStatusQuery(QStringLiteral("连接"))
+                    && !DeskMate::isFeishuStatusQuery(QStringLiteral("连接好了吗"))
+                    && !DeskMate::isFeishuStatusQuery(QStringLiteral("我要连接一下网络"))
+                    && DeskMate::matchFeishuIntent(QStringLiteral("我今天的任务好多")).isEmpty()
+                    && DeskMate::matchFeishuIntent(QStringLiteral("这个安排挺好")).isEmpty();
 
                 // 状态说明必须有实质内容、且要说清下一步该做什么
                 bool e21Desc = false;
@@ -2029,7 +2077,7 @@ int main(int argc, char *argv[])
                 }
 
                 const bool e21 = e21Live && e21Neg && e21NoBare && e21Desc;
-                qInfo() << "[SpiritPet][e2e] E21 飞书状态询问 识别/不误判/通用词不触发/如实作答 ="
+                qInfo() << "[DeskMate][e2e] E21 飞书状态询问 识别/不误判/通用词不触发/如实作答 ="
                         << e21 << (e21 ? "PASS" : "FAIL")
                         << "|" << QStringLiteral("识别=%1 不误判=%2 通用词不触发=%3 作答=%4 内容=%5")
                                .arg(e21Live).arg(e21Neg).arg(e21NoBare).arg(e21Desc)
@@ -2048,7 +2096,7 @@ int main(int argc, char *argv[])
                 bool e22Ok = false;
                 QString e22Detail;
 
-                struct CapturingHttp : SpiritPet::IHttpClient {
+                struct CapturingHttp : DeskMate::IHttpClient {
                     QString lastUrl;
                     QByteArray lastBody;
                     QString lastError_;
@@ -2066,7 +2114,7 @@ int main(int argc, char *argv[])
                     QString lastError() const override { return lastError_; }
                 };
 
-                struct MemCreds : SpiritPet::ICredentialStore {
+                struct MemCreds : DeskMate::ICredentialStore {
                     QHash<QString, QString> m;
                     bool set(const QString &k, const QString &v) override { m.insert(k, v); return true; }
                     std::optional<QString> get(const QString &k) const override {
@@ -2085,7 +2133,7 @@ int main(int argc, char *argv[])
                 creds.m.insert(QStringLiteral("feishu.refreshToken"), QStringLiteral("ur-selftest"));
                 creds.m.insert(QStringLiteral("feishu.accessExpireAt"), QString::number(future));
 
-                SpiritPet::FeishuOAuthBackend backend(&creds, &http);
+                DeskMate::FeishuOAuthBackend backend(&creds, &http);
                 QJsonObject params;
                 params.insert(QStringLiteral("from"), QStringLiteral("2026-12-01"));
                 params.insert(QStringLiteral("to"), QStringLiteral("2026-12-07"));
@@ -2117,7 +2165,7 @@ int main(int argc, char *argv[])
                                  + QStringLiteral(" body=") + QString::fromUtf8(http.lastBody).left(120)
                                  + QStringLiteral(" err=") + err;
 
-                qInfo() << "[SpiritPet][e2e] E22 考勤请求参数 员工类型/用户ID/日期格式 ="
+                qInfo() << "[DeskMate][e2e] E22 考勤请求参数 员工类型/用户ID/日期格式 ="
                         << e22Ok << (e22Ok ? "PASS" : "FAIL") << "|" << e22Detail;
             }
 
@@ -2135,7 +2183,7 @@ int main(int argc, char *argv[])
                 bool e23Ok = false;
                 QString e23Detail;
 
-                SpiritPet::ConversationExtension conv(nullptr, nullptr);
+                DeskMate::ConversationExtension conv(nullptr, nullptr);
 
                 // ① 正文里的特殊字符必须被转义，不能当标签解释
                 const QString plain = conv.renderMessageBody(
@@ -2183,7 +2231,7 @@ int main(int argc, char *argv[])
                     e23Detail += QStringLiteral(" | 样本: escaped=") + plain.left(60)
                                  + QStringLiteral(" danger=") + danger.left(80);
                 }
-                qInfo() << "[SpiritPet][e2e] E23 正文安全富文本 转义/换行/链接/拒危险协议 ="
+                qInfo() << "[DeskMate][e2e] E23 正文安全富文本 转义/换行/链接/拒危险协议 ="
                         << e23Ok << (e23Ok ? "PASS" : "FAIL") << "|" << e23Detail;
             }
 
@@ -2201,34 +2249,34 @@ int main(int argc, char *argv[])
                 const QDateTime fixedNow(QDate(2026, 12, 14), QTime(15, 0));
 
                 // ---- ① 解析层：四类路径各验一条核心用例 ----
-                const SpiritPet::TodoIntent ready = SpiritPet::parseTodoIntent(
+                const DeskMate::TodoIntent ready = DeskMate::parseTodoIntent(
                     QStringLiteral("明天九点提醒我交周报"), fixedNow);
-                const bool okReady = ready.kind == SpiritPet::TodoIntentKind::Ready
+                const bool okReady = ready.kind == DeskMate::TodoIntentKind::Ready
                     && ready.title == QStringLiteral("交周报")
                     && ready.dueAt == QDateTime(QDate(2026, 12, 15), QTime(9, 0));
 
-                const SpiritPet::TodoIntent needTime = SpiritPet::parseTodoIntent(
+                const DeskMate::TodoIntent needTime = DeskMate::parseTodoIntent(
                     QStringLiteral("提醒我交周报"), fixedNow);
-                const bool okNeedTime = needTime.kind == SpiritPet::TodoIntentKind::NeedTime
+                const bool okNeedTime = needTime.kind == DeskMate::TodoIntentKind::NeedTime
                     && needTime.title == QStringLiteral("交周报");
 
-                const SpiritPet::TodoIntent needTitle = SpiritPet::parseTodoIntent(
+                const DeskMate::TodoIntent needTitle = DeskMate::parseTodoIntent(
                     QStringLiteral("明天九点提醒我"), fixedNow);
-                const bool okNeedTitle = needTitle.kind == SpiritPet::TodoIntentKind::NeedTitle;
+                const bool okNeedTitle = needTitle.kind == DeskMate::TodoIntentKind::NeedTitle;
 
-                const SpiritPet::TodoIntent vague = SpiritPet::parseTodoIntent(
+                const DeskMate::TodoIntent vague = DeskMate::parseTodoIntent(
                     QStringLiteral("月底提醒我交房租"), fixedNow);
-                const bool okVague = vague.kind == SpiritPet::TodoIntentKind::Ambiguous
+                const bool okVague = vague.kind == DeskMate::TodoIntentKind::Ambiguous
                     && !vague.ambiguity.isEmpty();
 
                 // 闲聊绝不能触发（否则每句话都被当成建待办）
                 const bool okIgnore =
-                    SpiritPet::parseTodoIntent(QStringLiteral("我今天好累"), fixedNow).kind
-                        == SpiritPet::TodoIntentKind::Ignore
-                    && SpiritPet::parseTodoIntent(QStringLiteral("连接"), fixedNow).kind
-                        == SpiritPet::TodoIntentKind::Ignore
-                    && SpiritPet::parseTodoIntent(QStringLiteral("我今天的任务好多"), fixedNow).kind
-                        == SpiritPet::TodoIntentKind::Ignore;
+                    DeskMate::parseTodoIntent(QStringLiteral("我今天好累"), fixedNow).kind
+                        == DeskMate::TodoIntentKind::Ignore
+                    && DeskMate::parseTodoIntent(QStringLiteral("连接"), fixedNow).kind
+                        == DeskMate::TodoIntentKind::Ignore
+                    && DeskMate::parseTodoIntent(QStringLiteral("我今天的任务好多"), fixedNow).kind
+                        == DeskMate::TodoIntentKind::Ignore;
 
                 // ---- ② 真实链路：走命令通道 todo-say，内部经真实的 todoBridge ----
                 // 为什么不直接调 lambda：断言要验的正是"组合根有没有把 bridge
@@ -2273,7 +2321,7 @@ int main(int argc, char *argv[])
 
                 const bool e24 = okReady && okNeedTime && okNeedTitle && okVague
                                  && okIgnore && chainAsked && chainCreated;
-                qInfo() << "[SpiritPet][e2e] E24 待办解析 可建/问时间/问事由/要确认/闲聊不触发/真实链路 ="
+                qInfo() << "[DeskMate][e2e] E24 待办解析 可建/问时间/问事由/要确认/闲聊不触发/真实链路 ="
                         << e24 << (e24 ? "PASS" : "FAIL")
                         << "|" << QStringLiteral("可建=%1 问时间=%2 问事由=%3 要确认=%4 闲聊=%5 %6")
                                .arg(okReady).arg(okNeedTime).arg(okNeedTitle)
@@ -2294,7 +2342,7 @@ int main(int argc, char *argv[])
             //   ③ **设置页不再有飞书配置**——搬走而不是复制。两处都能改同一份凭证的话，
             //      改了一处另一处不刷新，用户会以为"没保存成功"。
             {
-                using SpiritPet::FeatureManual;
+                using DeskMate::FeatureManual;
 
                 // ---- ① 分类结构 ----
                 const QVector<FeatureManual::Category> cats = FeatureManual::categories();
@@ -2334,7 +2382,7 @@ int main(int argc, char *argv[])
                 for (const auto &e : FeatureManual::entriesFor(QStringLiteral("feishu")))
                     manualFeishuIds << e.id;
                 QStringList tableFeishuIds;
-                for (const auto &cap : SpiritPet::feishuCapabilities())
+                for (const auto &cap : DeskMate::feishuCapabilities())
                     tableFeishuIds << cap.id;
                 manualFeishuIds.sort();
                 tableFeishuIds.sort();
@@ -2446,7 +2494,7 @@ int main(int argc, char *argv[])
 
                 const bool e25 = okCatCount && okCatIds && okEntries && okFeishuDynamic
                                  && okFeishuSetup && okWindow && okMovedOut && okGuidance;
-                qInfo() << "[SpiritPet][e2e] E25 功能手册 分类/条目/飞书同源/配置迁出/窗口 ="
+                qInfo() << "[DeskMate][e2e] E25 功能手册 分类/条目/飞书同源/配置迁出/窗口 ="
                         << e25 << (e25 ? "PASS" : "FAIL")
                         << "|" << QStringLiteral(
                                "分类=%1(%2) 条目=%3 坏条目=%4 %5 飞书同源=%6 需开通=%7 迁出=%8 窗口[%9]")
@@ -2485,7 +2533,7 @@ int main(int argc, char *argv[])
             //      正确位置"，而位置是提醒出现后 QML 撑开窗口、C++ 收到 widthChanged 才触发的
             //      ——伪造属性走不到这条路径。
             {
-                SpiritPet::TodoExtension *todoForBubble = petApp.todo();
+                DeskMate::TodoExtension *todoForBubble = petApp.todo();
                 const bool savedNotifyForBubble = settings->taskNotification();
                 if (!savedNotifyForBubble)
                     settings->setTaskNotification(true);   // 通知被抑制时提醒不会到点
@@ -2495,7 +2543,7 @@ int main(int argc, char *argv[])
                         return QString();
                     // 复用 E9 的命令通道（与产品真实入口同一条）
                     QLocalSocket probe;
-                    probe.connectToServer(SpiritPet::SingleInstanceGuard::serverNameStatic());
+                    probe.connectToServer(DeskMate::SingleInstanceGuard::serverNameStatic());
                     if (!probe.waitForConnected(1000))
                         return QString();
                     probe.write("todo-add E26 气泡探针 | +300\n");
@@ -2551,7 +2599,7 @@ int main(int argc, char *argv[])
                 const bool e26d = bubbleShown && gap >= 0 && gap <= 12;
 
                 const bool e26 = e26a && e26Size && e26b && e26c && e26d;
-                qInfo() << "[SpiritPet][e2e] E26 气泡独立成窗 宠物窗正方形/尺寸73/独立句柄/不遮挡/间距 ="
+                qInfo() << "[DeskMate][e2e] E26 气泡独立成窗 宠物窗正方形/尺寸73/独立句柄/不遮挡/间距 ="
                         << e26 << (e26 ? "PASS" : "FAIL")
                         << "|" << QStringLiteral(
                                "宠物窗=%1x%2(期望85x85) 独立=%3(pet=%4 bub=%5) "
@@ -2584,13 +2632,13 @@ int main(int argc, char *argv[])
             //           行为相同，做两个就没有意义。
             //      b 尤其重要：它保证"稍后"确实是"稍后"而不是"变相删除"。
             {
-                SpiritPet::TodoExtension *todoForComplete = petApp.todo();
+                DeskMate::TodoExtension *todoForComplete = petApp.todo();
                 if (!todoForComplete) {
-                    qWarning() << "[SpiritPet][e2e] E27 提醒完成 = FAIL (todo extension not registered)";
+                    qWarning() << "[DeskMate][e2e] E27 提醒完成 = FAIL (todo extension not registered)";
                 } else {
                     auto makeProbe = [&](const QString &title) -> QString {
                         QLocalSocket s;
-                        s.connectToServer(SpiritPet::SingleInstanceGuard::serverNameStatic());
+                        s.connectToServer(DeskMate::SingleInstanceGuard::serverNameStatic());
                         if (!s.waitForConnected(1000))
                             return QString();
                         s.write(QString("todo-add %1 | +300\n").arg(title).toUtf8());
@@ -2644,7 +2692,7 @@ int main(int argc, char *argv[])
                                       && petEngine->reminderTitle().isEmpty();
 
                     const bool e27 = e27a && e27b;
-                    qInfo() << "[SpiritPet][e2e] E27 提醒完成 完成=真处理/稍后=不动数据 ="
+                    qInfo() << "[DeskMate][e2e] E27 提醒完成 完成=真处理/稍后=不动数据 ="
                             << e27 << (e27 ? "PASS" : "FAIL")
                             << "|" << QStringLiteral("完成[显示=%1 前在=%2 后删=%3 气泡收=%4] "
                                                      "稍后[显示=%5 数据留=%6 气泡收=%7]")
@@ -2693,7 +2741,7 @@ int main(int argc, char *argv[])
                 // 打开菜单
                 {
                     QLocalSocket s;
-                    s.connectToServer(SpiritPet::SingleInstanceGuard::serverNameStatic());
+                    s.connectToServer(DeskMate::SingleInstanceGuard::serverNameStatic());
                     if (s.waitForConnected(1000)) {
                         s.write("open-menu\n");
                         s.flush();
@@ -2762,7 +2810,7 @@ int main(int argc, char *argv[])
                 }
 
                 const bool e28 = e28a && e28b && e28c && e28d && e28e && e28f;
-                qInfo() << "[SpiritPet][e2e] E28 右键菜单 独立窗口/完整显示/不遮挡/在屏内/"
+                qInfo() << "[DeskMate][e2e] E28 右键菜单 独立窗口/完整显示/不遮挡/在屏内/"
                            "不自动弹/点外关闭 ="
                         << e28 << (e28 ? "PASS" : "FAIL")
                         << "|" << QStringLiteral("独立=%1(pet=%2 menu=%3) 项数=%4/4 "
@@ -2798,10 +2846,10 @@ int main(int argc, char *argv[])
                     petModel->setSkin(settings->skin());
                     petModel->setSize(settings->petSize());
                 }
-                qInfo() << "[SpiritPet][selftest] 用户设置已还原";
+                qInfo() << "[DeskMate][selftest] 用户设置已还原";
             }
 
-            qInfo() << "[SpiritPet][selftest] STEP5: calling requestQuit()";
+            qInfo() << "[DeskMate][selftest] STEP5: calling requestQuit()";
             // 兜底看门狗：从 **requestQuit() 真正被调用的这一刻** 开始计时，
             // 而不是从程序启动起算。
             //
@@ -2815,7 +2863,7 @@ int main(int argc, char *argv[])
             // 这正是项目记过多次的"检查自身会错"（AI_WORK_GUIDE 6.4）：
             // 判据正确但起点选错，报出的原因与真实原因无关。
             QTimer::singleShot(8000, [&]() {
-                qWarning() << "[SpiritPet][selftest] STEP6 FAILED: requestQuit() 后 8s 仍未退出";
+                qWarning() << "[DeskMate][selftest] STEP6 FAILED: requestQuit() 后 8s 仍未退出";
                 app.quit();
             });
             petEngine->requestQuit();

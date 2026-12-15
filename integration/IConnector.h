@@ -4,7 +4,7 @@
 #include <QString>
 #include <QStringList>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 连接器状态：外部系统接入的生命周期
 enum class ConnectorState {
@@ -38,6 +38,6 @@ public:
     virtual QStringList capabilities() const = 0;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // ICONNECTOR_H

@@ -16,7 +16,7 @@ import time
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "dev"))
 sys.path.insert(0, os.path.join(ROOT, "tools", "test"))
-EXE = os.path.join(ROOT, "build-ninja", "bin", "SpiritPet.exe")
+EXE = os.path.join(ROOT, "build-ninja", "bin", "DeskMate.exe")
 OUT_DIR = os.path.join(ROOT, "docs", "design", "screenshots")
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -156,7 +156,7 @@ def main():
         print(ARGS_HELP)
         return 0
     os.makedirs(OUT_DIR, exist_ok=True)
-    subprocess.run(["taskkill", "/IM", "SpiritPet.exe", "/F"],
+    subprocess.run(["taskkill", "/IM", "DeskMate.exe", "/F"],
                    capture_output=True)
     time.sleep(0.5)
 

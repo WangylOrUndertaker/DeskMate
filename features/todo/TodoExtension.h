@@ -11,7 +11,7 @@
 #include "integration/IScheduler.h"
 #include "interfaces/INotificationSink.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 class CapabilityBus;
 
@@ -47,7 +47,7 @@ public:
     bool isEnabled() const override { return m_enabled; }
     void shutdown() override;   // 必须实现：持有 bus/scheduler/sink 指针（铁律 12）
 
-    // ---- 待办操作（经命令通道 PetApplication::handleCommand 调用）----
+    // ---- 待办操作（经命令通道 AppCore::handleCommand 调用）----
     // 添加待办；dueAt 为 ISO 时间。返回空表示失败（时间无效或已禁用）。
     QString add(const QString &title, const QDateTime &dueAt);
     // 删除待办；返回是否删除了存在的条目
@@ -91,6 +91,6 @@ private:
     int m_nextId = 1;
 };
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // TODOEXTENSION_H

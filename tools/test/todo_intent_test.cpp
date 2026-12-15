@@ -12,7 +12,7 @@
 #include <QDebug>
 #include <QString>
 
-using namespace SpiritPet;
+using namespace DeskMate;
 
 static const char *kindName(TodoIntentKind k)
 {

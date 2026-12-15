@@ -93,7 +93,7 @@ OpenAI 定义的格式，现在基本是全行业通用（Anthropic、Google、�
 
 ---
 
-## 四、灵宠现状离"能动手"有多近
+## 四、DeskMate现状离"能动手"有多近
 
 比想象中近得多。`integration/FeishuCapabilities.h` 里已经有这张表：
 
@@ -230,5 +230,5 @@ for (const QFileInfo &fi : QDir(dir).entryInfoList(QDir::Files))
 
 - **agent 不能操作文件，是我们的程序在操作**；模型只请求、我们的代码执行。
 - **现成库只能替"拼 JSON"那一层**，换个语言生态的代价远大于收益；Qt/C++ 直接拼 `QJsonObject` 最划算。
-- **灵宠离这一步很近**：能力表已经是函数声明，主要缺口是"谁选工具"。
+- **DeskMate离这一步很近**：能力表已经是函数声明，主要缺口是"谁选工具"。
 - **难点全在权限与诚实**：范围按真实路径判、写操作要确认、结果由程序注入而不是模型自述。

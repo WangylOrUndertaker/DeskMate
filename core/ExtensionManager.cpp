@@ -2,7 +2,7 @@
 #include "CapabilityBus.h"
 #include "SettingsStore.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 ExtensionManager::ExtensionManager(CapabilityBus *bus, SettingsStore *settings, QObject *parent)
     : QObject(parent)
@@ -18,7 +18,7 @@ ExtensionManager::~ExtensionManager()
 
 void ExtensionManager::shutdownAll()
 {
-    // 必须在 CapabilityBus 被销毁之前调用（见 PetApplication::~PetApplication）。
+    // 必须在 CapabilityBus 被销毁之前调用（见 AppCore::~AppCore）。
     // 此处运行时 bus 与 settings 仍然有效，扩展可安全注销数据源。
     for (auto &kv : m_extensions) {
         if (kv.second && kv.second->feature)
@@ -79,4 +79,4 @@ QList<FeatureManifest> ExtensionManager::extensions() const
     return result;
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

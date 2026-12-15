@@ -17,7 +17,7 @@
 #include <QUrlQuery>
 #include <QDebug>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 namespace {
 
@@ -187,14 +187,14 @@ void FeishuOAuthBackend::saveTokens(const Tokens &t)
             if (failed.isEmpty())
                 firstErr = m_creds->lastError();   // 记第一个错误码，别被后续覆盖
             failed.append(QLatin1String(it.key));
-            qWarning() << "[SpiritPet][feishu] 凭据写入失败:" << it.key
+            qWarning() << "[DeskMate][feishu] 凭据写入失败:" << it.key
                        << "errno=" << m_creds->lastError();
         }
     }
     if (!failed.isEmpty()) {
         m_persistError = QStringLiteral("飞书授权无法保存到本机凭据管理器（%1 写入失败，"
                                         "错误码 %2）。本次运行内可以正常使用，"
-                                        "但重启灵宠后需要重新授权。")
+                                        "但重启DeskMate后需要重新授权。")
                 .arg(failed.join(QStringLiteral("、")))
                 .arg(firstErr);
         emit persistErrorChanged();
@@ -359,7 +359,7 @@ void FeishuOAuthBackend::handleCallbackRequest(QTcpSocket *sock)
     auto respond = [sock](const QString &html) {
         const QByteArray body = QStringLiteral(
             "<!doctype html><meta charset=utf-8>"
-            "<title>灵宠 · 飞书授权</title>"
+            "<title>DeskMate · 飞书授权</title>"
             "<body style=\"font-family:system-ui,'Microsoft YaHei';text-align:center;padding:60px;color:#333\">"
             "%1</body>").arg(html).toUtf8();
         QByteArray resp = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n";
@@ -376,7 +376,7 @@ void FeishuOAuthBackend::handleCallbackRequest(QTcpSocket *sock)
         return;
     }
     if (!m_pendingState.isEmpty() && state != m_pendingState) {
-        respond(QStringLiteral("<h2>授权校验失败</h2><p>state 不匹配，请回到灵宠重新发起授权。</p>"));
+        respond(QStringLiteral("<h2>授权校验失败</h2><p>state 不匹配，请回到DeskMate重新发起授权。</p>"));
         finishAuthorization(false, QStringLiteral("授权校验失败（state 不匹配），请重新发起授权"));
         return;
     }
@@ -386,7 +386,7 @@ void FeishuOAuthBackend::handleCallbackRequest(QTcpSocket *sock)
         return;
     }
     if (code.isEmpty()) {
-        respond(QStringLiteral("<h2>没拿到授权码</h2><p>请回到灵宠重新发起授权。</p>"));
+        respond(QStringLiteral("<h2>没拿到授权码</h2><p>请回到DeskMate重新发起授权。</p>"));
         finishAuthorization(false, QStringLiteral("授权回调里没有授权码"));
         return;
     }
@@ -402,7 +402,7 @@ void FeishuOAuthBackend::handleCallbackRequest(QTcpSocket *sock)
     QString infoErr;
     fetchUserInfo(&infoErr);
 
-    respond(QStringLiteral("<h2>✅ 授权成功</h2><p>可以关闭此页面，回到灵宠继续使用。</p>"));
+    respond(QStringLiteral("<h2>✅ 授权成功</h2><p>可以关闭此页面，回到DeskMate继续使用。</p>"));
     finishAuthorization(true, QString());
 }
 
@@ -659,7 +659,7 @@ QString FeishuOAuthBackend::describeApiError(const QByteArray &body)
         if (!detail.isEmpty()) {
             detail.chop(1);   // 去掉末尾分号
             return QStringLiteral("飞书说这次请求的字段不合法（%1）。"
-                                  "这是灵宠的接口参数写错了，请把这个提示反馈给开发者。")
+                                  "这是DeskMate的接口参数写错了，请把这个提示反馈给开发者。")
                     .arg(detail);
         }
         return QStringLiteral("飞书说这次请求的字段不合法（错误码 99992402）。"
@@ -787,4 +787,4 @@ QString FeishuOAuthBackend::authHint(const QStringList &missingScopes)
     return QStringLiteral("请在设置页点「连接飞书」完成授权");
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

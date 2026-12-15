@@ -5,7 +5,7 @@
 #include <QScreen>
 #include <QWindow>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 WindowDragHelper::WindowDragHelper(QObject *parent)
     : QObject(parent)
@@ -95,4 +95,4 @@ QPoint WindowDragHelper::clampToScreen(const QPoint &pos, const QSize &windowSiz
     return QPoint(x, y);
 }
 
-}    // namespace SpiritPet
+}    // namespace DeskMate

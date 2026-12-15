@@ -70,7 +70,7 @@ RULES = [
     # 现在皮肤/设置项改动落到 SettingsStore 与 PetModel，由下面这条覆盖。
     (["core/SettingsStore", "features/pet/PetModel"],             ["E11"]),
     # ---- 架构/扩展装配 ----
-    (["core/ExtensionManager", "core/PetApplication", "app/main.cpp"], ["E1", "E4", "E5"]),
+    (["core/ExtensionManager", "core/AppCore", "app/main.cpp"], ["E1", "E4", "E5"]),
 ]
 
 # 无论改了什么都必须过的"地基"：构建本身 + 退出码 + 用户数据不被污染

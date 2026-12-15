@@ -1,6 +1,6 @@
 #include "PetAnimationController.h"
 
-namespace SpiritPet {
+namespace DeskMate {
 
 PetAnimationController::PetAnimationController(EmotionStateMachine *machine, QObject *parent)
     : QObject(parent)
@@ -79,4 +79,4 @@ void PetAnimationController::applyOverlay(OverlayMood overlay)
     emit overlayAnimationChanged();
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate

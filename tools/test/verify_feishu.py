@@ -1,4 +1,4 @@
-"""真机验证脚本（D-33）：驱动已运行的 SpiritPet 走一遍飞书授权链路。
+"""真机验证脚本（D-33）：驱动已运行的 DeskMate 走一遍飞书授权链路。
 
 用法（在普通桌面 PowerShell 里跑，不要在受限沙箱里跑）：
     python tools/test/verify_feishu.py --app-id cli_xxx --app-secret xxx
@@ -35,7 +35,7 @@ def main():
 
     st = show("1. 当前状态", ipc("status"))
     if not st.get("ok"):
-        print("程序没在运行，先启动 build-ninja\\bin\\SpiritPet.exe")
+        print("程序没在运行，先启动 build-ninja\\bin\\DeskMate.exe")
         return 1
 
     if args.app_id and args.app_secret:

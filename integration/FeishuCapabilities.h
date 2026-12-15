@@ -5,7 +5,7 @@
 #include <QStringList>
 #include <QVector>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 飞书能力表（REQ-232 §2.2）。
 //
@@ -48,12 +48,12 @@ QString matchFeishuIntent(const QString &text);
 //
 // 为什么必须有：
 // 用户实测问"连接好了吗""飞书能连上吗"，本地意图匹配返回空 → bridge 不触发 →
-// 这句话就当普通聊天发给了模型。模型不知道灵宠有飞书能力，于是自己编了一句
+// 这句话就当普通聊天发给了模型。模型不知道DeskMate有飞书能力，于是自己编了一句
 // "我本身不支持接入飞书，你可以打开飞书 App 去打卡"。**那句话是模型编的，
 // 不是程序给的**，但它看起来像官方答复，用户就信了。
 // 这类"问状态"的话必须由程序如实回答，不能交给模型去猜。
 bool isFeishuStatusQuery(const QString &text);
 
-} // namespace SpiritPet
+} // namespace DeskMate
 
 #endif // FEISHUCAPABILITIES_H

@@ -45,7 +45,7 @@ ApplicationWindow {
     height: 620
     minimumWidth: 460
     minimumHeight: 420
-    title: "灵宠能做什么"
+    title: "DeskMate能做什么"
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
 
@@ -167,7 +167,7 @@ ApplicationWindow {
                         spacing: 2
                         Text {
                             objectName: "featureManualTitle"
-                            text: "灵宠能做什么"
+                            text: "DeskMate能做什么"
                             font.pixelSize: theme.fontPageTitleSpec
                             font.bold: true
                             color: theme.inkPrimary

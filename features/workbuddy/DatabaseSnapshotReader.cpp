@@ -6,10 +6,10 @@
 #include <QJsonObject>
 #include <QFileInfo>
 
-namespace SpiritPet {
+namespace DeskMate {
 
 // 快照读取使用的命名连接（不与主程序数据库冲突）
-static constexpr const char *kConnectionName = "SpiritPet_snapshot";
+static constexpr const char *kConnectionName = "DeskMate_snapshot";
 
 DatabaseSnapshotReader::DatabaseSnapshotReader(QObject *parent)
     : QObject(parent)
@@ -87,4 +87,4 @@ bool DatabaseSnapshotReader::readOnce(QJsonArray *outTasks)
     return true;
 }
 
-} // namespace SpiritPet
+} // namespace DeskMate
