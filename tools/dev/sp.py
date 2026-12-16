@@ -395,14 +395,30 @@ def cmd_status(_args):
         with io.open(tasks, "r", encoding="utf-8") as f:
             rows = [l for l in f if l.startswith("| T-")]
         counts = {}
+        # 状态列取第 6 列（idx 5），与 check-doc-facts.py 同源口径。
+        #
+        # ⚠ 这里原来是 `("| %s |" % state) in r` 做**精确串匹配**，
+        #   2026-12-16 加了 `待确认·告知#N` 这种带后缀的写法后，
+        #   `| 待确认 |` 一个都匹配不上 → 12 条待确认任务**从统计里静默消失**，
+        #   而总数 139 照旧，看起来"只是没列出来"。
+        #   这与 T-301 那次（`**待确认（用户暂缓）**` 带加粗导致 dist 恒 0）
+        #   是同一类错误：判据按原始串匹配，而不是按语义取状态词。
+        #   归一化规则必须与 check-doc-facts.fact_tasks() 保持一致：
+        #   去 `**`、去括号补注、去 `·` 之后的告知指针。
         for r in rows:
-            for state in ("已交付", "开发中", "待验证", "排期", "已评审", "提出", "搁置"):
-                if ("| %s |" % state) in r:
-                    counts[state] = counts.get(state, 0) + 1
-                    break
-        order = ("开发中", "待验证", "排期", "提出", "已评审", "已交付", "搁置")
+            cells = r.split("|")
+            if len(cells) < 7:
+                continue
+            status = cells[6].replace("*", "").strip()
+            status = re.sub(r"[（(].*?[）)]", "", status).strip()
+            status = status.split("·")[0].strip()
+            if status:
+                counts[status] = counts.get(status, 0) + 1
+        order = ("开发中", "待验证", "排期", "提出", "已评审", "待确认", "已交付", "搁置")
         parts = ["%s %d" % (s, counts[s]) for s in order if counts.get(s)]
         print("  任务：共 %d 条 —— %s" % (len(rows), " / ".join(parts) if parts else "（解析不到）"))
+        if counts.get("待确认"):
+            print("         ↑ 待确认 = 等您拍板，清单见 docs/todo/待您处理.md")
 
     age, digest = selftest_age()
     if age is None:
@@ -463,6 +479,142 @@ def cmd_status(_args):
 # 其余：转发与自检
 # ─────────────────────────────────────────────────────────────
 
+DECIDE_ROW = re.compile(r"^\|\s*(\d+)\s*\|")
+
+
+def _task_rows():
+    """读 TASKS.md 的任务行，返回 [(tid, title, priority, status_col, deps)]。"""
+    path = os.path.join(ROOT, "docs", "dev", "TASKS.md")
+    if not os.path.isfile(path):
+        return []
+    out = []
+    with io.open(path, "r", encoding="utf-8") as f:
+        for l in f:
+            if not l.startswith("| T-"):
+                continue
+            cells = l.split("|")
+            if len(cells) < 10:
+                continue
+            out.append((
+                cells[1].strip(),          # T-xxx
+                cells[2].strip(),          # 标题
+                cells[4].strip(),          # 优先级
+                cells[6].replace("*", "").strip(),   # 状态（含告知指针）
+                cells[8].strip(),          # 依赖
+            ))
+    return out
+
+
+def _todo_decisions():
+    """读「需要您决定」表，返回 {编号: (标题, 现状)}。"""
+    path = os.path.join(ROOT, "docs", "todo", "待您处理.md")
+    if not os.path.isfile(path):
+        return {}
+    out, inside = {}, False
+    with io.open(path, "r", encoding="utf-8") as f:
+        for l in f:
+            st = l.strip()
+            if st.startswith("## "):
+                inside = "需要您决定" in st
+                continue
+            if not inside:
+                continue
+            m = DECIDE_ROW.match(st)
+            if m:
+                cells = [c.strip() for c in st.strip("|").split("|")]
+                out[int(m.group(1))] = (cells[1] if len(cells) > 1 else "",
+                                        cells[2] if len(cells) > 2 else "")
+    return out
+
+
+def cmd_pending(_args):
+    """一句话回答「我上次让你先别做的那件事，还在吗、在哪、怎么接着做」。
+
+    ## 为什么需要这个子命令
+
+    用户原话：
+    > 「后期我如何回溯这个问题，这几个都先不做，我在待我处理里面让你做就行吧」
+
+    他要的是一个**入口**，不是一堆文档。三条真实路径他都得会：
+      ① `待您处理.md` —— 给用户看的决策项（但处理完会删掉）
+      ② `TASKS.md`   —— 给接手方看的技术细节（永久保留）
+      ③ `REQ-xxx`    —— 某类改动的完整方案（永久保留）
+
+    以前要回溯必须自己翻三份文档、还要知道「删掉的那条去哪了」。
+    这里把三份合到一次输出里，并**显式提示已消失的项去哪查**——
+    因为用户最可能踩的坑正是：清单里删了，就以为需求没了。
+
+    ## 判据（为什么这样组织输出）
+
+    - 先列「需要您决定的 N 项」——这是用户此刻能直接回复的。
+    - 每项后面挂上对应的任务号与需求单——这是"决定之后怎么落地"。
+    - 最后一句固定提示 `git log --grep`——**处理完、条目删掉之后**的唯一回溯路径。
+      不写这句，删除就等于失忆。
+    """
+    decisions = _todo_decisions()
+    rows = _task_rows()
+
+    print("[pending] 等您拍板的事")
+    if not decisions:
+        print("  ✅ 清单里没有待决策项")
+    else:
+        for n in sorted(decisions):
+            title, now = decisions[n]
+            print("  #%d  %s" % (n, title))
+            if now:
+                # 现状可能很长，只取第一句，避免刷屏
+                brief = now.split("。")[0].strip()
+                if len(brief) > 72:
+                    brief = brief[:72] + "…"
+                print("      %s" % brief)
+            # 挂上对应任务（该任务的状态列写着「告知#N」）
+            linked = [r for r in rows if ("告知#%d" % n) in r[3]]
+            for tid, t2, pri, _st, _deps in linked:
+                clean = re.sub(r"[*`]", "", t2)
+                if len(clean) > 58:
+                    clean = clean[:58] + "…"
+                print("      → %s [%s] %s" % (tid, pri, clean))
+
+    print()
+    print("[pending] 已登记但无需您决策的（不会打扰您，列出备查）")
+    quiet = [r for r in rows if "待确认" in r[3] and "无需告知" in r[3]]
+    if not quiet:
+        print("  （无）")
+    else:
+        for tid, t2, pri, _st, _deps in quiet:
+            clean = re.sub(r"[*`]", "", t2)
+            if len(clean) > 56:
+                clean = clean[:56] + "…"
+            print("  %s [%s] %s" % (tid, pri, clean))
+
+    print()
+    print("[pending] 需求方案（完整方案在这，不随清单删除而消失）")
+    req_dir = os.path.join(ROOT, "docs", "dev", "requirements")
+    found = False
+    if os.path.isdir(req_dir):
+        for f in sorted(os.listdir(req_dir)):
+            if not f.startswith("REQ-"):
+                continue
+            hdr = ""
+            try:
+                with io.open(os.path.join(req_dir, f), "r", encoding="utf-8") as fh:
+                    for line in fh:
+                        if line.startswith("# "):
+                            hdr = line[2:].strip()
+                            break
+            except OSError:
+                continue
+            print("  %s  %s" % (f, hdr))
+            found = True
+    if not found:
+        print("  （无）")
+
+    print()
+    print("提示：某条处理完、清单里删掉之后，用下面这条找回它的全部上下文：")
+    print("  git log --grep='T-929' --oneline      # 换任务号即可")
+    return EXIT_OK
+
+
 def cmd_doctor(_args):
     """sp.py 自己的自检：扫描到的脚本是否都能解析、入口是否可用。
 
@@ -492,6 +644,7 @@ COMMANDS = {
     "help": (cmd_help, "看某个脚本的完整说明：help <脚本名>"),
     "preflight": (cmd_preflight, "提交前一次性核查全部静态门禁"),
     "status": (cmd_status, "现在该做什么：分支/任务分布/自测/待办"),
+    "pending": (cmd_pending, "等您拍板的事：清单+任务+需求方案一次看全"),
     "doctor": (cmd_doctor, "sp.py 自检（扫描是否为真）"),
 }
 
