@@ -61,12 +61,12 @@ if ($Only.Count -gt 0) {
         foreach ($s in ($item -split ',')) {
             $t = $s.Trim().ToUpper() -replace '^E', ''
             if ($t -match '^\d+$') { $wantEs += [int]$t }
-            elseif ($t -ne '') { throw "无法识别的断言编号：$s（应为 E1~E25）" }
+            elseif ($t -ne '') { throw "无法识别的断言编号：$s（应为 E1~E27）" }
         }
     }
     if ($wantEs.Count -eq 0) { throw "-Only 没有解析出任何有效编号" }
     foreach ($e in $wantEs) {
-        if ($e -lt 1 -or $e -gt 25) { throw "断言编号越界：E$e（有效范围 E1~E25）" }
+        if ($e -lt 1 -or $e -gt 27) { throw "断言编号越界：E$e（有效范围 E1~E27）" }
     }
 }
 
@@ -109,10 +109,10 @@ $failed = $false
 # 少任何一条 E<n> 都会让对应那条报「未 PASS」，所以"跑到一半崩了"照样失败，
 # 不需要额外的轨迹检查。**职责要有人接，不能只是删掉。**
 
-# 断言范围：默认 E1~E25（完整模式），-Quick -Only 时只查指定编号。
+# 断言范围：默认 E1~E27（完整模式），-Quick -Only 时只查指定编号。
 # ⚠ 这一行逐项遍历的形式被 tools/dev/check-doc-sync.py 用于「断言编号一致性」检查
 #    （铁律 17）——它要求这里能解析出最终编号。改动这行结构必须同步 check-doc-sync.py。
-$checkEs = if ($wantEs.Count -gt 0) { $wantEs } else { foreach ($e in 1..25) { $e } }
+$checkEs = if ($wantEs.Count -gt 0) { $wantEs } else { foreach ($e in 1..27) { $e } }
 foreach ($e in $checkEs) {
     $line = $out | Where-Object { $_ -match "E$e\b" }
     $joined = $line -join ''
@@ -182,16 +182,20 @@ if ($LASTEXITCODE -ne 0) { throw "脚本检查未通过（语法/摘要/参数�
 python (Join-Path $PSScriptRoot 'check-intent-coverage.py')
 if ($LASTEXITCODE -ne 0) { throw "意图触发词覆盖不足，见上方 check-intent-coverage 输出" }
 
+# T-950/B1~B5：能力声明↔实现 对账门禁
+python (Join-Path $PSScriptRoot 'check-capability-sync.py')
+if ($LASTEXITCODE -ne 0) { throw "能力声明漂移，见上方 check-capability-sync 输出" }
+
 # 用户可见文档（D-16）：功能介绍.html / 需求路线图.html 由数据源生成，数据源变了就必须重新生成。
 # --check 只比对不写入，过期则报错并给出重新生成的命令。
 python (Join-Path $PSScriptRoot 'gen-html-docs.py') --check
 if ($LASTEXITCODE -ne 0) { throw "HTML 文档过期，执行：python tools/dev/gen-html-docs.py" }
 
 if ($Quick) {
-    $scope = if ($wantEs.Count -gt 0) { "E" + ($wantEs -join ",E") } else { "E1~E25" }
+    $scope = if ($wantEs.Count -gt 0) { "E" + ($wantEs -join ",E") } else { "E1~E27" }
     Write-Host "✅ 快速自测通过：$scope 全 PASS，退出码 0，文档同步、UI 规范、意图覆盖（已跳过环境检查，提交前请跑完整模式）" -ForegroundColor Green
 } else {
-    Write-Host "✅ 自测通过：E1~E25 全 PASS，退出码 0，无控制台窗口，单实例有效，文档同步，UI 规范，HTML 文档最新，提交门禁启用" -ForegroundColor Green
+    Write-Host "✅ 自测通过：E1~E27 全 PASS，退出码 0，无控制台窗口，单实例有效，文档同步，UI 规范，HTML 文档最新，提交门禁启用" -ForegroundColor Green
 }
 
 # 自测通过标记（T-229）：提交门禁 [阶段 5] 要求"改了产品代码必须有自测证据"。

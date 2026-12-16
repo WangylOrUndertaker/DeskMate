@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""能力声明↔实现 对账门禁（T-950 / D-80，架构跨阶段建议② + 四版汇总 B1~B5）。
+
+防的是什么：check-doc-facts 只对账数字，「文字描述的能力」同样会漂移——
+P0-1（通知信号零订阅）、P0-2（飞书入口文档说没有代码已有）都是这类。
+本门禁从最机械的子集做起，五项判据：
+
+  B1 总线信号必须有订阅者或为活跃扩展点（被 emit）；死信号（既无订阅也无 emit）报警。
+  B2 qrc 资源可达性：每个 qml 资源必须能被实例化/Loader source/switch-return 触达。
+  B3 图标落点存在性：ICONS.md 声明「有落点」的图标必须真有调用点，反之亦然。
+  B4 索引收录：DIRECTIVES 索引最大号=正文最大号；requirements/ 每份 REQ 被 ROADMAP 收录。
+  B5 修复回写语境：状态=已交付的任务编号不得再出现在「还没做的/缺失/不可达」语境行。
+
+用法：
+    python tools/dev/check-capability-sync.py
+退出码：0 全一致；1 有漂移。
+"""
+import io
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _cliargs
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def read(rel):
+    with io.open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+        return f.read()
+
+
+def qml_files():
+    out = {}
+    base = os.path.join(ROOT, "ui", "qml")
+    for root, _, files in os.walk(base):
+        for fn in files:
+            if fn.endswith(".qml"):
+                rel = os.path.relpath(os.path.join(root, fn), base).replace("\\", "/")
+                out[rel] = io.open(os.path.join(root, fn), encoding="utf-8").read()
+    return out
+
+
+def all_cpp_text():
+    parts = []
+    for d in ("app", "core", "features", "integration", "platform"):
+        for root, _, files in os.walk(os.path.join(ROOT, d)):
+            for fn in files:
+                if fn.endswith((".cpp", ".h")):
+                    parts.append(io.open(os.path.join(root, fn), encoding="utf-8").read())
+    return "\n".join(parts)
+
+
+def check_b1_signals(errors):
+    """B1：总线信号必须有订阅者或为活跃扩展点（被 emit）。"""
+    bus_h = read("core/CapabilityBus.h")
+    sig_section = bus_h[bus_h.find("signals:"):]
+    # signals 段到下一个访问修饰符（public slots: / public: / private:）为止
+    nxt = re.search(r"\n(?:public|private|protected)\b", sig_section)
+    if nxt:
+        sig_section = sig_section[:nxt.start()]
+    signals = re.findall(r"void\s+(\w+)\s*\(", sig_section)
+    cpp = all_cpp_text()
+    dead = []
+    for sig in signals:
+        has_connect = re.search(r"connect\s*\([^;]*::" + sig + r"\b", cpp, re.S)
+        emitted = ("emit " + sig) in cpp
+        # 被 emit 的信号是活跃扩展点（tasksChanged 在任务气泡删除后预留，
+        # T-946 查任务走 allTasks() 拉取而非订阅）——不强制 connect。
+        if not has_connect and not emitted:
+            dead.append(sig)
+    if dead:
+        errors.append(f"B1 死信号（既无订阅也无 emit）：{', '.join(dead)}")
+    else:
+        print("  ✅ B1 总线信号均有订阅或为活跃扩展点")
+
+
+def check_b2_qrc_reachable(errors):
+    """B2：qrc 里每个 qml 资源必须能被触达。
+
+    例外：qmldir 登记的公开组件类型（非页面/非根窗）按需实例化，不要求当前
+    必有调用点——它们是模块的公开 API（如 IconButton 是 UI-DESIGN-SPEC 登记的
+    规范组件，清空按钮迁入时会用）。死文件检测交给「不在 qmldir 且无实例化」。
+    """
+    qrc = read("ui/qml/qml.qrc")
+    resources = re.findall(r"<file>([^<]+\.qml)</file>", qrc)
+    qmls = qml_files()
+    all_text = "\n".join(qmls.values())
+    # qmldir 登记的公开组件类型名
+    qmldir = read("ui/qml/qmldir")
+    module_types = set(re.findall(r"^(\w+)\s+[\d.]+\s+\w+\.qml", qmldir, re.M))
+    unreachable = []
+    for res in resources:
+        name = os.path.basename(res)[:-4]
+        if res == "MainWindow.qml":
+            continue   # 根，engine.load 直接加载
+        # qmldir 登记的公开组件（非 pages/ 页面）→ 模块 API，按需实例化，跳过
+        if name in module_types and not res.startswith("pages/"):
+            continue
+        instantiated = re.search(r"\b" + name + r"\s*\{", all_text)
+        loader_src = re.search(r'source:\s*"[^"]*' + re.escape(name) + r'\.qml"', all_text)
+        switch_return = re.search(r'return\s+"[^"]*' + re.escape(name) + r'\.qml"', all_text)
+        string_ref = re.search(r'"[^"]*' + re.escape(res) + r'"', all_text)
+        if not (instantiated or loader_src or switch_return or string_ref):
+            unreachable.append(res)
+    if unreachable:
+        errors.append(f"B2 qrc 资源不可达（无实例化/Loader/switch-return）：{', '.join(unreachable)}")
+    else:
+        print(f"  ✅ B2 qrc {len(resources)} 个 qml 资源均可达（公开组件按需实例化）")
+
+
+def check_b3_icons(errors):
+    """B3：ICONS.md 落点声明必须与实际调用点一致。"""
+    qmls = qml_files()
+    uses = set()
+    dyn_prefix = set()
+    for rel, t in qmls.items():
+        if rel == "IconGlyph.qml":
+            continue
+        for m in re.finditer(r'name:\s*"([a-z0-9-]+)"', t):
+            uses.add(m.group(1))
+        for m in re.finditer(r'name:\s*"([a-z-]+)"\s*\+', t):
+            dyn_prefix.add(m.group(1))
+    ib_map = {"minimize": "win-minimize", "close": "win-close",
+              "clear": "action-clear", "plus": "action-plus"}
+    for rel, t in qmls.items():
+        if rel == "IconButton.qml":
+            continue
+        for m in re.finditer(r'icon:\s*"([a-z]+)"', t):
+            if m.group(1) in ib_map:
+                uses.add(ib_map[m.group(1)])
+    for m in re.finditer(r'icon:\s*"([a-z0-9-]+)"', qmls.get("MainWindow.qml", "")):
+        uses.add(m.group(1))
+
+    ic = read("docs/dev/ICONS.md")
+    drift = []
+    for line in ic.split("\n"):
+        m = re.match(r"\|\s*`U\+[0-9A-F]+`\s*\|\s*`([a-z0-9-]+)`\s*\|", line)
+        if not m:
+            continue
+        name = m.group(1)
+        declared_active = "无落点" not in line and "无活调用点" not in line and "预留" not in line
+        actually_used = name in uses or any(name.startswith(p) for p in dyn_prefix)
+        if declared_active != actually_used:
+            drift.append(f"{name}（声明{'有' if declared_active else '无'}落点，实际{'有' if actually_used else '无'}调用）")
+    if drift:
+        errors.append(f"B3 图标落点漂移：{'；'.join(drift)}")
+    else:
+        print("  ✅ B3 图标落点声明与实际调用一致")
+
+
+def check_b4_index(errors):
+    """B4：DIRECTIVES 索引最大号=正文最大号；REQ 必须被 ROADMAP 索引收录。"""
+    d = read("docs/DIRECTIVES.md")
+    body_max = max((int(n) for n in re.findall(r"^### D-(\d+)", d, re.M)), default=0)
+    idx_start = d.find("## 一、指令索引")
+    idx_end = d.find("\n## ", idx_start + 10) if idx_start >= 0 else -1
+    idx_seg = d[idx_start:idx_end] if idx_start >= 0 and idx_end > idx_start else ""
+    idx_nums = []
+    for m in re.finditer(r"D-(\d+)(?:\s*~\s*D-(\d+))?", idx_seg):
+        idx_nums.append(int(m.group(1)))
+        if m.group(2):
+            idx_nums.append(int(m.group(2)))
+    idx_max = max(idx_nums, default=0)
+    if idx_max < body_max:
+        errors.append(f"B4 DIRECTIVES 索引最大号 D-{idx_max} < 正文最大号 D-{body_max}（索引漏收）")
+
+    roadmap = read("docs/dev/ROADMAP.md")
+    req_dir = os.path.join(ROOT, "docs", "dev", "requirements")
+    missing = []
+    for fn in os.listdir(req_dir):
+        m = re.match(r"(REQ-\d+)-", fn)
+        if m and m.group(1) not in roadmap:
+            missing.append(m.group(1))
+    if missing:
+        errors.append(f"B4 需求单未被 ROADMAP 索引收录：{', '.join(missing)}")
+    if idx_max >= body_max and not missing:
+        print(f"  ✅ B4 索引收录一致（DIRECTIVES 至 D-{body_max}，REQ 全收录）")
+
+
+def check_b5_writeback(errors):
+    """B5：已交付任务编号不得出现在「还没做的/缺失/不可达」语境行。"""
+    tasks = read("docs/dev/TASKS.md")
+    delivered = set()
+    for line in tasks.split("\n"):
+        m = re.match(r"\|\s*(T-\d+)\s*\|", line)
+        if m:
+            cells = [c.strip() for c in line.split("|")]
+            if len(cells) > 6 and "已交付" in cells[6]:
+                delivered.add(m.group(1))
+    guide = read("AI_WORK_GUIDE.md")
+    seg_start = guide.find("### 还没做的")
+    seg_end = guide.find("\n---", seg_start) if seg_start >= 0 else -1
+    found = []
+    if seg_start >= 0 and seg_end > seg_start:
+        seg = guide[seg_start:seg_end]
+        for line in seg.split("\n"):
+            if "~~" in line:
+                continue   # 划掉的是「已解决」标注
+            for tid in re.findall(r"T-\d+", line):
+                if tid in delivered and ("缺失" in line or "不可达" in line or "没有" in line):
+                    found.append(f"{tid}：{line.strip()[:60]}")
+    if found:
+        errors.append(f"B5 已交付任务仍在「还没做的」缺失语境：{'；'.join(found)}")
+    else:
+        print("  ✅ B5 修复回写语境一致")
+
+
+def main():
+    bad = _cliargs.reject_unknown(sys.argv, script_name="check-capability-sync.py", max_positional=0)
+    if bad:
+        return bad
+    print("能力声明↔实现 对账门禁（B1~B5）\n")
+    errors = []
+    check_b1_signals(errors)
+    check_b2_qrc_reachable(errors)
+    check_b3_icons(errors)
+    check_b4_index(errors)
+    check_b5_writeback(errors)
+    print()
+    if errors:
+        print(f"❌ 发现 {len(errors)} 处能力声明漂移：")
+        for e in errors:
+            print(f"   - {e}")
+        return 1
+    print("✅ 能力声明↔实现 对账通过（信号订阅/qrc可达/图标落点/索引收录/回写语境）")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

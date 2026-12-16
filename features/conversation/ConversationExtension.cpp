@@ -133,6 +133,17 @@ QString ConversationExtension::invokeTodoBridgeForTest(const QString &text, bool
     return r.created ? QStringLiteral("[created]") + r.reply : r.reply;
 }
 
+QString ConversationExtension::invokeTaskQueryBridgeForTest(const QString &text, bool *handledOut)
+{
+    // T-946：走对话里同一份 m_taskQueryBridge（与 sendMessage 内部一致）。
+    if (handledOut) *handledOut = false;
+    if (!m_taskQueryBridge)
+        return QString();
+    const TodoBridgeResult r = m_taskQueryBridge(text);
+    if (handledOut) *handledOut = r.handled;
+    return r.reply;
+}
+
 // ---- 配置 ----
 
 void ConversationExtension::refreshApiKeyFlag()
@@ -551,6 +562,20 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
     // 处理结果**直接显示给用户**，不交给模型转述：
     // 这是"做了什么"（已建成/需要你补充），不是"知道什么"。
     // 让模型转述就有编造空间，而用户最痛的失败正是"它说已经设好了，到点没反应"。
+    // 任务查询桥（T-946）：放在待办桥之前——「我有什么任务」不含待办动作词，
+    // 但要先于模型拦截（否则模型拿不到任务数据会编造）。程序直接列真实任务。
+    if (m_taskQueryBridge && !trimmed.isEmpty()) {
+        const TodoBridgeResult tq = m_taskQueryBridge(trimmed);
+        if (tq.handled) {
+            appendMessage(QStringLiteral("user"), trimmed, QStringList());
+            appendMessage(QStringLiteral("assistant"), tq.reply, QStringList());
+            save();
+            emit streamingChanged();
+            emit messagesChanged();
+            return true;
+        }
+    }
+
     if (m_todoBridge && !trimmed.isEmpty()) {
         const TodoBridgeResult r = m_todoBridge(trimmed);
         if (r.handled) {

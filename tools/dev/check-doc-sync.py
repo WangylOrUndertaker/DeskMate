@@ -243,6 +243,37 @@ def check_assertion_numbers(root, errors):
         else:
             print(f"  ✅ DELIVERY.md 引用的编号全部存在（最大 E{max(refs) if refs else 0}）")
 
+    # T-950 / B7：TESTING 散文与 DIRECTIVES 现行约束速查的「范围上界」也纳入校验。
+    # 原来只验 selftest/README/WORKFLOW/GUIDE 的范围，TESTING 散文里残留的 E1~E24
+    # （现行 E27）没人拦——正是 R8 指出的「校验范围未扩到散文」。
+    # 注意：DIRECTIVES 历史条目里的 E1~E20/E1~E16 是**历史叙述**（合理保留），
+    # 只校验「## 三、现行约束速查」段的现行口径，不碰历史条目。
+    testing_prose = read(testing)
+    # 逐行取范围，排除历史叙述行（「原 E1~E28」「重写为 E1~E20」这类讲过去的句子，
+    # 合理保留）。现行口径行（通过标准/必须全部 PASS/输出示例）必须是 expected。
+    tp_ranges = set()
+    for line in testing_prose.split("\n"):
+        if re.search(r"原 E1~|重写为|宠物删除后|原来的|历史", line):
+            continue   # 历史叙述，不校验
+        for m in E_RANGE_RE.finditer(line):
+            tp_ranges.add(int(m.group(1)))
+    if tp_ranges and max(tp_ranges) != expected:
+        fail(errors, f"TESTING.md 散文断言范围最大 E{max(tp_ranges)}，应为 E{expected}（现行口径残留旧值）")
+    else:
+        print(f"  ✅ TESTING.md 散文范围上界 = E{expected}")
+
+    directives = os.path.join(root, "docs", "DIRECTIVES.md")
+    if os.path.isfile(directives):
+        dbody = read(directives)
+        sec_start = dbody.find("## 三、现行约束速查")
+        sec_end = dbody.find("\n## ", sec_start + 10) if sec_start >= 0 else -1
+        sec = dbody[sec_start:sec_end] if sec_start >= 0 and sec_end > sec_start else ""
+        d_ranges = {int(m.group(1)) for m in E_RANGE_RE.finditer(sec)}
+        if d_ranges and max(d_ranges) != expected:
+            fail(errors, f"DIRECTIVES 现行约束速查断言范围最大 E{max(d_ranges)}，应为 E{expected}")
+        else:
+            print(f"  ✅ DIRECTIVES 现行速查范围上界 = E{expected}")
+
     # PROCESS-CHECKLIST 用 "E1~E11" 且出现在两处（责任矩阵 + 自检表）
     pc = os.path.join(root, "docs", "dev", "PROCESS-CHECKLIST.md")
     if os.path.isfile(pc):

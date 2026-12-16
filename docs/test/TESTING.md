@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E25） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E27） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -69,25 +69,27 @@ $log = "$env:TEMP\sp.log"
 Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 
-**通过标准**：日志里 E1~E24 全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）：
+**通过标准**：日志里 E1~E27 全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E24）：
+[DeskMate][selftest] 主窗行为断言（E1~E27）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
   ...
   ✅ E25 完成待办触发任务完成通知（总线真链路）
-[DeskMate][selftest] 结果：25 PASS / 0 FAIL
+  ✅ E26 可观测性基建：崩溃处理器已装+默认日志通道就绪
+  ✅ E27 任务查询真链路：我有什么任务→程序列任务
+[DeskMate][selftest] 结果：27 PASS / 0 FAIL
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E24 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E27 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E24 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E27 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25，现 E1~E25）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27，现 E1~E27）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -119,6 +121,8 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E23 任务栏可见（无 WS_EX_TOOLWINDOW） | T-917 | `GetWindowLongW(GWL_EXSTYLE) & WS_EX_TOOLWINDOW == 0`。Tool 窗口是「辅助浮窗」，**Windows 不给它任务栏按钮**——宠物形态用 `Qt::Tool` 是对的（那时是贴桌面小窗），换成常驻主窗后必须去掉，否则用户切走就找不回来 |
 | E24 托盘图标尺寸=系统小图标度量（不发虚） | T-917 | `trayIconWidth() == GetSystemMetrics(SM_CXSMICON)`。挡的是"图标在、但尺寸错"：`LR_DEFAULTSIZE` 取的是 **32×32**（窗口图标度量），托盘要的却是 `SM_CXSMICON`（16/20/24）。传 32 进去 Explorer 会缩到 16，**缩放必然发虚**，而 E2「托盘图标已创建」照样 PASS。判据写成"等于系统度量"与机器 DPI 无关，换屏也成立 |
 | E25 完成待办触发任务完成通知（总线真链路） | T-934 | 完成一条待办 → `CapabilityBus::notify()` → `notificationPosted` 信号 → 外壳订阅 → 抑制规则放行 → `lastNotificationTitle()` 等于该待办标题。**这条守的是「触发点接没接上」**——T-288~T-933 期间信号零订阅、notify() 零产品调用方，通知永不触发而 E15 照样 PASS（E15 只验抑制规则，验不到触发）。只验 suppressed 标志验不到链路，必须验「哪条待办真的弹了」 |
+| E26 可观测性基建：崩溃处理器已装+默认日志通道就绪 | T-948 | `crashHandlerInstalled() && defaultLogDirReady() && !currentLogPath().isEmpty()`。守的是「双击运行也有日志、崩溃能取证」——原来日志仅 `--log` 参数下生效，用户端故障完全不可追溯（架构 P2-3）。minidump 真落盘由 `tools/test/crash_probe.py` 验（人为触发崩溃→dump+旁注齐全） |
+| E27 任务查询真链路：我有什么任务→程序列任务，无关话不误拦 | T-946 | `handleCommandForTest("tasks-say","我有什么任务")` handled=true 且 reply 非空；`"今天天气不错"` handled=false。走对话里同一份 m_taskQueryBridge → `CapabilityBus::allTasks()`（T-288 起零调用方，T-946 接通）。程序直接列真实任务，不经模型转述（防编造） |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -149,6 +153,18 @@ T-942 收表后含 26 条用例（原 21 + 4 条静默错修复 + 周期重复�
 **意图触发词覆盖门禁**（T-932/T-942）：`python tools/dev/check-intent-coverage.py`
 ——待办动作词与飞书关键词每个都必须有测试用例，漏加即红；`--self-check` 注入假词验证门禁本身会 FAIL。
 已接入 pre-commit 与 selftest，正常不需手动跑。
+
+**能力声明↔实现 对账门禁**（T-950/B1~B5）：`python tools/dev/check-capability-sync.py`
+——总线信号订阅/qrc 资源可达/图标落点/索引收录/修复回写语境五项。已接入 pre-commit/selftest/CI。
+
+**任务卡路径白名单门禁**（T-950/C2）：`python tools/dev/check-task-card.py`
+——有任务卡（docs/dev/tasks/T-###.md 声明 paths_allow）的任务，暂存区改动越界即拒；无卡跳过（渐进采纳）。
+
+**崩溃取证探针**（T-948）：`python tools/test/crash_probe.py`
+——人为触发崩溃（--crash-probe），验证 minidump + 旁注落盘。会真的崩一个实例，跑前确保无正在用的 DeskMate。
+
+**QML 增量构建回归**（T-950/B8）：`python tools/test/qml_incremental_probe.py`
+——改 QML→增量构建→产物含新内容（OBJECT_DEPENDS 生效守卫，T-902/T-917 同构缺陷回归）。会改一个 QML 并构建两次，结束自动还原。
 
 ### 2a-2. CI 静态门禁（T-944 / D-79）
 
@@ -253,6 +269,7 @@ python tools/test/e2e_test.py --only I4,I5     # 子集（跨进程持久化类�
 | `todo-list` | `{"ok":true,"todos":[{id,title,dueAt,reminded}]}` |
 | `todo-remove <id>` | `{"ok":true,"removed":bool}` |
 | `todo-say\|<整句话>` | `{"ok":true,"handled":bool,"created":bool,"reply":"..."}`（经对话扩展同一份待办桥；`取消` 清反问状态） |
+| `tasks-say\|<整句话>` | `{"ok":true,"handled":bool,"reply":"..."}`（T-946：经对话扩展同一份任务查询桥；「我有什么任务」→程序列真实任务，不经模型） |
 | `conv-status` | `{"ok":true,"present":bool,"configured":bool,"busy":bool,"streamingText":"...","lastError":"...","messageCount":int,"usingDefault":bool,"customEnabled":bool,"customReady":bool,...}`（对话扩展诊断） |
 | `conv-send <text>` | `{"ok":bool}`（经对话扩展发送；false=未配置/正忙/空文本） |
 | `conv-send-images <text> \| <路径1> \| <路径2>...` | `{"ok":bool}`（多模态发送） |
@@ -393,7 +410,7 @@ python tools/test/e2e_test.py --only I4,I5     # 子集（跨进程持久化类�
 ```
 测试人/AL：
 测试日期：
-自动化测试：编译[ ] 自检(E1~E25)[ ] 截图核对[ ] 数据链路[ ]
+自动化测试：编译[ ] 自检(E1~E27)[ ] 截图核对[ ] 数据链路[ ]
 人工测试：M1[ ] M2[ ] M3[ ] M4[ ] T5[ ] T6[ ] T6b[ ] T8[ ]
 发现问题：（描述+复现步骤）
 结论：通过 / 有条件通过（列条件）/ 不通过（列阻塞项）

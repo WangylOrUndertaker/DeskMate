@@ -96,6 +96,24 @@ else
     fail=1
 fi
 
+# [2d] 能力声明↔实现 对账（T-950/B1~B5）：信号订阅/qrc可达/图标落点/索引收录/回写语境
+if python tools/dev/check-capability-sync.py >/tmp/deskmate-gate-capability.log 2>&1; then
+    echo "  ✅ 能力声明对账（信号/qrc/图标/索引/回写）"
+else
+    echo "  ❌ 能力声明漂移："
+    grep -E '❌|   - ' /tmp/deskmate-gate-capability.log | sed 's/^ */     /' | head -12
+    fail=1
+fi
+
+# [2e] 任务卡路径白名单（T-950/C2）：有任务卡的任务，暂存区改动不得越界
+if python tools/dev/check-task-card.py >/tmp/deskmate-gate-card.log 2>&1; then
+    grep -E '✅' /tmp/deskmate-gate-card.log | tail -1 | sed 's/^ */  /'
+else
+    echo "  ❌ 任务卡路径越界："
+    sed 's/^/     /' /tmp/deskmate-gate-card.log | head -12
+    fail=1
+fi
+
 # [4] 用户可见 HTML 文档与数据源一致（D-16）：数据源变了但没重新生成则拒绝提交
 if python tools/dev/gen-html-docs.py --check >/tmp/deskmate-gate-html.log 2>&1; then
     echo "  ✅ HTML 文档最新"

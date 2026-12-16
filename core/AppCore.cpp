@@ -297,6 +297,54 @@ void AppCore::setupExtensions()
         m_conversation->setTodoBridge(std::move(bridge));
     }
 
+    // 任务查询桥（T-946 / D-80）：「我有什么任务」→ 经总线 allTasks() 列真实任务。
+    // allTasks() 自 T-288 起零调用方（任务视图随宠物删除），这里把它接通——
+    // 程序直接列出任务，不经模型转述（任务列表是确定事实，防编造）。
+    if (m_conversation && m_bus) {
+        CapabilityBus *bus = m_bus;
+        m_conversation->setTaskQueryBridge(
+            [bus](const QString &text) -> ConversationExtension::TodoBridgeResult {
+                ConversationExtension::TodoBridgeResult r;
+                // 意图识别：必须同时含「任务」与查询动词，避免「我今天的任务好多」
+                // 这类感叹被误拦（D-56 准入标准：脱离查询语境的常用词不单独触发）。
+                const bool mentionsTask = text.contains(QStringLiteral("任务"))
+                                          || text.contains(QStringLiteral("task", Qt::CaseInsensitive));
+                const bool asksList = text.contains(QStringLiteral("什么"))
+                                      || text.contains(QStringLiteral("哪些"))
+                                      || text.contains(QStringLiteral("列出"))
+                                      || text.contains(QStringLiteral("查看"))
+                                      || text.contains(QStringLiteral("查一下"))
+                                      || text.contains(QStringLiteral("有没有"))
+                                      || text.contains(QStringLiteral("多少"));
+                if (!mentionsTask || !asksList)
+                    return r;   // handled=false，交给模型当普通对话
+
+                r.handled = true;
+                const QList<TaskInfo> tasks = bus->allTasks();
+                if (tasks.isEmpty()) {
+                    r.reply = QStringLiteral("当前没有正在跟踪的任务。WorkBuddy 联动开启后，"
+                                             "它会把任务进度同步到这里。");
+                    return r;
+                }
+                QString list = QStringLiteral("当前有 %1 个任务：\n").arg(tasks.size());
+                for (const TaskInfo &t : tasks) {
+                    QString status;
+                    switch (t.status) {
+                    case TaskStatus::Running:   status = QStringLiteral("进行中"); break;
+                    case TaskStatus::Completed: status = QStringLiteral("已完成"); break;
+                    case TaskStatus::Error:     status = QStringLiteral("出错"); break;
+                    case TaskStatus::Waiting:   status = QStringLiteral("等待"); break;
+                    }
+                    list += QStringLiteral("· %1（%2%3）\n")
+                                .arg(t.name, status,
+                                     t.status == TaskStatus::Running
+                                         ? QStringLiteral("，%1%").arg(t.percent) : QString());
+                }
+                r.reply = list.trimmed();
+                return r;
+            });
+    }
+
     // 跨重启保持连接（T-243）：用户要求"上一次连上的，下次打开还是连着"。
     //
     // 必须在扩展注册完之后做：此时凭据管理器与后端已就绪，能读到上次授权的 token。

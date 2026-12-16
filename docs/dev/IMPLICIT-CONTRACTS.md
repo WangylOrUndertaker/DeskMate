@@ -1,0 +1,93 @@
+# 隐式契约表（IMPLICIT-CONTRACTS）
+
+> 建立：2026-12-16（T-951 / D-80，架构协作规范规则5 + 跨阶段建议①）
+> 职责：**编译器不管的契约**集中登记——QML 上下文属性名、objectName 定位契约、
+> 命令通道协议、信号接线、持久化文件格式。每项注明消费方与守护断言。
+> 铁律：改动本表条目必须同步改对应断言；新增隐式契约必须登记在此。
+>
+> 为什么需要这张表（架构评审）：多 AI 事故高发区恰恰是编译器不管的契约——
+> quit 信号漏接（回 ok 但进程不退）、petSettings 改名静默失效、E15 恒真断言，
+> 全部属于这张表该管的事。它们改错不报错、只在运行时失效，是最难发现的一类。
+
+---
+
+## 一、QML 上下文属性（C++ → QML 注入）
+
+注入点：`app/Bootstrap.cpp::setupUi`。**改名必须 C++ 与 QML 两侧同步**，
+否则 QML 对不存在的标识符静默为 undefined（不报编译错），表现为控件点不动。
+
+| 属性名 | C++ 类型 | 消费方（QML） | 守护断言 | 备注 |
+|---|---|---|---|---|
+| `petSettings` | SettingsStore | SettingsPage.qml（4 处：任务通知/开机自启开关） | E15（开关两态） | **pet 前缀刻意保留**（D-79/D-80）：改名风险=设置页静默失效，不为美观承担 |
+| `conversation` | ConversationExtension | ChatPage.qml（消息/发送/配置） | E7/E8（对话页加载）+ conv-send 真链路 | 必须在 engine.load() 前注入 |
+| `feishu` | FeishuExtension | FeishuSetupCard.qml + FeaturesPage.qml | feishu-status 命令 + E6 | T-923 挂回设置页（D-78 追认） |
+| `featureManualModel` | FeatureManual | FeaturesPage.qml（分类条目） | E6（功能页加载） | 名字不用 featureManual（与 QML 根窗口 id 冲突，会读到自己） |
+| `appShell` | AppShell | MainWindow.qml + 四页（导航/待办/提醒） | E1~E14/E16~E24 | 外壳唯一业务宿主 |
+
+---
+
+## 二、objectName 定位契约（自动化截图/E2E 靠它找控件）
+
+改名/删除必须同步改 `tools/test/capture_shell.py` 等脚本，否则定位失败。
+
+| objectName | 文件 | 用途 |
+|---|---|---|
+| `chatInput` | ChatPage.qml | 对话输入框（截图/输入定位） |
+| `msgList` | ChatPage.qml | 消息列表 |
+| `todoInput` / `todoInputHint` / `todoList` | TodoPage.qml | 待办输入/提示/列表 |
+| `navPane` / `contentArea` / `reminderBanner` | MainWindow.qml | 导航/内容区/提醒横幅 |
+| `featureEntryList` | FeaturesPage.qml | 功能条目列表 |
+| `setBaseUrl` / `setModel` / `setApiKey` / `setAutoStart` / `setTaskNotification` | SettingsPage.qml | 设置项控件 |
+| `feishuAppIdField` / `feishuAppSecretField` / `feishuConnectButton` / `feishuSaveAppButton` / `feishuDisconnectButton` / `feishuStateText` / `feishuLastOk` / `feishuErrorText` / `feishuRedirectHint` / `feishuAppReadyText` / `hintFeishu*` | FeishuSetupCard.qml | 飞书配置卡片控件（E2E 与真机验证已过，原名保留） |
+
+---
+
+## 三、命令通道协议（管道 `\\.\pipe\DeskMate-app`）
+
+事实源：`core/CommandChannel.cpp`。协议表见 `docs/test/TESTING.md §5`。
+**新增/改名命令必须同步 TESTING 协议表**（check-doc-sync 校验）。
+
+- 请求/响应均单行 JSON，`\n` 结尾。
+- 未知命令回 `{"ok":false,"cmd":"<原命令>","error":"未知命令"}`（不再假成功）。
+- 关键命令：`status` / `quit`（两条退出路径之一，必须真退出）/ `todo-say` / `tasks-say`（T-946）/
+  `conv-send` / `conv-send-images` / `feishu-query` / `feishu-status` / `open-chat|todo|features|settings`。
+- **quit 信号接线**：`AppCore::quitRequested` → `app.quit()`（Bootstrap.cpp）。
+  T-288 曾漏接这条 → quit 回 ok=true 但进程不退（e2e C3 表现为超时）。**两条退出路径分别接线**。
+
+---
+
+## 四、信号接线（CapabilityBus → 订阅方）
+
+事实源：`core/CapabilityBus.h` signals 段。守护：check-capability-sync B1（死信号检测）。
+
+| 信号 | 发射方 | 订阅方 | 守护断言 |
+|---|---|---|---|
+| `notificationPosted` | 扩展经 bus->notify() | AppShell::onNotificationPosted（T-934 接通） | E25（完成待办触发通知真链路）+ E15（开关两态） |
+| `reminderPosted` | TodoExtension 到点 | AppShell::onReminderPosted | E18/E19（到点弹提醒/指向正确待办） |
+| `reminderCleared` | 提醒被确认/撤销 | AppShell::onReminderCleared | E20（完成后收起气泡） |
+| `tasksChanged` | 扩展经 emitTasksChanged() | （预留扩展点；T-946 查任务走 allTasks() 拉取而非订阅） | E27（任务查询真链路） |
+
+---
+
+## 五、持久化文件格式（用户机器上的状态）
+
+**pet 前缀刻意保留**（D-79/D-80）：兼容老用户数据，不属品牌残留。改名须含数据迁移。
+
+| 文件 | 内容 | 版本策略 | 守护 |
+|---|---|---|---|
+| `~/.workbuddy/pet3d-state.json` | 设置（开关/AI 配置/位置） | schemaVersion=1 + migrateSettingsJson 前向迁移（T-938/T-950） | unit-tests settingsLoadLegacyFile（旧文件可读） |
+| `~/.workbuddy/pet-todos.json` | 待办列表 | 无版本号（字段稳定） | E10~E14（待办往返）+ I5（跨进程持久） |
+| `~/.workbuddy/pet-conversation.json` | 对话历史 | 无版本号 | conv-send 真链路 |
+| `~/.workbuddy/pet-progress.json` | WorkBuddy 进度快照 | 外部写入，只读 | F2/F5 |
+| `~/.workbuddy/logs/DeskMate.log` | 默认滚动日志（T-948） | 2MB 上限滚一代，会话头带版本 | E26 + crash_probe.py |
+| `~/.workbuddy/crash/*.dmp` | 崩溃 minidump（T-948） | 文件名带版本+时间 | crash_probe.py |
+| Windows 凭据管理器 | 飞书 token / AI apiKey | 不落明文（ICredentialStore） | cred-probe / feishu-cred-selftest |
+
+---
+
+## 六、维护规则
+
+1. 新增隐式契约（上下文属性/objectName/命令/信号/持久化文件）→ 登记到对应节。
+2. 改动契约条目 → 同步改守护断言 + 消费方，跑 selftest 验证。
+3. 本表由 `check-capability-sync.py` 部分守护（信号订阅/qrc 可达）；
+   objectName/命令协议的「含义相符」仍需人读（半自动，如实标注）。

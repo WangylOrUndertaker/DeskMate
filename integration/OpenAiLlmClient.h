@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QNetworkAccessManager>
+#include <QMutex>
 #include <QNetworkReply>
 #include <QTimer>
 #include <QJsonValue>
@@ -91,6 +92,7 @@ private:
     // 只在内存里累积，finished 时由上层取用；临时文件由上层决定何时清理，
     // 因为对话历史里存的是路径，过早删除会让历史里的图变成"图片已不在本地"。
     QStringList m_replyImages;
+    QMutex m_imageMutex;   // T-949：保护 m_replyImages（后台下载线程与主线程共享）
 
     // 解析一条 SSE data 负载里的 content：
     // 既支持字符串形式（多数厂商），也支持数组形式（OpenAI 多模态）：
@@ -99,6 +101,8 @@ private:
     //               {"type":"image_url","image_url":{"url":"https://..."}}]
     // 返回提取到的文本增量；图片走 imageReceived 信号并记录到 m_replyImages。
     QString consumeContent(const QJsonValue &content, int requestId);
+    // T-949：图下载在后台线程完成后，经此方法回主线程记录+发信号（线程安全）。
+    void noteReplyImage(int requestId, const QString &path);
 };
 
 } // namespace DeskMate

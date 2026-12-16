@@ -33,9 +33,9 @@
 | `U+E903` | `nav-settings` | 设置 | 17 | 导航第 4 项 |
 | `U+E904` | `nav-quit` | 退出 | 16 | **无落点**（退出键 T-923 已删，见 §四） |
 | `U+E905` | `win-minimize` | 最小化 | 16 | **无活调用点**（原 ChatPanel 用，已删；主窗走原生标题栏） |
-| `U+E906` | `win-close` | 关闭 | 16 | **无活调用点**（同上） |
+| `U+E906` | `win-close` | 关闭 | 16 | `ChatPage.qml` 待发图片撤销按钮（T-941） |
 | `U+E907` | `action-clear` | 清空对话 | 16 | **无活调用点**（清空入口未迁入 ChatPage） |
-| `U+E908` | `action-plus` | 新增 | 16 | `IconButton` `icon: "plus"` |
+| `U+E908` | `action-plus` | 新增 | 16 | **无活调用点**（IconButton 组件零实例化；待办新增走输入框回车，T-950 审计） |
 | `U+E909` | `action-delete` | 删除单条 | 14 | `TodoPage.qml` 待办条右侧 |
 | `U+E90A` | `action-send` | 发送 | 14 | `ChatPage.qml` 提交按钮 |
 | `U+E90B` | `action-jump-bottom` | 回到最新消息 | 16 | **无落点**，见 §四 |

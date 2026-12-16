@@ -7,6 +7,11 @@
 
 namespace DeskMate {
 
+// T-950 / B9：迁移逻辑抽成纯函数，可无头单测（不碰用户真实配置）。
+// 老 JSON（无 schemaVersion）→ 补版本号，原字段保留；只升不降。
+// 返回迁移后的 JSON；kSchemaVersion 当前=1。
+QJsonObject migrateSettingsJson(const QJsonObject &root);
+
 // 设置存储：持久化到 ~/.workbuddy/pet3d-state.json（需求单 7.2）。
 // 持久化范围：位置、皮肤、设置项、引导完成标记、本地埋点。
 // 情绪不持久化——每次启动依据任务数据重新判定。
@@ -26,6 +31,9 @@ class SettingsStore : public QObject
     Q_PROPERTY(QString llmModel READ llmModel NOTIFY settingsChanged)
 public:
     explicit SettingsStore(QObject *parent = nullptr);
+    // T-950 / B9：测试注入路径（不传则用默认 ~/.workbuddy/pet3d-state.json）。
+    // 单测用临时目录，避免污染用户真实配置。
+    explicit SettingsStore(const QString &configPath, QObject *parent = nullptr);
 
     // 加载/保存
     void load();
@@ -90,6 +98,7 @@ private:
     void migrate();   // T-938：前向迁移（读旧写新）
 
     static constexpr int kSchemaVersion = 1;
+    QString m_configPathOverride;   // T-950：测试注入路径（空=用默认）
     QJsonObject m_root;
     bool m_loaded = false;
 };

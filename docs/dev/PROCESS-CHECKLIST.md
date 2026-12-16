@@ -14,7 +14,7 @@
 | **2 评审** | 独立评估完整性、风险、替代方案；非平凡任务写 Plan | **拍板**（仅当有决策分叉，如定位、方案取舍） |
 | **3 分支** | 基于最新 main 创建 `feature/T-###-<slug>` | 无 |
 | **4 开发** | 编码 + 同步更新相关文档 | 无 |
-| **5 自测** | `selftest.ps1` → E1~E25 全 PASS + 退出码 0 | 无 |
+| **5 自测** | `selftest.ps1` → E1~E27 全 PASS + 退出码 0 | 无 |
 | **6 测试** | `e2e_test.py` 黑盒测试 | **沙箱外执行一次**（仅当有用例被拦截，🤖 标注） |
 | **7 提交** | 合并 main；**删除开发分支（本地只剩 main）**；更新 DELIVERY/TASKS；关联文档同步；提交门禁自动校验；**推送 GitHub**（`branch.ps1 -Merge` 自动执行，D-71） | 无 |
 
@@ -44,10 +44,26 @@
 | 1 需求 | TASKS.md 有这条吗？需求单五类必备齐吗？验收标准可自动化吗？ |
 | 2 评审 | DIRECTIVES.md 登记了吗？复杂任务有 Plan 吗？ |
 | 4 开发 | 新增的层/接口写进 ARCHITECTURE 了吗？新增脚本写进 WORKFLOW 脚本表了吗？ |
-| 5 自测 | 日志能证明 E1~E25 全 PASS 吗？新增断言写进 TESTING 断言表了吗？ |
+| 5 自测 | 日志能证明 E1~E27 全 PASS 吗？新增断言写进 TESTING 断言表了吗？ |
 | 7 提交 | DELIVERY 有对应条目吗？TASKS 状态改了吗？新增目录进 README 目录树了吗？ |
 
 > 上面这些 `check-doc-sync.py` 与 `check-doc-facts.py` 会自动校验，提交门禁会拦——**不靠这张表记住**。表只是让你知道门禁在查什么。
+
+### 三之二、每轮交付末的十项更新检查（T-951 / D-80 并入，源四版汇总 §5.4）
+
+> 门禁守的是「机械可判定」的部分；下面十项含**半自动/人工抽查**项，每轮交付末逐项过。
+> 已有门禁的标 ✓，靠自觉的如实标注。
+
+1. **代码→台账**：本轮改的每个功能/缺陷，grep 其任务号与关键词，回写全部引用处（TASKS 状态、DELIVERY 条目、GUIDE/README 现状、待您处理销项）。〔铁律 17 + check-capability-sync B5 语境门禁 ✓〕
+2. **台账→HTML**：跑 `gen-html-docs.py` 重生成再 `--check`；**抽查 HTML 里本轮涉及的功能文案是否为真**（--check 只验一致不保真）。〔HTML 一致 ✓；文案抽查靠自觉〕
+3. **数字**：`sp.py status` 各状态之和=总数（T-936 已修，求和自检 ✓）；GUIDE 当前状态表与台账实算逐项一致（check-doc-facts ✓）；统计节若保留必须现算。
+4. **断言**：新增/删除断言 → TESTING 断言表 + selftest.ps1 范围 + GUIDE/README/WORKFLOW/PROCESS-CHECKLIST 范围 + DELIVERY/TASKS/DIRECTIVES 引用编号，一次同步。〔check-doc-sync [1] + B7 ✓〕
+5. **命令通道**：新增/删除命令 → TESTING §5 协议表 + GUIDE 第 4 步自验表 + IMPLICIT-CONTRACTS.md 命令节。〔铁律 17〕
+6. **待确认闭环**：状态改「待确认」必带告知指针；用户拍板后删清单项 + 改任务状态 + `sp.py pending` 复核无悬空指针。〔check-doc-sync [12] ✓〕
+7. **新决策登记**：用户任何新原话（含 QML 注释里引用的）→ DIRECTIVES 新 D 编号 + 索引行；产品可见变更（尺寸/入口/按钮增删）必须有独立任务号。〔check-capability-sync B4 索引 ✓；原话登记靠自觉〕
+8. **图标/视觉/隐式契约**：改 QML 前 grep 实例化点；改图标落点同步 ICONS.md；改上下文属性/objectName/信号/持久化文件同步 IMPLICIT-CONTRACTS.md。〔check-capability-sync B2/B3 ✓〕
+9. **推送后**：`git rev-parse HEAD` = `origin/main`（D-71 自动推，失败需人工补推）。〔sync-github 推送前门禁 ✓〕
+10. **e2e 报告**：用户跑完 e2e 后，核对 report 的 generatedAt+head 指纹与当前代码（T-950 B6 已加），回写 🤖 条目并销待您处理项。〔e2e 指纹 ✓；回写靠自觉〕
 
 ---
 

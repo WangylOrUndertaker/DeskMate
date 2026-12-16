@@ -70,5 +70,8 @@ jobs:
       - name: Intent trigger coverage
         run: python tools/dev/check-intent-coverage.py
 
+      - name: Capability declaration sync
+        run: python tools/dev/check-capability-sync.py
+
       - name: HTML docs up to date
         run: python tools/dev/gen-html-docs.py --check

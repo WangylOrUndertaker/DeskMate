@@ -11,7 +11,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 # Qt5 配置：允许通过 CMAKE_PREFIX_PATH 指定 Qt 位置
-find_package(Qt5 5.15 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Qml Sql Network Test)
+find_package(Qt5 5.15 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Qml Sql Network Concurrent Test)
 
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
@@ -27,19 +27,68 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 #   tools/       辅助工具（dev 开发脚本 / test 测试脚本）
 #   docs/        文档（dev 开发文档 / test 测试文档 / DIRECTIVES 指令台账）
 
-set(PET_SOURCES
+# ============ 分层静态库（T-947 / D-80，架构 P1-3 物理隔离）============
+# 依赖方向用 target_link_libraries 焊死：反向依赖在**链接期**失败，
+# 不再只靠 check-deps.py 扫文本（脚本可被绕过，链接器绕不过）。
+#
+#   dm_features  → dm_integration dm_core dm_interfaces
+#   dm_integration → dm_core dm_interfaces Qt5::Network/Sql
+#   dm_core      → dm_platform dm_interfaces Qt5::Gui/Quick（AppShell 欠账已登记）
+#   dm_platform  → dm_interfaces Qt5::Core/Gui
+#   dm_interfaces→ Qt5::Core（header-only）
+#   DeskMate(app)→ 全部（组合根表面，唯一知道所有层的地方）
+#
+# 组合根例外（core/AppCore.cpp、core/CommandChannel.cpp include features/integration）
+# 在静态库形态下天然成立：core 库不链接 features，但 AppCore 引用的扩展符号
+# 由最终 exe 链接时解析（静态库允许未解析符号）——物理隔离守的是
+# 「core 不得反向依赖 features 的**库**」，组合根白名单仍由 check-deps 登记。
+
+set(DESKMATE_APP_SOURCES
     app/main.cpp
     app/selftest.cpp
+    app/Bootstrap.cpp
+    app/TodoAdapter.cpp
+    app/Diagnostics.cpp
+)
+set(DESKMATE_APP_HEADERS
+    app/selftest.h
+    app/Bootstrap.h
+    app/TodoAdapter.h
+    app/Diagnostics.h
+)
+set(DESKMATE_CORE_SOURCES
     core/AppCore.cpp
     core/CommandChannel.cpp
     core/AppShell.cpp
     core/SettingsStore.cpp
     core/CapabilityBus.cpp
     core/ExtensionManager.cpp
+)
+set(DESKMATE_CORE_HEADERS
+    core/AppCore.h
+    core/CommandChannel.h
+    core/AppShell.h
+    core/SettingsStore.h
+    core/CapabilityBus.h
+    core/ExtensionManager.h
+)
+set(DESKMATE_PLATFORM_SOURCES
     platform/SystemIntegrationWin.cpp
     platform/AutoStart.cpp
     platform/SingleInstanceGuard.cpp
     platform/WindowDragHelper.cpp
+)
+set(DESKMATE_PLATFORM_HEADERS
+    platform/SystemIntegrationWin.h
+    platform/AutoStart.h
+    platform/SingleInstanceGuard.h
+    platform/WindowDragHelper.h
+)
+set(DESKMATE_INTERFACES_HEADERS
+    interfaces/IFeature.h
+    interfaces/ITaskSource.h
+)
+set(DESKMATE_INTEGRATION_SOURCES
     integration/Scheduler.cpp
     integration/HttpClient.cpp
     integration/MockConnector.cpp
@@ -47,33 +96,12 @@ set(PET_SOURCES
     integration/OpenAiLlmClient.cpp
     integration/FeishuCapabilities.cpp
     integration/FeishuDateRange.cpp
+    integration/LlmErrorText.cpp
+    integration/FeishuErrorText.cpp
     integration/FeishuOAuthBackend.cpp
     integration/FeishuConnector.cpp
-    features/workbuddy/WorkBuddyLinkExtension.cpp
-    features/workbuddy/ProgressFileReader.cpp
-    features/workbuddy/DatabaseSnapshotReader.cpp
-    features/workbuddy/IpcClient.cpp
-    features/todo/TodoExtension.cpp
-    features/todo/TodoIntent.cpp
-    features/conversation/ConversationExtension.cpp
-    features/feishu/FeishuExtension.cpp
-    features/manual/FeatureManual.cpp
 )
-
-set(PET_HEADERS
-    app/selftest.h
-    core/AppCore.h
-    core/CommandChannel.h
-    core/AppShell.h
-    core/SettingsStore.h
-    core/CapabilityBus.h
-    core/ExtensionManager.h
-    platform/SystemIntegrationWin.h
-    platform/AutoStart.h
-    platform/SingleInstanceGuard.h
-    platform/WindowDragHelper.h
-    interfaces/IFeature.h
-    interfaces/ITaskSource.h
+set(DESKMATE_INTEGRATION_HEADERS
     integration/IConnector.h
     integration/IHttpClient.h
     integration/ICredentialStore.h
@@ -87,8 +115,23 @@ set(PET_HEADERS
     integration/IFeishuBackend.h
     integration/FeishuCapabilities.h
     integration/FeishuDateRange.h
+    integration/LlmErrorText.h
+    integration/FeishuErrorText.h
     integration/FeishuOAuthBackend.h
     integration/FeishuConnector.h
+)
+set(DESKMATE_FEATURES_SOURCES
+    features/workbuddy/WorkBuddyLinkExtension.cpp
+    features/workbuddy/ProgressFileReader.cpp
+    features/workbuddy/DatabaseSnapshotReader.cpp
+    features/workbuddy/IpcClient.cpp
+    features/todo/TodoExtension.cpp
+    features/todo/TodoIntent.cpp
+    features/conversation/ConversationExtension.cpp
+    features/feishu/FeishuExtension.cpp
+    features/manual/FeatureManual.cpp
+)
+set(DESKMATE_FEATURES_HEADERS
     features/workbuddy/WorkBuddyLinkExtension.h
     features/workbuddy/ProgressFileReader.h
     features/workbuddy/DatabaseSnapshotReader.h
@@ -99,11 +142,34 @@ set(PET_HEADERS
     features/manual/FeatureManual.h
 )
 
-# 可执行文件名 = 产品名 DeskMate（T-287 改名；Windows exe 命名惯例）
-add_executable(DeskMate ${PET_SOURCES} ${PET_HEADERS})
+# 兼容旧名（tools 脚本/文档仍引用 PET_QML；源码清单已按层拆分）
+set(PET_SOURCES ${DESKMATE_APP_SOURCES} ${DESKMATE_CORE_SOURCES} ${DESKMATE_PLATFORM_SOURCES} ${DESKMATE_INTEGRATION_SOURCES} ${DESKMATE_FEATURES_SOURCES})
+set(PET_HEADERS ${DESKMATE_APP_HEADERS} ${DESKMATE_CORE_HEADERS} ${DESKMATE_PLATFORM_HEADERS} ${DESKMATE_INTERFACES_HEADERS} ${DESKMATE_INTEGRATION_HEADERS} ${DESKMATE_FEATURES_HEADERS})
+
+add_library(dm_interfaces STATIC ${DESKMATE_INTERFACES_HEADERS})
+target_link_libraries(dm_interfaces PUBLIC Qt5::Core)
+target_include_directories(dm_interfaces PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+set_target_properties(dm_interfaces PROPERTIES LINKER_LANGUAGE CXX)
+
+add_library(dm_platform STATIC ${DESKMATE_PLATFORM_SOURCES} ${DESKMATE_PLATFORM_HEADERS})
+target_link_libraries(dm_platform PUBLIC dm_interfaces Qt5::Core Qt5::Gui Qt5::Network)
+
+add_library(dm_core STATIC ${DESKMATE_CORE_SOURCES} ${DESKMATE_CORE_HEADERS})
+target_link_libraries(dm_core PUBLIC dm_platform dm_interfaces Qt5::Core Qt5::Gui Qt5::Quick Qt5::Qml)
+
+add_library(dm_integration STATIC ${DESKMATE_INTEGRATION_SOURCES} ${DESKMATE_INTEGRATION_HEADERS})
+target_link_libraries(dm_integration PUBLIC dm_core dm_interfaces Qt5::Core Qt5::Network Qt5::Sql Qt5::Concurrent)
+
+add_library(dm_features STATIC ${DESKMATE_FEATURES_SOURCES} ${DESKMATE_FEATURES_HEADERS})
+target_link_libraries(dm_features PUBLIC dm_integration dm_core dm_interfaces Qt5::Core Qt5::Gui Qt5::Network Qt5::Sql)
+
+# 可执行文件名 = 产品名 DeskMate（T-287 改名）。
+# T-947：exe 只编 app 层（组合根表面），其余各层经静态库链接。
+add_executable(DeskMate ${DESKMATE_APP_SOURCES} ${DESKMATE_APP_HEADERS})
 
 target_link_libraries(DeskMate PRIVATE
-    Qt5::Core Qt5::Gui Qt5::Quick Qt5::QuickControls2 Qt5::Qml Qt5::Sql Qt5::Network
+    dm_features dm_integration dm_core dm_platform dm_interfaces
+    Qt5::Core Qt5::Gui Qt5::Quick Qt5::QuickControls2 Qt5::Qml Qt5::Sql Qt5::Network Qt5::Concurrent
 )
 
 # Windows 特有设置：系统库 + exe 文件图标（ui/assets/app.rc，图标由 gen-icon.py 生成）
@@ -111,7 +177,7 @@ if(WIN32)
     # comdlg32：T-240 用纯 Win32 的 GetOpenFileName 弹选图对话框，零新增体积。
     # （Qt5Widgets 方案只多 5.5MB，并非"安装包翻倍"——那句话是 AI 自己在风险表里写的
     #   评估被误当成用户约束引用，已订正。这里选 Win32 是因为它 0 成本，不是因为禁止 Widgets。）
-    target_link_libraries(DeskMate PRIVATE shell32 advapi32 comdlg32)
+    target_link_libraries(DeskMate PRIVATE shell32 advapi32 comdlg32 dbghelp)
 
     # ⚠ T-917 修：**必须显式声明 app.rc 对 deskmate.ico 的依赖**。
     #
@@ -236,9 +302,17 @@ add_executable(unit-tests
     features/todo/TodoIntent.cpp
     features/todo/TodoIntent.h
     integration/FeishuDateRange.cpp
+    integration/LlmErrorText.cpp
+    integration/FeishuErrorText.cpp
     integration/FeishuDateRange.h
+    integration/LlmErrorText.h
+    integration/FeishuErrorText.h
     integration/FeishuCapabilities.cpp
     integration/FeishuCapabilities.h
+    integration/LlmErrorText.cpp
+    integration/LlmErrorText.h
+    integration/FeishuErrorText.cpp
+    integration/FeishuErrorText.h
 )
 target_link_libraries(unit-tests PRIVATE Qt5::Core Qt5::Test)
 target_include_directories(unit-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

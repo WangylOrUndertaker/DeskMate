@@ -278,6 +278,8 @@ GATES = (
     ("文档文件名存在", [PY, "tools/dev/check-doc-file-names.py", "."]),
     # T-932/T-942：意图触发词必须有用例覆盖（漏加即红，含反向验证）
     ("意图触发词覆盖", [PY, "tools/dev/check-intent-coverage.py"]),
+    # T-950/B1~B5：能力声明↔实现 对账（信号订阅/qrc可达/图标落点/索引收录/回写语境）
+    ("能力声明对账", [PY, "tools/dev/check-capability-sync.py"]),
     ("HTML 文档最新", [PY, "tools/dev/gen-html-docs.py", "--check"]),
 )
 

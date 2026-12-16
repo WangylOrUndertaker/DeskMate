@@ -95,7 +95,9 @@ if ($currentProject -and (Test-Path $cacheFile)) {
 # 报告的作用是让残留可见（否则只能靠人想起去翻目录），清理交给 `-CleanStale`。
 if ((-not $needConfigure) -and (Test-Path $buildDir)) {
     $declaredTargets = @()
-    $exeLines = Select-String -Path (Join-Path $root 'CMakeLists.txt') -Pattern '^\s*add_executable\s*\(\s*([A-Za-z0-9_.\-]+)'
+    # T-947：分层静态库后目标不止 add_executable——add_library 的 dm_* 也是
+    # 当前声明的活跃目标，漏认会把它们误报成「旧目标残留」。
+    $exeLines = Select-String -Path (Join-Path $root 'CMakeLists.txt') -Pattern '^\s*add_(?:executable|library)\s*\(\s*([A-Za-z0-9_.\-]+)'
     if ($exeLines) { $declaredTargets = @($exeLines | ForEach-Object { $_.Matches[0].Groups[1].Value }) }
     $knownNames = @($declaredTargets) + @($currentProject)
 

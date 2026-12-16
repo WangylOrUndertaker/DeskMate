@@ -85,6 +85,30 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
+    // tasks-say：把一句话喂给任务查询桥（T-946），模拟"用户在对话里问任务"。
+    // 与 todo-say 同理：经对话扩展转发，走对话里同一份 m_taskQueryBridge。
+    if (cmd.startsWith(QStringLiteral("tasks-say"))) {
+        const int bar = line.indexOf(QLatin1Char('|'));
+        const QString said = bar >= 0 ? line.mid(bar + 1).trimmed() : arg;
+        QJsonObject reply;
+        reply["cmd"] = QStringLiteral("tasks-say");
+        reply["said"] = said;
+        if (!m_core->m_conversation) {
+            reply["ok"] = false;
+            reply["handled"] = false;
+            reply["error"] = QStringLiteral("任务查询桥未装配");
+            m_core->replyTo(reply, client);
+            return;
+        }
+        bool handled = false;
+        const QString out = m_core->m_conversation->invokeTaskQueryBridgeForTest(said, &handled);
+        reply["ok"] = true;
+        reply["handled"] = handled;
+        reply["reply"] = out;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
     if (cmd == QStringLiteral("status")) {
         QJsonObject reply;
         reply["ok"] = true;

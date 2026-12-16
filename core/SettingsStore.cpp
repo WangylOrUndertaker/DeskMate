@@ -16,8 +16,33 @@ SettingsStore::SettingsStore(QObject *parent)
     load();
 }
 
+// T-950 / B9：测试注入路径构造（单测用临时目录，不碰用户真实配置）。
+SettingsStore::SettingsStore(const QString &configPath, QObject *parent)
+    : QObject(parent)
+    , m_configPathOverride(configPath)
+{
+    load();
+}
+
+// T-950 / B9：迁移纯函数（可无头单测）。老文件无 schemaVersion 视为 v0，
+// 迁移只升不降、原字段保留。将来字段增删在此按版本分支。
+QJsonObject migrateSettingsJson(const QJsonObject &root)
+{
+    QJsonObject out = root;
+    const int ver = out.value(QStringLiteral("schemaVersion")).toInt(0);
+    if (ver < 1) {
+        // v0 → v1：无字段破坏，仅登记版本号。
+        out[QStringLiteral("schemaVersion")] = 1;
+    }
+    // 未来：if (ver < 2) { ...v1→v2 字段迁移... }
+    return out;
+}
+
 QString SettingsStore::configPath() const
 {
+    // T-950：测试注入路径优先（单测用临时目录，不碰用户真实配置）。
+    if (!m_configPathOverride.isEmpty())
+        return m_configPathOverride;
     // 需求单 7.2：~/.workbuddy/pet3d-state.json
     return QDir::homePath() + "/.workbuddy/pet3d-state.json";
 }
@@ -49,12 +74,7 @@ void SettingsStore::load()
 // 将来字段增删在此按版本分支处理，并补「旧格式文件能被正确读取」断言。
 void SettingsStore::migrate()
 {
-    const int ver = m_root.value(QStringLiteral("schemaVersion")).toInt(0);
-    if (ver < 1) {
-        // v0 → v1：无字段破坏，仅登记版本号。
-        m_root[QStringLiteral("schemaVersion")] = 1;
-    }
-    // 未来：if (ver < 2) { ...v1→v2 字段迁移... }
+    m_root = migrateSettingsJson(m_root);
 }
 
 void SettingsStore::save()

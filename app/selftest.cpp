@@ -1,10 +1,10 @@
-// 进程内行为自检（--selftest）：E1~E25 断言。
+// 进程内行为自检（--selftest）：E1~E27 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
 // 断言契约（selftest.ps1 / check-doc-sync.py 依赖，改动须同步）：
 //   · 编号必须进输出行（E<n>），行尾必须带 "PASS" 字样（机器判据，不是 ✅ 图标）
-//   · 编号连续 E1~E25，少一条即「中途断了」，与 FAIL 同样不通过
+//   · 编号连续 E1~E27，少一条即「中途断了」，与 FAIL 同样不通过
 //   · 退出码 0=全 PASS，非 0=缺陷
 #include "selftest.h"
 
@@ -21,6 +21,7 @@
 #include "core/AppShell.h"
 #include "core/CapabilityBus.h"
 #include "core/SettingsStore.h"
+#include "Diagnostics.h"
 
 namespace DeskMate {
 
@@ -32,7 +33,7 @@ namespace DeskMate {
     //   「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、
     //     提醒往返、待办往返、页面切换、截图核验），总数可能从 28 降到 20 左右」
     //
-    // 编号仍是 E<n> 且连续到 E25——tools/dev/selftest.ps1 与 check-doc-sync.py
+    // 编号仍是 E<n> 且连续到 E27——tools/dev/selftest.ps1 与 check-doc-sync.py
     // 按 `E<n>\b` 从日志里抓编号（铁律 17）。门禁不能变，所以要改的是
     // 断言本身，不是它读日志的方式。
     //
@@ -41,9 +42,9 @@ namespace DeskMate {
     // 覆盖它们的是"宠物没了"这个事实本身，再断言只是给已删除的东西写墓碑。
     // 真正要守住的是**用户每天会用到的动作**，那些一条没少。
 
-void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &petApp)
+void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core)
 {
-    QTimer::singleShot(1200, &app, [shell, &app, &petApp]() {
+    QTimer::singleShot(1200, &app, [shell, &app, &core]() {
     int pass = 0, fail = 0;
     // ⚠ 编号必须进输出行。selftest.ps1 用 `E$e\b` 抓行判 PASS；
     //    只写名字不写编号时，门禁会认为"E1 未 PASS"而整体失败，
@@ -65,7 +66,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &petApp)
         }
     };
 
-    qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E25）：";
+    qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E27）：";
 
     // ---- 窗口与托盘（E1~E5）----------------------------------
     check(1, shell->isWindowVisible(), "主窗默认可见");
@@ -163,16 +164,16 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &petApp)
     //   改为经 CapabilityBus::notify() 发信号 → 外壳订阅 → 抑制规则，
     //   验的是产品真实路径（订阅断了这条就红），不是直调副本。
     bool e15Ok = false;
-    if (DeskMate::SettingsStore *st = petApp.settings()) {
+    if (DeskMate::SettingsStore *st = core.settings()) {
         const bool saved = st->taskNotification();
         // ① 关掉 → 必须被抑制
         st->setTaskNotification(false);
-        petApp.bus()->notify(QStringLiteral("selftest"),
+        core.bus()->notify(QStringLiteral("selftest"),
                              QStringLiteral("selftest"), QStringLiteral("should be suppressed"));
         const bool offSuppressed = shell->lastNotificationSuppressed();
         // ② 打开 → 不得被抑制
         st->setTaskNotification(true);
-        petApp.bus()->notify(QStringLiteral("selftest"),
+        core.bus()->notify(QStringLiteral("selftest"),
                              QStringLiteral("selftest"), QStringLiteral("should pass"));
         const bool onSuppressed = shell->lastNotificationSuppressed();
         // ③ 还原用户原值，自测不能改用户的设置
@@ -218,7 +219,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &petApp)
     // 验不到「触发点接没接上」——那正是 T-288~T-933 的半成品状态。
     // 开关临时打开（自测不改用户设置，验完还原）。
     bool e25Ok = false;
-    if (DeskMate::SettingsStore *st = petApp.settings()) {
+    if (DeskMate::SettingsStore *st = core.settings()) {
         const bool saved = st->taskNotification();
         st->setTaskNotification(true);
         const QString nid = shell->addTodo(QStringLiteral("__selftest_notify__"),
@@ -230,6 +231,32 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &petApp)
         st->setTaskNotification(saved);
     }
     check(25, e25Ok, "完成待办触发任务完成通知（总线真链路）");
+
+    // ---- 可观测性基建（E26，T-948）----
+    // 判据：崩溃处理器已安装 + 默认日志目录就绪 + 当前会话日志路径非空。
+    // 守的是「双击运行也有日志、崩溃能取证」——原来日志仅 --log 参数下生效，
+    // 用户端故障完全不可追溯（架构 P2-3）。minidump 真落盘由 crash_probe.py 验。
+    const bool e26Ok = crashHandlerInstalled() && defaultLogDirReady()
+                       && !currentLogPath().isEmpty();
+    check(26, e26Ok, "可观测性基建：崩溃处理器已装+默认日志通道就绪");
+
+    // ---- 任务查询真链路（E27，T-946）----
+    // 判据：「我有什么任务」经任务查询桥 handled=true 且回复含任务列表语义；
+    // 无关话（「今天天气不错」）handled=false（不误拦，交模型）。
+    // 走 handleCommandForTest → 对话里同一份 m_taskQueryBridge（真实链路）。
+    bool e27Ok = false;
+    {
+        const QJsonObject hit = core.handleCommandForTest(
+            QStringLiteral("tasks-say"), QStringLiteral("我有什么任务"));
+        const QJsonObject miss = core.handleCommandForTest(
+            QStringLiteral("tasks-say"), QStringLiteral("今天天气不错"));
+        e27Ok = hit.value(QStringLiteral("ok")).toBool()
+                && hit.value(QStringLiteral("handled")).toBool()
+                && !hit.value(QStringLiteral("reply")).toString().isEmpty()
+                && miss.value(QStringLiteral("ok")).toBool()
+                && !miss.value(QStringLiteral("handled")).toBool();
+    }
+    check(27, e27Ok, "任务查询真链路：我有什么任务→程序列任务，无关话不误拦");
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")
                              .arg(pass).arg(fail);

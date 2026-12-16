@@ -2,6 +2,7 @@
 
 > 回答"代码放哪一层、层与层怎么依赖、外部系统怎么接入"。
 > 本文是分层的**唯一事实源**；`tools/dev/check-deps.py` 按本文规则自动校验。
+> 编译器不管的隐式契约（QML 上下文属性/objectName/命令协议/信号接线/持久化格式）见 [IMPLICIT-CONTRACTS.md](IMPLICIT-CONTRACTS.md)。
 
 ---
 
@@ -41,6 +42,24 @@
 
 `app/main.cpp` 不在图里：它是**表现层入口**，允许依赖全部层。注意真正的**组合根**
 （`new` 各 features 并连线）在 `core/AppCore.cpp`，见依赖表下方的例外说明。
+
+### 物理隔离（T-947 / D-80，架构 P1-3）
+
+分层不再只靠 `check-deps.py` 扫文本——**按层拆静态库，用链接关系焊死依赖方向**：
+
+```
+dm_features    → dm_integration dm_core dm_interfaces
+dm_integration → dm_core dm_interfaces Qt5::Network/Sql/Concurrent
+dm_core        → dm_platform dm_interfaces Qt5::Gui/Quick（AppShell 欠账已登记）
+dm_platform    → dm_interfaces Qt5::Core/Gui/Network
+dm_interfaces  → Qt5::Core（header-only）
+DeskMate(app)  → 全部（组合根表面，唯一知道所有层的地方）
+```
+
+反向依赖在**链接期**失败（脚本可被绕过，链接器绕不过）。exe 只编 app 层
+（main/Bootstrap/TodoAdapter/Diagnostics/selftest），其余各层经静态库链接。
+组合根例外（AppCore/CommandChannel include features/integration）在静态库形态下
+天然成立：core 库不链接 features，扩展符号由最终 exe 链接时解析。
 
 **依赖规则（只能向下，禁止反向）**：
 
@@ -138,14 +157,14 @@ public:
 
 | # | 规则 | 验证方式 |
 |---|---|---|
-| R1 | 单向依赖（见第二章表） | `python tools/dev/check-deps.py` 退出码 0 |
+| R1 | 单向依赖（见第二章表） | `python tools/dev/check-deps.py` 退出码 0 **+ 分层静态库链接级强制**（T-947：反向依赖链接期失败） |
 | R2 | 跨层调用只能通过 `interfaces/` 或 `integration/` 的抽象类 | 代码审查 |
 | R3 | 构造注入：对象通过构造函数获得依赖，不自行 new 外部对象 | 代码审查 |
 | R4 | shutdown 契约：持有跨对象引用的模块必须实现 `shutdown()`（铁律 12） | `--selftest` 退出码 0 |
 | R5 | 一功能一目录：删除 `features/<name>/` 后编译仍通过（在 CMake 中移除该目录后） | 删除后构建 exit=0 |
 | R6 | QML 零业务逻辑（铁律 4） | 代码审查 |
 | R7 | 凭据不落明文：token 只经 `ICredentialStore` | `grep -r "token" features/ core/` 无硬编码；凭据存取全部走 `ICredentialStore`（实现见 `integration/CredentialStore*`）。**注意**：本条原先写的 `E7/I4` 已失效——E7 现在是「默认页=对话」，与凭据无关；验证凭据请用 `feishu-cred-selftest` / `cred-probe` 两个命令通道指令 |
-| R8 | 内核需要集成层能力时，由组合根（`app/main.cpp`）以 `std::function` 或抽象指针注入，内核不 include `integration/` | `check-deps.py` 通过（T-103 的 cred-probe 用 std::function；T-204 的 `AppCore::setScheduler(IScheduler*)`、T-205 的 `setLlmClient(ILlmClient*)` / `setCredentialStore(ICredentialStore*)` 用抽象指针） |
+| R8 | 内核需要集成层能力时，由组合根（`app/Bootstrap.cpp`，T-947 从 main 拆出）以 `std::function` 或抽象指针注入，内核不 include `integration/` | `check-deps.py` 通过（T-103 的 cred-probe 用 std::function；T-204 的 `AppCore::setScheduler(IScheduler*)`、T-205 的 `setLlmClient(ILlmClient*)` / `setCredentialStore(ICredentialStore*)` 用抽象指针） |
 
 ---
 

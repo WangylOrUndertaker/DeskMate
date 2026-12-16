@@ -434,8 +434,21 @@ def main():
             f.write(backup)
     shutil.rmtree(tmp, ignore_errors=True)
 
+    # T-950 / R13：报告带生成时间 + 代码 HEAD 指纹——让「跑过」能与「当前代码」挂钩。
+    # 原来报告无时间戳，DELIVERY 回写 ✅ 后无法判断是哪版代码跑的（验证假象风险）。
+    import datetime
+    head = ""
+    try:
+        head = subprocess.run(["git", "rev-parse", "--short", "HEAD"],
+                              capture_output=True, text=True,
+                              cwd=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+                              ).stdout.strip()
+    except Exception:
+        pass
     with open(args.report, "w", encoding="utf-8") as f:
-        json.dump({"rows": rep.rows, "summary": {
+        json.dump({"generatedAt": datetime.datetime.now().isoformat(timespec="seconds"),
+                   "head": head,
+                   "rows": rep.rows, "summary": {
             "pass": sum(r["status"] == "PASS" for r in rep.rows),
             "fail": sum(r["status"] == "FAIL" for r in rep.rows),
             "skip": sum(r["status"] == "SKIP" for r in rep.rows)}}, f, ensure_ascii=False, indent=2)

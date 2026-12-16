@@ -12,6 +12,11 @@
 #include "features/todo/TodoIntent.h"
 #include "integration/FeishuDateRange.h"
 #include "integration/FeishuCapabilities.h"
+#include "integration/LlmErrorText.h"
+#include "integration/FeishuErrorText.h"
+#include <QTemporaryDir>
+#include <QFile>
+#include <QJsonDocument>
 
 using namespace DeskMate;
 
@@ -182,6 +187,95 @@ private slots:
         // D-56：通用词「任务/安排」已删，不许误触发
         QCOMPARE(matchFeishuIntent(QStringLiteral("我今天的任务好多")), QString());
         QCOMPARE(matchFeishuIntent(QStringLiteral("这个安排挺好")), QString());
+    }
+
+    // ---- B9：旧设置文件迁移真断言（T-950，不碰用户真实配置）----
+    void settingsMigrateLegacyJson()
+    {
+        // 纯函数：无 schemaVersion 的旧 JSON → 补版本号，原字段保留
+        QJsonObject legacy;
+        legacy["taskNotification"] = true;
+        legacy["autoStart"] = false;
+        legacy["llmModel"] = QStringLiteral("glm-5.3-flash");
+        const QJsonObject migrated = migrateSettingsJson(legacy);
+        QCOMPARE(migrated.value("schemaVersion").toInt(), 1);
+        QCOMPARE(migrated.value("taskNotification").toBool(), true);
+        QCOMPARE(migrated.value("autoStart").toBool(), false);
+        QCOMPARE(migrated.value("llmModel").toString(), QStringLiteral("glm-5.3-flash"));
+    }
+
+    void settingsMigrateIdempotent()
+    {
+        // 已是 v1 的文件再迁移不变（只升不降）
+        QJsonObject v1;
+        v1["schemaVersion"] = 1;
+        v1["taskNotification"] = false;
+        const QJsonObject again = migrateSettingsJson(v1);
+        QCOMPARE(again.value("schemaVersion").toInt(), 1);
+        QCOMPARE(again.value("taskNotification").toBool(), false);
+    }
+
+    void settingsLoadLegacyFile()
+    {
+        // 真 load 旧文件（临时目录，路径注入）：无 schemaVersion 能被读取并补版本
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath("state.json");
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{"taskNotification", true}}).toJson());
+        f.close();
+        SettingsStore store(path);   // 路径注入构造，不碰 ~/.workbuddy
+        QCOMPARE(store.taskNotification(), true);   // 旧字段正确读取
+        store.save();
+        // save 后文件含 schemaVersion
+        QFile r(path);
+        QVERIFY(r.open(QIODevice::ReadOnly));
+        const QJsonObject saved = QJsonDocument::fromJson(r.readAll()).object();
+        QCOMPARE(saved.value("schemaVersion").toInt(), 1);
+    }
+
+    // ---- D2：LLM 错误文案纯函数（T-950）----
+    void llmErrorFreeLimit()
+    {
+        const QString raw = QStringLiteral(
+            "{\"error\":{\"code\":\"FREE_LIMIT\",\"message\":\"Retry after 37s\"}}");
+        const QString msg = llmFriendlyError(raw, 402);
+        QVERIFY(msg.contains(QStringLiteral("45 秒")));
+        QVERIFY(msg.contains(QStringLiteral("37")));   // 精确秒数解析
+    }
+
+    void llmErrorCodes()
+    {
+        QVERIFY(llmFriendlyError(QString(), 401).contains(QStringLiteral("API Key")));
+        QVERIFY(llmFriendlyError(QString(), 404).contains(QStringLiteral("Base URL")));
+        QVERIFY(llmFriendlyError(QString(), 429).contains(QStringLiteral("频繁")));
+        QVERIFY(llmFriendlyError(QString(), 503).contains(QStringLiteral("503")));
+        QVERIFY(llmFriendlyError(QStringLiteral("request timeout"), 200).contains(QStringLiteral("超时")));
+    }
+
+    // ---- D2：飞书错误码解析纯函数（T-950）----
+    void feishuErrorOAuthFormat()
+    {
+        // OAuth 格式：error_description（不是 msg）
+        const QByteArray body = "{\"error\":\"invalid_grant\",\"error_description\":\"code used\",\"code\":20003}";
+        const QString msg = feishuDescribeApiError(body, QStringLiteral("http://127.0.0.1:38217/callback"));
+        QVERIFY(msg.contains(QStringLiteral("授权码已失效")));
+    }
+
+    void feishuErrorPermission()
+    {
+        const QByteArray body = "{\"code\":99991672,\"msg\":\"attendance:task:readonly\"}";
+        const QString msg = feishuDescribeApiError(body, QString());
+        QVERIFY(msg.contains(QStringLiteral("权限")));
+        QVERIFY(msg.contains(QStringLiteral("attendance:task:readonly")));
+    }
+
+    void feishuErrorRedirectUri()
+    {
+        const QByteArray body = "{\"code\":20029}";
+        const QString msg = feishuDescribeApiError(body, QStringLiteral("http://127.0.0.1:38217/callback"));
+        QVERIFY(msg.contains(QStringLiteral("38217")));   // 回调地址展示
     }
 };
 

@@ -3,18 +3,32 @@
 
 #include <QNetworkAccessManager>
 #include <QString>
+#include <QThread>
+#include <QMutex>
+#include <QWaitCondition>
+#include <atomic>
 #include "integration/IHttpClient.h"
 
 namespace DeskMate {
 
-// IHttpClient 的默认实现：基于 QNetworkAccessManager 的同步阻塞封装。
-// 约定：get/post 阻塞当前线程直到完成或超时，必须在 worker 线程调用，禁止在 GUI 线程直接调用。
+// IHttpClient 的默认实现（T-949 重写：消除嵌套 QEventLoop）。
+//
+// 旧实现在调用线程（主线程）里用嵌套 QEventLoop 等待——等待期间事件循环仍转，
+// 用户再点一次会重入状态机（架构 P1-6 的风险）。
+//
+// 新实现：请求在**专属 worker 线程**执行（QNetworkAccessManager 生于该线程），
+// 调用线程用条件变量等待完成。等待期间调用线程**不跑事件循环**→ 无重入窗口；
+// GUI 线程虽被本次同步调用阻塞，但这是 IHttpClient 同步语义的固有代价，
+// 且不再有任何嵌套事件循环（integration 层 QEventLoop 清零）。
+//
+// 接口（get/post/lastError）不变 → 飞书 OAuth/查询链路零改动。
+// 真正的全异步（调用方也不阻塞）属后续演进，需改 IHttpClient 为回调式。
 class HttpClient : public QObject, public IHttpClient
 {
     Q_OBJECT
 public:
     explicit HttpClient(QObject *parent = nullptr);
-    ~HttpClient() override = default;
+    ~HttpClient() override;
 
     std::optional<QByteArray> get(const QString &url,
                                   const QMap<QString, QString> &headers = {},
@@ -23,13 +37,29 @@ public:
                                    const QByteArray &body,
                                    const QMap<QString, QString> &headers = {},
                                    int timeoutMs = 10000) override;
-    QString lastError() const override { return m_lastError; }
+    QString lastError() const override;
 
 private:
-    std::optional<QByteArray> send(QNetworkRequest &request, const QByteArray *body, int timeoutMs);
+    std::optional<QByteArray> send(const QNetworkRequest &request, const QByteArray *body, int timeoutMs);
+    void workerLoop();   // worker 线程主循环：取请求→执行→通知
 
-    QNetworkAccessManager m_nam;
-    QString m_lastError;
+    struct Pending {
+        QNetworkRequest request;
+        QByteArray body;
+        bool isPost = false;
+        int timeoutMs = 10000;
+        bool done = false;
+        std::optional<QByteArray> result;
+        QString error;
+    };
+
+    QThread m_worker;
+    QMutex m_mutex;
+    QWaitCondition m_workAvailable;   // 通知 worker 有新请求
+    QWaitCondition m_workDone;        // 通知调用方请求完成
+    Pending *m_pending = nullptr;     // 当前请求（m_mutex 保护）
+    std::atomic<bool> m_stop{false};
+    QString m_lastError;              // m_mutex 保护
 };
 
 } // namespace DeskMate

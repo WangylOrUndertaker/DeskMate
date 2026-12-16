@@ -1,0 +1,98 @@
+#include "Bootstrap.h"
+
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QGuiApplication>
+#include <QDebug>
+#include <QWindow>
+
+#include "core/AppShell.h"
+#include "core/SettingsStore.h"
+#include "core/CapabilityBus.h"
+#include "TodoAdapter.h"
+#include "features/conversation/ConversationExtension.h"
+#include "features/feishu/FeishuExtension.h"
+#include "features/manual/FeatureManual.h"
+#include "integration/FeishuConnector.h"
+#include "integration/FeishuOAuthBackend.h"
+#include "integration/IFeishuBackend.h"
+
+namespace DeskMate {
+
+AppBootstrap::AppBootstrap() = default;
+AppBootstrap::~AppBootstrap() = default;
+
+bool AppBootstrap::initialize()
+{
+    // 飞书 OAuth 后端（D-33）：DeskMate 自己完成授权，不依赖任何外部 CLI。
+    // 堆分配：所有权在 initialize() 时转交 AppCore（setParent），
+    // 绝不能用栈对象——setParent 后会被 Qt 二次析构。
+    auto *feishuConnector = new FeishuConnector(
+        std::unique_ptr<IFeishuBackend>(
+            new FeishuOAuthBackend(&m_credentialStore, &m_httpClient)));
+
+    // 注入必须在 initialize() 之前：setupExtensions() 在内部注册扩展，
+    // 届时扩展就要取得这些指针。
+    m_core.setScheduler(&m_scheduler);
+    m_core.setCredentialProbe([this](const QString &key) { return m_credentialStore.get(key); });
+    m_core.setLlmClient(&m_llmClient);
+    m_core.setCredentialStore(&m_credentialStore);
+    m_core.setFeishuConnector(feishuConnector);
+    return m_core.initialize();
+}
+
+QWindow *AppBootstrap::setupUi(QQmlApplicationEngine &engine, bool selfTest)
+{
+    Q_UNUSED(selfTest);
+    // ---- QML 上下文注入（QML 仅视图层，业务全在 C++）----
+    //
+    // petSettings 名字带 pet 前缀是**刻意保留的 QML 契约名**（D-79/D-80）：
+    // pages/SettingsPage.qml 有 4 处实际读取。改名失败的代价是设置页读不到
+    // 配置（QML 对不存在的标识符静默为 undefined，开关点不动）。
+    // 不为美观承担静默失效的风险——真要改须 QML+C++ 同步改并跑 E15 验证。
+    if (SettingsStore *settings = m_core.settings())
+        engine.rootContext()->setContextProperty(QStringLiteral("petSettings"), settings);
+    // conversation 必须在 engine.load() 之前注入：QML 加载时解析标识符，
+    // 之后注入对已加载组件不可见（曾因注入过晚导致单击无响应）。
+    if (ConversationExtension *conversation = m_core.conversation())
+        engine.rootContext()->setContextProperty(QStringLiteral("conversation"), conversation);
+    // 飞书（REQ-232）：设置页配置卡片（T-923 挂回，D-78 追认）。
+    if (FeishuExtension *feishu = m_core.feishu())
+        engine.rootContext()->setContextProperty(QStringLiteral("feishu"), feishu);
+    // 功能手册能力表（T-277）。名字用 featureManualModel 而不是 featureManual——
+    // 后者是 QML 根窗口 id，同名会让 QML 读到自己（分类列表为空）。
+    if (FeatureManual *manual = m_core.manual())
+        engine.rootContext()->setContextProperty(QStringLiteral("featureManualModel"), manual);
+
+    // ---- 主窗外壳（T-288 起唯一形态）----
+    m_shell = new AppShell(qApp);
+    m_core.setShell(m_shell);
+    m_shell->setBus(m_core.bus());
+    m_shell->setSettings(m_core.settings());
+
+    // 待办适配（T-947 拆入 TodoAdapter）：形状转换在 app 层，core 零判断。
+    attachTodoAdapter(m_core, m_shell);
+
+    engine.rootContext()->setContextProperty(QStringLiteral("appShell"), m_shell);
+    engine.load(QUrl(QStringLiteral("qrc:/qml/MainWindow.qml")));
+    if (engine.rootObjects().isEmpty()) {
+        // QQmlApplicationEngine 没有 errors()；具体错误 Qt 已打到日志。
+        qCritical() << "[DeskMate] MainWindow.qml load failed（详见上方 QML 报错）";
+        return nullptr;
+    }
+
+    QWindow *shellWindow = qobject_cast<QWindow *>(engine.rootObjects().constFirst());
+    if (shellWindow) {
+        m_shell->attachWindow(shellWindow);
+        // 两处都要调：shell 管窗口标志（长什么样），core 管二次启动唤回前台。
+        m_core.attachWindow(shellWindow);
+        m_shell->setupTray();
+    }
+
+    // 两条退出路径分别接线（T-288 曾漏接命令通道那条：quit 回 ok 但进程不退）。
+    QObject::connect(m_shell, &AppShell::quitRequested, qApp, []() { qApp->quit(); });
+    QObject::connect(&m_core, &AppCore::quitRequested, qApp, []() { qApp->quit(); });
+    return shellWindow;
+}
+
+} // namespace DeskMate

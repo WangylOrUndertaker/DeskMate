@@ -93,6 +93,12 @@ public:
     };
     using TodoBridge = std::function<TodoBridgeResult(const QString &userText)>;
 
+    // 任务查询桥（T-946 / D-80）：「我有什么任务」→ 程序直接列出真实任务。
+    // 与待办桥同模式：handled=true 时 reply 直接呈现给用户，**不经模型转述**
+    //（任务列表是确定事实，让模型转述就有编造空间）。
+    // 返回结构复用 TodoBridgeResult 的 handled/reply 语义（created 恒 false）。
+    using TaskQueryBridge = std::function<TodoBridgeResult(const QString &userText)>;
+
     ConversationExtension(ILlmClient *llm, ICredentialStore *creds, QObject *parent = nullptr);
     ~ConversationExtension() override;
 
@@ -112,6 +118,9 @@ public:
     // 注入待办桥（组合根调用；T-276 / D-56）
     void setTodoBridge(TodoBridge bridge) { m_todoBridge = std::move(bridge); }
 
+    // 注入任务查询桥（组合根调用；T-946 / D-80）
+    void setTaskQueryBridge(TaskQueryBridge bridge) { m_taskQueryBridge = std::move(bridge); }
+
     // 供进程内断言驱动待办桥（命令通道 todo-say 用）。
     //
     // 为什么放在这里而不是组合根：桥的**持有者**是本类（m_todoBridge）。
@@ -119,6 +128,10 @@ public:
     // "断言走的桥"与"用户说话时走的桥"是同一个对象。
     // 返回 handled 与 reply 的扁平结构，不暴露 TodoBridgeResult 之外的细节。
     Q_INVOKABLE QString invokeTodoBridgeForTest(const QString &text, bool *handledOut);
+
+    // 供进程内断言/命令通道驱动任务查询桥（T-946）。与待办桥同理：
+    // 走对话里同一份 m_taskQueryBridge 对象，验的才是真实链路。
+    Q_INVOKABLE QString invokeTaskQueryBridgeForTest(const QString &text, bool *handledOut);
 
     // ---- QML 可调用 ----
     // 发送一条用户消息并请求回复；返回 false 表示未配置/正在忙/内容为空
@@ -249,6 +262,7 @@ private:
     MoodTrigger m_moodTrigger;
     FeishuBridge m_feishuBridge;   // 飞书查询桥（未注入时飞书意图识别不生效）
     TodoBridge m_todoBridge;       // 待办桥（未注入时"提醒我…"这类话不会被识别）
+    TaskQueryBridge m_taskQueryBridge;   // 任务查询桥（T-946；未注入时"我有什么任务"漏给模型）
 
     QJsonArray m_history;         // [{role, content, images?}]，只保留最近 kMaxMessages 条
     QString m_baseUrlCache;       // 本扩展私有的接口配置（随对话历史一起持久化）
