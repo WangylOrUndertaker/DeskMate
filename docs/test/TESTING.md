@@ -44,9 +44,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 模式 | 命令 | 耗时 | 何时用 |
 |------|------|------|--------|
-| L1 快速 | `.\tools\dev\selftest.ps1 -Quick` | ~22s | **每次改完代码** |
-| L1 定向 | `.\tools\dev\selftest.ps1 -Quick -Only E9,E11` | ~22s | 只想看相关断言时（信噪比更好） |
-| L2 完整 | `.\tools\dev\selftest.ps1` | ~52s | **提交前 / 每天一次** |
+| L1 快速 | `.\tools\dev\selftest.ps1 -Quick` | ~5s | **每次改完代码** |
+| L1 定向 | `.\tools\dev\selftest.ps1 -Quick -Only E9,E11` | ~5s | 只想看相关断言时（信噪比更好） |
+| L2 完整 | `.\tools\dev\selftest.ps1` | ~17s | **提交前 / 每天一次** |
 | L3 全量 | L2 + `python tools\test\e2e_test.py` | 沙箱外 | 里程碑 / 发版前 |
 
 不知道该跑哪几条？让它按改动文件推导：
@@ -154,11 +154,17 @@ T-942 收表后含 26 条用例（原 21 + 4 条静默错修复 + 周期重复�
 ——待办动作词与飞书关键词每个都必须有测试用例，漏加即红；`--self-check` 注入假词验证门禁本身会 FAIL。
 已接入 pre-commit 与 selftest，正常不需手动跑。
 
-**能力声明↔实现 对账门禁**（T-950/B1~B5）：`python tools/dev/check-capability-sync.py`
-——总线信号订阅/qrc 资源可达/图标落点/索引收录/修复回写语境五项。已接入 pre-commit/selftest/CI。
+**能力声明↔实现 对账门禁**（T-950/B1~B5，T-956 扩展 B5）：`python tools/dev/check-capability-sync.py`
+——总线信号订阅/qrc 资源可达/图标落点/索引收录/修复回写语境五项。B5 现为全文档对账：
+已交付任务不得在「还没做的」缺失语境（B5a）+ 能力事实短语现在时断言「零调用/无出口」但代码已接通即漂移（B5b，历史叙述豁免）。已接入 pre-commit/selftest/CI。
 
 **任务卡路径白名单门禁**（T-950/C2）：`python tools/dev/check-task-card.py`
 ——有任务卡（docs/dev/tasks/T-###.md 声明 paths_allow）的任务，暂存区改动越界即拒；无卡跳过（渐进采纳）。
+
+**推送前门禁**（T-956/D-82）：`python tools/dev/push_gate.py`
+——API 直传回退路径（git_push_history.py）推送前跑与 pre-commit/sync-github 同源的 GATES，
+门禁不过不写远端；豁免须 `--skip-gate-reason` ≥6 字理由，自动记入 DIRECTIVES「推送门禁豁免留痕」台账。
+堵 D-20 老坑：真实提交路径必须全部过门禁，API 直传不是暗道。
 
 **崩溃取证探针**（T-948）：`python tools/test/crash_probe.py`
 ——人为触发崩溃（--crash-probe），验证 minidump + 旁注落盘。会真的崩一个实例，跑前确保无正在用的 DeskMate。

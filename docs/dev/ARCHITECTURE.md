@@ -3,6 +3,7 @@
 > 回答"代码放哪一层、层与层怎么依赖、外部系统怎么接入"。
 > 本文是分层的**唯一事实源**；`tools/dev/check-deps.py` 按本文规则自动校验。
 > 编译器不管的隐式契约（QML 上下文属性/objectName/命令协议/信号接线/持久化格式）见 [IMPLICIT-CONTRACTS.md](IMPLICIT-CONTRACTS.md)。
+> 多AI协作规范（共享文件串行区/新功能四问/显式契约先冻结/交叉评审制度化）见 [WORKFLOW.md §六](WORKFLOW.md#六多ai协作规范t-957--d-82-制度化源架构评审第四章规则-2349)。
 
 ---
 

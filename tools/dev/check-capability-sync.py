@@ -10,7 +10,8 @@ P0-1（通知信号零订阅）、P0-2（飞书入口文档说没有代码已有
   B2 qrc 资源可达性：每个 qml 资源必须能被实例化/Loader source/switch-return 触达。
   B3 图标落点存在性：ICONS.md 声明「有落点」的图标必须真有调用点，反之亦然。
   B4 索引收录：DIRECTIVES 索引最大号=正文最大号；requirements/ 每份 REQ 被 ROADMAP 收录。
-  B5 修复回写语境：状态=已交付的任务编号不得再出现在「还没做的/缺失/不可达」语境行。
+  B5 修复回写语境：已交付任务编号不得在「还没做的」缺失语境（B5a）；
+     能力事实短语全文档对账——文档现在时说「零调用/无出口」但代码已接通即漂移（B5b，T-956 扩展）。
 
 用法：
     python tools/dev/check-capability-sync.py
@@ -180,8 +181,66 @@ def check_b4_index(errors):
         print(f"  ✅ B4 索引收录一致（DIRECTIVES 至 D-{body_max}，REQ 全收录）")
 
 
+# B5b 能力事实短语判据（T-956 / D-82 扩展）：
+# 文档若以**现在时**断言某能力「零调用/无出口」，但代码已有调用方/出口，即漂移。
+# 每条 = (正则, 代码验证函数, 能力名)。验证函数返回 True 表示能力已接通（文档说没有=漂移）。
+def _alltasks_has_caller():
+    """allTasks() 是否有真实调用方（排除定义处与注释）。"""
+    for d in ("core", "features", "app"):
+        base = os.path.join(ROOT, d)
+        for root, _, files in os.walk(base):
+            for fn in files:
+                if not fn.endswith(".cpp"):
+                    continue
+                p = os.path.join(root, fn)
+                with io.open(p, encoding="utf-8") as f:
+                    for line in f:
+                        s = line.strip()
+                        if s.startswith("//") or s.startswith("*"):
+                            continue
+                        # 排除定义行（QList<TaskInfo> CapabilityBus::allTasks）
+                        if "allTasks()" in line and "::allTasks" not in line:
+                            return True
+    return False
+
+
+def _notify_has_subscriber():
+    """notificationPosted 是否有 connect 订阅者。"""
+    for d in ("core", "app"):
+        base = os.path.join(ROOT, d)
+        for root, _, files in os.walk(base):
+            for fn in files:
+                if fn.endswith(".cpp"):
+                    with io.open(os.path.join(root, fn), encoding="utf-8") as f:
+                        t = f.read()
+                    if re.search(r"connect\([^;]*notificationPosted", t, re.S):
+                        return True
+    return False
+
+
+# 历史叙述标记：含这些词的行是「讲过去/已修复」，不算现在时断言。
+_B5_HISTORY_MARKERS = ("已接通", "已修", "已交付", "已解决", "已补回", "已删",
+                       "T-288 起", "T-946 接通", "原", "曾", "历史", "此前",
+                       "之前", "旧", "拆出", "改验收", "校正时", "~~")
+
+B5_FACT_CHECKS = (
+    (r"allTasks\(\)[^。\n]{0,30}零调用", _alltasks_has_caller, "allTasks 调用方"),
+    (r"零调用方[^。\n]{0,20}allTasks", _alltasks_has_caller, "allTasks 调用方"),
+    (r"没有[^。\n]{0,12}查询任务的命令", _alltasks_has_caller, "任务查询命令"),
+    (r"任务数据[^。\n]{0,20}没有界面出口", _alltasks_has_caller, "任务对话出口"),
+    (r"notificationPosted[^。\n]{0,20}零订阅", _notify_has_subscriber, "通知订阅"),
+)
+
+
 def check_b5_writeback(errors):
-    """B5：已交付任务编号不得出现在「还没做的/缺失/不可达」语境行。"""
+    """B5：修复后回写语境对账（T-956 扩展为全文档 + 能力事实短语）。
+
+    B5a 已交付任务编号不得出现在 GUIDE「还没做的」缺失语境行（原判据保留）。
+    B5b 能力事实短语：文档以现在时断言「零调用/无出口」但代码已接通 → 漂移。
+        扫描 GUIDE/README/DELIVERY/TESTING/ARCHITECTURE/TASKS 正文；
+        历史叙述行（含「已接通/原/曾/T-xxx 起」等标记）豁免——讲过去不算漂移。
+        TASKS 已交付行的**标题列**是缺陷原描述（历史），整行按历史叙述豁免。
+    """
     tasks = read("docs/dev/TASKS.md")
     delivered = set()
     for line in tasks.split("\n"):
@@ -190,6 +249,8 @@ def check_b5_writeback(errors):
             cells = [c.strip() for c in line.split("|")]
             if len(cells) > 6 and "已交付" in cells[6]:
                 delivered.add(m.group(1))
+
+    # ---- B5a：GUIDE「还没做的」节缺失语境（原判据）----
     guide = read("AI_WORK_GUIDE.md")
     seg_start = guide.find("### 还没做的")
     seg_end = guide.find("\n---", seg_start) if seg_start >= 0 else -1
@@ -198,14 +259,38 @@ def check_b5_writeback(errors):
         seg = guide[seg_start:seg_end]
         for line in seg.split("\n"):
             if "~~" in line:
-                continue   # 划掉的是「已解决」标注
+                continue
             for tid in re.findall(r"T-\d+", line):
                 if tid in delivered and ("缺失" in line or "不可达" in line or "没有" in line):
                     found.append(f"{tid}：{line.strip()[:60]}")
     if found:
-        errors.append(f"B5 已交付任务仍在「还没做的」缺失语境：{'；'.join(found)}")
-    else:
-        print("  ✅ B5 修复回写语境一致")
+        errors.append(f"B5a 已交付任务仍在「还没做的」缺失语境：{'；'.join(found)}")
+
+    # ---- B5b：能力事实短语（全文档现在时断言 vs 代码事实）----
+    scan_files = ("AI_WORK_GUIDE.md", "README.md", "docs/test/DELIVERY.md",
+                  "docs/test/TESTING.md", "docs/dev/ARCHITECTURE.md",
+                  "docs/dev/TASKS.md")
+    drift = []
+    for rel in scan_files:
+        try:
+            text = read(rel)
+        except OSError:
+            continue
+        for ln, line in enumerate(text.split("\n"), 1):
+            # 历史叙述行豁免
+            if any(mk in line for mk in _B5_HISTORY_MARKERS):
+                continue
+            # TASKS 任务行：标题列是缺陷原描述（历史），整行豁免
+            if rel.endswith("TASKS.md") and re.match(r"\|\s*T-\d+\s*\|", line):
+                continue
+            for pat, verifier, cap in B5_FACT_CHECKS:
+                if re.search(pat, line) and verifier():
+                    drift.append(f"{rel}:{ln} [{cap}] {line.strip()[:50]}")
+    if drift:
+        errors.append(f"B5b 能力事实漂移（文档说没有、代码已接通）：{'；'.join(drift)}")
+
+    if not found and not drift:
+        print("  ✅ B5 修复回写语境一致（缺失语境 + 能力事实短语，全文档）")
 
 
 def main():
