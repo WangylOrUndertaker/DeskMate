@@ -135,6 +135,7 @@ void WorkBuddyLinkExtension::onProgressFileTasks(const QJsonArray &tasks)
     for (const QJsonValue &v : tasks)
         parsed.append(parseTask(v.toObject()));
 
+    notifyNewlyCompleted(parsed);
     m_tasks = parsed;
     publish();
 }
@@ -149,8 +150,31 @@ void WorkBuddyLinkExtension::onSnapshotTasks(const QJsonArray &tasks)
     for (const QJsonValue &v : tasks)
         parsed.append(parseTask(v.toObject()));
 
+    notifyNewlyCompleted(parsed);
     m_tasks = parsed;
     publish();
+}
+
+void WorkBuddyLinkExtension::notifyNewlyCompleted(const QList<TaskInfo> &parsed)
+{
+    // T-934：任务完成通知。只通知「这一轮新变成 Completed」的任务：
+    // 上一轮已 Completed 的不再弹（进度文件 2s 轮询一次，不做边沿检测
+    // 会每 2 秒重复弹同一条）。抑制规则在外壳侧，这里只管触发。
+    if (!m_bus)
+        return;
+    for (const TaskInfo &t : parsed) {
+        if (t.status != TaskStatus::Completed)
+            continue;
+        bool wasCompleted = false;
+        for (const TaskInfo &old : m_tasks) {
+            if (old.id == t.id && old.status == TaskStatus::Completed) {
+                wasCompleted = true;
+                break;
+            }
+        }
+        if (!wasCompleted)
+            m_bus->notify(QStringLiteral("workbuddy"), QStringLiteral("任务完成"), t.name);
+    }
 }
 
 void WorkBuddyLinkExtension::publish()

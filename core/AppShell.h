@@ -145,18 +145,22 @@ public:
     // 注意：这不是把布局逻辑搬到 C++——**规则仍在 QML**，这里只读取结果。
     QJsonObject reminderLayoutJson() const;
 
-    // ---- INotificationSink 的替代（T-288）----------------------------
-    // 原来 PetEngine 同时实现 INotificationSink，托盘图标在它手上，
-    // 系统通知以它为载体。删宠物后托盘归外壳，通知也归外壳。
-    //
-    // 注意：**外壳不实现 INotificationSink 接口**。那个接口是给 TodoExtension
-    // 注入的"通知出口"，而 TodoExtension 拿到的是 AppCore 传的指针；
-    // 如果外壳也实现它，会让人以为「外壳是通知出口」，实际待办早已改成
-    // 只走自绘气泡（T-281）。这里只留一个自用的 notify()，语义单一。
+    // ---- 任务完成通知出口（T-934 接通；原 T-288 半成品）--------------
+    // 链路：扩展（待办完成 / WorkBuddy 任务完成）→ CapabilityBus::notify()
+    //       → notificationPosted 信号 → 外壳订阅 → notify() 走抑制规则
+    //       → Shell_NotifyIconW balloon。
+    // T-288~T-933 期间这条链路断在两处：信号零订阅、notify() 零产品调用方。
+    // T-934 把两处都接上（用户拍板「接通」，D-78）；INotificationSink 接口
+    // 与 TodoExtension 的 sink 死参数同批删除——通知统一走总线，不再需要
+    // 第二条注入路径。
     bool notify(const QString &title, const QString &body);
 
-    // 最近一次 notify 是否被抑制（勿扰/穿透）。供自测断言抑制规则生效。
+    // 最近一次 notify 是否被抑制（开关关闭）。供自测断言抑制规则生效。
     bool lastNotificationSuppressed() const { return m_lastNotificationSuppressed; }
+
+    // 最近一次**放行**的通知标题（被抑制时不更新）。E25 用它断言
+    // 「完成待办真的触发了通知」——只验 suppressed 标志验不到触发点。
+    QString lastNotificationTitle() const { return m_lastNotificationTitle; }
 
 public:
     Q_INVOKABLE bool isWindowVisible() const;
@@ -240,6 +244,8 @@ private:
     // 总线转发：到点提醒 / 提醒被清除（原 PetEngine::onReminderPosted/Cleared）
     void onReminderPosted(const QString &id, const QString &title, const QString &body);
     void onReminderCleared(const QString &id);
+    // T-934：任务完成通知（notificationPosted → notify，走抑制规则）
+    void onNotificationPosted(const QString &extensionId, const QString &title, const QString &body);
 
     void showSystemNotification(const QString &title, const QString &body);
 
@@ -258,6 +264,7 @@ private:
     CapabilityBus *m_bus = nullptr;
     SettingsStore *m_settings = nullptr;
     bool m_lastNotificationSuppressed = false;
+    QString m_lastNotificationTitle;   // T-934：最近一次放行的通知标题（E25 判据）
 
     // 托盘状态（Win32 原生，故意不用 QSystemTrayIcon，理由见类注释）
     void *m_trayData = nullptr;   // NOTIFYICONDATAW*

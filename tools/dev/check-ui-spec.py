@@ -75,7 +75,9 @@ FORBIDDEN_IMPORTS = {
 WRAPPER_FILES = {"PrimaryButton.qml", "SecondaryButton.qml",
                  "ToggleSwitch.qml", "FormField.qml"}
 
-ALLOW_RE = re.compile(r"//\s*ui-spec-allow\s+(R\d+)")
+# T-936：豁免必须带 ≥6 字理由（铁律 20）。原正则只匹配规则号，
+# 写 `// ui-spec-allow R1`（无理由）也放行——与「没有门禁」无异。
+ALLOW_RE = re.compile(r"//\s*ui-spec-allow\s+(R\d+)\s*[:：]\s*\S.{5,}")
 
 
 def read(path):
@@ -270,7 +272,7 @@ def main():
     # T-292：原来只扫 os.listdir(qml_dir) 的**顶层** qml，于是
     #   ui/qml/pages/{Chat,Todo,Features,Settings}Page.qml —— 也就是现在
     #   真正在跑的那四页 —— **从来没被检查过**；被检查的 14 个里倒有 3 个
-    #   （ChatPanel / SettingsPanel / FeatureManual）已无实例化点。
+    #   （ChatPanel / SettingsPanel / FeatureManual）已无实例化点（T-935 已删除）。
     #   结果就是门禁全绿，却守着一批死代码，放着现役页面不管。
     #   改为递归收 ui/qml 下**全部** qml，rel 用相对 ui/ 的路径。
     files = []

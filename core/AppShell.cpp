@@ -117,6 +117,10 @@ void AppShell::setBus(CapabilityBus *bus)
             this, &AppShell::onReminderPosted);
     connect(m_bus, &CapabilityBus::reminderCleared,
             this, &AppShell::onReminderCleared);
+    // T-934：任务完成通知。这条订阅在 T-288 删宠物时丢了（当时只迁了
+    // reminder 一对），导致 notificationPosted 全仓零订阅、通知永不触发。
+    connect(m_bus, &CapabilityBus::notificationPosted,
+            this, &AppShell::onNotificationPosted);
 }
 
 void AppShell::setSettings(SettingsStore *settings)
@@ -148,17 +152,25 @@ void AppShell::onReminderCleared(const QString &id)
     emit reminderChanged();
 }
 
+void AppShell::onNotificationPosted(const QString &extensionId, const QString &title, const QString &body)
+{
+    Q_UNUSED(extensionId);
+    Q_UNUSED(title);
+    // T-934：总线通知统一经 notify() 走抑制规则（开关关 → 静默）。
+    // balloon 的标题用 body（任务名/待办标题）——「任务完成」是类别，
+    // 用户真正要看到的是「哪件事完成了」。E25 据此断言触发的是哪条待办。
+    notify(body, QStringLiteral("任务完成"));
+}
+
 bool AppShell::notify(const QString &title, const QString &body)
 {
-    // 抑制规则与 PetEngine::notify 完全一致：
-    //   · 穿透模式（用户此刻不想被任何东西挡住）
-    //   · 用户在设置里关了"任务通知"
-    // 两条任一成立就不出声、不出图，但仍记录"被抑制了"，
-    // 否则自测无法区分"没发通知"和"发了但被压掉"。
+    // 抑制规则：用户在设置里关了"任务通知" → 不出声、不出图，
+    // 但仍记录"被抑制了"，否则自测无法区分"没发通知"和"发了但被压掉"。
     const bool suppressed = m_settings && !m_settings->taskNotification();
     m_lastNotificationSuppressed = suppressed;
     if (suppressed)
         return false;
+    m_lastNotificationTitle = title;   // T-934：E25 断言「真的触发了」的判据
     showSystemNotification(title, body);
     return true;
 }

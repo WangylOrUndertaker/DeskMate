@@ -556,7 +556,7 @@ def check_read_order(root, errors):
     # 所有会声明"共有几项"的主手册。新增副本必须加进来——
     # 但更推荐不写这个数字（见 docstring 的"不写不罚"）。
     # 2026-12-15 T-301：总纲已删除，WATCH 只剩 README。
-    WATCH = ("README.md",)
+    WATCH = ("README.md", "AI_WORK_GUIDE.md")
     declared_any = False
     for rel in WATCH:
         path = os.path.join(root, rel)

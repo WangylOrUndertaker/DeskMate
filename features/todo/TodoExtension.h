@@ -9,7 +9,6 @@
 
 #include "interfaces/IFeature.h"
 #include "integration/IScheduler.h"
-#include "interfaces/INotificationSink.h"
 
 namespace DeskMate {
 
@@ -25,8 +24,8 @@ class CapabilityBus;
 //   - 持久化到 ~/.workbuddy/pet-todos.json（QSaveFile 原子写，铁律 6）
 //   - 未到期待办跨进程保留；已提醒的到期后自动清理
 //
-// 触发机制：到期 → INotificationSink（走统一勿扰/开关抑制规则，T-105）
-//                        + CapabilityBus::postReminder（表现层显示气泡）
+// 触发机制：到期 → CapabilityBus::postReminder（表现层显示气泡，T-281 起唯一出口）
+//           完成 → CapabilityBus::notify（任务完成系统通知，T-934 接通，走开关抑制）
 // 定时策略：按绝对到期时刻计算剩余毫秒数排程，而非累加 delay——
 //   系统休眠期间 QTimer 不计时，唤醒后仍能按真实时间触发（评审风险②对策）。
 class TodoExtension : public QObject, public IFeature
@@ -34,9 +33,10 @@ class TodoExtension : public QObject, public IFeature
     Q_OBJECT
 public:
     // 构造注入：不自行 new 任何内核/集成层对象（架构 R3）
+    // T-934：sink 形参已删——INotificationSink 自 T-281 起无实现者、恒传 nullptr，
+    // 通知统一走 CapabilityBus::notify()，不再需要第二条注入路径。
     TodoExtension(CapabilityBus *bus,
                   IScheduler *scheduler,
-                  INotificationSink *sink,
                   QObject *parent = nullptr);
     ~TodoExtension() override;
 
@@ -76,7 +76,6 @@ private:
 
     CapabilityBus *m_bus = nullptr;
     IScheduler *m_scheduler = nullptr;
-    INotificationSink *m_sink = nullptr;
 
     struct Todo {
         QString id;

@@ -49,6 +49,9 @@ private slots:
 
 private:
     void publish();
+    // T-934：检测「新完成」的任务（上一轮非 Completed → 本轮 Completed），
+    // 经总线发系统通知。只在边沿触发，轮询重复读到 completed 不会重复弹。
+    void notifyNewlyCompleted(const QList<TaskInfo> &parsed);
 
     CapabilityBus *m_bus = nullptr;
     ProgressFileReader *m_progressReader = nullptr;

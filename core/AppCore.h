@@ -25,6 +25,7 @@ class FeatureManual;
 class IScheduler;
 class ILlmClient;
 class ICredentialStore;
+class CommandChannel;
 
 // 应用组合根（需求单 11 章架构）。
 //
@@ -34,6 +35,7 @@ class ICredentialStore;
 class AppCore : public QObject
 {
     Q_OBJECT
+    friend class CommandChannel;   // T-937：命令通道直接访问扩展指针
 public:
     explicit AppCore(QObject *parent = nullptr);
     ~AppCore() override;
@@ -97,8 +99,7 @@ signals:
     // 留着一个永远没人接的信号，会让人以为"分类参数还能用"。
 
 public slots:
-    // 处理本地命令通道的一行命令；需要响应时向 client 写一行 JSON。
-    // 详见 SingleInstanceGuard 命令协议。
+    // 处理本地命令通道的一行命令（转发给 CommandChannel，T-937）。
     void handleCommand(const QString &line, QLocalSocket *client);
 
 public:
@@ -133,6 +134,7 @@ private:
     AppShell *m_shell = nullptr;
     QWindow *m_window = nullptr;
     SingleInstanceGuard *m_guard = nullptr;
+    CommandChannel *m_channel = nullptr;   // T-937：命令通道（友元）
     IScheduler *m_scheduler = nullptr;
     TodoExtension *m_todo = nullptr;
 

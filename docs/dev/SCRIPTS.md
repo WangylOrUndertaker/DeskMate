@@ -29,8 +29,8 @@ python tools/dev/sp.py list        # 有哪些脚本（现算，含一行摘要�
 | 看现在项目的状态 | `sp.py status` | <2s |
 | 判断能不能提交 | `sp.py preflight` | ~4s |
 | 编译 | `.\tools\dev\build.ps1` | 增量 ~10s |
-| 改完代码验证逻辑 | `.\tools\dev\selftest.ps1 -Quick` | ~22s |
-| **提交前**完整验证 | `.\tools\dev\selftest.ps1` | ~52s |
+| 改完代码验证逻辑 | `.\tools\dev\selftest.ps1 -Quick` | ~5s |
+| **提交前**完整验证 | `.\tools\dev\selftest.ps1` | ~17s |
 | 不知道改动影响什么 | `python tools\dev\plan-tests.py` | ~1s |
 | 新建一个任务 | `.\tools\dev\new-task.ps1 -Id T-xxx -Title "..."` | ~2s |
 | 开分支 / 合分支（**合并后自动推 GitHub**，D-71） | `.\tools\dev\branch.ps1 -Action New/Merge ...` | ~1s（+5s 推送） |

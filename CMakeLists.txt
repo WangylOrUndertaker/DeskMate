@@ -11,7 +11,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 # Qt5 配置：允许通过 CMAKE_PREFIX_PATH 指定 Qt 位置
-find_package(Qt5 5.15 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Quick3D Qml Sql Network)
+find_package(Qt5 5.15 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Qml Sql Network)
 
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
@@ -29,7 +29,9 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
 set(PET_SOURCES
     app/main.cpp
+    app/selftest.cpp
     core/AppCore.cpp
+    core/CommandChannel.cpp
     core/AppShell.cpp
     core/SettingsStore.cpp
     core/CapabilityBus.cpp
@@ -58,7 +60,9 @@ set(PET_SOURCES
 )
 
 set(PET_HEADERS
+    app/selftest.h
     core/AppCore.h
+    core/CommandChannel.h
     core/AppShell.h
     core/SettingsStore.h
     core/CapabilityBus.h
@@ -73,7 +77,6 @@ set(PET_HEADERS
     integration/IHttpClient.h
     integration/ICredentialStore.h
     integration/IScheduler.h
-    interfaces/INotificationSink.h
     integration/Scheduler.h
     integration/HttpClient.h
     integration/MockConnector.h
@@ -98,7 +101,7 @@ set(PET_HEADERS
 add_executable(DeskMate ${PET_SOURCES} ${PET_HEADERS})
 
 target_link_libraries(DeskMate PRIVATE
-    Qt5::Core Qt5::Gui Qt5::Quick Qt5::QuickControls2 Qt5::Quick3D Qt5::Qml Qt5::Sql Qt5::Network
+    Qt5::Core Qt5::Gui Qt5::Quick Qt5::QuickControls2 Qt5::Qml Qt5::Sql Qt5::Network
 )
 
 # Windows 特有设置：系统库 + exe 文件图标（ui/assets/app.rc，图标由 gen-icon.py 生成）
@@ -153,10 +156,7 @@ set(PET_QML
     ui/qml/pages/TodoPage.qml
     ui/qml/pages/FeaturesPage.qml
     ui/qml/pages/SettingsPage.qml
-    ui/qml/SettingsPanel.qml
-    ui/qml/FeatureManual.qml
     ui/qml/FeishuSetupCard.qml
-    ui/qml/ChatPanel.qml
     ui/qml/ThemeTokens.qml
     ui/qml/ReminderBubble.qml
     ui/qml/ToggleSwitch.qml
@@ -172,6 +172,17 @@ set(PET_QML
 
 qt5_add_resources(PET_QRC_SOURCES "ui/qml/qml.qrc")
 target_sources(DeskMate PRIVATE ${PET_QRC_SOURCES})
+
+# T-935（修 T-902）：CMake 不解析 .qrc 内容，不知道它引用了哪些 QML 文件。
+# 改 QML 后 rcc 不会重跑，旧资源被链进 exe——与 T-917 图标事故同构。
+# 照抄 T-917 的 OBJECT_DEPENDS 修法：让 qml.qrc 对全部 QML 文件显式依赖，
+# 改任一 QML 即触发 rcc 重编，增量构建产物即更新。
+set(_qml_abs "")
+foreach(_f ${PET_QML})
+    list(APPEND _qml_abs "${CMAKE_CURRENT_SOURCE_DIR}/${_f}")
+endforeach()
+set_source_files_properties(ui/qml/qml.qrc PROPERTIES
+    OBJECT_DEPENDS "${_qml_abs}")
 
 # 非 QML 的 UI 资产（图标字体）。单独一份 qrc：语义上不属于"QML 源文件清单"，
 # 混进 qml.qrc 会让"哪些是视图代码、哪些是二进制资产"分不清。
