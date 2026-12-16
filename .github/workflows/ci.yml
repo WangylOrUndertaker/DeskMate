@@ -1,0 +1,74 @@
+# CI 静态门禁（T-944 / D-79）
+#
+# 为什么需要：本地门禁靠 pre-commit 钩子，--no-verify 或换台没装钩子的机器
+# 就能绕过。CI 在 GitHub 服务器上每次推送/PR 自动再跑一遍，绕不过去。
+#
+# 范围（D-79 用户拍板）：只跑 Python 静态检查，无需 Qt、无需构建。
+# 构建 + 自测 + 单元测试仍留本地（Windows + Qt 环境重，CI 跑性价比低）。
+# 用内置 GITHUB_TOKEN，不需要任何个人令牌/密钥配置。
+#
+# 这些脚本纯 Python 标准库 + git，clone 后即可跑：
+#   check-deps        分层依赖（ARCHITECTURE 单向依赖）
+#   check-invariants  代码不变量（铁律 4/5/6）
+#   check-doc-sync    关联文档同步（断言编号/目录树/任务追溯/门禁启用…）
+#   check-doc-facts   文档事实一致（任务数/代码规模/交付数）
+#   check-ui-spec     UI 规范 R1~R8
+#   check-doc-file-names  文档点名文件存在
+#   check-intent-coverage 意图触发词覆盖（T-932）
+#   check-scripts     脚本可解析+可发现+参数守卫
+#   gen-html-docs --check  HTML 与数据源一致
+
+name: CI Static Gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  static-gates:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # check-doc-sync 需要 git 历史做任务追溯
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Enable commit hooks (check-doc-sync [4] 校验 core.hooksPath)
+        run: git config core.hooksPath tools/dev/hooks
+
+      - name: Script syntax / discoverability / arg guards
+        run: python tools/dev/check-scripts.py --quiet
+
+      - name: Layer dependencies
+        run: python tools/dev/check-deps.py .
+
+      - name: Code invariants (iron rules 4/5/6)
+        run: python tools/dev/check-invariants.py .
+
+      - name: Doc sync
+        run: python tools/dev/check-doc-sync.py .
+
+      - name: Doc facts
+        run: python tools/dev/check-doc-facts.py .
+
+      - name: UI spec R1~R8
+        run: python tools/dev/check-ui-spec.py .
+
+      - name: Doc file names exist
+        run: python tools/dev/check-doc-file-names.py .
+
+      - name: Intent trigger coverage
+        run: python tools/dev/check-intent-coverage.py
+
+      - name: HTML docs up to date
+        run: python tools/dev/gen-html-docs.py --check

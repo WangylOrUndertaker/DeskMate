@@ -46,6 +46,7 @@ set(PET_SOURCES
     integration/WindowsCredentialStore.cpp
     integration/OpenAiLlmClient.cpp
     integration/FeishuCapabilities.cpp
+    integration/FeishuDateRange.cpp
     integration/FeishuOAuthBackend.cpp
     integration/FeishuConnector.cpp
     features/workbuddy/WorkBuddyLinkExtension.cpp
@@ -85,6 +86,7 @@ set(PET_HEADERS
     integration/OpenAiLlmClient.h
     integration/IFeishuBackend.h
     integration/FeishuCapabilities.h
+    integration/FeishuDateRange.h
     integration/FeishuOAuthBackend.h
     integration/FeishuConnector.h
     features/workbuddy/WorkBuddyLinkExtension.h
@@ -233,6 +235,10 @@ add_executable(unit-tests
     core/SettingsStore.h
     features/todo/TodoIntent.cpp
     features/todo/TodoIntent.h
+    integration/FeishuDateRange.cpp
+    integration/FeishuDateRange.h
+    integration/FeishuCapabilities.cpp
+    integration/FeishuCapabilities.h
 )
 target_link_libraries(unit-tests PRIVATE Qt5::Core Qt5::Test)
 target_include_directories(unit-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

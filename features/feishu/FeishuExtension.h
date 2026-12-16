@@ -149,6 +149,8 @@ public:
 
 private:
     void refreshStateText();
+    // T-943：日期解析抽入 integration/FeishuDateRange（纯函数，可单测）。
+    // 本方法保留为薄委托，runIntent 调用点不变。
     static bool parseDateRange(const QString &text, QString *fromIso, QString *toIso);
     // 当前后端（默认就是 FeishuOAuthBackend）；测试注入假后端时可能为 nullptr
     class FeishuOAuthBackend *backend() const;

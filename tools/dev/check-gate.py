@@ -119,12 +119,36 @@ def check_branch(msg_file=None):
             return 0
 
         # 豁免二：提交信息含 [direct-main]（仅 commit-msg 钩子能判断）
+        # T-944 / D-79：原来只认标记即放行——豁免可无痕，与「没有门禁」无异。
+        # 现在强制：标记后必须跟 ≥6 字理由，且理由自动追加进 DIRECTIVES 台账
+        # （「direct-main 豁免留痕」节），事后可查谁、为什么直提了 main。
         if msg_file and os.path.isfile(msg_file):
             try:
                 with open(msg_file, encoding="utf-8", errors="replace") as f:
-                    if "[direct-main]" in f.read():
-                        say_ok("main 直提已在提交信息中标注 [direct-main]，放行")
-                        return 0
+                    msg = f.read()
+                if "[direct-main]" in msg:
+                    import re as _re
+                    m = _re.search(r"\[direct-main\]\s*[:：]?\s*(.+)", msg)
+                    reason = (m.group(1).strip() if m else "")
+                    # 理由取标记后同一行剩余文字；若换行则取下一非空行
+                    if not reason:
+                        lines = msg.split("\n")
+                        for i, ln in enumerate(lines):
+                            if "[direct-main]" in ln and i + 1 < len(lines):
+                                reason = lines[i + 1].strip()
+                                break
+                    if len(reason) < 6:
+                        return fail([
+                            "提交信息含 [direct-main] 但缺少 ≥6 字理由。",
+                            "本项目的豁免必须留痕（D-46/T-259），否则与「没有门禁」没有区别。",
+                            "修复：写成 [direct-main] 紧急修复安装包脚本笔误（理由≥6字）",
+                            "更推荐的做法：开分支（git checkout -b fix/xxx），不豁免。",
+                        ])
+                    # 留痕进 DIRECTIVES 台账（追加，不覆盖）
+                    _record_direct_main(reason)
+                    print(f"     ⚠ main 直提已豁免，理由：{reason}（已记入 DIRECTIVES 台账）")
+                    say_ok("main 直提已由 [direct-main] + 理由显式豁免（留痕已记录）")
+                    return 0
             except OSError:
                 pass
 
@@ -468,6 +492,40 @@ def main():
         print(f"未知检查项：{what}")
         return 2
     return fn()
+
+
+
+def _record_direct_main(reason):
+    """T-944：把 direct-main 豁免理由追加进 DIRECTIVES 台账（留痕闭环）。
+
+    追加到「## 四、direct-main 豁免留痕」节（不存在则创建）。
+    只追加不覆盖；每条含日期与理由，事后可查谁为什么直提了 main。
+    """
+    import datetime
+    path = os.path.join(ROOT, "docs", "DIRECTIVES.md")
+    try:
+        with open(path, encoding="utf-8") as f:
+            content = f.read()
+    except OSError:
+        return
+    stamp = datetime.date.today().isoformat()
+    entry = f"- {stamp}：{reason}\n"
+    section = "## 四、direct-main 豁免留痕"
+    if section in content:
+        # 在该节末尾追加（下一个 ## 之前）
+        idx = content.index(section)
+        nxt = content.find("\n## ", idx + len(section))
+        if nxt < 0:
+            content = content.rstrip() + "\n" + entry
+        else:
+            content = content[:nxt].rstrip() + "\n" + entry + content[nxt:]
+    else:
+        content = content.rstrip() + f"\n\n---\n\n{section}\n\n> 每次 [direct-main] 豁免自动追加（T-944）。只追加不覆盖。\n\n" + entry
+    try:
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(content)
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":

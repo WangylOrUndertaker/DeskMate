@@ -276,6 +276,8 @@ GATES = (
     # `NotificationBubble.qml`（从未存在）和 `IPanelProvider`（从未存在），
     # 而这两条正在"新增组件/新增扩展点"的操作指引里——会把后来者直接带偏。
     ("文档文件名存在", [PY, "tools/dev/check-doc-file-names.py", "."]),
+    # T-932/T-942：意图触发词必须有用例覆盖（漏加即红，含反向验证）
+    ("意图触发词覆盖", [PY, "tools/dev/check-intent-coverage.py"]),
     ("HTML 文档最新", [PY, "tools/dev/gen-html-docs.py", "--check"]),
 )
 

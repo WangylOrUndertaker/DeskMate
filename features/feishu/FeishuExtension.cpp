@@ -1,6 +1,7 @@
 #include "features/feishu/FeishuExtension.h"
 #include "integration/FeishuConnector.h"
 #include "integration/FeishuCapabilities.h"
+#include "integration/FeishuDateRange.h"
 #include "integration/FeishuOAuthBackend.h"
 #include "integration/ICredentialStore.h"
 
@@ -472,46 +473,8 @@ QString FeishuExtension::describeStatus()
 
 bool FeishuExtension::parseDateRange(const QString &text, QString *fromIso, QString *toIso)
 {
-    const QDate today = QDate::currentDate();
-    // 周一为一周起点（国内习惯），Qt 的 dayOfWeek：周一=1
-    const int dow = today.dayOfWeek();
-    const QDate thisMonday = today.addDays(-(dow - 1));
-
-    if (text.contains(QStringLiteral("上周")) || text.contains(QStringLiteral("上个星期"))) {
-        *fromIso = thisMonday.addDays(-7).toString(Qt::ISODate);
-        *toIso = thisMonday.addDays(-1).toString(Qt::ISODate);
-        return true;
-    }
-    if (text.contains(QStringLiteral("本周")) || text.contains(QStringLiteral("这周"))
-        || text.contains(QStringLiteral("这星期")) || text.contains(QStringLiteral("这个星期"))) {
-        *fromIso = thisMonday.toString(Qt::ISODate);
-        *toIso = today.toString(Qt::ISODate);
-        return true;
-    }
-    if (text.contains(QStringLiteral("上个月")) || text.contains(QStringLiteral("上月"))) {
-        const QDate firstOfThisMonth(today.year(), today.month(), 1);
-        const QDate lastOfPrev = firstOfThisMonth.addDays(-1);
-        *fromIso = QDate(lastOfPrev.year(), lastOfPrev.month(), 1).toString(Qt::ISODate);
-        *toIso = lastOfPrev.toString(Qt::ISODate);
-        return true;
-    }
-    if (text.contains(QStringLiteral("这个月")) || text.contains(QStringLiteral("本月"))) {
-        *fromIso = QDate(today.year(), today.month(), 1).toString(Qt::ISODate);
-        *toIso = today.toString(Qt::ISODate);
-        return true;
-    }
-    if (text.contains(QStringLiteral("今天"))) {
-        *fromIso = today.toString(Qt::ISODate);
-        *toIso = today.toString(Qt::ISODate);
-        return true;
-    }
-    if (text.contains(QStringLiteral("昨天"))) {
-        const QDate y = today.addDays(-1);
-        *fromIso = y.toString(Qt::ISODate);
-        *toIso = y.toString(Qt::ISODate);
-        return true;
-    }
-    return false;
+    // T-943：委托纯函数（单日优先于整周、补齐说法），见 integration/FeishuDateRange。
+    return parseFeishuDateRange(text, QDate::currentDate(), fromIso, toIso);
 }
 
 bool FeishuExtension::runIntent(const QString &capabilityId,
@@ -547,7 +510,16 @@ bool FeishuExtension::runIntent(const QString &capabilityId,
         params.insert(QStringLiteral("from"), from);
         params.insert(QStringLiteral("to"), to);
     } else {
-        // 没说话日期：默认查最近 7 天——用户说"查打卡"就是想看最近的
+        // T-943 / D-79：requiresRange 能力（考勤）缺日期时**先反问**，
+        // 不再默默查最近 7 天（T-927：用户没说日期却拿到一周数据，界面无提示）。
+        // 反问由程序直接回复（确定事实，不经模型转述），见 ConversationExtension。
+        const FeishuCapability *cap = findFeishuCapability(capabilityId);
+        if (cap && cap->requiresRange) {
+            if (errorOut)
+                *errorOut = feishuDateClarification();
+            return false;
+        }
+        // 非 requiresRange 能力（待办/日历）：仍按最近 7 天兜底（它们本不强制日期）
         const QDate today = QDate::currentDate();
         params.insert(QStringLiteral("from"), today.addDays(-6).toString(Qt::ISODate));
         params.insert(QStringLiteral("to"), today.toString(Qt::ISODate));

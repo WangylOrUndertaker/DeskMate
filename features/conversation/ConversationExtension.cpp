@@ -1,6 +1,7 @@
 #include "ConversationExtension.h"
 
 #include "integration/ICredentialStore.h"
+#include "integration/FeishuDateRange.h"   // T-943：飞书缺日期反问文案（程序直接回复）
 
 #include <QDir>
 #include <QFile>
@@ -637,6 +638,17 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
         QString feishuErr;
         const QString cap = m_feishuBridge(trimmed, &dataText, &feishuErr);
         if (!cap.isEmpty()) {
+            // T-943 / D-79：缺日期反问是**程序给出的确定事实**（"想查哪几天？"），
+            // 不是取数失败、也不是要模型组织的答案——直接回复用户，不走模型。
+            // 与待办桥同一原则：程序能确定的事不让模型转述（防编造/防慢/防离线不可用）。
+            if (feishuErr == feishuDateClarification()) {
+                appendMessage(QStringLiteral("user"), trimmed, validImages);
+                appendMessage(QStringLiteral("assistant"), feishuErr, QStringList());
+                save();
+                emit streamingChanged();
+                emit messagesChanged();
+                return true;
+            }
             ChatMessage ctxMsg;
             ctxMsg.role = QStringLiteral("system");
             if (cap == QLatin1String("status")) {

@@ -64,12 +64,15 @@ python tools/dev/sp.py list        # 有哪些脚本（现算，含一行摘要�
 
 | 门禁 | 何时自动跑 |
 |---|---|
-| `check-deps` / `check-doc-sync` / `check-ui-spec` / `check-scripts` / HTML 一致性 | `git commit`（pre-commit）|
+| `check-deps` / `check-doc-sync` / `check-ui-spec` / `check-scripts` / `check-intent-coverage` / HTML 一致性 | `git commit`（pre-commit）|
 | 分支约束（不许 main 直提） | `git commit`（commit-msg）|
 | 自测指纹与产品代码一致 | `git commit`（读 `build-ninja/.selftest-passed`）|
 | 同上全部 + 额外两项 | `sync-github.ps1` 推送前 |
 
 **只有两种时候需要手动跑**：① 想在提交前先知道结果；② 门禁本身刚被改过。两种都用 `sp.py preflight`。
+
+**远程兜底（T-944）**：`.github/workflows/ci.yml` 在每次 push/PR 到 main 时自动跑同一批
+静态门禁（纯 Python，无需 Qt）。本地钩子被 `--no-verify` 绕过时，CI 仍会拦。
 
 ---
 

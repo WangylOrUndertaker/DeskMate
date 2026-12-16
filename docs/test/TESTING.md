@@ -137,8 +137,26 @@ cmake --build build-ninja --target unit-tests
 .\build-ninja\bin\tools\unit-tests.exe
 ```
 
-覆盖：TodoIntent 解析五类路径（Ready/NeedTime/NeedTitle/Ignore）+ 设置迁移语义。
+覆盖：TodoIntent 解析五类路径（Ready/NeedTime/NeedTitle/Ignore/Ambiguous）+ 设置迁移语义
++ 飞书日期解析（T-943：单日优先于整周、近N天、无日期返回 false）
++ 飞书能力关键词匹配（T-932：每个 keyword 有用例，通用词不误触发）。
 **通过标准**：Totals 0 failed，退出码 0。新增纯逻辑模块时在此补用例。
+
+另有 `todo-intent-test`（独立 exe，逐条打印抽到的 title/dueAt）：
+`cmake --build build-ninja --target todo-intent-test` → `.\build-ninja\bin\tools\todo-intent-test.exe`。
+T-942 收表后含 26 条用例（原 21 + 4 条静默错修复 + 周期重复反问 + 7 个动作词覆盖）。
+
+**意图触发词覆盖门禁**（T-932/T-942）：`python tools/dev/check-intent-coverage.py`
+——待办动作词与飞书关键词每个都必须有测试用例，漏加即红；`--self-check` 注入假词验证门禁本身会 FAIL。
+已接入 pre-commit 与 selftest，正常不需手动跑。
+
+### 2a-2. CI 静态门禁（T-944 / D-79）
+
+`.github/workflows/ci.yml`：每次 push/PR 到 main，GitHub Actions 自动跑全部 Python
+静态门禁（check-deps / invariants / doc-sync / doc-facts / ui-spec / file-names /
+intent-coverage / scripts / HTML 一致性）。**无需 Qt、无需构建**，用内置 GITHUB_TOKEN，
+不需个人令牌。这是本地 pre-commit 钩子的远程兜底——`--no-verify` 或换机器绕不过 CI。
+构建 + 自测 + 单元测试仍留本地（Windows + Qt 环境重）。
 
 ### 2b. 退出崩溃定位方法（仅在自检退出码非 0 时使用）
 
