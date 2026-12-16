@@ -8,8 +8,9 @@ git_push_history.py（API 直传回退）。前两条已有门禁，第三条此
 判据必须同源：本模块直接复用 sp.py 的 GATES 清单（单一事实源），
 三条路径查同一套规则，不再各抄一份漂移。
 
-豁免必须留痕（铁律 20）：--skip-gate-reason 理由 ≥6 字，自动追加进
-DIRECTIVES「## 五、推送门禁豁免留痕」台账；缺理由拒绝执行。
+豁免必须留痕（铁律 20）：--skip-gate-reason 理由 ≥6 字，记入
+`.git/deskmate-push-exemptions.log`（T-968/D-86 起；原先写 DIRECTIVES 台账，
+会让每次豁免都弄脏工作区，与 direct-main 那个死循环同源）；缺理由拒绝执行。
 
 用法（被 git_push_history.py 调用，也可独立跑）：
     python tools/dev/push_gate.py [--root .] [--skip-gate-reason "理由"]
@@ -28,7 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 def run_push_gate(root, skip_reason=""):
     """跑 sp.py GATES 同款静态门禁。返回退出码（0 通过 / 1 失败 / 2 豁免缺理由）。
 
-    skip_reason 非空 = 申请豁免：理由必须 ≥6 字，记入 DIRECTIVES 台账后放行。
+    skip_reason 非空 = 申请豁免：理由必须 ≥6 字，记入 .git 内日志后放行。
     """
     if skip_reason is not None and skip_reason != "":
         reason = skip_reason.strip()
@@ -37,7 +38,8 @@ def run_push_gate(root, skip_reason=""):
             print("   修复：--skip-gate-reason \"门禁本身刚修好，静态检查暂不可用\"")
             return 2
         _record_skip(reason)
-        print(f"⚠ 推送门禁已豁免，理由：{reason}（已记入 DIRECTIVES 台账）")
+        print(f"⚠ 推送门禁已豁免，理由：{reason}"
+              f"（已记入 .git/deskmate-push-exemptions.log）")
         return 0
 
     # 复用 sp.py 的 GATES（单一事实源，不另抄清单）
@@ -65,32 +67,28 @@ def run_push_gate(root, skip_reason=""):
 
 
 def _record_skip(reason):
-    """把推送门禁豁免理由追加进 DIRECTIVES 台账（只追加不覆盖）。"""
+    """记录推送门禁豁免理由（T-968 改：不再写 DIRECTIVES.md）。
+
+    为什么与 [direct-main] 处理方式不同：提交豁免的理由**本身就在提交信息里**，
+    `git log --grep="direct-main"` 即可审计，不必另存；而推送不是提交，没有可
+    承载理由的提交信息，所以必须落一处。
+
+    但落点不能是工作区文件。原来写 DIRECTIVES「## 五、推送门禁豁免留痕」节，
+    副作用是每次豁免都让工作区变脏，下次提交莫名多带一条文档改动——与
+    direct-main 那个死循环同源：审计被写进「要提交的文件」而非「提交本身」。
+
+    改为写 `.git/deskmate-push-exemptions.log`：不进版本控制、不脏工作区、
+    仍在本地可查（`.git` 是仓库内部目录，git status 不会列出）。
+    """
     import datetime
-    path = os.path.join(ROOT, "docs", "DIRECTIVES.md")
-    try:
-        with io.open(path, encoding="utf-8") as f:
-            content = f.read()
-    except OSError:
+    git_dir = os.path.join(ROOT, ".git")
+    if not os.path.isdir(git_dir):
         return
-    stamp = datetime.date.today().isoformat()
-    entry = f"- {stamp}：{reason}\n"
-    section = "## 五、推送门禁豁免留痕"
-    if section in content:
-        idx = content.index(section)
-        nxt = content.find("\n## ", idx + len(section))
-        if nxt < 0:
-            content = content.rstrip() + "\n" + entry
-        else:
-            content = content[:nxt].rstrip() + "\n" + entry + content[nxt:]
-    else:
-        content = content.rstrip() + (
-            f"\n\n---\n\n{section}\n\n"
-            "> 每次推送门禁豁免（--skip-gate-reason）自动追加（T-956）。只追加不覆盖。\n\n"
-        ) + entry
+    path = os.path.join(git_dir, "deskmate-push-exemptions.log")
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
-        with io.open(path, "w", encoding="utf-8", newline="") as f:
-            f.write(content)
+        with io.open(path, "a", encoding="utf-8", newline="") as f:
+            f.write(f"{stamp}\t{reason}\n")
     except OSError:
         pass
 

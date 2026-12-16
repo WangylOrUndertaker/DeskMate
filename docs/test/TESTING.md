@@ -181,7 +181,7 @@ T-942 收表后含 26 条用例（原 21 + 4 条静默错修复 + 周期重复�
 
 **推送前门禁**（T-956/D-82）：`python tools/dev/push_gate.py`
 ——API 直传回退路径（git_push_history.py）推送前跑与 pre-commit/sync-github 同源的 GATES，
-门禁不过不写远端；豁免须 `--skip-gate-reason` ≥6 字理由，自动记入 DIRECTIVES「推送门禁豁免留痕」台账。
+门禁不过不写远端；豁免须 `--skip-gate-reason` ≥6 字理由，记入 `.git/deskmate-push-exemptions.log`（T-968/D-86：原先写 DIRECTIVES 会让工作区变脏，已改为仓库内部日志，不进版本控制）。
 堵 D-20 老坑：真实提交路径必须全部过门禁，API 直传不是暗道。
 
 **崩溃取证探针**（T-948）：`python tools/test/crash_probe.py`

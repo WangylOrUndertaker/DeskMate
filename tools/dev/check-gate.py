@@ -69,6 +69,33 @@ def fail(lines):
 
 # ---------- 阶段 3：必须在特性分支上提交 ----------
 
+def extract_direct_main_reason(msg):
+    """从提交信息里取 [direct-main] 豁免理由。取不到返回空串。
+
+    单列成模块级纯函数是为了**能被单测直接调用**——这段逻辑出过真 bug，
+    且第一版修法本身也是错的（见下）。
+
+    **真正的 bug 不是正则，是"回落下一行"这条规则。**
+    旧实现：同行取不到就去下一非空行找。于是「标记写在行尾、正文在下面」
+    这种最常见的写法下，它必然把**正文第一句**当成理由——实测把
+    "四项交互均已自动化验证（E28~E31 + verify_chat_scroll.py 截图核对），"
+    记成豁免理由，还断在半截。把正则从 `\\s` 改成 `[ \\t]` 根本没用：
+    同行取到空串后照样回落到下一行，结果一字不差。
+    （教训：改了正则就以为修好了，是没验证过"修完之后输出变成了什么"。）
+
+    现在的规则**只有一条**：理由必须与标记**同一行**，分隔符（`:` `：` `=`）可有可无。
+    同行取不到 → 返回空串 → 调用方按 <6 字拒绝。**没有"下一行兜底"**：
+    宁可不给豁免，也不去猜哪一行才是理由。
+
+    为什么不强制分隔符：仓库历史里 31 条豁免两种写法都有，且多数是
+    `[direct-main] 理由`（无分隔符）或 `[direct-main] 在行首`。
+    强制分隔符会把它们全部判成"缺理由"，等于把历史记录一笔勾销。
+    """
+    import re as _re
+    m = _re.search(r"\[direct-main\][ \t]*[:：=]?[ \t]*([^\n]+)", msg)
+    return m.group(1).strip() if m else ""
+
+
 def check_branch(msg_file=None):
     """阶段 3：必须在特性分支上提交。
 
@@ -120,23 +147,26 @@ def check_branch(msg_file=None):
 
         # 豁免二：提交信息含 [direct-main]（仅 commit-msg 钩子能判断）
         # T-944 / D-79：原来只认标记即放行——豁免可无痕，与「没有门禁」无异。
-        # 现在强制：标记后必须跟 ≥6 字理由，且理由自动追加进 DIRECTIVES 台账
-        # （「direct-main 豁免留痕」节），事后可查谁、为什么直提了 main。
+        # 现在强制：标记后必须跟 ≥6 字理由。
+        #
+        # T-968 / D-86：**不再把理由写进 DIRECTIVES.md**。
+        # 原实现（T-944）在 commit-msg 阶段追加《四、direct-main 豁免留痕》节，
+        # 时序上必然出错：commit-msg 在提交生成**之前**运行，它改的文件进不了本次
+        # 提交 → 提交完成后工作区是脏的 → branch.ps1 要求干净才能建分支 → 只能再
+        # 提交一次消账 → 那次若仍带标记又写一行，形成死循环。历史上已产生 3 次纯
+        # 补账提交（f38550f / a4413f1 / aad1bb8）。
+        #
+        # 结论：审计记录要写进「提交本身」，而不是「要提交的文件」。
+        # **git 提交信息就是不可篡改、随仓库分发、一条命令可查的审计日志**：
+        #     git log --grep="direct-main"
+        # 实测仓库内 31 条豁免记录全在提交信息里、理由完整可查，台账节是冗余副本。
+        # 因此改为零副作用：只校验理由，不再触碰任何文件。
         if msg_file and os.path.isfile(msg_file):
             try:
                 with open(msg_file, encoding="utf-8", errors="replace") as f:
                     msg = f.read()
                 if "[direct-main]" in msg:
-                    import re as _re
-                    m = _re.search(r"\[direct-main\]\s*[:：]?\s*(.+)", msg)
-                    reason = (m.group(1).strip() if m else "")
-                    # 理由取标记后同一行剩余文字；若换行则取下一非空行
-                    if not reason:
-                        lines = msg.split("\n")
-                        for i, ln in enumerate(lines):
-                            if "[direct-main]" in ln and i + 1 < len(lines):
-                                reason = lines[i + 1].strip()
-                                break
+                    reason = extract_direct_main_reason(msg)
                     if len(reason) < 6:
                         return fail([
                             "提交信息含 [direct-main] 但缺少 ≥6 字理由。",
@@ -144,10 +174,9 @@ def check_branch(msg_file=None):
                             "修复：写成 [direct-main] 紧急修复安装包脚本笔误（理由≥6字）",
                             "更推荐的做法：开分支（git checkout -b fix/xxx），不豁免。",
                         ])
-                    # 留痕进 DIRECTIVES 台账（追加，不覆盖）
-                    _record_direct_main(reason)
-                    print(f"     ⚠ main 直提已豁免，理由：{reason}（已记入 DIRECTIVES 台账）")
-                    say_ok("main 直提已由 [direct-main] + 理由显式豁免（留痕已记录）")
+                    print(f"     ⚠ main 直提已豁免，理由：{reason}")
+                    say_ok("main 直提已由 [direct-main] + 理由显式豁免"
+                           "（审计入口：git log --grep=\"direct-main\"）")
                     return 0
             except OSError:
                 pass
@@ -493,39 +522,6 @@ def main():
         return 2
     return fn()
 
-
-
-def _record_direct_main(reason):
-    """T-944：把 direct-main 豁免理由追加进 DIRECTIVES 台账（留痕闭环）。
-
-    追加到「## 四、direct-main 豁免留痕」节（不存在则创建）。
-    只追加不覆盖；每条含日期与理由，事后可查谁为什么直提了 main。
-    """
-    import datetime
-    path = os.path.join(ROOT, "docs", "DIRECTIVES.md")
-    try:
-        with open(path, encoding="utf-8") as f:
-            content = f.read()
-    except OSError:
-        return
-    stamp = datetime.date.today().isoformat()
-    entry = f"- {stamp}：{reason}\n"
-    section = "## 四、direct-main 豁免留痕"
-    if section in content:
-        # 在该节末尾追加（下一个 ## 之前）
-        idx = content.index(section)
-        nxt = content.find("\n## ", idx + len(section))
-        if nxt < 0:
-            content = content.rstrip() + "\n" + entry
-        else:
-            content = content[:nxt].rstrip() + "\n" + entry + content[nxt:]
-    else:
-        content = content.rstrip() + f"\n\n---\n\n{section}\n\n> 每次 [direct-main] 豁免自动追加（T-944）。只追加不覆盖。\n\n" + entry
-    try:
-        with open(path, "w", encoding="utf-8", newline="") as f:
-            f.write(content)
-    except OSError:
-        pass
 
 
 if __name__ == "__main__":

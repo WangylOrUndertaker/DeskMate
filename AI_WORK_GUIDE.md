@@ -51,7 +51,7 @@
 | 维度 | 现状 |
 |---|---|
 | 版本 | **v0.4.0**（`CMakeLists.txt` 的 `project(VERSION)` 是唯一事实源，改版本只改这里） |
-| 任务表 | **174 个任务：160 已交付 / 0 待验证 / 0 开发中 / 0 排期 / 2 提出 / 0 已评审 / 5 待确认 / 1 方案待评估 / 3 搁置 / 3 已撤销**（明细以 `sp.py status` 现算为准） |
+| 任务表 | **175 个任务：161 已交付 / 0 待验证 / 0 开发中 / 0 排期 / 2 提出 / 0 已评审 / 5 待确认 / 1 方案待评估 / 3 搁置 / 3 已撤销**（明细以 `sp.py status` 现算为准） |
 | 交付清单 | **74 项功能条目：60 项完全自动化通过；2 项标注 🤖**（需真实鼠标注入或飞书真实查询），待沙箱外执行；其余为已删除能力或已随形态失效 |
 | 自动化断言 | **E1~E31**，全 PASS、退出码 0（E1~E5 窗口与托盘 / E21~E24 窗口图标、任务栏与托盘图标尺寸 / E6~E9 页面切换 / E10~E14 待办往返 / E15~E17 提醒与通知 / E18~E20 提醒真链路 / E25 任务完成通知真链路 / E26 可观测性基建 / E27 任务查询真链路） |
 | 安装包 | **按需生成，当前未打**（D-72）。需要时跑 `build-installer.ps1`；上次验证产物约 13.96 MB（T-296 安装→卸载闭环）。**`dist/` 不入库**，日常只要求 `build-ninja\bin\` 最新 |
@@ -196,7 +196,7 @@ python tools\dev\sp.py preflight   # 3. 门禁是否全绿（项数以 sp.py 的
 | **WORKFLOW 阶段 1「需求单五类必备 + 新功能四问」** | `check-doc-sync.py [9]`：每份需求单必须含背景/目标/验收/边界/风险五类（**按语义判，不按标题格式**——按章节号判会误报 2 份其实齐全的单子）；新功能四问（放哪层/依赖谁/被谁依赖/如何删除）属阶段 2 评审，靠自觉（WORKFLOW §六规则 3） | 自动 + 评审 |
 | 18 规则必须带执行点 | `check-doc-sync.py` [4] + selftest.ps1 自动启用 hooksPath + **sync-github.ps1 同步前门禁** | 自动 |
 | **UI 视觉规范（D-44 R1~R8）** | `check-ui-spec.py` → **4 个执行点**：提交门禁 [2b] / sync-github [2b] / selftest（`-Quick` 也跑）/ `check-gate.py staged-docs`。零例外硬判（例外只能写在代码行内，见铁律 20） | 自动 |
-| **20 豁免必须留痕**（D-46） | 行内 `// ui-spec-allow R<n>: 理由`／`DESKMATE_SELFTEST_REASON`／`DESKMATE_ALLOW_MAIN_COMMIT_REASON`／`-SkipGateReason`／`[direct-main] 理由`——**五处都强制理由 ≥6 字，缺理由即拒绝执行**；`[direct-main]` 理由自动记入 DIRECTIVES「direct-main 豁免留痕」台账（T-944） | 自动 |
+| **20 豁免必须留痕**（D-46） | 行内 `// ui-spec-allow R<n>: 理由`／`DESKMATE_SELFTEST_REASON`／`DESKMATE_ALLOW_MAIN_COMMIT_REASON`／`-SkipGateReason`／`[direct-main] 理由`——**五处都强制理由 ≥6 字，缺理由即拒绝执行**。留痕落点：`[direct-main]` 理由**就在提交信息里**，查 `git log --grep="direct-main"`（T-968/D-86：不再写 DIRECTIVES，原先写文件会在 commit-msg 阶段弄脏工作区，逼出一次额外提交，形成死循环）；推送豁免写 `.git/deskmate-push-exemptions.log`（不进版本控制） | 自动 |
 | **脚本语法可解析 + 21 脚本能被发现**（T-260 / D-50） | `check-scripts.py` → 提交门禁 [2c] / sync-github [2c] / selftest。判据：① 语法错误 100% 可自动判定（含极少执行的脚本——`sync-github.ps1` 一年只跑几次，坏了要等推时才知道）；② 每个脚本有 ≥8 字摘要（`sp.py list` 靠它）；③ 读 `sys.argv`/`param()` 必须带参数守卫，否则未知参数被静默吞掉 | 自动 |
 | **断言表编号连续 + 范围全量一致** | `check-doc-sync.py [1]`：编号必须 1..max 连续（E18 曾漏登而 8 项门禁全绿）；**范围上界查全部匹配**（T-959：原 search 只查第一个，GUIDE 第二处 E24/E25 旧值漏网；改 finditer 处处校验） | 自动 |
 | **任务状态一致性**（D-83） | `check-capability-sync.py B5c`：TASKS 状态列=已交付/已撤销则全仓不得现在时说未修/未做，反之亦然（T-902 曾「已修」与「未修」并存）；历史叙述豁免 | 自动 |
