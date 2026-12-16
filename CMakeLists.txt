@@ -11,7 +11,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 # Qt5 配置：允许通过 CMAKE_PREFIX_PATH 指定 Qt 位置
-find_package(Qt5 5.15 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Qml Sql Network)
+find_package(Qt5 5.15 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Qml Sql Network Test)
 
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
@@ -223,6 +223,22 @@ set_target_properties(mock-progress PROPERTIES
 )
 set_target_properties(todo-intent-test PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/tools
+)
+
+# T-938（架构 P1-4）：单元测试（QTest 随 Qt 自带，零新增依赖）。
+# 纯逻辑无头可跑，不依赖 GUI/单实例——CI 与日常快速反馈的第一级。
+add_executable(unit-tests
+    tools/test/unit_tests.cpp
+    core/SettingsStore.cpp
+    core/SettingsStore.h
+    features/todo/TodoIntent.cpp
+    features/todo/TodoIntent.h
+)
+target_link_libraries(unit-tests PRIVATE Qt5::Core Qt5::Test)
+target_include_directories(unit-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+set_target_properties(unit-tests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/tools
+    AUTOMOC ON
 )
 
 # 复制 design-tokens.json 到运行目录

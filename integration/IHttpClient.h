@@ -10,7 +10,10 @@ namespace DeskMate {
 
 // 集成层接口：联网基建。
 // 所有外部 HTTP 调用经本接口，便于统一超时/重试/代理与测试替身。
-// 约定：get/post 为同步调用，必须在 worker 线程执行，禁止在 GUI 线程直接调用。
+// 约定：get/post 为同步调用（嵌套 QEventLoop 等待）。**当前无 worker 线程，
+// 实际在调用线程（主线程）执行**——等待期间事件循环仍转，UI 不冻结但可重入。
+// T-938 订正原「必须在 worker 线程」误述（全仓无线程创建点，静态已确证）。
+// 改异步/真 worker 属独立优化任务，不在本次范围。
 class IHttpClient
 {
 public:

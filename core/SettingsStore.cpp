@@ -39,7 +39,22 @@ void SettingsStore::load()
     } else {
         m_root = doc.object();
     }
+    migrate();
     m_loaded = true;
+}
+
+// T-938（架构 P1-7）：持久化格式版本号 + 前向迁移。
+// 老文件无 schemaVersion 视为 v0；迁移只升不降，读旧写新。
+// 当前 v1 与 v0 字段兼容（无破坏性变更），迁移仅补版本号；
+// 将来字段增删在此按版本分支处理，并补「旧格式文件能被正确读取」断言。
+void SettingsStore::migrate()
+{
+    const int ver = m_root.value(QStringLiteral("schemaVersion")).toInt(0);
+    if (ver < 1) {
+        // v0 → v1：无字段破坏，仅登记版本号。
+        m_root[QStringLiteral("schemaVersion")] = 1;
+    }
+    // 未来：if (ver < 2) { ...v1→v2 字段迁移... }
 }
 
 void SettingsStore::save()
@@ -53,6 +68,7 @@ void SettingsStore::save()
         // 磁盘写满/无权限时静默失败（需求单 14 章 #13）
         return;
     }
+    m_root[QStringLiteral("schemaVersion")] = kSchemaVersion;
     file.write(QJsonDocument(m_root).toJson(QJsonDocument::Indented));
     file.commit();
 }
