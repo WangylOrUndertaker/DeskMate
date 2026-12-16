@@ -178,14 +178,18 @@ if ($LASTEXITCODE -ne 0) { throw "UI 设计规范违规，见上方 check-ui-spe
 python (Join-Path $PSScriptRoot 'check-scripts.py') --quiet
 if ($LASTEXITCODE -ne 0) { throw "脚本检查未通过（语法/摘要/参数守卫），见上方 check-scripts 输出" }
 
+# T-932/T-942：意图触发词覆盖门禁（每个触发词必须有用例，漏加即红）
+python (Join-Path $PSScriptRoot 'check-intent-coverage.py')
+if ($LASTEXITCODE -ne 0) { throw "意图触发词覆盖不足，见上方 check-intent-coverage 输出" }
+
 # 用户可见文档（D-16）：功能介绍.html / 需求路线图.html 由数据源生成，数据源变了就必须重新生成。
 # --check 只比对不写入，过期则报错并给出重新生成的命令。
 python (Join-Path $PSScriptRoot 'gen-html-docs.py') --check
 if ($LASTEXITCODE -ne 0) { throw "HTML 文档过期，执行：python tools/dev/gen-html-docs.py" }
 
 if ($Quick) {
-    $scope = if ($wantEs.Count -gt 0) { "E" + ($wantEs -join ",E") } else { "E1~E24" }
-    Write-Host "✅ 快速自测通过：$scope 全 PASS，退出码 0，文档同步、UI 规范（已跳过环境检查，提交前请跑完整模式）" -ForegroundColor Green
+    $scope = if ($wantEs.Count -gt 0) { "E" + ($wantEs -join ",E") } else { "E1~E25" }
+    Write-Host "✅ 快速自测通过：$scope 全 PASS，退出码 0，文档同步、UI 规范、意图覆盖（已跳过环境检查，提交前请跑完整模式）" -ForegroundColor Green
 } else {
     Write-Host "✅ 自测通过：E1~E25 全 PASS，退出码 0，无控制台窗口，单实例有效，文档同步，UI 规范，HTML 文档最新，提交门禁启用" -ForegroundColor Green
 }

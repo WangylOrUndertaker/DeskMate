@@ -153,7 +153,7 @@ public:
 
 | 要加的东西 | 放哪 | 举例 |
 |---|---|---|
-| 新的办公系统接入 | `integration/`（**当前是扁平目录，无子目录**） | `integration/FeishuConnector.*`（不是 `integration/feishu/…`） |
+| 新的办公系统接入 | `integration/`（**当前是扁平目录，无子目录**） | `integration/FeishuConnector.*`（不是 `integration/feishu/…`）；飞书日期解析纯函数在 `integration/FeishuDateRange.*`（T-943，可单测） |
 | 新的用户可见功能 | `features/<name>/` | `features/todo/TodoExtension.*` |
 | 新的系统能力 | `platform/` | `platform/AutoStart.*`、`platform/SingleInstanceGuard.*`。⚠ **托盘不在 platform/**：它在 `core/AppShell.cpp`（`Shell_NotifyIconW` 等约 12 处 Win32 调用），见下方"已知架构欠账" |
 | 新的内核事件 | `core/CapabilityBus` 加信号 + `interfaces/` 加类型 | `notificationPosted`、`reminderPosted`（T-204） |

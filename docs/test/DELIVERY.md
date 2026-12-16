@@ -91,7 +91,7 @@
 | D2 | 行为开关 | 两个开关（任务完成系统通知 / 开机自启）均生效并持久化 | `--selftest` E15（**T-926 重写**：真正跑开关两态——关掉必须被抑制、打开必须放行，旧版是恒真常量断言）；界面控件在 `SettingsPage.qml`（`objectName: setTaskNotification` / `setAutoStart`，走 `petSettings`） | ✅ 通过（E15 两态 + 持久化） |
 | D3 | 恢复默认 | 重置所有设置，磁盘无残留 | `petSettings.resetAll()` 按钮 | ✅ 通过（代码 + 手工核对） |
 | D4 | AI 接口配置 | 三栏（地址/模型/密钥）改完即存；「检查连接」真发一次最小请求并显示结果。⚠ 「上次连接成功：X 前」**常驻显示未迁入主窗设置页**（数据层在、界面无出口；飞书侧卡片有此显示） | `verify_conn_state.py`：成功时间、无残留失败原因、跨重启保留（数据层 8/8） | ✅ 数据层通过；⚠ 常驻显示未迁入 |
-| D5 | 飞书接入 | 填 App ID/Secret → 连接 → 浏览器授权；查不到时区分「没填凭证/没授权/网络问题」。**配置卡片在设置页**（T-923 挂回，D-78 追认） | `verify_feishu*.py` 系列；设置页卡片可完成配置（真机授权需用户登记回调地址） | ✅ 通过（T-232 系列；入口已可达） |
+| D5 | 飞书接入 | 填 App ID/Secret → 连接 → 浏览器授权；查不到时区分「没填凭证/没授权/网络问题」。**配置卡片在设置页**（T-923 挂回，D-78 追认）。**考勤查询缺日期先反问「查哪几天？」**（T-943/D-79，不再默默查 7 天）；日期说法补齐（上周五/下周一/N月N日/近N天），单日优先于整周 | `verify_feishu*.py` 系列；设置页卡片可完成配置；`unit-tests` 飞书日期 9 条用例（单日优先/区间/近N天/无日期） | ✅ 通过（T-232 系列；入口已可达；日期解析 T-943） |
 
 ### E. 已删除的能力（不留死配置）
 
@@ -221,7 +221,7 @@
 | J1 | 大模型接入（OpenAI 兼容流式） | T-205 | `integration/OpenAiLlmClient`：`POST {baseUrl}/chat/completions`（`stream:true`），SSE 增量经 `deltaReceived` 逐段报出、结束发 `finished`；可取消；错误转用户可读中文（401 密钥无效 / 429 额度用尽 / 404 地址错误 / 超时 / 5xx） | **E5 是「托盘往返」，与本项无关**（原标注 E13 已是「完成后从列表移除」）。真实证据：`verify_persist.py` 跨重启读回配置；流式与错误分类为代码审查（`OpenAiLlmClient.cpp` 的 `onReadyRead` / `describeHttpError`） | ✅ 实现存在（编译 + 代码审查 + verify_persist） |
 | J2 | 接口配置可随时更改 | T-205 / T-210 / T-211 | 自定义接口不从安装包、不从代码预置，只由用户在**设置页**（`pages/SettingsPage.qml`）填 baseUrl / model / apiKey 三项，保存后落盘并对下一次请求生效。密钥只存 Windows 凭据管理器（`DeskMate/llm.apiKey`），不落明文。**拖放框已删除**（T-237）：`llmDropArea` 等全仓 0 命中 | 代码审查 `pages/SettingsPage.qml` 三个 `FormField` + `conv-set-api`/`conv-save` 命令；`verify_persist.py`：写入 → 重启 → 读回一致 | ✅ 通过（三字段手工填写） |
 | J2a | 自定义接口需手动开启（默认免费） | T-210 | 默认始终走内置免费通道。设置页有「使用自定义接口」开关（`Switch` + `conversation.customEnabled`），**默认关闭**；未开启时下方自定义区域 `enabled: false` 并置灰。**是否使用自定义接口只由这个开关决定**：即使本地已存完整自定义配置，开关没开就仍走免费通道 | `conv-status` 返回 `customEnabled` / `usingDefault` 两字段；`conv-custom 0` 或 `conv-custom 1` 可直接翻转开关供脚本验证。**负向**：判据改成「配置完整就用自定义」→ `customEnabled=false` 时 `usingDefault` 仍须为 true | ✅ 通过（命令通道可验；原标注 E15 是误引） |
-| J3 | 对话页（嵌入式，导航第 1 页） | T-206 / T-286 / T-912 / T-913 | `ui/qml/pages/ChatPage.qml`（233 行）：页头 + 消息列表 + 输入框 + 发送/停止，回复逐字出现、发送中可停止。**当前只有主路径**——发图、清空、滚动跟随、「回到最新消息」**尚未迁入**（旧 ChatPanel.qml 已删 T-935，迁入时按 ChatPage 文件头注释逐条补） | 代码审查 `pages/ChatPage.qml`；`--selftest` **E7**（默认页 = chat）+ **E8**（切页生效）保证本页能被导航加载。**E14 是「删除待办」，与本项无关** | ⚠ 主路径可用；发图/清空未迁入 |
+| J3 | 对话页（嵌入式，导航第 1 页） | T-206 / T-286 / T-912 / T-913 / T-941 | `ui/qml/pages/ChatPage.qml`：信息行 + 消息列表 + 输入框 + 发送/停止 + **粘贴发图（T-941）**，回复逐字出现、发送中可停止。Ctrl+V 贴图（最多 4 张可撤销）+ 待发预览 + 气泡缩略图；免费通道不支持图片时粘贴即提示。清空/回到最新消息尚未迁入 | 代码审查 `pages/ChatPage.qml`；`--selftest` **E7**（默认页 = chat）+ **E8**（切页生效）；发图能力见 I-13 | ✅ 主路径 + 发图可用（T-941）；清空未迁入 |
 | J4 | 情绪联动 | T-206 | ~~回复完成后按内容极性触发宠物动画（Happy / Confused）~~ | 全仓 `celebrate` 0 命中；宠物动画体系已随 `PetModel` 删除。**本项已不存在** | ❌ **已随宠物删除** |
 | J5 | 对话历史持久化 | T-206 | 最近 **50** 条消息存 `~/.workbuddy/pet-conversation.json`（`kMaxMessages=50`，`QSaveFile` 原子写），重启后对话页恢复历史 | 代码审查 `ConversationExtension`；`verify_persist.py` 跨重启读回 | ✅ 通过（代码审查 + verify_persist） |
 | J6 | 备用通道 | T-206 / T-212 | ~~备用通道默认关闭；额度用尽时不自动切换到计费接口；开启后额度用尽自动切到备用通道重发~~ | 全仓 `fallbackSwitch` **0 命中**，`fallbackEnabled` / `fallbackActive` / `canUseFallback()` 均已删除（仅 `ChatPanel.qml:718` 留一句注释说明属性被删）。**本项已不存在** | ❌ **已删除**（D-34） |

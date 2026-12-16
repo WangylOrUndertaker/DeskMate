@@ -69,6 +69,25 @@ int main(int argc, char **argv)
         // ---- Ambiguous：模糊时间必须反问 ----
         { "月底提醒我交房租",            TodoIntentKind::Ambiguous, nullptr, nullptr },
 
+        // ---- T-942：原 4 条静默抽错，现在必须正确或反问（不许静默建错）----
+        // 明早/今晚 已进相对日表，标题不再残留时间词
+        { "明早九点叫我起来干活",        TodoIntentKind::Ready, "起来干活", "2026-12-15 09:00" },
+        { "今晚八点提醒我打电话",        TodoIntentKind::Ready, "打电话",   "2026-12-14 20:00" },
+        // 下周一 全形被周几正则吃住，标题不再残留「一」
+        { "下周一提醒我交材料",          TodoIntentKind::Ready, "交材料",   "2026-12-21 09:00" },
+        // 周期重复：本期不实现重复调度，必须反问（Ambiguous），不许静默建成一次性
+        { "每个周一提醒我开周会",        TodoIntentKind::Ambiguous, nullptr, nullptr },
+        { "每天提醒我喝水",              TodoIntentKind::Ambiguous, nullptr, nullptr },
+
+        // ---- T-932 门禁：每个动作词必须有用例（漏加即红）----
+        { "提醒一下明天九点交周报",      TodoIntentKind::Ready, "交周报", nullptr },
+        { "别忘明天九点交周报",          TodoIntentKind::Ready, "交周报", nullptr },
+        { "帮我记明天九点交周报",        TodoIntentKind::Ready, "交周报", nullptr },
+        { "设个提醒明天九点交周报",      TodoIntentKind::Ready, "交周报", nullptr },
+        { "设置提醒明天九点交周报",      TodoIntentKind::Ready, "交周报", nullptr },
+        { "加个待办明天九点交周报",      TodoIntentKind::Ready, "交周报", nullptr },
+        { "建个待办明天九点交周报",      TodoIntentKind::Ready, "交周报", nullptr },
+
         // ---- Ignore：闲聊/无关，绝不能触发 ----
         { "我今天好累",                  TodoIntentKind::Ignore, nullptr, nullptr },
         { "连接",                        TodoIntentKind::Ignore, nullptr, nullptr },

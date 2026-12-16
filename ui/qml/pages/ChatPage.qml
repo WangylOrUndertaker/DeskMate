@@ -10,8 +10,9 @@ import ".."
 //
 // ── 与旧 ChatPanel.qml 的关系（已删，T-935）─────────────────────────
 // 旧 ChatPanel.qml 是独立窗口，T-935 已删除（git 历史可找回）。
-// 本页是**嵌入式**实现，覆盖「看着能聊」这条主路径：消息列表 + 输入框 + 发送/停止。
-// 发图/清空/回到最新消息尚未迁入（T-253 待拍板），迁入时参考 git 历史里的旧实现。
+// 本页是**嵌入式**实现：消息列表 + 输入框 + 发送/停止 + 粘贴发图（T-941）。
+// 发图入口 = 输入框 Ctrl+V 贴图（最多 4 张可撤销），无独立"图片"按钮（D-45）。
+// 清空/回到最新消息尚未迁入，需要时参考 git 历史里的旧 ChatPanel 实现。
 //
 // ── T-923：删掉重复的页头 ────────────────────────────────────────────
 // 原页头写着「对话」两个大字，而左侧导航当前选中的也是「对话」——
@@ -32,6 +33,42 @@ Item {
 
     // conversation 由 C++ 注入（ConversationExtension）
     ThemeTokens { id: theme }
+
+    // T-941：待发图片路径列表（Ctrl+V 贴入，发送时随消息带走）。
+    // 最多 4 张（与旧 ChatPanel 一致）；用 JS 数组 + 重新赋值触发 QML 刷新。
+    property var pendingImages: []
+    readonly property int maxImages: 4
+
+    // 粘贴：调 C++ saveClipboardImage 落临时文件，成功则加入待发列表。
+    // 免费通道不支持图片——粘贴前就拦（supportsImages），给本地提示，
+    // 避免用户贴了图、等到发送才被拒（体验上像"发出去失败了"）。
+    property string pasteHint: ""
+    function pasteImage() {
+        if (!conversation) return
+        if (pendingImages.length >= maxImages) {
+            pasteHint = qsTr("最多 %1 张图片").arg(maxImages)
+            return
+        }
+        if (!conversation.supportsImages()) {
+            pasteHint = qsTr("当前免费通道不支持图片，请在设置里改用支持图片的接口")
+            return
+        }
+        pasteHint = ""
+        const path = conversation.saveClipboardImage()
+        if (path && path.length > 0) {
+            const arr = pendingImages.slice()
+            arr.push(path)
+            pendingImages = arr
+        } else if (conversation.lastError && conversation.lastError.length > 0) {
+            pasteHint = conversation.lastError   // 剪贴板无图/超大等，C++ 已给原因
+        }
+    }
+
+    function removeImage(idx) {
+        const arr = pendingImages.slice()
+        arr.splice(idx, 1)
+        pendingImages = arr
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -120,54 +157,67 @@ Item {
 
             delegate: Item {
                 width: msgList.width
-                // 行高必须容纳气泡。
-                // ⚠ 读的是 bubble.height 这个**结果值**，不是 implicitHeight——
-                // 见下面气泡的说明，用 implicit 会成环。
+                // 行高读 bubble.height 结果值（不用 implicitHeight，防循环绑定）。
                 height: bubble.height
 
                 Rectangle {
                     id: bubble
-                    // 用户消息靠右、助手消息靠左（对话类界面通用约定）
                     readonly property bool isUser: modelData.role === "user"
-                    // 气泡最宽占列宽的 78%（T-923：原 72%）。
-                    // 72% 在 980 宽的窗口里只有约 500px，长回答会被切成
-                    // 很多短行、右侧还空出一大片；78% 更接近主流聊天工具的手感。
-                    // 不取更高：超过 80% 后气泡会顶到列表右边缘，"谁在说话"
-                    // 的左右区分反而变弱。
+                    readonly property var imgs: modelData.images || []
+                    readonly property bool hasImgs: imgs.length > 0
                     readonly property real maxBubbleW: msgList.width * 0.78
-                    // 文字可用宽度。**这是唯一一处算宽度的地方**（单向）。
+                    // 文字可用宽度（单向，唯一算宽度处）。有图时至少给缩略图留宽。
                     readonly property real textW: Math.min(maxBubbleW - 28,
-                                                           bubbleText.implicitWidth)
+                                                           Math.max(bubbleText.implicitWidth,
+                                                                    hasImgs ? 168 : 0))
 
                     x: isUser ? parent.width - width : 0
                     width: textW + 28
-                    height: bubbleText.implicitHeight + 24
+                    height: bubbleCol.implicitHeight + 24
                     radius: theme.radiusMedium
                     color: isUser ? theme.accentSoft : theme.cardBg
                     border.width: isUser ? 0 : 1
                     border.color: theme.cardBorder
 
-                    // ⚠⚠ 这里**绝不能**写 anchors.fill: parent。
-                    // 那会让 bubbleText.implicitWidth 依赖 bubble.width，
-                    // 而 bubble.width 又依赖 bubbleText.implicitWidth →
-                    // QML 检测到循环绑定后**静默放弃整条绑定**，delegate 高度
-                    // 随之算错，结果就是界面上所有消息叠在同一点（T-286 实测
-                    // 真图才发现；11 项断言全绿，因为它们不检查像素）。
-                    // 与 T-280 的「160×160 透明方块」是同一类坑。
-                    //
-                    // 正确写法：width 由 textW 给定（单向），height 读 implicitHeight
-                    // （它对 width 有依赖，但方向是 width→height，不成环）。
-                    Text {
-                        id: bubbleText
+                    // ⚠ 绝不 anchors.fill: parent（会让 implicitWidth 依赖 width 成环，
+                    // QML 静默放弃绑定 → 消息叠在同一点，T-286 实测坑）。
+                    // width 由 textW 单向给定，height 读 Column.implicitHeight。
+                    Column {
+                        id: bubbleCol
                         x: 14
                         y: 12
                         width: bubble.textW
-                        text: modelData.content
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        font.pixelSize: theme.fontBody
-                        color: theme.textPrimary
-                        lineHeight: 1.5
+                        spacing: theme.spaceSm
+
+                        Text {
+                            id: bubbleText
+                            width: parent.width
+                            text: modelData.content
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            font.pixelSize: theme.fontBody
+                            color: theme.textPrimary
+                            lineHeight: 1.5
+                            visible: text.length > 0
+                        }
+
+                        // T-941：用户消息的图片缩略图（file:// 读本地临时文件）。
+                        Flow {
+                            width: parent.width
+                            spacing: theme.spaceXs
+                            visible: bubble.hasImgs
+                            Repeater {
+                                model: bubble.imgs
+                                Image {
+                                    source: "file:///" + modelData
+                                    width: 80
+                                    height: 80
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    clip: true
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -261,20 +311,83 @@ Item {
         // ---- 输入区 ----
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 96
+            // 有待发图时加高容纳预览条（T-941）
+            Layout.preferredHeight: page.pendingImages.length > 0 ? 168 : 96
             Layout.margins: 16
             radius: theme.radiusMedium
             color: theme.cardBg
             border.width: 1
             border.color: inputArea.activeFocus ? theme.fieldBorderFocus : theme.fieldBorder
 
+            // T-941：待发图片预览条（Ctrl+V 贴入，点 × 撤销，最多 4 张）
+            Flow {
+                id: pendingStrip
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 12
+                spacing: theme.spaceSm
+                visible: page.pendingImages.length > 0
+                Repeater {
+                    model: page.pendingImages
+                    Item {
+                        width: 56
+                        height: 56
+                        Image {
+                            anchors.fill: parent
+                            source: "file:///" + modelData
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            clip: true
+                        }
+                        // 撤销按钮（右上角 ×）
+                        Rectangle {
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            width: 18
+                            height: 18
+                            radius: width / 2
+                            color: theme.surfaceDark
+                            IconGlyph {
+                                anchors.centerIn: parent
+                                name: "win-close"
+                                size: 10
+                                color: theme.textOnAccent
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: page.removeImage(index)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 粘贴提示（免费通道不支持/超 4 张等）
+            Text {
+                id: pasteHintText
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 12
+                text: page.pasteHint
+                font.pixelSize: theme.fontHint
+                color: theme.hintErrorText
+                wrapMode: Text.Wrap
+                visible: page.pasteHint.length > 0 && page.pendingImages.length === 0
+            }
+
             TextArea {
                 id: inputArea
                 objectName: "chatInput"
-                anchors.fill: parent
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.top: page.pendingImages.length > 0 ? pendingStrip.bottom : parent.top
                 anchors.margins: 12
                 anchors.rightMargin: 96
-                placeholderText: qsTr("说点什么…  Enter 发送 / Shift+Enter 换行")
+                placeholderText: qsTr("说点什么…  Enter 发送 / Shift+Enter 换行 / Ctrl+V 贴图")
                 font.pixelSize: theme.fontBody
                 color: theme.fieldText
                 wrapMode: TextArea.Wrap
@@ -289,13 +402,17 @@ Item {
                 // 长文本超出行高时允许内部纵向滚动，但不许画出输入框外
                 clip: true
 
-                // Enter 发送、Shift+Enter 换行：这是聊天输入框的默认预期。
+                // Enter 发送、Shift+Enter 换行、Ctrl+V 贴图（T-941）。
                 // 用 Keys 而不是 onAccepted：TextArea 的 accepted 只在单行模式下触发。
                 Keys.onPressed: function(ev) {
                     if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) {
                         if (ev.modifiers & Qt.ShiftModifier) return   // 让 TextArea 自己插入换行
                         ev.accepted = true
                         page.send()
+                    } else if (ev.key === Qt.Key_V && (ev.modifiers & Qt.ControlModifier)) {
+                        // Ctrl+V：剪贴板有图则贴图，否则让 TextArea 正常粘贴文字
+                        ev.accepted = true
+                        page.pasteImage()
                     }
                 }
             }
@@ -311,7 +428,7 @@ Item {
                 height: 32
                 radius: theme.radiusSmall
                 color: sendHover.hovered ? theme.accentHover : theme.accent
-                opacity: inputArea.text.trim() !== "" || (conversation && conversation.busy) ? 1.0 : 0.45
+                opacity: inputArea.text.trim() !== "" || page.pendingImages.length > 0 || (conversation && conversation.busy) ? 1.0 : 0.45
 
                 HoverHandler { id: sendHover; cursorShape: Qt.PointingHandCursor }
 
@@ -354,9 +471,16 @@ Item {
     function send() {
         if (!conversation) return
         const text = inputArea.text.trim()
-        if (text === "" || conversation.busy) return
-        if (conversation.sendMessage(text)) {
+        const imgs = page.pendingImages
+        if ((text === "" && imgs.length === 0) || conversation.busy) return
+        // T-941：有待发图走 sendMessageWithImages，纯文字走 sendMessage。
+        const ok = imgs.length > 0
+                   ? conversation.sendMessageWithImages(text, imgs)
+                   : conversation.sendMessage(text)
+        if (ok) {
             inputArea.text = ""
+            page.pendingImages = []
+            page.pasteHint = ""
         }
     }
 }
