@@ -11,7 +11,8 @@ P0-1（通知信号零订阅）、P0-2（飞书入口文档说没有代码已有
   B3 图标落点存在性：ICONS.md 声明「有落点」的图标必须真有调用点，反之亦然。
   B4 索引收录：DIRECTIVES 索引最大号=正文最大号；requirements/ 每份 REQ 被 ROADMAP 收录。
   B5 修复回写语境：已交付任务编号不得在「还没做的」缺失语境（B5a）；
-     能力事实短语全文档对账——文档现在时说「零调用/无出口」但代码已接通即漂移（B5b，T-956 扩展）。
+     能力事实短语全文档对账——文档现在时说「零调用/无出口」但代码已接通即漂移（B5b，T-956）；
+     任务状态一致性——TASKS 状态列=已交付/已撤销则全仓不得现在时说未修/未做，反之亦然（B5c，T-960）。
 
 用法：
     python tools/dev/check-capability-sync.py
@@ -223,6 +224,11 @@ _B5_HISTORY_MARKERS = ("已接通", "已修", "已交付", "已解决", "已补�
                        "T-288 起", "T-946 接通", "原", "曾", "历史", "此前",
                        "之前", "旧", "拆出", "改验收", "校正时", "~~")
 
+# B5c 专用历史标记（T-960）：只含真正「讲过去」的词，**不含完成态词**
+# （已交付/已修/已解决是反向判据要抓的目标，不能豁免）。
+_B5C_HISTORY_MARKERS = ("原", "曾", "历史", "此前", "之前", "旧", "拆出",
+                        "改验收", "校正时", "T-288 起", "~~", "当年", "最初")
+
 B5_FACT_CHECKS = (
     (r"allTasks\(\)[^。\n]{0,30}零调用", _alltasks_has_caller, "allTasks 调用方"),
     (r"零调用方[^。\n]{0,20}allTasks", _alltasks_has_caller, "allTasks 调用方"),
@@ -289,8 +295,80 @@ def check_b5_writeback(errors):
     if drift:
         errors.append(f"B5b 能力事实漂移（文档说没有、代码已接通）：{'；'.join(drift)}")
 
-    if not found and not drift:
-        print("  ✅ B5 修复回写语境一致（缺失语境 + 能力事实短语，全文档）")
+    # ---- B5c：任务状态一致性（T-960 / D-83）----
+    # 根因：T-902 在 GUIDE L82 说「已修」、L264/L425 说「未修」；T-227/T-902 代码已修
+    # 但任务行仍标「提出」。同一任务号的状态描述散落多处、无对账 → 反复漂移。
+    # 判据：以 TASKS 状态列为唯一事实源——
+    #   · 状态=已交付/已撤销 的任务，全仓不得以**现在时**说它「未修/未做/尚未/仍缺/待修」；
+    #   · 状态=提出/排期/待确认/开发中 的任务，全仓不得说它「已修/已交付/已完成/已解决」。
+    # 历史叙述行豁免（讲过去不算现在时断言）；TASKS 任务行本身豁免（状态列是事实源，
+    #   标题列是缺陷原描述）；划掉行（~~）豁免。
+    status_map = {}
+    for line in tasks.split("\n"):
+        m = re.match(r"\|\s*(T-\d+)\s*\|", line)
+        if m:
+            cells = [c.strip() for c in line.split("|")]
+            if len(cells) > 6:
+                st = cells[6].replace("*", "").strip()
+                st = re.sub(r"[（(].*?[）)]", "", st).strip().split("·")[0].strip()
+                status_map[m.group(1)] = st
+    done_states = ("已交付", "已撤销")
+    open_states = ("提出", "排期", "待确认", "开发中", "已评审", "方案待评估")
+    # 现在时「未完成」短语 / 「已完成」短语
+    undone_pat = re.compile(r"(未修|未做|尚未|仍缺|待修|还没修|还没做|未实现|缺陷仍在|未迁入|未搬)")
+    done_pat = re.compile(r"(已修|已交付|已完成|已解决|已补回|已接通|已实现)")
+    c_scan = ("AI_WORK_GUIDE.md", "README.md", "docs/test/DELIVERY.md",
+              "docs/test/TESTING.md", "docs/dev/ARCHITECTURE.md",
+              "docs/dev/WORKFLOW.md", "docs/dev/ROADMAP.md", "docs/dev/ICONS.md")
+    c_drift = []
+    for rel in c_scan:
+        try:
+            text = read(rel)
+        except OSError:
+            continue
+        for ln, line in enumerate(text.split("\n"), 1):
+            if "~~" in line:
+                continue
+            # B5c 用独立历史标记：不能含「已交付/已修/已解决」等完成态词——
+            # 那正是反向判据（提出任务被说已交付）要抓的，被 B5b 的标记豁免会漏。
+            if any(mk in line for mk in _B5C_HISTORY_MARKERS):
+                continue
+            # 短语必须紧邻任务号（同一子句，间隔≤25字）——一行可能列多个任务号
+            # （如 J3 的 T-206/T-286/T-941），而「清空未迁入」是无任务号的独立待办，
+            # 不能挂到这些已交付任务上。只查「T-xxx …短语」或「短语… T-xxx」紧邻情形。
+            for m in re.finditer(r"T-\d+", line):
+                tid = m.group(0)
+                st = status_map.get(tid)
+                if not st:
+                    continue
+                # 任务号后/前 25 字内，且**不跨子句边界**（| 。 ； 换行即截断）——
+                # 「T-941）；清空未迁入」的「；」之后是另一件事，不能挂到 T-941 上。
+                def _clause(s, reverse=False):
+                    cut = len(s)
+                    for sep in ("|", "。", "；", "\n"):
+                        i = s.find(sep)
+                        if i >= 0:
+                            cut = min(cut, i)
+                    return s[:cut]
+                after = _clause(line[m.end():m.end()+25])
+                before_raw = line[max(0, m.start()-25):m.start()]
+                # 前向取最后一个分隔符之后的部分
+                cut = 0
+                for sep in ("|", "。", "；", "\n"):
+                    i = before_raw.rfind(sep)
+                    if i >= 0:
+                        cut = max(cut, i+1)
+                before = before_raw[cut:]
+                window = before + " " + after
+                if st in done_states and undone_pat.search(window):
+                    c_drift.append(f"{rel}:{ln} {tid} 状态={st} 却说未修/未做：{line.strip()[:45]}")
+                elif st in open_states and done_pat.search(window):
+                    c_drift.append(f"{rel}:{ln} {tid} 状态={st} 却说已修/已交付：{line.strip()[:45]}")
+    if c_drift:
+        errors.append(f"B5c 任务状态与叙述不一致：{'；'.join(c_drift)}")
+
+    if not found and not drift and not c_drift:
+        print("  ✅ B5 修复回写语境一致（缺失语境 + 能力事实短语 + 任务状态一致性，全文档）")
 
 
 def main():

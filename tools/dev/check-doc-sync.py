@@ -102,7 +102,9 @@ def split_md_row(line):
 # [7] 反向校验用：doc 目录下哪些子目录由台账索引、不要求在文档地图里逐条登记
 #   requirements/ —— 需求单，由 TASKS.md 的来源列（REQ-xxx）索引
 #   handoff/      —— 交接书，由 TASKS.md / DIRECTIVES.md 按任务号索引
-DOC_INDEXED_BY_LEDGER = {"requirements", "handoff"}
+#   tasks/        —— 任务卡，由 TASKS.md 按任务号索引（T-962/D-83 强制生成，
+#                    每任务一张，不需在主手册逐条链接——同需求单/交接书逻辑）
+DOC_INDEXED_BY_LEDGER = {"requirements", "handoff", "tasks"}
 
 # 主手册 = "AI 只读这几份就知道该干什么"的那几份。新增 md 必须至少被其中一个链接引用，
 # 否则下一个接手的 AI 不会知道它存在（T-252：UI-DESIGN-SPEC.md 就漏在这条上）。
@@ -181,33 +183,77 @@ def check_assertion_numbers(root, errors):
     else:
         print(f"  ✅ 断言编号连续（E1~E{expected} 无缺号）")
 
+    # T-959 / D-83：从 search（只查第一个匹配）改 finditer（查**全部**匹配）。
+    # 原 bug：GUIDE L56 写 E1~E27 对了就放行，L123 的 E1~E25、L288 的 E1~E24
+    # 两处旧值永远查不到——「第一个对 ≠ 处处对」。这正是状态不一致反复出现的根因之一。
+    #
+    # 判据：每个文件里**所有** E1~En 的上界 n 必须 == expected，否则 FAIL。
+    # 两类豁免（避免误报）：
+    #   · 子范围：E1~E5 这种 n < expected 且是「分组列举」的一部分（同行还有其它 E#~E#），
+    #     不是「全量上界」声明——只校验等于全量上界意图的匹配。判据：n >= 某个阈值才当全量声明。
+    #     更稳妥：只把 n == expected 或 n 是「曾经的全量上界」（>=20，历史最大宠物期28）当校验对象；
+    #     子范围（n<20）一律豁免——它们是分组列举，不是全量声明。
+    #   · 历史叙述行：含「原/曾/T-xxx 补/→/步骤/原来/历史」等标记的行豁免（讲过去不算现行口径）。
+    # selftest.ps1 的 foreach 范围（ASSERT_RANGE_RE）是机器判据，单独全量校验（无豁免）。
+    # 历史叙述标记：讲过去的行豁免。注意不能用裸「→」（现行流程也用箭头，
+    # 会误豁免 GUIDE L288 那种「构建 → --selftest → E1~E24」的现行口径残留）。
+    _HIST = ("原来", "原 E", "曾", "历史", "步骤 3", "补 E2", "→ E1~E20",
+             "E1~E28 →", "T-288 步骤", "原 28 条")
+    _FULL_FLOOR = 20   # 全量上界声明的下限：宠物期最大28、现行27，子范围都<20
+
+    def scan_full_ranges(text):
+        """返回 [(行号, n, 行内容)]，只取「全量上界声明」（n>=20 且非历史叙述行）。
+        DELIVERY 变更记录行（| 2026- 日期开头）整行豁免——那是历史台账。"""
+        out = []
+        for ln, line in enumerate(text.split("\n"), 1):
+            if re.match(r"\|\s*20\d\d-", line):
+                continue   # 变更记录历史行
+            if any(mk in line for mk in _HIST):
+                continue
+            for m in E_RANGE_RE.finditer(line):
+                n = int(m.group(1))
+                if n >= _FULL_FLOOR:
+                    out.append((ln, n, line.strip()[:70]))
+        return out
+
     checks = [
-        ("tools/dev/selftest.ps1", "selftest.ps1 断言范围",
-         lambda t: ASSERT_RANGE_RE.search(t)),
-        ("README.md", "README 当前状态",
-         lambda t: E_RANGE_RE.search(t)),
-        ("docs/dev/WORKFLOW.md", "WORKFLOW 门禁",
-         lambda t: E_RANGE_RE.search(t)),
-        ("AI_WORK_GUIDE.md", "AI_WORK_GUIDE 自验表",
-         lambda t: E_RANGE_RE.search(t)),
-        # T-292 补：总纲当时写的是「E1~E26」，而上界已是 20，且它不在校验清单里没人发现。
-        # 2026-12-15 T-301：总纲已删除并并入指南，该项随之下线——**判据针对的对象消失后，
-        # 判据必须同步下线**（否则本检查永远 FAIL）。指南那一项已在上方覆盖同一断言范围。
+        ("README.md", "README 当前状态"),
+        ("docs/dev/WORKFLOW.md", "WORKFLOW 门禁"),
+        ("AI_WORK_GUIDE.md", "AI_WORK_GUIDE 自验表"),
+        ("docs/dev/PROCESS-CHECKLIST.md", "PROCESS-CHECKLIST 责任矩阵"),
+        ("docs/test/DELIVERY.md", "DELIVERY 范围声明"),
     ]
-    for rel, label, finder in checks:
+    for rel, label in checks:
         path = os.path.join(root, rel)
         if not os.path.isfile(path):
             fail(errors, f"{label}：文件不存在 {rel}")
             continue
-        m = finder(read(path))
-        if not m:
+        ranges = scan_full_ranges(read(path))
+        if not ranges:
             fail(errors, f"{label}：未找到断言范围描述（应写 E1~E{expected}）")
             continue
-        got = int(m.group(1))
-        if got != expected:
-            fail(errors, f"{label}：写的是 1..{got} / E1~E{got}，实际应为 {expected}（TESTING.md 有 E{expected}）")
+        bad = [(ln, n, s) for ln, n, s in ranges if n != expected]
+        if bad:
+            for ln, n, s in bad:
+                fail(errors, f"{label} L{ln}：写 E1~E{n}，应为 E1~E{expected}（{s}）")
         else:
-            print(f"  ✅ {label} = {got}")
+            print(f"  ✅ {label} 全部 {len(ranges)} 处范围 = E{expected}")
+
+    # selftest.ps1：foreach 机器范围必须 == expected（无豁免，这是真执行判据）
+    sp_path = os.path.join(root, "tools", "dev", "selftest.ps1")
+    if os.path.isfile(sp_path):
+        sp_text = read(sp_path)
+        m = ASSERT_RANGE_RE.search(sp_text)
+        if not m:
+            fail(errors, "selftest.ps1：未找到 foreach 断言范围")
+        elif int(m.group(1)) != expected:
+            fail(errors, f"selftest.ps1 foreach 范围 1..{m.group(1)}，应为 1..{expected}")
+        else:
+            print(f"  ✅ selftest.ps1 foreach 范围 = {expected}")
+        # ps1 注释里的全量上界声明也查（历史叙述豁免）
+        ps_bad = [(ln, n, s) for ln, n, s in scan_full_ranges(sp_text) if n != expected]
+        for ln, n, s in ps_bad:
+            fail(errors, f"selftest.ps1 L{ln}：注释写 E1~E{n}，应为 E1~E{expected}（{s}）")
 
     # ---- [1b] 单条编号必须存在（T-292 新增）--------------------------------
     # 上面验的是"范围上界对不对"。但范围对不代表**引用的那个编号存在**——

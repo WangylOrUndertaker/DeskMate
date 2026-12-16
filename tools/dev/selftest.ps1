@@ -1,10 +1,10 @@
-﻿# 自测：构建 + 运行 --selftest + 断言 E1~E24 与退出码
+﻿# 自测：构建 + 运行 --selftest + 断言 E1~E27 与退出码
 #
 # ── 分级（2026-12-10 用户提出，按实测数据设计）──────────────────────────
 # 用户原话："修改了什么内容，就测什么地方……一天可以测一次全部功能，不要每次都全测"。
 #
 # 实测各环节耗时（本机，Release）：
-#   --selftest 本体            4.0s   ← E1~E24，改代码就必须跑
+#   --selftest 本体            4.0s   ← E1~E27，改代码就必须跑
 #   check-no-console           6.2s   ← 启动子进程看 PE 头 + conhost
 #   check-single-instance      5.7s   ← 起两个实例
 #   文档/依赖三项              1.0s
@@ -105,7 +105,7 @@ $failed = $false
 # 那五步是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 → 改尺寸 → 关窗 → requestQuit），
 # 皮肤与尺寸随 PetModel 一起没了，五步都不再输出。
 #
-# 它原来承担的职责（"自测跑完了，而不是中途崩掉"）转给下面的 E1~E24：
+# 它原来承担的职责（"自测跑完了，而不是中途崩掉"）转给下面的 E1~E27：
 # 少任何一条 E<n> 都会让对应那条报「未 PASS」，所以"跑到一半崩了"照样失败，
 # 不需要额外的轨迹检查。**职责要有人接，不能只是删掉。**
 
@@ -134,7 +134,7 @@ if (-not $Quick) {
     # T-288 步骤 3：原「自测兜底还原」（check-selftest-restore.py）已删除。
     # 它验证的是「自测改皮肤/尺寸 → 写 .selftest-backup → 被强杀后下次启动自动还原」，
     # 而皮肤、尺寸与备份/还原代码都随 PetModel 一起删除了。
-    # 现在的自测**不改用户任何设置**（E1~E24 只读状态 + 增删自己的探针待办），
+    # 现在的自测**不改用户任何设置**（E1~E27 只读状态 + 增删自己的探针待办），
     # 所以「测试污染用户数据」这个风险本身消失了，不是漏测。
     Write-Host "── 环境检查（-Quick 可跳过）──────────────" -ForegroundColor Cyan
     # 不弹控制台（T-217）：exe 必须是 GUI 子系统。若有人把 CMakeLists 的 WIN32_EXECUTABLE
@@ -185,6 +185,10 @@ if ($LASTEXITCODE -ne 0) { throw "意图触发词覆盖不足，见上方 check-
 # T-950/B1~B5：能力声明↔实现 对账门禁
 python (Join-Path $PSScriptRoot 'check-capability-sync.py')
 if ($LASTEXITCODE -ne 0) { throw "能力声明漂移，见上方 check-capability-sync 输出" }
+
+# T-961/D-83：命令协议表↔代码 对账门禁
+python (Join-Path $PSScriptRoot 'check-command-table.py')
+if ($LASTEXITCODE -ne 0) { throw "命令协议表与代码不一致，见上方 check-command-table 输出" }
 
 # 用户可见文档（D-16）：功能介绍.html / 需求路线图.html 由数据源生成，数据源变了就必须重新生成。
 # --check 只比对不写入，过期则报错并给出重新生成的命令。

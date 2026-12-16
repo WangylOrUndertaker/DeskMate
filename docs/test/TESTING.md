@@ -161,6 +161,12 @@ T-942 收表后含 26 条用例（原 21 + 4 条静默错修复 + 周期重复�
 **任务卡路径白名单门禁**（T-950/C2）：`python tools/dev/check-task-card.py`
 ——有任务卡（docs/dev/tasks/T-###.md 声明 paths_allow）的任务，暂存区改动越界即拒；无卡跳过（渐进采纳）。
 
+**命令协议表↔代码 对账门禁**（T-961/D-83）：`python tools/dev/check-command-table.py`
+——CommandChannel.cpp 命令集与 TESTING 协议表双向对账，漏登/登记不存在命令即红。已接入 pre-commit/selftest/CI。
+
+**任务卡强制**（T-962/D-83）：`python tools/dev/check-task-card.py`
+——feature 分支提交必须有任务卡（new-task.ps1 自动生成骨架），无卡即拒；豁免须 DESKMATE_ALLOW_NO_CARD_REASON≥6字。原渐进采纳导致 0 张卡空转，改强制后路径白名单/串行区真正生效。
+
 **推送前门禁**（T-956/D-82）：`python tools/dev/push_gate.py`
 ——API 直传回退路径（git_push_history.py）推送前跑与 pre-commit/sync-github 同源的 GATES，
 门禁不过不写远端；豁免须 `--skip-gate-reason` ≥6 字理由，自动记入 DIRECTIVES「推送门禁豁免留痕」台账。
@@ -403,7 +409,7 @@ python tools/test/e2e_test.py --only I4,I5     # 子集（跨进程持久化类�
 
 以下改动后必须重跑自动化测试 1~4：
 
-- 修改 `ui/qml/` 下任何文件（注意：需先删除 `build-ninja/qrc_qml.cpp` 再构建）
+- 修改 `ui/qml/` 下任何文件（T-902 已修：OBJECT_DEPENDS 让增量构建自动更新资源，直接构建即可，无需手删生成文件）
 - 修改 `core/AppShell.*`、`core/AppCore.*`、`core/SettingsStore.*`、`app/main.cpp`
 - 修改 `features/todo/`、`features/workbuddy/` 下数据读写逻辑
 

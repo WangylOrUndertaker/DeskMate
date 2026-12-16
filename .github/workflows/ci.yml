@@ -73,5 +73,8 @@ jobs:
       - name: Capability declaration sync
         run: python tools/dev/check-capability-sync.py
 
+      - name: Command protocol table sync
+        run: python tools/dev/check-command-table.py
+
       - name: HTML docs up to date
         run: python tools/dev/gen-html-docs.py --check

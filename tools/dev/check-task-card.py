@@ -18,8 +18,10 @@
 判据：
   · 从当前分支名提取任务号（feature/T-###-slug）；
   · 有对应任务卡 → 暂存区每个改动文件必须匹配某条 paths_allow glob；
-  · 无任务卡 → 跳过（渐进采纳：不强制每个任务都写卡，写了才校验）；
-  · main 分支 / 无任务号 → 跳过（合并提交不受此约束）。
+  · **无任务卡 → 拒绝**（T-962/D-83 改强制：原渐进采纳导致 0 张卡、门禁空转；
+    new-task.ps1 建任务时自动生成卡骨架，feature 分支提交必须有卡）；
+  · main 分支 / 无任务号 → 跳过（合并提交不受此约束）；
+  · 豁免：DESKMATE_ALLOW_NO_CARD=1 须配 DESKMATE_ALLOW_NO_CARD_REASON（≥6字，铁律20）。
 
 用法：
     python tools/dev/check-task-card.py
@@ -39,7 +41,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 
 def git(*args):
-    r = subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True, encoding="utf-8")
+    # -c core.quotepath=false：让 git 输出原始 UTF-8 路径，而非把中文文件名
+    # 转成八进制转义+引号（"\351\234\200..."）——否则白名单匹配不上中文路径（T-962）。
+    r = subprocess.run(["git", "-C", ROOT, "-c", "core.quotepath=false", *args],
+                       capture_output=True, text=True, encoding="utf-8")
     return r.returncode, r.stdout.strip()
 
 
@@ -95,8 +100,20 @@ def main():
         return 0
     allows = load_card(task_id)
     if allows is None:
-        print(f"✅ 任务卡白名单：{task_id} 无任务卡（渐进采纳，写了才校验），跳过")
-        return 0
+        # T-962/D-83：强制——feature 分支必须有任务卡（new-task.ps1 自动生成骨架）。
+        # 豁免须留痕（铁律20）：DESKMATE_ALLOW_NO_CARD=1 + REASON≥6字。
+        if os.environ.get("DESKMATE_ALLOW_NO_CARD") == "1":
+            reason = os.environ.get("DESKMATE_ALLOW_NO_CARD_REASON", "").strip()
+            if len(reason) < 6:
+                print("❌ 豁免任务卡须配 DESKMATE_ALLOW_NO_CARD_REASON（≥6字，铁律20）")
+                return 1
+            print(f"⚠ 任务卡豁免：{task_id} 无卡，理由：{reason}")
+            return 0
+        print(f"❌ 任务卡白名单：{task_id} 无任务卡（强制，T-962/D-83）。")
+        print(f"   修复：跑 new-task.ps1 自动生成卡骨架，或手工建 docs/dev/tasks/{task_id}.md")
+        print(f"   卡格式：YAML frontmatter 声明 paths_allow（允许修改的路径 glob）")
+        print(f"   确需豁免：DESKMATE_ALLOW_NO_CARD=1 + DESKMATE_ALLOW_NO_CARD_REASON=\"理由≥6字\"")
+        return 1
     files = staged_files()
     if not files:
         print(f"✅ 任务卡白名单：{task_id} 暂存区无改动")
