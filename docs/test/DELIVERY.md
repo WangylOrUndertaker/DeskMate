@@ -148,6 +148,7 @@
 | G12 | 推送前门禁（API 直传路径） | git_push_history.py 真推送前跑同源 GATES，门禁不过不写远端；豁免须≥6字理由进台账 | push_gate.py（负向验证：文档失同步时推送中止；缺理由豁免 exit 2） | ✅ 通过（T-956） |
 | G13 | 多AI协作规范制度化 | 共享文件串行区/新功能四问/显式契约先冻结/交叉评审制度化 | WORKFLOW §六 + 需求单模板四问节 + PROCESS-CHECKLIST 检查项 | ✅ 通过（T-957） |
 | G14 | 状态一致性根治门禁 | 断言范围全量finditer/任务状态对账B5c/命令表对账/任务卡强制 | check-doc-sync[1]+check-capability-sync B5c+check-command-table+check-task-card（四道负向验证全拦截） | ✅ 通过（T-959~963/D-83） |
+| G15 | 操作指引三锚点对账门禁 | 断言区/注入/组合根文件位置，指引所述vs代码签名对账 | check-guide-anchors.py（三向负向验证全拦截）+ GUIDE三处误指订正 | ✅ 通过（T-965/D-84） |
 
 ### H. 性能（红线）
 

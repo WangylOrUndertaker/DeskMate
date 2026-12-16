@@ -26,6 +26,7 @@
 | T-923 拆号 | D-81 | 尺寸/页头/退出键三件产品决策从 T-923 拆出独立任务（T-952/953/954），退出键用户原话登记 |
 | 检查报告整改 | D-82 | 按 C→B→A 完成检查报告未完成项：回写遗漏/门禁补强/规范制度化；D 基建加固用户拍板废弃（T-958 已撤销） |
 | 状态一致性根治 | D-83 | 状态不一致反复出现→制度+脚本根治：断言范围finditer/任务状态对账/命令表对账/任务卡强制/单一事实源原则 |
+| 审查残留清零 | D-84 | P0-1操作指引指向已迁移文件+P1五项（指引对账门禁/功能介绍文案/阶段7声称/阶段6漏项/DoD双配置）做掉 |
 
 ---
 
@@ -703,6 +704,14 @@
 | 原始指令 | 「不同状态不一致的问题出现很多次了，不要靠每次检查才能发现，需要通过制度直接保持一致，或者脚本」。用户确认全套①~⑤ + 任务卡强制自动生成 |
 | 结论与约束 | 根因：唯一事实源原则只用在数字上，状态描述/能力叙述/派生表仍多处手抄靠人记得同步。五件根治（全部接入提交门禁，不新增靠自觉规则）：<br>**① 断言范围校验修 bug（T-959）**：check-doc-sync 从 `search`（只查第一个匹配）改 `finditer`（查全部），GUIDE/README/WORKFLOW 任何一处旧值都拦（原 E24/E25 残留因此漏网）。<br>**② 任务状态一致性门禁 B5c（T-960）**：同一任务号状态=已交付/已修则全仓不得现在时说未修/提出/缺陷仍在，反之亦然；历史叙述豁免。<br>**③ 命令协议表脚本对账（T-961）**：check-command-table.py 从 CommandChannel.cpp 提取命令集与 TESTING 协议表比对，缺漏即 FAIL。<br>**④ 任务卡强制（T-962）**：check-task-card 从渐进采纳（0 张卡空转）改强制，feature 分支无卡即拒；new-task.ps1 自动生成卡骨架。<br>**⑤ 单一事实源+派生只读原则入铁律（T-963）**：凡能在代码 grep 到的事实，文档对应描述必须有对账脚本，无对账的事实副本视为待腐化点。 |
 | 关联 | T-959~T-963、check-doc-sync / check-capability-sync / check-command-table / check-task-card / new-task、D-20 / D-46 / 铁律 17/18 |
+
+### D-84 审查残留清零：P0-1 + P1 五项做掉（2026-12-16）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「P0 和 P1 得做掉」（指桌面《DeskMate文档与流程审查报告_20261216.md》第二章 P0-1 与 P1-1~P1-5） |
+| 结论与约束 | **P0-1（T-964）**：GUIDE 操作指引指向已迁移文件——L298 断言区 main.cpp→selftest.cpp、L349 注入 main.cpp→Bootstrap.cpp、L421 QML加载失败 main.cpp→Bootstrap.cpp（load failed 实际在 Bootstrap.cpp:80）。<br>**P1-1（T-965）**：新增 check-guide-anchors.py 操作指引三锚点对账（断言区=runSelfTest/check(、注入=setContextProperty、组合根=setupExtensions/new扩展），文档指引所述文件位置 vs 代码签名 grep 对账，接入 GATES/pre-commit/CI，负向验证。把「操作指引」纳入 D-83「事实副本必须有对账」原则。<br>**P1-2（T-964）**：gen-html 映射表 J3（发图已补回 T-941）/J5（清空未迁入如实标）/F1（对话查询出口已接通 T-946）文案对齐 DELIVERY，重生成 HTML。<br>**P1-3（T-964）**：WORKFLOW 阶段7门禁声称「4项」改「全部静态门禁，项数以钩子为准不写死」（实际11项），与 L178 口径一致；DoD 同句同步。<br>**P1-4（T-964）**：PROCESS-CHECKLIST 阶段6补 unit-tests（与 WORKFLOW 阶段6一致）。<br>**P1-5（T-964）**：DoD「Release+Debug 双配置」降为条件项（日常 Release；全量改名/架构改动加 Debug），与 selftest 默认 Release 实况一致。 |
+| 关联 | T-964/T-965/T-966、审查报告第二章、check-guide-anchors、D-83 / 铁律 17/18 |
 
 ---
 
