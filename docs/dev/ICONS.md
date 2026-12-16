@@ -83,7 +83,7 @@ IconGlyph {
 
 ### 1. 无落点字形（T-935 删死 QML 后更新）
 
-`action-jump-bottom`（回到最新消息）、`nav-quit`（退出键 T-923 已删）、`win-minimize`/`win-close`/`action-clear`（原 ChatPanel 的 IconButton，死文件已删，主窗走原生标题栏）当前都没有活调用点。对应能力迁入 ChatPage 或新需求落地时，直接用 `IconGlyph { name: "..." }` 即可，无需改字体。
+`action-jump-bottom`（回到最新消息）、`nav-quit`（退出键 T-954 已删）、`win-minimize`/`action-clear`（原 ChatPanel 的 IconButton，死文件已删，主窗走原生标题栏）当前都没有活调用点。`win-close` 已有活调用点（ChatPage 待发图片撤销按钮，T-941，见表内）。对应能力迁入 ChatPage 或新需求落地时，直接用 `IconGlyph { name: "..." }` 即可，无需改字体。
 
 > ⚠ **这个坑我踩过一次**：一开始把分类图标加在旧 `FeatureManual.qml`（无实例化点，已删 T-935），改完截图**毫无变化**，排查半天以为是 qmldir 或 Row 布局问题。真正原因是**改错了文件**——当前功能页是 `pages/FeaturesPage.qml`。
 > **教训：改任何 QML 之前先 grep 确认它有实例化点**（`grep "组件名 {"` 看有没有调用方）。无实例化点的文件，改了等于没改，而且连"没生效"都看不出来。

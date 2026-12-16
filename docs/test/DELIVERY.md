@@ -105,22 +105,21 @@
 | E3 | 皮肤切换（原 3 套） | T-279 收成灰蓝 1 套 → T-288 连素材一并删除 | 设置页无「外观」卡 |
 | E4 | 宠物尺寸切换 | T-236 收成单一尺寸 → T-288 无对象 | 无尺寸设置项 |
 
-### F. 任务联动（WorkBuddy 扩展）— **⚠ 数据仍在采集，但界面已没有出口**
+### F. 任务联动（WorkBuddy 扩展）— 数据采集在跑，对话查询出口已接通（T-946）
 
-> **这一节是本轮校正的重点，旧文案与实况相反。**
->
 > T-288 删宠物时，`features/workbuddy/` 模块**被保留**（读进度文件、读 SQLite 快照、
 > IPC 都在跑，`WorkBuddyLinkExtension` 也仍在 `AppCore::initialize()` 里注册）。
-> 但**显示任务的那个界面随宠物一起删掉了**——原来它是宠物旁边的进度气泡，
-> 现在主窗四页（对话/待办/功能/设置）没有任何一页显示 WorkBuddy 任务。
+> 进度气泡界面随宠物删除（`progressRing` / `progressBubble` / `taskProgress` 全仓 0 命中），
+> 但**任务查询出口已由 T-946 接通**：对话里问「我有什么任务」→ 任务查询桥经
+> `CapabilityBus::allTasks()` 列真实任务（程序直接回复，不经模型）。
 >
 > 机械判据（可复现，不靠印象）：
-> - `CapabilityBus::allTasks()` **零调用方**（`grep -rn "allTasks()" --include=*.cpp`）
-> - `progressRing` / `progressBubble` / `taskProgress` 全仓 0 命中
-> - `AppShell::notify()` 除定义处外**无调用方** → 任务完成通知没有触发点
+> - `CapabilityBus::allTasks()` 有调用方（`core/AppCore.cpp` 任务查询桥；E27 守真链路）
+> - `progressRing` / `progressBubble` / `taskProgress` 全仓 0 命中（进度环控件确已删）
+> - `AppShell::notify()` 经总线 `notificationPosted` 触发（T-934 接通，E25 守真链路）
 >
-> 也就是说：**数据链路是通的，用户看不见**。这不是"未完成"，是"删形态时漏了出口"。
-> 已登记为 T-292 待决项（要不要把任务列表补进主窗，需用户拍板）。
+> 也就是说：**数据链路通、对话能查到、完成有通知**。独立的「任务列表页」属新需求
+> （T-207 拆出的候选），等用户排期，不阻塞当前对话查询出口。
 
 | ID | 功能 | 交付标准 | 验证方法 | 状态 |
 |----|------|----------|----------|------|
@@ -145,7 +144,9 @@
 | G8 | 网络无嵌套事件循环 | HttpClient 请求在 worker 线程执行，调用线程条件变量等待；LLM 图下载 QtConcurrent 后台 | integration 调用线程嵌套 QEventLoop 清零；飞书真链路查到考勤数据 | ✅ 通过（T-949） |
 | G9 | 单元测试层 | QTest unit-tests 无头可跑（TodoIntent/飞书日期/设置迁移/错误解析） | unit-tests 28 PASS | ✅ 通过（T-938/T-950） |
 | G10 | CI 静态门禁 | push/PR 自动跑全部 Python 静态门禁（含能力对账/意图覆盖） | .github/workflows/ci.yml | ✅ 通过（T-944/T-950） |
-| G11 | 能力声明对账门禁 | 信号订阅/qrc可达/图标落点/索引收录/回写语境 | check-capability-sync.py（负向验证篡改落点必 FAIL） | ✅ 通过（T-950） |
+| G11 | 能力声明对账门禁 | 信号订阅/qrc可达/图标落点/索引收录/回写语境（B5 全文档+能力事实短语） | check-capability-sync.py（负向验证篡改落点/注入过时短语必 FAIL） | ✅ 通过（T-950/T-956） |
+| G12 | 推送前门禁（API 直传路径） | git_push_history.py 真推送前跑同源 GATES，门禁不过不写远端；豁免须≥6字理由进台账 | push_gate.py（负向验证：文档失同步时推送中止；缺理由豁免 exit 2） | ✅ 通过（T-956） |
+| G13 | 多AI协作规范制度化 | 共享文件串行区/新功能四问/显式契约先冻结/交叉评审制度化 | WORKFLOW §六 + 需求单模板四问节 + PROCESS-CHECKLIST 检查项 | ✅ 通过（T-957） |
 
 ### H. 性能（红线）
 
@@ -213,7 +214,7 @@
 >    J6/J12 写 `E16`、J11 写 `E18`、J14 写 `E2x`——现在的 `E13` 是"完成后从列表移除"、
 >    `E15` 是"任务通知开关开启时不被抑制"、`E14` 是"删除待办从列表移除"、
 >    `E16` 是"无提醒时收起是空操作"、`E18` 是"到点待办弹出提醒"，
->    **与被描述的功能毫无关系**；`E2x` 干脆不存在（当前只到 E20）。
+>    **与被描述的功能毫无关系**；`E2x` 干脆不存在（T-292 校正时断言只到 E20；现已扩到 E27，见 TESTING 断言表）。
 > ② **描述的对象已不再被实例化**。`ChatPanel.qml`（982 行独立窗口）、
 >    `SettingsPanel.qml`、`FeatureManual.qml` 三个文件仍留在 `qml.qrc` 里，
 >    但**全仓没有任何一处 `ChatPanel { }` 之类的实例化**。当前界面是

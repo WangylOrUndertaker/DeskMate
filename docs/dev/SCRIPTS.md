@@ -65,6 +65,7 @@ python tools/dev/sp.py list        # 有哪些脚本（现算，含一行摘要�
 | 门禁 | 何时自动跑 |
 |---|---|
 | `check-deps` / `check-doc-sync` / `check-ui-spec` / `check-scripts` / `check-intent-coverage` / `check-capability-sync` / `check-task-card` / HTML 一致性 | `git commit`（pre-commit）|
+| `push_gate`（同源 GATES） | `git_push_history.py` 真推送前（API 直传路径，T-956）|
 | 分支约束（不许 main 直提） | `git commit`（commit-msg）|
 | 自测指纹与产品代码一致 | `git commit`（读 `build-ninja/.selftest-passed`）|
 | 同上全部 + 额外两项 | `sync-github.ps1` 推送前 |

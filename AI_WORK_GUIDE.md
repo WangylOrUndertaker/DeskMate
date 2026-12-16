@@ -51,8 +51,8 @@
 | 维度 | 现状 |
 |---|---|
 | 版本 | **v0.4.0**（`CMakeLists.txt` 的 `project(VERSION)` 是唯一事实源，改版本只改这里） |
-| 任务表 | **162 个任务：146 已交付 / 0 开发中 / 0 排期 / 5 提出 / 0 已评审 / 5 待确认 / 1 方案待评估 / 3 搁置 / 2 已撤销**（明细以 `sp.py status` 现算为准） |
-| 交付清单 | **70 项功能条目：56 项完全自动化通过；2 项标注 🤖**（需真实鼠标注入或飞书真实查询），待沙箱外执行；其余为已删除能力或已随形态失效 |
+| 任务表 | **165 个任务：151 已交付 / 0 开发中 / 0 排期 / 2 提出 / 0 已评审 / 5 待确认 / 1 方案待评估 / 3 搁置 / 3 已撤销**（明细以 `sp.py status` 现算为准） |
+| 交付清单 | **72 项功能条目：58 项完全自动化通过；2 项标注 🤖**（需真实鼠标注入或飞书真实查询），待沙箱外执行；其余为已删除能力或已随形态失效 |
 | 自动化断言 | **E1~E27**，全 PASS、退出码 0（E1~E5 窗口与托盘 / E21~E24 窗口图标、任务栏与托盘图标尺寸 / E6~E9 页面切换 / E10~E14 待办往返 / E15~E17 提醒与通知 / E18~E20 提醒真链路 / E25 任务完成通知真链路 / E26 可观测性基建 / E27 任务查询真链路） |
 | 安装包 | **按需生成，当前未打**（D-72）。需要时跑 `build-installer.ps1`；上次验证产物约 13.96 MB（T-296 安装→卸载闭环）。**`dist/` 不入库**，日常只要求 `build-ninja\bin\` 最新 |
 | 代码规模 | **77 个 C++ 文件**；**16 个 QML 文件**；**24 份 Markdown**——文档量接近代码量是**刻意的**，读者是接手的 AI（行数为易变副本，不写死，以文件数为准） |
@@ -63,7 +63,8 @@
 ### 已经做完的大块（不要重做）
 
 - 办公助手基座：六层架构（**T-947 起按层拆静态库，链接级强制依赖方向**）、任务表、需求池、七阶段流程、脚本工具链、提交门禁；WorkBuddy 任务联动、待办提醒、凭据存储。**任务完成通知已接通（T-934/D-78）**：待办完成 / WorkBuddy 任务完成 → 总线 `notificationPosted` → 外壳订阅 → 抑制规则 → 系统通知（E25 守真链路，E15 守开关两态）
-- 可观测性基建（T-948）：双击即落盘滚动日志 + 崩溃 minidump 取证（E26 + crash_probe.py）。网络无嵌套事件循环（T-949：HttpClient worker 线程）。单元测试层（QTest unit-tests 28 PASS）。CI 静态门禁（push/PR 自动跑）。能力声明对账门禁（check-capability-sync）+ 隐式契约表（IMPLICIT-CONTRACTS.md）。「我有什么任务」对话查询出口已接通（T-946，E27）
+- 可观测性基建（T-948）：双击即落盘滚动日志 + 崩溃 minidump 取证（E26 + crash_probe.py）。网络无嵌套事件循环（T-949：HttpClient worker 线程）。单元测试层（QTest unit-tests 28 PASS）。CI 静态门禁（push/PR 自动跑）。能力声明对账门禁（check-capability-sync，B5 全文档+能力事实短语）+ 隐式契约表（IMPLICIT-CONTRACTS.md）。「我有什么任务」对话查询出口已接通（T-946，E27）
+- 流程加固（T-955~957/D-82）：7 处文档回写遗漏清零；推送前门禁覆盖 API 直传路径（push_gate.py，堵 D-20 暗道）；多AI协作规范制度化（WORKFLOW §六：串行区/四问/接口冻结/交叉评审）。D 批基建加固用户拍板废弃（T-958 已撤销）
 - **AI 对话**：内置免费通道（开箱即用）+ 自定义接口（手动开启，三栏输入：地址/模型/密钥）+ 微信式消息交互
 - **飞书连接与查询**：`IConnector` 状态机 + 可替换后端（`FeishuOAuthBackend`：自己走 OAuth 授权码 + 本地回环回调，token 存凭据管理器）+ 能力表（考勤/待办/日程）+ 设置页卡片 + 对话入口（本地意图识别，不用 function calling）+ **连接状态跨重启保持**。**产品不含任何工时口径**（D-32），**不依赖任何外部程序**（D-33）
 - 安装包、应用图标、单实例、无控制台、设置页/对话页去系统标题栏且可拖动、**模型与飞书的连通性自检**
@@ -101,7 +102,7 @@
 | 4b | [UI-DESIGN-SPEC.md](docs/design/UI-DESIGN-SPEC.md) | **改任何 QML 视觉之前必读**：唯一视觉事实源（软贴纸风的三条铁律、色板/字阶/圆角/按钮四态、R1~R7 可脚本检查的硬规则）。与本文冲突时以规范为准。**不读就会凭感觉改 UI**——那正是 T-250 一轮改造前的状态 |
 | 4c | [ICONS.md](docs/dev/ICONS.md) | **加/改图标之前必读**：24 个图标字形的码点表、`IconGlyph` 用法、为什么是图标字体而不是 SVG/PNG（三条路都试过）。**不要在别处直接写码点** |
 | 4d | [IMPLICIT-CONTRACTS.md](docs/dev/IMPLICIT-CONTRACTS.md) | **改 QML 上下文属性/objectName/命令协议/信号接线/持久化文件之前必读**：编译器不管的隐式契约集中登记，每项注明消费方与守护断言。改错不报错、只在运行时失效——多 AI 事故高发区 |
-| 5 | [WORKFLOW.md](docs/dev/WORKFLOW.md) | 七阶段研发流程、分支策略、自测分级、脚本全表——决定怎么推进 |
+| 5 | [WORKFLOW.md](docs/dev/WORKFLOW.md) | 七阶段研发流程、分支策略、自测分级、脚本全表、**多AI协作规范（§六：串行区/四问/接口冻结/交叉评审）**——决定怎么推进 |
 | 5b | [SCRIPTS.md](docs/dev/SCRIPTS.md) | **决策表**："我要做什么 → 跑哪条命令"。**只在 `python tools/dev/sp.py status` / `preflight` 给不出答案时才查**——它是备用，不是必读。脚本清单不必读文档：`python tools/dev/sp.py list` 运行时现算 |
 | 5c | [PROCESS-CHECKLIST.md](docs/dev/PROCESS-CHECKLIST.md) | 责任矩阵与"什么时候需要用户出面" |
 | 6 | [DELIVERY.md](docs/test/DELIVERY.md) | 当前交付状态——哪些 ✅、哪些 🤖 待沙箱外执行 |
@@ -191,7 +192,7 @@ python tools\dev\sp.py preflight   # 3. 门禁是否全绿（项数以 sp.py 的
 | 14 文档自动产出 / 17 关联改动同步 / **19 孤儿文档** | `check-doc-sync.py` [2] + [7] 孤儿文档检测 → 提交门禁 | 自动 |
 | D-27 文档事实一致 / D-16 HTML 实时维护 | `check-doc-facts.py` + `gen-html-docs.py --check` → 提交门禁 | 自动 |
 | 16 用户待办集中 | `check-doc-sync.py [8]`：≤60 行 + 不许出现开发过程词/任务编号 | 自动 |
-| **WORKFLOW 阶段 1「需求单 8 字段」** | `check-doc-sync.py [9]`：每份需求单必须含背景/目标/验收/边界/风险五类（**按语义判，不按标题格式**——按章节号判会误报 2 份其实齐全的单子） | 自动 |
+| **WORKFLOW 阶段 1「需求单五类必备 + 新功能四问」** | `check-doc-sync.py [9]`：每份需求单必须含背景/目标/验收/边界/风险五类（**按语义判，不按标题格式**——按章节号判会误报 2 份其实齐全的单子）；新功能四问（放哪层/依赖谁/被谁依赖/如何删除）属阶段 2 评审，靠自觉（WORKFLOW §六规则 3） | 自动 + 评审 |
 | 18 规则必须带执行点 | `check-doc-sync.py` [4] + selftest.ps1 自动启用 hooksPath + **sync-github.ps1 同步前门禁** | 自动 |
 | **UI 视觉规范（D-44 R1~R8）** | `check-ui-spec.py` → **4 个执行点**：提交门禁 [2b] / sync-github [2b] / selftest（`-Quick` 也跑）/ `check-gate.py staged-docs`。零例外硬判（例外只能写在代码行内，见铁律 20） | 自动 |
 | **20 豁免必须留痕**（D-46） | 行内 `// ui-spec-allow R<n>: 理由`／`DESKMATE_SELFTEST_REASON`／`DESKMATE_ALLOW_MAIN_COMMIT_REASON`／`-SkipGateReason`／`[direct-main] 理由`——**五处都强制理由 ≥6 字，缺理由即拒绝执行**；`[direct-main]` 理由自动记入 DIRECTIVES「direct-main 豁免留痕」台账（T-944） | 自动 |
@@ -251,8 +252,8 @@ python tools\dev\sp.py preflight   # 3. 门禁是否全绿（项数以 sp.py 的
 
 ```powershell
 .\tools\dev\build.ps1              # Release（默认）
-.\tools\dev\selftest.ps1 -Quick    # 日常自测（实测 ~21s）
-.\tools\dev\selftest.ps1           # 提交前/每天（实测 ~41s）
+.\tools\dev\selftest.ps1 -Quick    # 日常自测（实测 ~5s）
+.\tools\dev\selftest.ps1           # 提交前/每天（实测 ~17s）
 python tools\dev\plan-tests.py     # 按本次改动推导"该测哪些"，不确定跑什么时用它
 .\tools\dev\build-installer.ps1    # 打包 → dist\（**不是每次交付都要打**，D-72）
 ```
@@ -287,7 +288,7 @@ python tools\dev\plan-tests.py     # 按本次改动推导"该测哪些"，不�
 | 交互/设置逻辑 | 构建 → `--selftest` → **E1~E24 全 PASS + 退出码 0**。**新增/删除设置项必须 grep 确认有读取方**：只有 setter 没有 getter 的是死开关（T-911） |
 | 用户可感知的行为 | 自动化只能证明"状态变了"，证明不了"用户看得见"。验收步骤里必须写明"用户应在几秒内看到什么"，并如实标为待用户确认 |
 | 窗口样式/系统能力 | 在 `--selftest` 的 E 断言区新增进程内 Win32 断言（GetWindowLongPtrW 读自己的窗口样式） |
-| 任务数据链路 | **目前无法端到端验证**（诚实的说法）。`CapabilityBus::allTasks()` **零调用方**，命令通道也**没有**查询任务的命令（只有 `todo-list` 查待办，那是另一套数据）。进度气泡已随宠物删除，没有界面出口。要验只能写临时 C++ 断言，或先按 DELIVERY F 节把出口做出来 |
+| 任务数据链路 | **已可端到端验证（T-946/D-80）**：对话里问「我有什么任务」→ 任务查询桥经 `CapabilityBus::allTasks()` 列真实任务（程序直接回复，不经模型）；命令通道 `tasks-say` 同链路。E27 守真链路（命中 handled=true、无关话不误拦）。进度气泡随宠物删除，对话查询是当前出口 |
 | 开机自启/注册表 | 开启后用 PowerShell 查注册表实际值，再关闭验证删除 |
 | 输入注入/全屏/性能 | `tools/test/e2e_test.py`（需沙箱外普通 PowerShell 执行）→ 看 `e2e-report.json` |
 | 新功能无自检覆盖 | 先补 `--selftest` 断言（`app/main.cpp` 的断言区）再交付。**禁止把验证留给用户**。⚠ `--snapshot` 已随宠物删除 |
@@ -345,7 +346,7 @@ python tools\dev\check-single-instance.py      # 单实例（改 Mutex/IPC 后�
 
 ### 接入新的任务数据源（新扩展）
 
-`features/<新模块名>/` 下新建，实现 `interfaces/IFeature.h`（manifest/initialize/setEnabled/shutdown）→ 在 `setEnabled(true)` 时向 `CapabilityBus::registerTaskSource()` 注册 provider → **必须实现 `shutdown()`**：调用 `setEnabled(false)` 并把 `m_bus` 等内核指针置空（CapabilityBus 比 ExtensionManager 先创建即先销毁，不解除引用会在扩展析构时访问悬空总线导致退出崩溃，铁律 12）→ `AppCore.cpp` 的 `setupExtensions()` 注册一行 → ⚠ **任务数据目前没有界面出口**（`allTasks()` 零调用方，进度气泡已随宠物删除，命令通道也没有查询命令），**要显示必须先在主窗做出入口**（见 DELIVERY F 节）→ 自验 `--selftest` 退出码 0。数据侧**不存在**现成的验证命令：`mock-progress` 只往 `CapabilityBus` 里灌数据，而没有任何读回路径，所以"用 mock-progress 造一条再查 allTasks()"**做不到**（历史文档写错过这一点）；真要验就加一条 C++ 断言。
+`features/<新模块名>/` 下新建，实现 `interfaces/IFeature.h`（manifest/initialize/setEnabled/shutdown）→ 在 `setEnabled(true)` 时向 `CapabilityBus::registerTaskSource()` 注册 provider → **必须实现 `shutdown()`**：调用 `setEnabled(false)` 并把 `m_bus` 等内核指针置空（CapabilityBus 比 ExtensionManager 先创建即先销毁，不解除引用会在扩展析构时访问悬空总线导致退出崩溃，铁律 12）→ `AppCore.cpp` 的 `setupExtensions()` 注册一行 → 任务数据的对话出口已接通（T-946）：用户问「我有什么任务」→ 任务查询桥经 `allTasks()` 列出（E27 守真链路）；进度气泡随宠物删除，对话查询是当前出口 → 自验 `--selftest` 退出码 0。数据侧验证：`mock-progress` 往 `CapabilityBus` 灌数据后，经 `tasks-say 我有什么任务`（或对话直接问）即可读回 `allTasks()` 结果——T-946 之前"没有读回路径"的说法已失效。
 
 ### 改配色 / 加设计令牌
 

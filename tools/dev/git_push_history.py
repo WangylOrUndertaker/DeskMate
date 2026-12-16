@@ -74,6 +74,10 @@ Git Data API 允许手动指定 tree / parents / author / committer：
     --limit N      只取最近 N 条（试水；注意会让首个提交失去父）
     --verify       不推送，逐条核对远端与本地指纹是否一致
     --allow-force  忽略指纹、从第一条重建（仅在确实要覆盖远端历史时用）
+    --skip-gate-reason "理由"  豁免推送门禁（≥6 字，记入 DIRECTIVES 台账）
+
+推送前静态门禁（T-956）：本脚本是真实提交路径之一，与 pre-commit / sync-github
+查同一套 GATES（push_gate.py 复用 sp.py 清单）。门禁不过不写远端；豁免必须留痕。
 """
 import argparse
 import base64
@@ -399,6 +403,10 @@ def main():
                     help="不推送，逐条核对远端与本地内容是否一致")
     ap.add_argument("--allow-force", action="store_true",
                     help="忽略指纹、从第一条重建（仅在确实要覆盖远端历史时用）")
+    # T-956 / D-82：API 直传也是真实提交路径，推送前必须过静态门禁（D-20 教训）。
+    # 豁免须 ≥6 字理由，自动记入 DIRECTIVES 台账（铁律 20）。
+    ap.add_argument("--skip-gate-reason", default="",
+                    help="豁免推送门禁的理由（≥6 字，记入台账）；不给则门禁必须通过")
     args = ap.parse_args()
 
     root = os.path.abspath(args.repo)
@@ -432,6 +440,15 @@ def main():
         else:
             print("   远端内容与本地一致（sha 不同是 GitHub 改写提交信息所致，正常）")
         return 0
+
+    # ---- 推送前静态门禁（T-956：与 pre-commit / sync-github 同源 GATES）----
+    # dry-run 也跑：门禁失败尽早暴露，不必等到真上传。--verify 只读核对，不跑。
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import push_gate
+    gate_rc = push_gate.run_push_gate(root, args.skip_gate_reason)
+    if gate_rc != 0:
+        print("❌ 推送门禁未通过，已中止（不写远端）。")
+        return gate_rc
 
     # ---- 决定从哪条开始推 ----
     head = remote_head(args.branch)
