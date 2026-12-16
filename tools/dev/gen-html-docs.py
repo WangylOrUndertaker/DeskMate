@@ -234,7 +234,7 @@ def parse_milestones(text):
 
 
 def parse_pool(text):
-    """解析"## 六、候选需求池"小节 → [(组名, [(编号, 需求, 说明, 优先级)])]。
+    """解析"## 五、候选需求池"小节 → [(组名, [(编号, 需求, 说明, 优先级)])]。
 
     这是「一份文档装 100+ 条候选需求」的专用形态：它不进 TASKS.md（还没排期），
     但用户要在网页上逐条评估优先级，所以必须被渲染出来。
@@ -247,7 +247,7 @@ def parse_pool(text):
       ③ 说明列里含 `|` 的情况（如「P0/P1/P2/不做」不会出现，但「翻译/总结/改写」
          含斜杠不含竖线）——仍按标准单元格切分，不额外处理转义。
     """
-    sec = re.search(r"^##\s*六、候选需求池[^\n]*\n(.*?)(?=^##\s|\Z)", text, re.M | re.S)
+    sec = re.search(r"^##\s*五、候选需求池[^\n]*\n(.*?)(?=^##\s|\Z)", text, re.M | re.S)
     if not sec:
         return []
     body = sec.group(1)
@@ -413,7 +413,7 @@ def render_pool(groups):
                    f'<div class="grid">{"".join(rows)}</div>')
     out.append('<div class="note" style="margin-top:20px">怎么告诉我：可以逐条 '
                '（<code>R-001 P0</code>），也可以整组（<code>A组 全做</code>）。'
-               '完整需求说明见 <a href="docs/dev/ROADMAP.md">ROADMAP.md 第六节</a>。</div>')
+               '完整需求说明见 <a href="docs/dev/ROADMAP.md">ROADMAP.md 第五节</a>。</div>')
     return "\n".join(out)
 
 

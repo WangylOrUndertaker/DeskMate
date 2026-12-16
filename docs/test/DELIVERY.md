@@ -90,7 +90,7 @@
 | D1 | 打开设置页 | 导航点「设置」切到设置页（不再是独立窗口） | `--selftest` E6/E8；`capture_shell.py` 第 4 张 | ✅ 通过（E8 + 截图） |
 | D2 | 行为开关 | 两个开关（任务完成系统通知 / 开机自启）均生效并持久化 | `--selftest` E15（**T-926 重写**：真正跑开关两态——关掉必须被抑制、打开必须放行，旧版是恒真常量断言）；界面控件在 `SettingsPage.qml`（`objectName: setTaskNotification` / `setAutoStart`，走 `petSettings`） | ✅ 通过（E15 两态 + 持久化） |
 | D3 | 恢复默认 | 重置所有设置，磁盘无残留 | `petSettings.resetAll()` 按钮 | ✅ 通过（代码 + 手工核对） |
-| D4 | AI 接口配置 | 三栏（地址/模型/密钥）改完即存；「检查连接」真发一次最小请求并显示"上次连接成功：X 前"，重启后仍可见 | `verify_conn_state.py`：成功时间、无残留失败原因、跨重启保留 | ✅ 通过（8/8 真机） |
+| D4 | AI 接口配置 | 三栏（地址/模型/密钥）改完即存；「检查连接」真发一次最小请求并显示结果。⚠ 「上次连接成功：X 前」**常驻显示未迁入主窗设置页**（数据层在、界面无出口；飞书侧卡片有此显示） | `verify_conn_state.py`：成功时间、无残留失败原因、跨重启保留（数据层 8/8） | ✅ 数据层通过；⚠ 常驻显示未迁入 |
 | D5 | 飞书接入 | 填 App ID/Secret → 连接 → 浏览器授权；查不到时区分「没填凭证/没授权/网络问题」。**配置卡片在设置页**（T-923 挂回，D-78 追认） | `verify_feishu*.py` 系列；设置页卡片可完成配置（真机授权需用户登记回调地址） | ✅ 通过（T-232 系列；入口已可达） |
 
 ### E. 已删除的能力（不留死配置）
@@ -144,9 +144,9 @@
 
 | ID | 指标 | 交付标准 | 验证方法 | 状态 |
 |----|------|----------|----------|------|
-| H1 | 内存占用 | 空闲态 ≤ 300 MB | `tools/test/e2e_test.py` H1：GetProcessMemoryInfo 采样 5s | 🤖 脚本就绪，待沙箱外执行 |
-| H2 | CPU 占用 | 空闲态 ≤ 5% | `tools/test/e2e_test.py` H2：GetProcessTimes 差分 5s | 🤖 脚本就绪，待沙箱外执行 |
-| H3 | 启动时间 | 冷启动 ≤ 3 秒 | `tools/test/e2e_test.py` H3：进程创建 → 首个管道 status 响应 | 🤖 脚本就绪，待沙箱外执行 |
+| H1 | 内存占用 | 空闲态 ≤ 300 MB | `tools/test/e2e_test.py` H1：GetProcessMemoryInfo 采样 5s | ✅ 通过（e2e-report.json H1 PASS） |
+| H2 | CPU 占用 | 空闲态 ≤ 5% | `tools/test/e2e_test.py` H2：GetProcessTimes 差分 5s | ✅ 通过（e2e-report.json H2 PASS） |
+| H3 | 启动时间 | 冷启动 ≤ 3 秒 | `tools/test/e2e_test.py` H3：进程创建 → 首个管道 status 响应 | ✅ 通过（e2e-report.json H3 PASS，2.09s） |
 
 ### I. 办公助手基座（集成层，D-09 / T-101~T-102）
 
@@ -339,9 +339,10 @@ python tools\test\e2e_test.py --only I4,I5     # 只跑跨进程持久化类
 ```powershell
 cd F:\桌面宠物
 python tools\test\e2e_test.py                 # 全部，约 30 秒；报告写 e2e-report.json
-python tools\test\e2e_test.py --only B3,C1,C2  # 输入注入类
+python tools\test\e2e_test.py --only C3,G3      # 退出/单实例类
 python tools\test\e2e_test.py --only I4,I5     # 跨进程持久化类
 ```
 
 退出码：0=全 PASS；1=有 FAIL（产品缺陷）；2=有 SKIP（SendInput 被拒，非产品缺陷）。
 沙箱内已完成的替代覆盖：B1/B2/C4/C3/G3 的进程内断言（`--selftest` E1~E5）。
+**e2e 实测**：`e2e-report.json` 9 行全 PASS（C3/G3/H1/H2/H3/I4×2/I5×2），用户已在沙箱外执行。

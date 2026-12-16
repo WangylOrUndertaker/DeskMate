@@ -215,40 +215,52 @@ python tools\test\capture_reminder.py
 ```powershell
 # 需在普通 PowerShell 中运行（开发沙箱禁止后台启动 GUI 进程 + 外部注入）
 python tools/test/e2e_test.py                  # 全部用例，约 30 秒
-python tools/test/e2e_test.py --only B3,C1,C2  # 子集
+python tools/test/e2e_test.py --only I4,I5     # 子集（跨进程持久化类）
 ```
 
 覆盖（以 `e2e_test.py` 实际用例为准）：**C3 退出码、G3 单实例、H1/H2/H3 性能、I4 凭据跨进程持久化、I5 待办跨进程持久化**，共 7 项。B3/C1/C2/C5 已随宠物形态删除（脚本头注释有说明），不再覆盖。
 报告写入 `e2e-report.json`。退出码 0=全 PASS，1=有 FAIL，2=有 SKIP（SendInput 被环境拒绝，非产品缺陷）。
 
-**本地命令通道协议**（`tools/test/e2e_test.py` 的依赖；也可手工用任意命名管道客户端调试）：
+**本地命令通道协议**（`tools/test/e2e_test.py` 的依赖；也可手工用任意命名管道客户端调试）。
+**以 `core/CommandChannel.cpp` 实际分发分支为准**（T-940 重写，原表多处与代码不符）：
 
 | 命令 | 响应 |
 |------|------|
-| `activate` | `{"ok":true,"cmd":"activate"}` + 激活窗口。**未知命令不再同此行为**：回 `{"ok":false,"cmd":"<原命令>","error":"未知命令"}`（T-288 修正，避免删掉的命令仍假成功） |
-| `status` | `{"ok":true,"status":{window/settings/state/...}}` |
-| `set-clickthrough <0\|1>` | `{"ok":true,"clickThrough":bool}` |
-| `snapshot <path>` | `{"ok":bool,"path":"..."}`（GUI 线程内 grabWindow） |
+| `activate`（或空行） | `{"ok":true,"cmd":"activate"}` + 激活窗口 |
+| `status` | `{"ok":true,"status":{shell/settings/state/...}}`（外壳/设置/扩展状态快照） |
 | `quit` | `{"ok":true}` 后进程退出，退出码 0 |
+| `open-settings` / `open-features` / `open-chat` | `{"ok":true}` + 切到对应页（自动化截图用） |
 | `cred-probe <key>` | `{"ok":true,"exists":bool,"length":int}`（只报存在性与长度，不回传 secret；未注入时 `probe:"unavailable"`） |
-| `todo-add <标题> \| <+ms 或 ISO时间>` | `{"ok":true,"id":"<n>"}`；失败时 `{"ok":false,"error":"..."}`。标题与时间用 ` \| ` 分隔；`+300` 表示 300ms 后，也可用 `2026-12-09T18:00:00` 绝对时间 |
+| `todo-add <标题> \| <+ms 或 ISO时间>` | `{"ok":true,"id":"<n>"}`；失败 `{"ok":false,"error":"..."}`。`+300`=300ms 后 |
 | `todo-list` | `{"ok":true,"todos":[{id,title,dueAt,reminded}]}` |
 | `todo-remove <id>` | `{"ok":true,"removed":bool}` |
-| `conv-status` | `{"ok":true,"present":bool,"configured":bool,"panelRequestCount":int,"busy":bool,"streamingText":"...","lastError":"...","messageCount":int,"baseUrl":"...","model":"...","apiKeySet":bool,"fallbackActive":bool,"fallbackModel":"...","usingDefault":bool,"customEnabled":bool,"customReady":bool,"customDirty":bool}`（对话扩展诊断；`present:false` 表示扩展未注册；`usingDefault:true` 表示当前走内置免费通道；`customEnabled` 为"使用自定义接口"开关，`customReady` 为自定义配置是否完整，`customDirty` 为是否已导入但尚未保存） |
-| `conv-send <text>` | `{"ok":bool}`（经对话扩展发送消息；false = 未配置/正忙/空文本。配合 `conv-status` 轮询可自动化验证真实 LLM 交互） |
-| `conv-fallback <baseUrl> \| <model> \| <key>` | `{"ok":bool}`（写入备用通道配置到凭据管理器；主 key 额度用尽时自动切换备用通道重试） |
-| `conv-inject <role> \| <content>` | `{"ok":true,"before":int}`（测试专用：不经网络直接注入一条消息并打开对话面板；`before` 为注入前的消息数。E14 用它制造气泡渲染现场） |
-| `conv-truncate <n>` | `{"ok":true}`（测试专用：把对话历史截断到前 n 条，用于恢复 `conv-inject` 之后的现场） |
-| `conv-custom <0\|1>` | `{"ok":true,"customEnabled":bool,"usingDefault":bool}`（打开/关闭"使用自定义接口"开关；`0`=关、其他=开） |
-| `conv-import <path>` | `{"ok":bool,"customDirty":bool,"importError":"..."}`（从指定路径的配置文件导入自定义接口；只读取不启用，`ok=false` 时 `importError` 为中文原因） |
-| `conv-save` | `{"ok":true,"customDirty":bool,"customReady":bool}`（等价设置页"保存"按钮：把已导入的配置与密钥落盘；未导入时 `customReady` 反映凭据管理器里的真实情况） |
-| `open-settings` | `{"ok":true}`（打开设置窗口；自动化截图用，省去模拟右键菜单） |
-| `open-chat` | `{"ok":bool,"panelRequestCount":int}`（打开对话面板；等价右键菜单"打开对话"。T-213 之后单击宠物不再弹面板，自动化改走这条入口） |
-| `conv-fallback-switch <0\|1>` | `{"ok":true,"fallbackEnabled":bool,"fallbackReady":bool}`（备用通道开关；`0`=关、其他=开。默认关闭，未开启时额度用尽不会自动切换） |
+| `todo-say\|<整句话>` | `{"ok":true,"handled":bool,"created":bool,"reply":"..."}`（经对话扩展同一份待办桥；`取消` 清反问状态） |
+| `conv-status` | `{"ok":true,"present":bool,"configured":bool,"busy":bool,"streamingText":"...","lastError":"...","messageCount":int,"usingDefault":bool,"customEnabled":bool,"customReady":bool,...}`（对话扩展诊断） |
+| `conv-send <text>` | `{"ok":bool}`（经对话扩展发送；false=未配置/正忙/空文本） |
+| `conv-send-images <text> \| <路径1> \| <路径2>...` | `{"ok":bool}`（多模态发送） |
+| `conv-supports-images` | `{"ok":true,"supports":bool}` |
+| `conv-check-model` | 真发一次最小请求验连通性（异步，结果走 conv-status） |
+| `conv-custom <0\|1>` | `{"ok":true,"customEnabled":bool,"usingDefault":bool}`（自定义接口开关） |
+| `conv-set-api <baseUrl> \| <model> \| <key>` | `{"ok":bool}`（写自定义接口配置） |
+| `conv-save` | `{"ok":true,"customReady":bool}`（落盘自定义配置与密钥） |
+| `conv-inject <role> \| <content>` | `{"ok":true,"before":int}`（测试专用：不经网络注入消息） |
+| `conv-truncate <n>` | `{"ok":true}`（测试专用：截断历史到前 n 条） |
+| `conn-check-state` | 连接状态诊断 |
+| `feishu-status` | 飞书连接状态 / 能力表 |
+| `feishu-set-app <appId> \| <appSecret>` | 写飞书应用凭证 |
+| `feishu-clear-app` | 清飞书应用凭证 |
+| `feishu-auth-url` | 生成 OAuth 授权链接 |
+| `feishu-inject-auth <code>` | 测试专用：注入授权码 |
+| `feishu-connect` / `feishu-disconnect` | 连接 / 断开飞书 |
+| `feishu-check` | 检查飞书连通性 |
+| `feishu-query <capability> \| <参数>` | 查询飞书能力（attendance/todo/calendar） |
+| `feishu-cred-selftest` / `feishu-auth-snapshot-selftest` | 凭据 / 授权快照自检 |
+| **未知命令** | `{"ok":false,"cmd":"<原命令>","error":"未知命令"}`（T-288 修正，不再假成功） |
 
-管道名：`\\.\pipe\DeskMate-app`（T-287 改名时服务端已改，本文档此前漏改）。请求/响应均为单行，`\n` 结尾。
+管道名：`\\.\pipe\DeskMate-app`（`platform/SingleInstanceGuard.cpp` kServerName）。请求/响应均为单行，`\n` 结尾。
 
 > 命令中的 ` \| ` 在 Markdown 表格内为转义写法，实际发送时就是一个竖线 `|`。
+> **已删除的命令**（原表误列，代码无分支）：`snapshot`、`set-clickthrough`、`conv-fallback`、`conv-fallback-switch`、`conv-import`。
 
 ---
 
