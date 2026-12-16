@@ -22,15 +22,15 @@
 ┌──────────────────────────────────────────────────────┐
 │  表现层 Presentation    ui/qml（主窗 + 四页）          │  主窗外壳 + 导航四页（宠物形态已删，T-288）
 ├──────────────────────────────────────────────────────┤
-│  能力层 Features         features/<name>/             │  一功能一目录：workbuddy / feishu / todo …
+│  能力层 Features         features/<name>/             │  一功能一目录：workbuddy / feishu / todo / conversation / manual（能力表数据源，非 IFeature）
 ├──────────────────────────────────────────────────────┤
 │  集成层 Integration      integration/                 │  IConnector / IHttpClient / ICredentialStore / IScheduler
 ├──────────────────────────────────────────────────────┤
-│  内核 Core               core/                        │  生命周期、外壳与托盘、设置、事件总线、扩展管理
+│  内核 Core               core/                        │  生命周期、外壳与托盘、设置、能力总线（CapabilityBus）、扩展管理
 ├──────────────────────────────────────────────────────┤
 │  平台层 Platform         platform/                    │  Win32：自启、单实例
 ├──────────────────────────────────────────────────────┤
-│  契约 Interfaces         interfaces/                  │  纯虚接口：IFeature / ITaskSource / INotificationSink
+│  契约 Interfaces         interfaces/                  │  纯虚接口：IFeature / ITaskSource
 └──────────────────────────────────────────────────────┘
 ```
 
@@ -57,8 +57,9 @@
 **两个必须知道的例外（否则规则与代码永远对不上）**：
 
 1. **组合根例外**：`core/AppCore.cpp` 的 `setupExtensions()` 直接 `new` 各 features 并
-   include 其头文件——它就是事实上的组合根。这一条已在 `check-deps.py` 的
-   `COMPOSITION_ROOT` 白名单里**显式登记**，只对这一个文件生效，不外溢到整个 `core/`。
+   include 其头文件——它就是事实上的组合根。`core/CommandChannel.cpp`（T-937 抽离的命令通道，
+   AppCore 友元）按命令分发到具体扩展，同属组合根表面。这两条已在 `check-deps.py` 的
+   `COMPOSITION_ROOT` 白名单里**显式登记**，只对这两个文件生效，不外溢到整个 `core/`。
    其它 `core/` 文件（如 `AppShell.cpp`）仍严格禁止依赖 features；需要跨层能力时走
    回调注入（正例：`AppShell::setTodoSource` 的 `parseFn`，它让 core 不依赖
    `features/todo/TodoIntent.h` 也能用上自然语言解析）。
@@ -73,7 +74,7 @@
 
 ## 三、集成层接口定义（阶段 5 实现骨架）
 
-全部为纯虚类。**归属规则**：被内核实现的接口放 `interfaces/`（当前 INotificationSink 仍在 `interfaces/`，但 T-288 删宠物后**已无内核实现者**——`AppShell` 明确不实现它，待办改走自绘气泡，见 `core/AppShell.h` 的注释）；只被能力层/集成层实现的放 `integration/`。能力层只依赖接口，不依赖任何具体外部系统。
+全部为纯虚类。**归属规则**：被内核实现的接口放 `interfaces/`；只被能力层/集成层实现的放 `integration/`。能力层只依赖接口，不依赖任何具体外部系统。（`INotificationSink` 已删 T-934：通知统一走 `CapabilityBus::notify()` → 外壳订阅，不再需要第二条注入路径。）
 
 ### 3.1 IConnector — 统一外部系统接入
 
@@ -127,16 +128,9 @@ public:
 };
 ```
 
-### 3.5 INotificationSink — 通知出口
+### 3.5 通知出口（T-934 起走总线，无独立接口）
 
-```cpp
-class INotificationSink {
-public:
-    virtual ~INotificationSink() = default;
-    // 返回 false 表示被抑制（通知开关关闭，或测试专用的穿透模式）
-    virtual bool notify(const QString &title, const QString &body) = 0;
-};
-```
+通知统一经 `CapabilityBus::notify(extensionId, title, body)` → `notificationPosted` 信号 → `AppShell` 订阅 → 抑制规则（开关关 → 静默）→ 系统通知。原 `INotificationSink` 接口与 `TodoExtension` 的 sink 形参已删（T-934）——自 T-281 起无实现者、恒传 nullptr，是死参数。
 
 ---
 
@@ -163,7 +157,7 @@ public:
 | 新的用户可见功能 | `features/<name>/` | `features/todo/TodoExtension.*` |
 | 新的系统能力 | `platform/` | `platform/AutoStart.*`、`platform/SingleInstanceGuard.*`。⚠ **托盘不在 platform/**：它在 `core/AppShell.cpp`（`Shell_NotifyIconW` 等约 12 处 Win32 调用），见下方"已知架构欠账" |
 | 新的内核事件 | `core/CapabilityBus` 加信号 + `interfaces/` 加类型 | `notificationPosted`、`reminderPosted`（T-204） |
-| 新的扩展点 | `interfaces/` 加纯虚接口 | `IFeature.h`（功能扩展）、`ITaskSource.h`（任务源）、`INotificationSink.h`（通知出口） |
+| 新的扩展点 | `interfaces/` 加纯虚接口 | `IFeature.h`（功能扩展）、`ITaskSource.h`（任务源）。通知统一走 `CapabilityBus::notify()`，不再需要独立 sink 接口（`INotificationSink.h` 已删 T-934） |
 | 新的视觉组件 | `ui/qml/`（顶层通用组件）或 `ui/qml/pages/`（主窗内嵌页） | `ui/qml/ReminderBubble.qml`、`ui/qml/pages/TodoPage.qml` |
 | 图标等静态资源 | `ui/assets/`（图标经 `app.rc` 内嵌进 exe）。**改图标要直接替换 `deskmate.ico`**，然后跑 `gen-icon.py` 校验尺寸档是否齐（该脚本**只校验、不生成**，T-297 起职责已改） | `deskmate.ico`、`design-tokens.json` |
 | 动画素材（序列帧） | ~~`ui/assets/pet/<skin>/`~~ **已随宠物形态整体删除（T-288）**：帧图、生成脚本、`PetView.qml` 的 `stateDefs` 全部不存在。当前无逐帧动画素材，界面元素用 QML 属性动画 | —（已删除） |
@@ -182,7 +176,7 @@ AppCore（组合根，派生类析构体）
  ├─ CapabilityBus        ← 先创建 → 先销毁（QObject deleteChildren 正序）
  ├─ ExtensionManager
  │    ├─ WorkBuddyLinkExtension ──持有──> CapabilityBus*
- │    └─ TodoExtension ──持有──> CapabilityBus* / IScheduler* / INotificationSink*
+ │    └─ TodoExtension ──持有──> CapabilityBus* / IScheduler*
  └─ AppShell            ← T-288：取代已删除的 PetEngine（外壳 + 托盘 + 待办适配）
 （app/main.cpp 栈对象）Scheduler ← 先于 appCore 构造 → 晚于 appCore 析构，扩展 shutdown 后才销毁
 ```

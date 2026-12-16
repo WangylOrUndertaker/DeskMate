@@ -14,10 +14,10 @@
 # 结论：贵的是**环境类检查**（35s），不是断言本身。而"我改了个按钮文案"和
 # "exe 是不是 GUI 子系统"八竿子打不到。所以分级切在环境检查上：
 #
-#   -Quick  : 跳过三个环境检查，只跑行为断言（约 5s）  ← 日常改完就测
-#   默认     : 全部跑（约 40s）                        ← 提交前 / 每天一次
+#   -Quick  : 跳过两项环境检查，只跑行为断言（约 5s）  ← 日常改完就测
+#   默认     : 全部跑（约 17s）                        ← 提交前 / 每天一次
 #
-# T-288 步骤 3：E1~E28 → E1~E20。原 28 条里有 11 条只对宠物有意义
+# T-288 步骤 3：E1~E28 → E1~E20；T-917 补 E21~E24；T-934 补 E25。原 28 条里有 11 条只对宠物有意义
 #（情绪叠加态、帧动画、拖拽、点击穿透、皮肤、尺寸、气泡窗几何），
 # 宠物删除后它们无处可断。替代覆盖见 app/main.cpp 的断言区注释。
 # 随之删除的参数：
@@ -61,12 +61,12 @@ if ($Only.Count -gt 0) {
         foreach ($s in ($item -split ',')) {
             $t = $s.Trim().ToUpper() -replace '^E', ''
             if ($t -match '^\d+$') { $wantEs += [int]$t }
-            elseif ($t -ne '') { throw "无法识别的断言编号：$s（应为 E1~E24）" }
+            elseif ($t -ne '') { throw "无法识别的断言编号：$s（应为 E1~E25）" }
         }
     }
     if ($wantEs.Count -eq 0) { throw "-Only 没有解析出任何有效编号" }
     foreach ($e in $wantEs) {
-        if ($e -lt 1 -or $e -gt 24) { throw "断言编号越界：E$e（有效范围 E1~E24）" }
+        if ($e -lt 1 -or $e -gt 25) { throw "断言编号越界：E$e（有效范围 E1~E25）" }
     }
 }
 
@@ -109,10 +109,10 @@ $failed = $false
 # 少任何一条 E<n> 都会让对应那条报「未 PASS」，所以"跑到一半崩了"照样失败，
 # 不需要额外的轨迹检查。**职责要有人接，不能只是删掉。**
 
-# 断言范围：默认 E1~E24（完整模式），-Quick -Only 时只查指定编号。
+# 断言范围：默认 E1~E25（完整模式），-Quick -Only 时只查指定编号。
 # ⚠ 这一行逐项遍历的形式被 tools/dev/check-doc-sync.py 用于「断言编号一致性」检查
 #    （铁律 17）——它要求这里能解析出最终编号。改动这行结构必须同步 check-doc-sync.py。
-$checkEs = if ($wantEs.Count -gt 0) { $wantEs } else { foreach ($e in 1..24) { $e } }
+$checkEs = if ($wantEs.Count -gt 0) { $wantEs } else { foreach ($e in 1..25) { $e } }
 foreach ($e in $checkEs) {
     $line = $out | Where-Object { $_ -match "E$e\b" }
     $joined = $line -join ''
@@ -126,8 +126,9 @@ if ($code -ne 0) { Write-Host "❌ 退出码非 0：$code" -ForegroundColor Red;
 
 if ($failed) { throw "自测未通过（完整日志：$logFile）" }
 
-# ── 以下三项是"环境类"检查，与业务断言无关。同一台机器、同样的构建配置下
-#    它们基本不会变；每天跑一次足够。-Quick 跳过以省 35s。
+# ── 以下两项是"环境类"检查，与业务断言无关。同一台机器、同样的构建配置下
+#    它们基本不会变；每天跑一次足够。-Quick 跳过以省约 12s。
+#    （原第三项「自测兜底还原」已随 T-288 删除，见下方注释。）
 
 if (-not $Quick) {
     # T-288 步骤 3：原「自测兜底还原」（check-selftest-restore.py）已删除。
@@ -186,7 +187,7 @@ if ($Quick) {
     $scope = if ($wantEs.Count -gt 0) { "E" + ($wantEs -join ",E") } else { "E1~E24" }
     Write-Host "✅ 快速自测通过：$scope 全 PASS，退出码 0，文档同步、UI 规范（已跳过环境检查，提交前请跑完整模式）" -ForegroundColor Green
 } else {
-    Write-Host "✅ 自测通过：E1~E24 全 PASS，退出码 0，无控制台窗口，单实例有效，文档同步，UI 规范，HTML 文档最新，提交门禁启用" -ForegroundColor Green
+    Write-Host "✅ 自测通过：E1~E25 全 PASS，退出码 0，无控制台窗口，单实例有效，文档同步，UI 规范，HTML 文档最新，提交门禁启用" -ForegroundColor Green
 }
 
 # 自测通过标记（T-229）：提交门禁 [阶段 5] 要求"改了产品代码必须有自测证据"。

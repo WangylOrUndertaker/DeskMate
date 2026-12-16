@@ -31,16 +31,16 @@
 | `U+E901` | `nav-todo` | 待办 | 17 | 导航第 2 项 |
 | `U+E902` | `nav-features` | 功能 | 17 | 导航第 3 项 |
 | `U+E903` | `nav-settings` | 设置 | 17 | 导航第 4 项 |
-| `U+E904` | `nav-quit` | 退出 | 16 | 导航栏最底部 |
-| `U+E905` | `win-minimize` | 最小化 | 16 | `IconButton` `icon: "minimize"` |
-| `U+E906` | `win-close` | 关闭 | 16 | `IconButton` `icon: "close"` |
-| `U+E907` | `action-clear` | 清空对话 | 16 | `IconButton` `icon: "clear"` |
+| `U+E904` | `nav-quit` | 退出 | 16 | **无落点**（退出键 T-923 已删，见 §四） |
+| `U+E905` | `win-minimize` | 最小化 | 16 | **无活调用点**（原 ChatPanel 用，已删；主窗走原生标题栏） |
+| `U+E906` | `win-close` | 关闭 | 16 | **无活调用点**（同上） |
+| `U+E907` | `action-clear` | 清空对话 | 16 | **无活调用点**（清空入口未迁入 ChatPage） |
 | `U+E908` | `action-plus` | 新增 | 16 | `IconButton` `icon: "plus"` |
 | `U+E909` | `action-delete` | 删除单条 | 14 | `TodoPage.qml` 待办条右侧 |
 | `U+E90A` | `action-send` | 发送 | 14 | `ChatPage.qml` 提交按钮 |
 | `U+E90B` | `action-jump-bottom` | 回到最新消息 | 16 | **无落点**，见 §四 |
 | `U+E90C` | `hint-info` | 说明提示 | 14 | `HintIcon.qml`（设置页 9 处） |
-| `U+E90D` | `cat-reminder` | 时间提醒 | 11 | `FeatureManual.qml` 分类页签 |
+| `U+E90D` | `cat-reminder` | 时间提醒 | 11 | `FeaturesPage.qml` 分类页签（`name: "cat-" + modelData.id`） |
 | `U+E90E` | `cat-web` | 网络查询 | 11 | 同上 |
 | `U+E90F` | `cat-feishu` | 飞书办公 | 11 | 同上 |
 | `U+E910` | `cat-ai` | 对话 AI | 11 | 同上 |
@@ -73,7 +73,7 @@ IconGlyph {
 - **名字写错不会静默空白**：`console.warn("[IconGlyph] 未知图标名：", name, ...)`。跑 `--selftest --log <file>` 时日志里能看到。
 - **字体没加载完不渲染**（`visible: root.ready`），避免首帧出现豆腐块。`FontLoader` 是异步的，正常几十毫秒。
 - 渲染用 `Text.NativeRendering`：图标是小字号单色字形，原生渲染更锐；`QtRendering` 在 11px 下发虚。
-- **新增 QML 组件必须同时注册 `ui/qml/qmldir`**（T-917 真踩过）：通过 `qmldir` 作为模块加载的组件（如 `FeatureManual.qml` 引用 `IconGlyph`）**只在 qmldir 里找类型**，本地目录里放着也解析不到。漏注册的表现是**静默失败的空白占位类型**——不报错、不警告、就是不显示。`qmldir` 与 `qml.qrc`、`PET_QML` 三处都要齐。
+- **新增 QML 组件必须同时注册 `ui/qml/qmldir`**（T-917 真踩过）：通过 `qmldir` 作为模块加载的组件（如旧 `FeatureManual.qml` 引用 `IconGlyph`，该文件已删 T-935）**只在 qmldir 里找类型**，本地目录里放着也解析不到。漏注册的表现是**静默失败的空白占位类型**——不报错、不警告、就是不显示。`qmldir` 与 `qml.qrc`、`PET_QML` 三处都要齐。
 
 `IconButton` 对外仍收**语义名**（`clear` / `minimize` / `close` / `plus`），内部映射到码点名（见 `glyphName`）。这样调用点写的是业务语义（「清空对话」），改图形时只动 `IconButton` 一处。
 
@@ -81,13 +81,13 @@ IconGlyph {
 
 ## 四、待处理（唯一的遗留问题）
 
-### 1. `action-jump-bottom` 没有落点：`ChatPanel.qml` 无实例化点
+### 1. 无落点字形（T-935 删死 QML 后更新）
 
-`ChatPanel.qml`（982 行）是宠物时代的**独立对话窗口**，T-286 改主窗后它没被实例化——`grep` 全仓只有文件自身，没有 `ChatPanel { }` 的调用点。所以里面「↓ 回到最新消息」那个按钮在当前界面上不存在，它的图标也就无处可放。
+`action-jump-bottom`（回到最新消息）、`nav-quit`（退出键 T-923 已删）、`win-minimize`/`win-close`/`action-clear`（原 ChatPanel 的 IconButton，死文件已删，主窗走原生标题栏）当前都没有活调用点。对应能力迁入 ChatPage 或新需求落地时，直接用 `IconGlyph { name: "..." }` 即可，无需改字体。
 
-> ⚠ **这个坑我踩过一次**：一开始把分类图标加在 `FeatureManual.qml`（也是无实例化点的旧窗口），改完截图**毫无变化**，排查半天以为是 qmldir 或 Row 布局问题。真正原因是**改错了文件**——当前功能页是 `pages/FeaturesPage.qml`。
+> ⚠ **这个坑我踩过一次**：一开始把分类图标加在旧 `FeatureManual.qml`（无实例化点，已删 T-935），改完截图**毫无变化**，排查半天以为是 qmldir 或 Row 布局问题。真正原因是**改错了文件**——当前功能页是 `pages/FeaturesPage.qml`。
 > **教训：改任何 QML 之前先 grep 确认它有实例化点**（`grep "组件名 {"` 看有没有调用方）。无实例化点的文件，改了等于没改，而且连"没生效"都看不出来。
-> 四个无实例化点的旧窗口已登记为待确认（T-919）。
+> 三个无实例化点的旧窗口（ChatPanel/SettingsPanel/FeatureManual）已删除（T-935/D-78）；FeishuSetupCard 是活文件（设置页 Loader 触达），保留。
 
 这个图标本身是有效的（`U+E90B`，码点已注册、字体里也有字形），**只是对应的能力还没迁到主窗的 `ChatPage.qml`**。
 

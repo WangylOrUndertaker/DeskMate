@@ -13,12 +13,10 @@ namespace DeskMate {
 
 TodoExtension::TodoExtension(CapabilityBus *bus,
                              IScheduler *scheduler,
-                             INotificationSink *sink,
                              QObject *parent)
     : QObject(parent)
     , m_bus(bus)
     , m_scheduler(scheduler)
-    , m_sink(sink)
 {
 }
 
@@ -82,7 +80,6 @@ void TodoExtension::shutdown()
     // 解除对内核/集成层对象的引用：此后本对象不再持有任何悬空指针
     m_bus = nullptr;
     m_scheduler = nullptr;
-    m_sink = nullptr;
 }
 
 void TodoExtension::load()
@@ -193,8 +190,7 @@ void TodoExtension::onDue(const QString &id)
     //
     // 现在只留气泡：DeskMate本身就在桌面上，气泡贴着它出现，这条链路已经是"用户
     // 看得见的通知"，再叠一条系统通知属于同一件事说两遍（用户选方案 A）。
-    // 注意 m_sink 仍保留——「任务完成系统通知」走的是 PetEngine::notify，
-    // 那是另一条语义（后台任务收尾），不在本次范围内。
+    // 「任务完成系统通知」是另一条语义（完成时触发，T-934 接通），见 complete()。
     if (m_bus)
         m_bus->postReminder(it->id, QStringLiteral("待办提醒"), it->title);
 }
@@ -243,9 +239,19 @@ bool TodoExtension::complete(const QString &id)
 {
     // 与 remove 的区别只在语义与日志，不复制一份删除逻辑：
     // 复制的代价是将来"删除时还要做别的事"两处都要改，迟早漏一处。
+    // T-934：完成时经总线发「任务完成」系统通知（用户拍板接通，D-78）。
+    // 先取标题再 remove——remove 之后条目就没了。抑制规则在外壳侧
+    // （开关关 → 静默），这里只管触发，不重复判断开关。
+    QString title;
+    auto it = m_todos.constFind(id);
+    if (it != m_todos.constEnd())
+        title = it->title;
     const bool ok = remove(id);
-    if (ok)
+    if (ok) {
         qInfo("TodoExtension: 待办 %s 已标记完成", qPrintable(id));
+        if (m_bus && !title.isEmpty())
+            m_bus->notify(QStringLiteral("todo"), QStringLiteral("任务完成"), title);
+    }
     return ok;
 }
 

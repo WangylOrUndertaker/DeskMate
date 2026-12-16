@@ -11,11 +11,11 @@
 
 | 阶段 | 负责人 | 产出 | 门禁（不通过则回到上一阶段） |
 |---|---|---|---|
-| 1 需求 | 用户提出，AI 整理 | `docs/dev/requirements/REQ-###-<slug>.md` + TASKS.md 条目（状态：提出） | 需求单 8 个字段齐全；**验收标准必须可自动化** |
+| 1 需求 | 用户提出，AI 整理 | `docs/dev/requirements/REQ-###-<slug>.md` + TASKS.md 条目（状态：提出） | 需求单五类必备（背景/目标/验收/边界/风险）+ 三类可选（优先级/依赖/来源）；**验收标准必须可自动化** |
 | 2 评审 | AI 独立评估 | 需求单"评审记录"节；复杂任务另写 `PLAN-D-xx.md` | 评估完整性、遗漏风险、副作用；结论登记 DIRECTIVES.md |
 | 3 分支 | AI | `feature/T-###-<slug>` 分支 | 基于最新 main；`tools/dev/branch.ps1 -Action New` |
 | 4 开发 | AI | 代码 + 单元自测 + 文档更新 | 编译通过；`check-deps.py` 通过 |
-| 5 自测 | AI | `--selftest` 日志 | E1~E24 全 PASS；**退出码 0** |
+| 5 自测 | AI | `--selftest` 日志 | E1~E25 全 PASS；**退出码 0** |
 | 6 测试 | AI | `e2e_test.py` 报告 | 无 FAIL（SKIP 需说明原因） |
 | 7 提交 | AI | 合并到 main + DELIVERY/TASKS 更新 + 关联文档同步 + **推送 GitHub** | 本地 commit 已产生；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行 check-deps + check-doc-sync + HTML 一致性 + 两项环境检查）；**推送成功**（`branch.ps1 -Merge` 自动执行，见 2.3） |
 
@@ -126,18 +126,18 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 
 ### 自测分级（T-221）
 
-全套 52s 里，行为断言只占 14.2s，其余 35s 是三项**环境检查**（兜底还原 23s / 无控制台 6.2s / 单实例 5.7s）。这类检查与具体业务改动无关，一天跑一次足够。因此：
+完整模式约 17s：行为断言约 4s，其余约 12s 是两项**环境检查**（无控制台 6.2s / 单实例 5.7s；原第三项「兜底还原」已随 T-288 删除）。这类检查与具体业务改动无关，一天跑一次足够。因此：
 
 | 模式 | 命令 | 耗时 | 何时用 |
 |------|------|------|--------|
-| L1 快速 | `.\tools\dev\selftest.ps1 -Quick` | ~22s | 每次改完代码 |
-| L1 定向 | `.\tools\dev\selftest.ps1 -Quick -Only E9,E11` | ~22s | 只看相关断言（信噪比更好） |
-| L2 完整 | `.\tools\dev\selftest.ps1` | ~52s | **提交前 / 每天一次** |
+| L1 快速 | `.\tools\dev\selftest.ps1 -Quick` | ~5s | 每次改完代码 |
+| L1 定向 | `.\tools\dev\selftest.ps1 -Quick -Only E9,E11` | ~5s | 只看相关断言（信噪比更好） |
+| L2 完整 | `.\tools\dev\selftest.ps1` | ~17s | **提交前 / 每天一次** |
 | L3 全量 | L2 + `e2e_test.py` | 沙箱外 | 里程碑 / 发版 |
 
 不确定该跑哪几条：`python tools\dev\plan-tests.py` 按 git 改动自动推导（规则表在脚本的 `RULES`）。
 
-**底线：不删断言。** 分级只砍"环境检查"的重复执行，行为断言（E1~E24）在任何模式下都完整执行。`-Quick` 通过时会明确提示"提交前请跑完整模式"。
+**底线：不删断言。** 分级只砍"环境检查"的重复执行，行为断言（E1~E25）在任何模式下都完整执行。`-Quick` 通过时会明确提示"提交前请跑完整模式"。
 
 > ~~`-SkipHeavy` 参数仍保留~~ —— **该参数已于 T-288 删除**（原文写于皮肤/尺寸还存在时）。
 > 它跳的正是 E11 的皮肤与尺寸切换段，而这两者随 `PetModel` 一起删了；
@@ -189,7 +189,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `new-task.ps1` | 需求单 + TASKS 条目 + 分支，一步到位 | `-Id <T-###> -Title <标题> [选项]` |
 | `check-deps.py` | 分层依赖规则检查 | `python tools\dev\check-deps.py` |
 | `check-invariants.py` | **代码不变量**（铁律 4/5/6 的机械门禁）：① 注册表只写 HKCU（写 HKLM 在开发机上照样成功、装到普通用户机器才失败）；② 无空 catch 块（吞异常的形状）；③ QML 无 `XMLHttpRequest`/`fetch`/`require`/`process.*`/`createQmlObject`（R8 只查 `http` 字面量，这些写法绕过它）。三条均可 100% 静态判定 | `python tools\dev\check-invariants.py` |
-| `check-doc-sync.py` | 关联文档同步（断言编号 / 目录树 / 文档地图链接 / 门禁启用 / 任务可追溯 / 文档事实 / **孤儿文档** / **待办精简** / **需求单完整性**，共 9 项）。第 7 项是反向校验：`docs/` 下每个 md 必须被主手册引用，防"新文档写进仓库却没人知道"；第 8 项管 `待您处理.md` 不许写开发过程（≤60 行 + 禁止词）；第 9 项管需求单必须具备背景/目标/验收/边界/风险五类信息（按语义判，不按标题格式）；**[1] 还校验断言编号连续性**——只比最大值会漏掉"中间少登一条"（E18 曾漏登而门禁全绿） | `python tools\dev\check-doc-sync.py` |
+| `check-doc-sync.py` | 关联文档同步（断言编号 / 目录树 / 文档地图链接 / 门禁启用 / 任务可追溯 / 文档事实 / **孤儿文档** / **待办精简** / **需求单完整性** / 入口位置 / 图片引用 / **待确认告知**；**项数以脚本输出为准，此处不写死**——写死的数字没有执行点，必腐化）。第 7 项反向校验孤儿文档；第 8 项管待您处理 ≤60 行+禁止词；第 9 项管需求单五类信息（按语义判）；第 12 项管「待确认」任务必须在待您处理有对应条目（双向指针）；**[1] 校验断言编号连续性** | `python tools\dev\check-doc-sync.py` |
 | `check-doc-facts.py` | 文档事实校验：散文里的数字（任务数/代码规模/交付条目/阅读项数）逐项比对台账与代码实况。由 `check-doc-sync.py` [6] 调用 | `python tools\dev\check-doc-facts.py` |
 | `gen-html-docs.py` | 从 DELIVERY / TASKS / ROADMAP 生成根目录 `功能介绍.html` 与 `需求路线图.html`（D-16） | `python tools\dev\gen-html-docs.py [--check]` |
 | `check-no-console.py` | 验证不弹控制台：PE 头 `Subsystem` 静态判据 + `conhost.exe` 子进程判据 | `python tools\dev\check-no-console.py` |
@@ -213,7 +213,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 
 - [ ] 编译通过（Release + Debug 双配置）
 - [ ] `check-deps.py` 退出码 0
-- [ ] `--selftest` E1~E24 全 PASS，退出码 0
+- [ ] `--selftest` E1~E25 全 PASS，退出码 0
 - [ ] 涉及交互的改动：`e2e_test.py` 对应用例 PASS（或 🤖 脚本就绪 + 拦截原因）
 - [ ] TASKS.md 状态 → 已交付；DELIVERY.md 新增/更新条目
 - [ ] 关联文档已同步，提交门禁通过（pre-commit 自动执行 check-deps + check-doc-sync + HTML 文档一致性，铁律 17/18 + D-16）

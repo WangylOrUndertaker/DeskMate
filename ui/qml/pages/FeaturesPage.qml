@@ -7,7 +7,7 @@ import ".."
 // 功能页（T-286 外壳版）
 //
 // 数据来自 FeatureManual（C++ 注入为 featureManualModel）。
-// 左侧分类 + 右侧条目，与旧 FeatureManual.qml（独立窗口）同一套数据，
+// 左侧分类 + 右侧条目，数据来自 features/manual/FeatureManual（C++），
 // 但改为嵌入式布局：外壳已有导航，这里不再需要自己画分类切换的大按钮。
 Item {
     id: page

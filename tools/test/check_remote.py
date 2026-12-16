@@ -190,29 +190,9 @@ def run_marker_check():
     """
     checks = []
 
-    m = fetch("ui/qml/Main.qml")
-    line = [l for l in m.splitlines() if "petSize:" in l]
-    checks.append(("Main.qml petSize 固定为 110", bool(line) and "110" in line[0]))
-
-    c = fetch("ui/qml/ChatPanel.qml")
-    checks.append(("ChatPanel 有 id: chatPendingImages", "id: chatPendingImages" in c))
-    # 2026-12-14：发图入口收敛为输入框 Ctrl+V 一个，原生选图对话框整条链路删除。
-    # 原来是断言"走 C++ pickImageFile"，那个断言看着像功能检查，其实只查源码字符串，
-    # 而 pickImage() 在 QML 里早已 0 调用点——它替一个死函数打了很久的 PASS。
-    #
-    # 注意必须剥离注释再判断：删除后我在 ChatPanel.qml 里写了注释说明"pickImage 已删"，
-    # 直接 `"pickImage(" in c` 会被自己的注释绊倒，断言永远 PASS（就是上面那个坑的翻版）。
-    code_only = "\n".join(l.split("//")[0] for l in c.splitlines())
-    checks.append(("ChatPanel 已无 pickImage 调用（发图只走粘贴）", "pickImage" not in code_only))
-    checks.append(("ChatPanel 有 saveClipboardImage 粘贴入口", "saveClipboardImage" in c))
-    checks.append(("ChatPanel 未 import Qt.labs.platform",
-                   not any(l.strip().startswith("import Qt.labs.platform")
-                           for l in c.splitlines())))
-    checks.append(("ChatPanel 图片丢失占位", "图片已不在本地" in c))
-
-    s = fetch("ui/qml/SettingsPanel.qml")
-    checks.append(("SettingsPanel 已无 sizeRepeater", "sizeRepeater" not in s))
-    checks.append(("SettingsPanel 已无 llmDropArea", "llmDropArea" not in s))
+    # T-935：Main.qml / ChatPanel.qml / SettingsPanel.qml 已随宠物形态删除，
+    # 原针对它们的实现特征检查一并移除（查不存在的文件只会恒 FAIL）。
+    # 发图能力现由 ConversationExtension 承载，检查保留在下方。
 
     w = fetch("platform/WindowDragHelper.cpp")
     checks.append(("WindowDragHelper 已无 kMinVisiblePx", "kMinVisiblePx" not in w))

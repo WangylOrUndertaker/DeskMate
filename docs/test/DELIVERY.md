@@ -4,7 +4,7 @@
 > 验证方（人或 AI）应按"验证方法"列逐项复现，不得仅凭本清单的书面状态判定通过。
 
 - **版本**：v0.4.0（`CMakeLists.txt` 的 `project(VERSION)` 是唯一事实源）
-- **最后更新**：2026-12-15
+- **最后更新**：2026-12-16
 - **代码仓库**：https://github.com/WangylOrUndertaker/DeskMate
 - **构建产物**：`build-ninja/bin/DeskMate.exe`（可执行文件名与仓库名一致）；安装包 `dist/DeskMate-Setup-<版本>.exe`
 - **产品名**：DeskMate。**旧名 SpiritPet / 灵宠已全部弃用**，只在迁移锚点（注册表旧值、凭据旧前缀、旧令牌文件）里保留，见 D-66
@@ -18,7 +18,7 @@
 >
 > 本次校正了四类问题：
 > ① **断言编号复用**：E/F/G/H/I 各节引用的 E6/E7/E8/E9/E13/E14/E16/E18/E19~E2x
->    都是**宠物时代**的编号，而现在 E1~E20 描述的是主窗/托盘/导航/待办/提醒。
+>    都是**宠物时代**的编号，而现在 E1~E25 描述的是主窗/托盘/导航/待办/提醒/通知。
 >    照旧引用等于指向**完全不同的东西**——这比"没写验证方法"更危险，
 >    因为它看起来有据可查。
 > ② **已删除的控件仍被写成可用**：配置文件拖放框、备用通道开关、
@@ -55,7 +55,7 @@
 
 | ID | 功能 | 交付标准 | 验证方法 | 状态 |
 |----|------|----------|----------|------|
-| A1 | 主窗默认尺寸 | 980×680；最小 760×520（导航 180 + 内容 480 倒推） | `capture_shell.py` 截图实测；拖到最小看内容区是否仍完整 | ✅ 通过（截图 980×680） |
+| A1 | 主窗默认尺寸 | 1080×760；最小 820×560（T-923 加宽，导航 188 + 内容区填满） | `capture_shell.py` 截图实测；拖到最小看内容区是否仍完整 | ✅ 通过（截图 1080×760） |
 | A2 | 窗口背景与主题令牌 | 背景用 `theme.windowBg`；字阶 5 级、圆角 7 个令牌与 UI 规范一致 | `check-ui-spec.py`：令牌一致性检查 | ✅ 通过（自动门禁） |
 | A3 | 四页内容区完整渲染 | 对话/待办/功能/设置四页切换后内容完整、无空白、无裁切 | `capture_shell.py` 逐页截图；`--selftest` E6/E8 | ✅ 通过（4 页截图 + E6/E8） |
 | A4 | 提醒横幅不被裁切 | 横幅贴在内容区顶部，宽度完整、按钮行可见、不压左侧导航 | `reminderLayoutJson()` 报 `notClipped`/`clearsNav`/`aboveContent`；`capture_reminder.py` 真图 | ✅ 通过（三项判据 + 真图，含负向验证） |
@@ -91,7 +91,7 @@
 | D2 | 行为开关 | 两个开关（任务完成系统通知 / 开机自启）均生效并持久化 | `--selftest` E15（**T-926 重写**：真正跑开关两态——关掉必须被抑制、打开必须放行，旧版是恒真常量断言）；界面控件在 `SettingsPage.qml`（`objectName: setTaskNotification` / `setAutoStart`，走 `petSettings`） | ✅ 通过（E15 两态 + 持久化） |
 | D3 | 恢复默认 | 重置所有设置，磁盘无残留 | `petSettings.resetAll()` 按钮 | ✅ 通过（代码 + 手工核对） |
 | D4 | AI 接口配置 | 三栏（地址/模型/密钥）改完即存；「检查连接」真发一次最小请求并显示"上次连接成功：X 前"，重启后仍可见 | `verify_conn_state.py`：成功时间、无残留失败原因、跨重启保留 | ✅ 通过（8/8 真机） |
-| D5 | 飞书接入 | 填 App ID/Secret → 连接 → 浏览器授权；查不到时区分「没填凭证/没授权/网络问题」 | `verify_feishu*.py` 系列；人工走一次授权 | ✅ 通过（T-232 系列） |
+| D5 | 飞书接入 | 填 App ID/Secret → 连接 → 浏览器授权；查不到时区分「没填凭证/没授权/网络问题」。**配置卡片在设置页**（T-923 挂回，D-78 追认） | `verify_feishu*.py` 系列；设置页卡片可完成配置（真机授权需用户登记回调地址） | ✅ 通过（T-232 系列；入口已可达） |
 
 ### E. 已删除的能力（不留死配置）
 
@@ -126,7 +126,7 @@
 |----|------|----------|----------|------|
 | F1 | 任务进度气泡 | ~~有任务时显示：任务名+详情+进度环~~ | — | ❌ **已随宠物形态删除**（进度环控件不存在） |
 | F2 | 进度文件监听 | 文件变化 ≤2 秒更新本地任务表 | `mock-progress.exe "任务" 45 running` + 查 `allTasks()` | ✅ 通过（**采集侧**有效，但无界面消费） |
-| F3 | 任务完成通知 | ~~任务完成弹系统通知~~ | `AppShell::notify()` 零调用方 | ❌ **无触发点**（函数还在，没人调） |
+| F3 | 任务完成通知 | 待办完成 / WorkBuddy 任务完成 → 总线 `notificationPosted` → 外壳订阅 → 抑制规则 → 系统通知（T-934 接通，D-78） | `--selftest` **E25**（完成待办触发通知真链路）+ **E15**（开关两态走总线） | ✅ 通过（E25 + E15，T-934） |
 | F4 | 任务完成庆祝 | ~~完成时触发 celebrate 动画~~ | 全仓 `celebrate` 0 命中 | ❌ **已随宠物删除** |
 | F5 | 数据库快照兜底 | 无进度文件时读 SQLite 快照 | `DatabaseSnapshotReader::readOnce` 由扩展调用 | ✅ 通过（采集侧） |
 | F6 | 扩展可拆卸 | 删除 workbuddy 模块后本体照常 | `core/` 无 workbuddy include | ✅ 通过（架构保证） |
@@ -167,9 +167,9 @@
 | I3 | 示例连接器 | T-102 | MockConnector：connect → Connected，disconnect → Disconnected | 代码判据：`MockConnector` connect→Connected / disconnect→Disconnected；本项**无 selftest 断言覆盖**（原标注 E6 是误引） | ✅ 通过（编译 + 代码审查） |
 | I4 | HTTP 客户端 | T-102 | HttpClient：QNetworkAccessManager 同步封装，超时返回 nullopt 并记录 lastError | 编译通过（运行时断言需本地 HTTP 服务，P1 补充） | ✅ 通过（编译 + 代码审查） |
 | I5 | 分层依赖规则 | T-004 | 六层单向依赖；内核/平台不依赖集成层与功能层 | `python tools/dev/check-deps.py` 退出码 0 | ✅ 通过 |
-| I7 | 通知出口 | T-105 | `INotificationSink`（归 interfaces/）由 PetEngine 实现；统一抑制规则：勿扰或用户关闭开关 → 返回 false 不产生视觉/声音；任务完成通知改走此路径 | 代码判据：`INotificationSink` 的抑制规则（勿扰 / 开关关闭 → 返回 false）；⚠ 当前 `AppShell::notify()` **无调用方**，见 F 节。本项**无 selftest 断言覆盖**（原标注 E8 是误引） | ⚠ 实现存在但无触发点 |
+| I7 | 通知出口 | T-105 / T-934 | 通知统一走 `CapabilityBus::notify()` → `notificationPosted` → 外壳订阅 → `AppShell::notify()` 抑制规则（开关关 → 返回 false 不出声图）。`INotificationSink` 接口与 sink 死参数已删（T-934，通知不再需要第二条注入路径） | `--selftest` **E15**（开关两态走总线）+ **E25**（完成待办触发真链路） | ✅ 通过（T-934 接通，E15+E25） |
 | I6 | 凭据存储 | T-103 | WindowsCredentialStore：token 落操作系统凭据管理器（加密、随用户账户），不落明文文件 | `tools/test/e2e_test.py` **I4**：Python 写入 → 进程读回 + `state.json` 无 token（🤖 需沙箱外执行）；C++ 侧由 `feishu-cred-selftest` 命令验往返 | ✅ 通过（编译 + 代码审查）；🤖 E2E I4 |
-| I8 | 待办提醒 | T-204 | `features/todo/TodoExtension`（IFeature 扩展，构造注入 bus + IScheduler + INotificationSink）；到点气泡 + 系统通知（经统一抑制规则）；删除后不提醒；未到期项跨进程持久到 `~/.workbuddy/pet-todos.json` | `--selftest` **E10~E14**（新增返回 id / 出现在列表 / 完成 / 完成后移除 / 删除后移除）+ **E18~E20**（到点弹提醒 / 提醒指向正确待办 / 完成后气泡收起且数据已变）；E2E I5 需沙箱外执行 | ✅ 通过（E10~E14 + E18~E20） |
+| I8 | 待办提醒 | T-204 / T-934 | `features/todo/TodoExtension`（IFeature 扩展，构造注入 bus + IScheduler；sink 死参数已删）；到点弹自绘气泡（T-281 起唯一到点出口）；**完成时经总线发任务完成系统通知**（T-934）；删除后不提醒；未到期项跨进程持久到 `~/.workbuddy/pet-todos.json` | `--selftest` **E10~E14** + **E18~E20** + **E25**（完成触发通知）；E2E I5 需沙箱外执行 | ✅ 通过（E10~E14 + E18~E20 + E25） |
 | I11 | 待办解析层：词表驱动 + 不确定就问（T-276，D-56） | T-276 | `features/todo/TodoIntent`（纯函数，不依赖 QObject/AI）：动作词表 + 时间词表 → 抽成 (事由, 时间) 两槽。**四类路径**：两槽齐 → 直接建并告知建了什么；缺时间 / 缺事由 / 时间模糊（月底、年底）→ 分别反问。**反问是一等公民**：猜错的代价是「用户以为办成了、到点没反应、而他不去验证」，反问只是一轮对话，故模糊时间**绝不猜**。<br>**待办不依赖 AI 配置**：`sendMessage` 里待办分支放在 `isConfigured()` 之前——建待办是纯本地功能。**动作词闸门防骚扰**：必须先命中「提醒我/记得/别忘」才进入解析 | 待办解析层单测：① 纯函数五类各一条（Ready/NeedTime/NeedTitle/Ambiguous/Ignore），校验 title 与 dueAt 的**具体值**；② 真实链路经 `todo-say` → `invokeTodoBridgeForTest` → 对话里**同一份** `m_todoBridge`，验「缺时间→反问且数量不变」「补时间→真的 +1」。**真机** `verify_todo_chain.py` 4/4（反问不建 / 补时间建成 / 一句两槽直接建 / 闲聊不触发）。**负向 2 组**：缺时间默认明天九点、去掉动作词闸门，均须 FAIL | ✅ 通过（真机 4/4；解析层无独立断言编号） |
 | I10 | 意图匹配的精准度（T-275，D-56） | T-275 | 两处根因：① `isFeishuStatusQuery` 判据写成 `if (!mentionsFeishu && !mentionsConnect) return false;`，用 `&&` 等于「提到一个就放行」，而状态词表里又有「连接」，一词自相命中即放行；② 关键词表把 `任务`／`安排` 当飞书专用词。**修法**：改为「必须提到飞书」单条件；删除通用词，并立下准入标准——**脱离飞书语境也极常用的词不得单独作触发条件** | 真机脚本 `verify_feishu_chat_reply.py`：`连接`/`连接好了吗`/`我要连接一下网络` 不触发，`我今天的任务好多`/`这个安排挺好` 返回空意图；正例 4 条（含「飞书」）仍须命中。**负向 2 组**：判据改回 `&&`、把「任务」加回词表，均须 FAIL | ✅ 通过（真机 6/6） |
 | I9 | 飞书连接与通用查询（T-232/233/234，D-32 → D-33） | T-232 / T-233 / T-234 | 能连上飞书并在对话里问飞书的事。① `FeishuConnector` 实现 `IConnector` 状态机，`connect()` 做真实探测而非读本地标志；② **未连接时 `query()` 必须拒绝**，不返回空数据冒充「没数据」；③ 能力表数据驱动（`attendance`/`todo`/`calendar`），未知 id 报中文错；④ 错误分类给可操作原因：20003 授权码失效 / 20029 回调地址未登记 / 20002 Secret 错 / 99991672 缺权限；⑤ **授权由 DeskMate 自己完成**（D-33）：`FeishuOAuthBackend` 走 OAuth 授权码 + `127.0.0.1:38217` 本地回调，token 存凭据管理器，**不依赖任何外部程序**（lark-cli 是 WorkBuddy 装的，别人机器上没有）；⑥ 对话入口走 `FeishuBridge` + 本地意图识别（免费通道不支持 function calling）；⑦ **产品不含工时口径**，不要求填员工号（按授权用户 `open_id` 查） | **真机脚本** `verify_conn_state.py`（状态跨重启 8/8）+ `verify_feishu_chat_reply.py`（如实作答 6/6）+ 经命令通道驱动真实程序：授权链接生成、回调端口可连、state 校验、换 token 全链（假 code 返回「授权码已失效」）。状态机与能力表另由假后端注入 + 代码审查保证 | ✅ 通过（真机链路）；🤖 **完整授权闭环需用户先登记回调地址** |
@@ -221,24 +221,24 @@
 | J1 | 大模型接入（OpenAI 兼容流式） | T-205 | `integration/OpenAiLlmClient`：`POST {baseUrl}/chat/completions`（`stream:true`），SSE 增量经 `deltaReceived` 逐段报出、结束发 `finished`；可取消；错误转用户可读中文（401 密钥无效 / 429 额度用尽 / 404 地址错误 / 超时 / 5xx） | **E5 是「托盘往返」，与本项无关**（原标注 E13 已是「完成后从列表移除」）。真实证据：`verify_persist.py` 跨重启读回配置；流式与错误分类为代码审查（`OpenAiLlmClient.cpp` 的 `onReadyRead` / `describeHttpError`） | ✅ 实现存在（编译 + 代码审查 + verify_persist） |
 | J2 | 接口配置可随时更改 | T-205 / T-210 / T-211 | 自定义接口不从安装包、不从代码预置，只由用户在**设置页**（`pages/SettingsPage.qml`）填 baseUrl / model / apiKey 三项，保存后落盘并对下一次请求生效。密钥只存 Windows 凭据管理器（`DeskMate/llm.apiKey`），不落明文。**拖放框已删除**（T-237）：`llmDropArea` 等全仓 0 命中 | 代码审查 `pages/SettingsPage.qml` 三个 `FormField` + `conv-set-api`/`conv-save` 命令；`verify_persist.py`：写入 → 重启 → 读回一致 | ✅ 通过（三字段手工填写） |
 | J2a | 自定义接口需手动开启（默认免费） | T-210 | 默认始终走内置免费通道。设置页有「使用自定义接口」开关（`Switch` + `conversation.customEnabled`），**默认关闭**；未开启时下方自定义区域 `enabled: false` 并置灰。**是否使用自定义接口只由这个开关决定**：即使本地已存完整自定义配置，开关没开就仍走免费通道 | `conv-status` 返回 `customEnabled` / `usingDefault` 两字段；`conv-custom 0` 或 `conv-custom 1` 可直接翻转开关供脚本验证。**负向**：判据改成「配置完整就用自定义」→ `customEnabled=false` 时 `usingDefault` 仍须为 true | ✅ 通过（命令通道可验；原标注 E15 是误引） |
-| J3 | 对话页（嵌入式，导航第 1 页） | T-206 / T-286 / T-912 / T-913 | `ui/qml/pages/ChatPage.qml`（233 行）：页头 + 消息列表 + 输入框 + 发送/停止，回复逐字出现、发送中可停止。**当前只有主路径**——发图、清空、滚动跟随、「回到最新消息」**尚未迁入**（迁移路径见文件头注释：T-287 起逐条搬，搬完删 `ChatPanel.qml`） | 代码审查 `pages/ChatPage.qml`；`--selftest` **E7**（默认页 = chat）+ **E8**（切页生效）保证本页能被导航加载。**E14 是「删除待办」，与本项无关** | ⚠ 主路径可用；发图/清空未迁入 |
+| J3 | 对话页（嵌入式，导航第 1 页） | T-206 / T-286 / T-912 / T-913 | `ui/qml/pages/ChatPage.qml`（233 行）：页头 + 消息列表 + 输入框 + 发送/停止，回复逐字出现、发送中可停止。**当前只有主路径**——发图、清空、滚动跟随、「回到最新消息」**尚未迁入**（旧 ChatPanel.qml 已删 T-935，迁入时按 ChatPage 文件头注释逐条补） | 代码审查 `pages/ChatPage.qml`；`--selftest` **E7**（默认页 = chat）+ **E8**（切页生效）保证本页能被导航加载。**E14 是「删除待办」，与本项无关** | ⚠ 主路径可用；发图/清空未迁入 |
 | J4 | 情绪联动 | T-206 | ~~回复完成后按内容极性触发宠物动画（Happy / Confused）~~ | 全仓 `celebrate` 0 命中；宠物动画体系已随 `PetModel` 删除。**本项已不存在** | ❌ **已随宠物删除** |
 | J5 | 对话历史持久化 | T-206 | 最近 **50** 条消息存 `~/.workbuddy/pet-conversation.json`（`kMaxMessages=50`，`QSaveFile` 原子写），重启后对话页恢复历史 | 代码审查 `ConversationExtension`；`verify_persist.py` 跨重启读回 | ✅ 通过（代码审查 + verify_persist） |
 | J6 | 备用通道 | T-206 / T-212 | ~~备用通道默认关闭；额度用尽时不自动切换到计费接口；开启后额度用尽自动切到备用通道重发~~ | 全仓 `fallbackSwitch` **0 命中**，`fallbackEnabled` / `fallbackActive` / `canUseFallback()` 均已删除（仅 `ChatPanel.qml:718` 留一句注释说明属性被删）。**本项已不存在** | ❌ **已删除**（D-34） |
 | J7 | 内置免费通道（开箱即用） | T-209 / T-210 / T-211 | 安装包与代码只自带内置免费通道（Pollinations，无需密钥），装好即可直接聊天，这也是默认通道。设置页如实告知当前通道，并可一键"恢复内置免费通道"。**权衡（已在界面告知）**：内置通道是第三方公共服务，对话内容会发送到外部服务器，不保证稳定性和速度 | 零配置启动 → `conv-status` 返回 `usingDefault=true`；`conv-send <文本>` → 收到回复。⚠ 原文此处写"把配置文件拖进虚线框"已不成立，见 J2 | ✅ 通过（命令通道实测） |
-| J8 | 托盘菜单与窗口控件 | T-213 / T-214 | 主窗**保留系统标题栏**（`AppShell.cpp:67`：`FramelessWindowHint=false`），最小化/关闭/拖动都由 Windows 原生处理。托盘右键菜单（`AppShell::showTrayMenu()`）三项：**打开 DeskMate / 隐藏到托盘 / 退出**。<br>⚠ 「对话窗口三个常驻按钮」在 `ChatPanel.qml` 里存在但**该窗口未实例化** | 代码审查 `AppShell::showTrayMenu()` 的 `AppendMenuW` 三行；`--selftest` **E5**（收进托盘再唤回）+ **E2**（托盘已创建）。**E14 是「删除待办」，与本项无关** | ✅ 通过（托盘菜单 + E2/E5） |
+| J8 | 托盘菜单与窗口控件 | T-213 / T-214 | 主窗**保留系统标题栏**（`AppShell.cpp:67`：`FramelessWindowHint=false`），最小化/关闭/拖动都由 Windows 原生处理。托盘右键菜单（`AppShell::showTrayMenu()`）三项：**打开 DeskMate / 隐藏到托盘 / 退出**。<br>⚠ 「对话窗口三个常驻按钮」随旧 ChatPanel.qml 删除（T-935），主窗走原生标题栏 | 代码审查 `AppShell::showTrayMenu()` 的 `AppendMenuW` 三行；`--selftest` **E5**（收进托盘再唤回）+ **E2**（托盘已创建）。**E14 是「删除待办」，与本项无关** | ✅ 通过（托盘菜单 + E2/E5） |
 | J9 | 单实例（重复启动不产生第二个窗口） | T-220 | 已有实例在跑时，再次启动**不会出现第二个主窗**：新进程发激活消息给旧实例后自行退出（退出码 0），旧实例窗口被提到前面 | `python tools/dev/check-single-instance.py`：起两个实例 → 第二个 8s 内自行退出、首实例存活、可见窗口数不变。负向验证：`tryLock()` 改回「先 `removeServer` 再 `listen`」→ 8s 仍未退出，精确 FAIL | ✅ 通过（正负向双验） |
-| J10 | 测试分级（按改动选择验证范围） | T-221 | 按改动选验证范围：`selftest.ps1 -Quick` 只跑行为断言（约 5s）；完整模式覆盖 **E1~E20** + 三项环境检查；`plan-tests.py` 按 git 改动推导该跑哪些断言；`-Quick -Only E9,E11` 只跑指定编号。**`-SkipHeavy` 已删除**（它跳的皮肤/尺寸段已随 `PetModel` 消失） | `selftest.ps1 -Quick` 通过；完整模式全绿；`plan-tests.py` 输出与改动相符 | ✅ 通过 |
-| J11 | 窗口拖动 | T-222 | ⚠ **本项已不成立**：主窗保留系统标题栏，拖动由 Windows 原生完成。`platform/WindowDragHelper` 仍存在，三个旧窗口里也仍有 `if (windowDrag) windowDrag.begin(...)`，但 **`windowDrag` 从未注册到 QML 上下文**（无 `setContextProperty`），是**死代码**；且那三个窗口本身也未实例化 | 代码审查：`grep -rn '"windowDrag"' --include=*.cpp` → **0 命中**；`AppShell.cpp:67` 的 `FramelessWindowHint=false`。**E18 现为「到点待办弹出提醒」，与本项无关** | ❌ **不再适用**（原生标题栏） |
+| J10 | 测试分级（按改动选择验证范围） | T-221 | 按改动选验证范围：`selftest.ps1 -Quick` 只跑行为断言（约 5s）；完整模式覆盖 **E1~E25** + 两项环境检查（无控制台/单实例；原第三项兜底还原已随 T-288 删除）；`plan-tests.py` 按 git 改动推导；`-Quick -Only E9,E11` 只跑指定编号。**`-SkipHeavy` 已删除** | `selftest.ps1 -Quick` 通过；完整模式全绿；`plan-tests.py` 输出与改动相符 | ✅ 通过 |
+| J11 | 窗口拖动 | T-222 | ⚠ **本项已不成立**：主窗保留系统标题栏，拖动由 Windows 原生完成。`platform/WindowDragHelper` 仍存在但 **`windowDrag` 从未注册到 QML 上下文**（无 `setContextProperty`），是**死代码**；原引用它的三个旧窗口已删（T-935） | 代码审查：`grep -rn '"windowDrag"' --include=*.cpp` → **0 命中**；`AppShell.cpp:67` 的 `FramelessWindowHint=false`。**E18 现为「到点待办弹出提醒」，与本项无关** | ❌ **不再适用**（原生标题栏） |
 | J12 | 免费通道下备用通道开关禁用 | T-223 | ~~免费通道下「启用备用通道」开关禁用且无法强开~~ | 备用通道整体已删（见 J6），本项随之不存在。全仓 `fallbackAvailable` 0 命中 | ❌ **已删除** |
 | J13 | 皮肤/尺寸切换按需测试 | T-224 | ~~`--skip-heavy` 跳过 E11 的皮肤/尺寸切换段~~ | 皮肤与尺寸已随 `PetModel` 删除；`selftest.ps1` 的 `-SkipHeavy` 参数**已移除**（头部注释写明"留着一个只能跳过不存在的东西的开关，比没有更容易误导"）。`sizeRepeater` / `cyclePetSize` 全仓 0 命中 | ❌ **已删除** |
-| J14 | 功能页（导航第 3 页） | T-277 / T-286 | `ui/qml/pages/FeaturesPage.qml`（206 行）：左侧分类 + 右侧条目，数据来自 `features/manual/FeatureManual`（C++ 注入为 `featureManualModel`）。**四个固定分类**：时间提醒 / 网络查询 / 飞书办公 / 对话 AI。**飞书条目不写死，遍历 `feishuCapabilities()` 生成**，故手册教的词与程序认的词天然同源。`available` 与 `needsSetup` 是两个字段：网络查询 4 条 `available=false`，界面显示「开发中」而非「未开通」。<br>❌ **T-292 查出飞书配置界面无法触达（真实功能缺口，非文档问题）**：`FeishuSetupCard.qml` 只被 `FeatureManual.qml:456` 引用，而该窗口 T-286 后**无实例化点**；`FeaturesPage.qml` 全文**零个输入框**。`saveAppCredentials()` 在 API 层完整可用，但**没有任何 QML 能调到它**——按 README 的「设置 → 飞书接入 → 填 App ID」走不通。**原判 ✅ 的依据是 E6/E8，而 E6 只验「导航有 4 页」、E8 只验「切页生效」，都不看页内有什么** | 代码审查 `features/manual/FeatureManual.cpp`（四个分类 id；`webEntries()` 四条 `available=false`）；`--selftest` **E6** + **E8**。**E2x 不存在**（当前只到 E20） | ⚠ **降级为「部分通过」**：功能页结构本身通过（E6/E8 只覆盖「导航有 4 页」「切页生效」，**验不到页内内容**）；**飞书配置入口 ❌ 缺失**（T-292） |
+| J14 | 功能页（导航第 3 页） | T-277 / T-286 / T-923 | `ui/qml/pages/FeaturesPage.qml`（209 行）：左侧分类 + 右侧条目，数据来自 `features/manual/FeatureManual`（C++ 注入为 `featureManualModel`）。**四个固定分类**：时间提醒 / 网络查询 / 飞书办公 / 对话 AI。**飞书条目不写死，遍历 `feishuCapabilities()` 生成**，故手册教的词与程序认的词天然同源。`available` 与 `needsSetup` 是两个字段：网络查询 4 条 `available=false`，界面显示「开发中」而非「未开通」。<br>**飞书配置入口已可达（T-923/D-78）**：`FeishuSetupCard.qml` 由 `SettingsPage.qml` Loader 挂载，新用户可在设置页填 App ID/Secret 并授权（原 T-292 查出的「无入口」已修复） | 代码审查 `features/manual/FeatureManual.cpp`（四个分类 id）；`--selftest` **E6** + **E8**（导航/切页）；配置入口见 D5 | ✅ 通过（功能页结构 + 飞书配置入口已可达） |
 
 ---
 
 ## 二·五、🤖 标记说明：E2E 脚本就绪，待沙箱外执行
 
-`tools/test/e2e_test.py` 已实现（纯 Python 3 + ctypes，无需第三方库），覆盖 B3/C1/C2/C5/G3/H1/H2/H3/I4/I5。
+`tools/test/e2e_test.py` 已实现（纯 Python 3 + ctypes，无需第三方库），覆盖 **C3/G3/H1/H2/H3/I4/I5** 七项（B3/C1/C2/C5 已随宠物形态删除，脚本头注释有说明）。
 **开发环境沙箱策略禁止"后台启动 GUI 进程 + 外部进程注入输入/通信"**（`subprocess.Popen`/`Start-Process`/`Start-Job` 均被拦截），
 因此这些用例无法在开发沙箱内执行，需在普通 PowerShell 中运行一次：
 
@@ -315,8 +315,10 @@ python tools\test\e2e_test.py --only I4,I5     # 只跑跨进程持久化类
 |---|---|---|
 | 2026-12-13 前 | 旧编号集（宠物期，已废弃） | 编号随功能堆叠，包含情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何等 |
 | 2026-12-15（T-288） | **E1~E20** | 缩减并重写。消失的 8 条只对宠物有意义；替代覆盖是「用户每天会用到的动作」一条没少（窗口托盘/页面切换/待办往返/提醒往返） |
+| 2026-12-15（T-917） | **E21~E24** | 窗口图标/任务栏可见/托盘图标尺寸 |
+| 2026-12-16（T-934） | **E25** | 完成待办触发任务完成通知（总线真链路） |
 
-> ⚠ **翻阅旧记录时注意**：旧编号集里超出 E20 的部分已全部废弃，与现在的
+> ⚠ **翻阅旧记录时注意**：宠物期旧编号集（超出当时 E20 的部分）已全部废弃，与现在的
 > `E<n>` **指向完全不同的东西**。`check-doc-sync.py` 现同时校验 `TASKS.md` 与
 > `DELIVERY.md` 的引用不越界（2026-12-15 补，此前只查 DELIVERY，TASKS 里 6 处越界一直没被发现）。
 

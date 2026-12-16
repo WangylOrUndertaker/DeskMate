@@ -40,6 +40,9 @@ ALLOWED = {
 # 只登记**已存在的既成事实**，不预留"以后可能需要"的口子。
 COMPOSITION_ROOT = {
     "core/AppCore.cpp": {"features", "integration"},
+    # T-937：命令通道是组合根的命***臂（AppCore 友元，按命令分发到具体扩展），
+    # 与 AppCore 同属「知道有哪些扩展」的组合根表面，显式登记例外，不外溢到整个 core。
+    "core/CommandChannel.cpp": {"features", "integration"},
 }
 
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.M)

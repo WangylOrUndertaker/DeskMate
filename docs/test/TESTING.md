@@ -33,14 +33,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E20） | 4.0s | **行为断言** |
-| `check-selftest-restore` 兜底还原 | 23.0s | 环境检查 |
+| `--selftest` 本体（E1~E25） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
-| 构建（无改动） | 3.3s | 必需 |
-| 文档三项 | 1.0s | 文档 |
+| 构建（无改动） | ~3s | 必需 |
+| 文档/脚本检查 | ~1s | 文档 |
 
-**结论：贵的是环境检查（35s），不是断言（14.2s）。** 所以分级切在这里，**不删任何断言**。
+**结论：贵的是环境检查（约 12s），不是断言（~4s）。** 所以分级切在这里，**不删任何断言**。
+（原第三项「自测兜底还原 23s」已随 T-288 删除——自测不再改用户设置，无「还原」对象。）
 
 | 模式 | 命令 | 耗时 | 何时用 |
 |------|------|------|--------|
@@ -75,7 +75,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
-[DeskMate][selftest] 结果：20 PASS / 0 FAIL
+  ...
+  ✅ E25 完成待办触发任务完成通知（总线真链路）
+[DeskMate][selftest] 结果：25 PASS / 0 FAIL
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
@@ -85,7 +87,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 **进程内断言（`--selftest` 输出，E1~E24 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25，现 E1~E25）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -106,7 +108,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E12 完成待办 | I8 | `completeTodo(id)` 返回 true |
 | E13 完成后从列表移除 | I8 | 该 id 不再出现在 `todos()` |
 | E14 删除待办从列表移除 | I8 | 另起一条 → `removeTodo(id)` → 不在列表。**删除与完成是两条独立命令**，只验前者的话「删除按钮没接上」会一直漏着——两个按钮长得一样，用户分不出哪个坏了 |
-| E15 任务通知开关开启时不被抑制 | I7 / T-105 | `lastNotificationSuppressed()==false`。抑制规则本身（勿扰/开关关闭 → 返回 false 且不出声）由 `AppShell::notify()` 与 `SettingsStore` 共同决定，此处验默认态；<br>**这条守的是「提醒还会不会弹」**——`NotificationSink` 曾在 T-281 后变成死参数，抑制逻辑搬到外壳后若没接上开关，表现是「关掉通知仍然弹」或「开着却静默」 |
+| E15 任务通知开关两态（走总线真链路） | I7 / T-105 / T-934 | 经 `CapabilityBus::notify()` 发信号 → 外壳订阅 → 抑制规则：关掉开关必须被抑制（`lastNotificationSuppressed()==true`）、打开必须放行（`==false`），两态都验，验完还原用户原值。**T-934 起走总线真实路径**（订阅断了这条就红），不再直调 `shell->notify()` 副本。抑制规则由 `AppShell::notify()` 与 `SettingsStore` 共同决定 |
 | E16 无提醒时收起是空操作 | T-281 | `dismissReminder()` 在无提醒时安全，`reminderVisible()` 仍为 false。QML 气泡按钮直接连它，用户连点两下就会走到这个状态 |
 | E17 statusJson 报告外壳状态 | 命令通道 | `statusJson()` 含 `shell` 段且 `shell.trayTip=="DeskMate"`。这是命令通道与所有脚本的共同事实来源；外壳没接上时**会缺整段**，而缺段在 JSON 里不报错、只是少几个键 |
 | E18 到点待办弹出提醒 | I8 / T-281 | 加一条 `dueAt = now-1s` 的待办 → `reminderVisible()==true`。<br>**这是删宠物时最容易断的一条**：没人订阅 `CapabilityBus::reminderPosted` 时，待办照常存盘、命令照常回 `ok`，但气泡永远不弹——**数据全对、界面全空** |
@@ -116,6 +118,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E22 窗口小图标已设置（Alt+Tab） | T-917 | `WM_GETICON(ICON_SMALL)` 非 0。大小图标是两个独立槽位，只设一个时窗口在任务栏正确、Alt+Tab 列表里却是默认图标 |
 | E23 任务栏可见（无 WS_EX_TOOLWINDOW） | T-917 | `GetWindowLongW(GWL_EXSTYLE) & WS_EX_TOOLWINDOW == 0`。Tool 窗口是「辅助浮窗」，**Windows 不给它任务栏按钮**——宠物形态用 `Qt::Tool` 是对的（那时是贴桌面小窗），换成常驻主窗后必须去掉，否则用户切走就找不回来 |
 | E24 托盘图标尺寸=系统小图标度量（不发虚） | T-917 | `trayIconWidth() == GetSystemMetrics(SM_CXSMICON)`。挡的是"图标在、但尺寸错"：`LR_DEFAULTSIZE` 取的是 **32×32**（窗口图标度量），托盘要的却是 `SM_CXSMICON`（16/20/24）。传 32 进去 Explorer 会缩到 16，**缩放必然发虚**，而 E2「托盘图标已创建」照样 PASS。判据写成"等于系统度量"与机器 DPI 无关，换屏也成立 |
+| E25 完成待办触发任务完成通知（总线真链路） | T-934 | 完成一条待办 → `CapabilityBus::notify()` → `notificationPosted` 信号 → 外壳订阅 → 抑制规则放行 → `lastNotificationTitle()` 等于该待办标题。**这条守的是「触发点接没接上」**——T-288~T-933 期间信号零订阅、notify() 零产品调用方，通知永不触发而 E15 照样 PASS（E15 只验抑制规则，验不到触发）。只验 suppressed 标志验不到链路，必须验「哪条待办真的弹了」 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -203,14 +206,14 @@ python tools/test/e2e_test.py                  # 全部用例，约 30 秒
 python tools/test/e2e_test.py --only B3,C1,C2  # 子集
 ```
 
-覆盖：B3 真实拖动+持久化、C1 点击互动、C2 右键菜单（EnumWindows 计数）、G3 单实例、H1/H2/H3 性能、C3 退出码、I4 凭据跨进程持久化、I5 待办跨进程持久化。（C5 全屏隐藏已随 T-279 删除）
+覆盖（以 `e2e_test.py` 实际用例为准）：**C3 退出码、G3 单实例、H1/H2/H3 性能、I4 凭据跨进程持久化、I5 待办跨进程持久化**，共 7 项。B3/C1/C2/C5 已随宠物形态删除（脚本头注释有说明），不再覆盖。
 报告写入 `e2e-report.json`。退出码 0=全 PASS，1=有 FAIL，2=有 SKIP（SendInput 被环境拒绝，非产品缺陷）。
 
 **本地命令通道协议**（`tools/test/e2e_test.py` 的依赖；也可手工用任意命名管道客户端调试）：
 
 | 命令 | 响应 |
 |------|------|
-| `activate` | `{"ok":true,"cmd":"activate"}` + 激活窗口（任何未知命令同此行为） |
+| `activate` | `{"ok":true,"cmd":"activate"}` + 激活窗口。**未知命令不再同此行为**：回 `{"ok":false,"cmd":"<原命令>","error":"未知命令"}`（T-288 修正，避免删掉的命令仍假成功） |
 | `status` | `{"ok":true,"status":{window/settings/state/...}}` |
 | `set-clickthrough <0\|1>` | `{"ok":true,"clickThrough":bool}` |
 | `snapshot <path>` | `{"ok":bool,"path":"..."}`（GUI 线程内 grabWindow） |
@@ -231,7 +234,7 @@ python tools/test/e2e_test.py --only B3,C1,C2  # 子集
 | `open-chat` | `{"ok":bool,"panelRequestCount":int}`（打开对话面板；等价右键菜单"打开对话"。T-213 之后单击宠物不再弹面板，自动化改走这条入口） |
 | `conv-fallback-switch <0\|1>` | `{"ok":true,"fallbackEnabled":bool,"fallbackReady":bool}`（备用通道开关；`0`=关、其他=开。默认关闭，未开启时额度用尽不会自动切换） |
 
-管道名：`\\.\pipe\DeskMate-pet3d`。请求/响应均为单行，`\n` 结尾。
+管道名：`\\.\pipe\DeskMate-app`（T-287 改名时服务端已改，本文档此前漏改）。请求/响应均为单行，`\n` 结尾。
 
 > 命令中的 ` \| ` 在 Markdown 表格内为转义写法，实际发送时就是一个竖线 `|`。
 
@@ -348,7 +351,7 @@ python tools/test/e2e_test.py --only B3,C1,C2  # 子集
 ```
 测试人/AL：
 测试日期：
-自动化测试：编译[ ] 自检(E1~E20)[ ] 截图核对[ ] 数据链路[ ]
+自动化测试：编译[ ] 自检(E1~E25)[ ] 截图核对[ ] 数据链路[ ]
 人工测试：M1[ ] M2[ ] M3[ ] M4[ ] T5[ ] T6[ ] T6b[ ] T8[ ]
 发现问题：（描述+复现步骤）
 结论：通过 / 有条件通过（列条件）/ 不通过（列阻塞项）

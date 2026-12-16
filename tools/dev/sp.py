@@ -414,9 +414,17 @@ def cmd_status(_args):
             status = status.split("·")[0].strip()
             if status:
                 counts[status] = counts.get(status, 0) + 1
-        order = ("开发中", "待验证", "排期", "提出", "已评审", "待确认", "已交付", "搁置")
+        order = ("开发中", "待验证", "排期", "提出", "已评审", "待确认", "已交付",
+                 "方案待评估", "搁置", "已撤销")
+        # T-936：order 之外的状态也要输出（写死白名单曾漏掉已撤销/方案待评估，
+        # 显示项之和 137≠140）。固定顺序优先，其余状态按出现顺序追加。
+        extra = [s for s in counts if s not in order and counts[s]]
         parts = ["%s %d" % (s, counts[s]) for s in order if counts.get(s)]
+        parts += ["%s %d" % (s, counts[s]) for s in extra]
+        shown = sum(counts[s] for s in order if counts.get(s)) + sum(counts[s] for s in extra)
         print("  任务：共 %d 条 —— %s" % (len(rows), " / ".join(parts) if parts else "（解析不到）"))
+        if shown != len(rows):
+            print("  ⚠ 状态计数之和 %d ≠ 总数 %d：有状态未被识别，请检查 TASKS 状态列" % (shown, len(rows)))
         if counts.get("待确认"):
             print("         ↑ 待确认 = 等您拍板，清单见 docs/todo/待您处理.md")
 
