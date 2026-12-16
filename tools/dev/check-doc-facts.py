@@ -85,7 +85,10 @@ def fact_tasks(root):
       实际写的是 `**待确认（用户暂缓）**`——带加粗、带括号补注。
       若照原样当 key，`dist["待确认"]` 恒为 0，于是"指南声明 1、实际 0"永远 FAIL，
       而看文档的人会以为是指南写错了。**判据必须按语义取状态词，不按原始串匹配**。
-      归一化只做两件事：去 `**` 强调、去掉括号内的补充说明。
+      归一化做三件事：去 `**` 强调、去掉括号内的补充说明、去掉 `·` 之后的告知去向。
+      后者是 2026-12-16 新增的：状态写成 `待确认·告知#7` 时，`·` 前面那一段
+      才是状态本身，后半段是给 check-doc-sync [12] 用的告知指针，
+      不参与状态分布统计（否则 `dist["待确认"]` 又会变成 0，同一类错误重犯一次）。
     """
     path = os.path.join(root, "docs", "dev", "TASKS.md")
     rows = parse_table_rows(read(path), r"^T-\d+$")
@@ -94,6 +97,7 @@ def fact_tasks(root):
         status = c[5] if len(c) > 5 else ""
         status = status.replace("*", "").strip()
         status = re.sub(r"[（(].*?[）)]", "", status).strip()
+        status = status.split("·")[0].strip()
         dist[status] = dist.get(status, 0) + 1
     return len(rows), dist
 

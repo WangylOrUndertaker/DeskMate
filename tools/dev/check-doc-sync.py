@@ -699,6 +699,103 @@ def check_todo_lean(root, errors):
         print("  ✅ 精简（%d 行），无开发过程内容" % len(lines))
 
 
+def check_pending_has_user_item(root, errors):
+    """[12] 「待确认」任务必须在 `待您处理.md` 里有用户能找到的对应条目（2026-12-16 用户要求）。
+
+    用户原话：
+    > 「另外你说的三个缺口，可以先添加入待我处理，以后都是这个规则」
+    > 「加这道门禁吧。」
+
+    **这道门禁防的是什么**：我查出问题 → 只登记进 TASKS.md → 用户永远不知道
+    有这件事。TASKS 是给接手方看的，待您处理是给用户看的，**两份都得有**，
+    但以前没有任何机制保证第二份不会漏。T-918/T-919/T-920 就是这样挂了很久：
+    TASKS 里写得清清楚楚，用户那边一个字都没有。
+
+    ## 为什么用「编号对编号」而不是「标题词对标题词」
+
+    第一版试过拿标题里的引号词/反引号标识符做锚点，**立刻误报 5 条**：
+    T-918 的锚点是 `FeishuSetupCard.qml`、T-919 是 `ChatPanel.qml`——
+    而 `check_todo_lean` 明令清单**不许写技术细节**，这些文件名不可能出现在
+    清单里。两个约束互相打架，锚点方案必然误报。
+
+    正确做法是让两边各说各自的语言：
+      - **TASKS.md 里**（技术侧）写指针：`待确认·告知#5` / `待确认·无需告知`
+      - **待您处理.md 里**（用户侧）保持纯人话，只有编号 `| 5 |`
+
+    门禁只校验指针与编号是否对得上——这是能 100% 机械判定的（D-46）。
+
+    ## 判据
+
+    ① 状态含「待确认」的行，状态列**必须**带 `告知#N` 或 `无需告知`。
+       不写就报错——强制作者当场做一次"这件事用户要不要知道"的判断，
+       而不是含糊地挂个"待确认"就当交代过了。
+    ② 写了 `告知#N`，清单「需要您决定」表里**必须**存在第 N 行。
+       防止指针指向一个已经删掉的条目（用户上次处理完我就删条目，
+       指针会悬空——这正是 T-926 里依赖列悬空引用的同类问题）。
+
+    ## 反向验证（写完立刻做）
+
+    ① 把某行的 `告知#N` 改成裸 `待确认` → 必须报红；
+    ② 把 `告知#7` 改成 `告知#99`（清单没有第 99 项）→ 必须报红。
+    """
+    print("[12] 待确认任务是否都在「待您处理」里有对应条目")
+    tasks_path = os.path.join(root, "docs", "dev", "TASKS.md")
+    todo_path = os.path.join(root, "docs", "todo", "待您处理.md")
+    for p, label in ((tasks_path, "TASKS.md"), (todo_path, "待您处理.md")):
+        if not os.path.isfile(p):
+            fail(errors, f"{label} 不存在，无法校验待确认任务是否已告知用户")
+            return
+
+    # 清单「需要您决定」表里的编号集合。只认 `| N |` 开头的行。
+    todo_ids = set()
+    in_decide = False
+    for line in read(todo_path).split("\n"):
+        st = line.strip()
+        if st.startswith("## "):
+            in_decide = "需要您决定" in st
+            continue
+        if in_decide:
+            m = re.match(r"^\|\s*(\d+)\s*\|", st)
+            if m:
+                todo_ids.add(int(m.group(1)))
+
+    pending = declared = 0
+    for line in read(tasks_path).split("\n"):
+        if not line.startswith("| T-"):
+            continue
+        parts = split_md_row(line)
+        if len(parts) < 9:
+            continue
+        tid, status = parts[0], parts[5]
+        if "待确认" not in status:
+            continue
+        pending += 1
+
+        m = re.search(r"告知\s*#\s*(\d+)", status)
+        if m:
+            n = int(m.group(1))
+            if n not in todo_ids:
+                fail(errors, f"TASKS.md {tid} 标明「告知#{n}」，但「待您处理.md」的"
+                             f"需要您决定表里没有第 {n} 项（指针悬空：用户去翻会找不到）。"
+                             f"当前清单有：{sorted(todo_ids)}")
+            else:
+                declared += 1
+            continue
+        if "无需告知" in status:
+            declared += 1
+            continue
+
+        fail(errors, f"TASKS.md {tid} 状态是「待确认」，但没有说明用户要不要知道。"
+                     f"状态列必须写成「待确认·告知#N」或「待确认·无需告知」——"
+                     f"不写就等于既没告知用户、也没人知道该不该告知")
+
+    if pending == 0:
+        print("  ✅ 无「待确认」任务，无需告知项")
+    else:
+        print(f"  ✅ {declared}/{pending} 条待确认任务已声明告知去向"
+              f"（清单现有 {len(todo_ids)} 个决策项）")
+
+
 def check_entry_doc(root, errors):
     """[10] 入口文档的位置与"单文档可接手"程度（2026-12-14 用户要求）。
 
@@ -904,6 +1001,7 @@ def main():
     check_requirement_fields(root, errors)
     check_entry_doc(root, errors)
     check_image_refs(root, errors)
+    check_pending_has_user_item(root, errors)
     print()
     if errors:
         print(f"❌ 发现 {len(errors)} 处文档失同步：")
@@ -911,7 +1009,7 @@ def main():
             print(f"   - {e}")
         return 1
     print("✅ 关联文档同步检查通过：断言编号、目录树、文档地图链接、门禁状态、任务可追溯性、"
-          "文档事实、孤儿文档、待办精简、需求单完整性、图片引用均一致")
+          "文档事实、孤儿文档、待办精简、需求单完整性、图片引用、待确认告知均一致")
     return 0
 
 
