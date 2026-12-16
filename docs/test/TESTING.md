@@ -164,6 +164,10 @@ T-942 收表后含 26 条用例（原 21 + 4 条静默错修复 + 周期重复�
 **命令协议表↔代码 对账门禁**（T-961/D-83）：`python tools/dev/check-command-table.py`
 ——CommandChannel.cpp 命令集与 TESTING 协议表双向对账，漏登/登记不存在命令即红。已接入 pre-commit/selftest/CI。
 
+**操作指引三锚点对账门禁**（T-965/D-84）：`python tools/dev/check-guide-anchors.py`
+——断言区（runSelfTest）/注入（setContextProperty）/组合根（setupExtensions）三锚点，
+文档指引所述文件位置 vs 代码签名对账，写错即红（防重构后指引指向旧文件、新 AI 改错地方）。已接入 pre-commit/selftest/CI。
+
 **任务卡强制**（T-962/D-83）：`python tools/dev/check-task-card.py`
 ——feature 分支提交必须有任务卡（new-task.ps1 自动生成骨架），无卡即拒；豁免须 DESKMATE_ALLOW_NO_CARD_REASON≥6字。原渐进采纳导致 0 张卡空转，改强制后路径白名单/串行区真正生效。
 

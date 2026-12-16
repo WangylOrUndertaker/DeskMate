@@ -51,8 +51,8 @@
 | 维度 | 现状 |
 |---|---|
 | 版本 | **v0.4.0**（`CMakeLists.txt` 的 `project(VERSION)` 是唯一事实源，改版本只改这里） |
-| 任务表 | **170 个任务：156 已交付 / 0 开发中 / 0 排期 / 2 提出 / 0 已评审 / 5 待确认 / 1 方案待评估 / 3 搁置 / 3 已撤销**（明细以 `sp.py status` 现算为准） |
-| 交付清单 | **73 项功能条目：59 项完全自动化通过；2 项标注 🤖**（需真实鼠标注入或飞书真实查询），待沙箱外执行；其余为已删除能力或已随形态失效 |
+| 任务表 | **173 个任务：159 已交付 / 0 开发中 / 0 排期 / 2 提出 / 0 已评审 / 5 待确认 / 1 方案待评估 / 3 搁置 / 3 已撤销**（明细以 `sp.py status` 现算为准） |
+| 交付清单 | **74 项功能条目：60 项完全自动化通过；2 项标注 🤖**（需真实鼠标注入或飞书真实查询），待沙箱外执行；其余为已删除能力或已随形态失效 |
 | 自动化断言 | **E1~E27**，全 PASS、退出码 0（E1~E5 窗口与托盘 / E21~E24 窗口图标、任务栏与托盘图标尺寸 / E6~E9 页面切换 / E10~E14 待办往返 / E15~E17 提醒与通知 / E18~E20 提醒真链路 / E25 任务完成通知真链路 / E26 可观测性基建 / E27 任务查询真链路） |
 | 安装包 | **按需生成，当前未打**（D-72）。需要时跑 `build-installer.ps1`；上次验证产物约 13.96 MB（T-296 安装→卸载闭环）。**`dist/` 不入库**，日常只要求 `build-ninja\bin\` 最新 |
 | 代码规模 | **77 个 C++ 文件**；**16 个 QML 文件**；**24 份 Markdown**——文档量接近代码量是**刻意的**，读者是接手的 AI（行数为易变副本，不写死，以文件数为准） |
@@ -201,6 +201,7 @@ python tools\dev\sp.py preflight   # 3. 门禁是否全绿（项数以 sp.py 的
 | **断言表编号连续 + 范围全量一致** | `check-doc-sync.py [1]`：编号必须 1..max 连续（E18 曾漏登而 8 项门禁全绿）；**范围上界查全部匹配**（T-959：原 search 只查第一个，GUIDE 第二处 E24/E25 旧值漏网；改 finditer 处处校验） | 自动 |
 | **任务状态一致性**（D-83） | `check-capability-sync.py B5c`：TASKS 状态列=已交付/已撤销则全仓不得现在时说未修/未做，反之亦然（T-902 曾「已修」与「未修」并存）；历史叙述豁免 | 自动 |
 | **命令协议表↔代码**（D-83） | `check-command-table.py`：CommandChannel.cpp 命令集与 TESTING 协议表双向对账，漏登/登记不存在命令即红（T-961） | 自动 |
+| **操作指引三锚点↔代码**（D-84） | `check-guide-anchors.py`：断言区/注入/组合根文件位置，指引所述 vs 代码签名对账，写错即红（T-965，防重构后指引指向旧文件） | 自动 |
 | **任务卡强制**（D-83） | `check-task-card.py`：feature 分支提交必须有任务卡（new-task.ps1 自动生成），无卡即拒；豁免须 DESKMATE_ALLOW_NO_CARD_REASON≥6字（T-962，原渐进采纳 0 张卡空转） | 自动 |
 | **22 写文档只写关键点**（D-73） | 靠自觉 + `check-doc-facts.py` 兜数字（**无机械判据**：「这段该不该留」是判断；强行做"字数上限"会逼人把门禁条款也删掉）。文件级去留由 AI 评估后报用户确认 | 靠自觉（原因如上） |
 
@@ -295,7 +296,7 @@ python tools\dev\plan-tests.py     # 按本次改动推导"该测哪些"，不�
 | 任务数据链路 | **已可端到端验证（T-946/D-80）**：对话里问「我有什么任务」→ 任务查询桥经 `CapabilityBus::allTasks()` 列真实任务（程序直接回复，不经模型）；命令通道 `tasks-say` 同链路。E27 守真链路（命中 handled=true、无关话不误拦）。进度气泡随宠物删除，对话查询是当前出口 |
 | 开机自启/注册表 | 开启后用 PowerShell 查注册表实际值，再关闭验证删除 |
 | 输入注入/全屏/性能 | `tools/test/e2e_test.py`（需沙箱外普通 PowerShell 执行）→ 看 `e2e-report.json` |
-| 新功能无自检覆盖 | 先补 `--selftest` 断言（`app/main.cpp` 的断言区）再交付。**禁止把验证留给用户**。⚠ `--snapshot` 已随宠物删除 |
+| 新功能无自检覆盖 | 先补 `--selftest` 断言（`app/selftest.cpp` 的断言区，T-937 从 main.cpp 拆出）再交付。**禁止把验证留给用户**。⚠ `--snapshot` 已随宠物删除 |
 
 **自验的退出码红线**：`--selftest` 与 `selftest.ps1` 的进程退出码必须为 0。非 0 一律视为缺陷，用 docs/test/TESTING.md 2b 节的 cdb 方法定位后再交付。
 
@@ -346,7 +347,7 @@ python tools\dev\check-single-instance.py      # 单实例（改 Mutex/IPC 后�
 
 ### 加一个导航页面
 
-`ui/qml/pages/` 下新建 `XxxPage.qml`，根节点用 `Item`（**不要用 `Window`**——外壳要的是嵌进内容区的一页）→ `MainWindow.qml` 的 `pageLoader` 里 `case` 加映射 → **`AppShell.cpp` 的 `pages()` 必须同步加页名**（`setCurrentPage()` 用 `pages().contains(page)` 做白名单，漏了的表现是"页能显示但切不过去"）→ QML 读数据用 `engine.rootContext()->setContextProperty`（在 `main.cpp`，**必须在 `engine.load()` 之前**）→ 自验 E6（**改页数必须同时改 E6 的断言数字** `pages().size() == 4`，否则自测红——这是好事，它保证加页时不会漏登记）+ E8 + `capture_shell.py` 截图。
+`ui/qml/pages/` 下新建 `XxxPage.qml`，根节点用 `Item`（**不要用 `Window`**——外壳要的是嵌进内容区的一页）→ `MainWindow.qml` 的 `pageLoader` 里 `case` 加映射 → **`AppShell.cpp` 的 `pages()` 必须同步加页名**（`setCurrentPage()` 用 `pages().contains(page)` 做白名单，漏了的表现是"页能显示但切不过去"）→ QML 读数据用 `engine.rootContext()->setContextProperty`（在 `app/Bootstrap.cpp` 的 `setupUi()`，T-947 从 main.cpp 拆出，**必须在 `engine.load()` 之前**）→ 自验 E6（**改页数必须同时改 E6 的断言数字** `pages().size() == 4`，否则自测红——这是好事，它保证加页时不会漏登记）+ E8 + `capture_shell.py` 截图。
 
 ### 接入新的任务数据源（新扩展）
 
@@ -418,7 +419,7 @@ python tools\dev\check-single-instance.py      # 单实例（改 Mutex/IPC 后�
 - **`Rectangle`/`Column` 的 `implicitWidth` 不能读自身 contentWidth**：正文设了 `width` 后不参与计算，卡片会塌成按钮行那么宽 → 用不可见文本副本量自然宽度 + `minWidth` 兜底；`Rectangle` 无内容时 `implicitWidth` 恒为 0
 - **`Window` 没有 `implicitWidth/implicitHeight`**（`Item`/`Popup` 才有）→ 从 `Menu`/`Popup` 迁到 `Window` 时照抄会让 QML **拒绝加载**
 - **`TextEdit` 是基础类型，没有 `background`/`padding`**（那是 Controls 的 `TextArea`）→ 写了会让**整个面板加载失败**，而构建成功、退出码 0
-- **QML 加载失败默认静默**：`main.cpp` 若把 `QQmlError` 降级成告警，界面上完全看不出坏在哪。排查时用 `QT_ASSUME_STDERR_HAS_CONSOLE=1` + `QT_FORCE_STDERR_LOGGING=1` 把那行 `load failed` 逼出来
+- **QML 加载失败默认静默**：`app/Bootstrap.cpp` 的 `setupUi()` 若把 `QQmlError` 降级成告警，界面上完全看不出坏在哪（load failed 日志在 Bootstrap.cpp，T-947 从 main.cpp 拆出）。排查时用 `QT_ASSUME_STDERR_HAS_CONSOLE=1` + `QT_FORCE_STDERR_LOGGING=1` 把那行 `load failed` 逼出来
 - **`Flow`/`Row`/`Column` 是 Positioner，`Layout.*` 附加属性对它们完全无效** → 要缩进/填宽必须外套一层 `Layout.fillWidth: true` 的 `Item`
 - **`ScrollView` 没有 `contentY`**（那是 `Flickable` 的）→ `contentScroll.contentItem.contentY`；写错只进日志、不影响断言 PASS，最容易被留着
 - **注入的 context property 不能与 QML 根 `id` 同名** → 会冲突导致列表/数据全空

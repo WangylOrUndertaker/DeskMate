@@ -76,5 +76,8 @@ jobs:
       - name: Command protocol table sync
         run: python tools/dev/check-command-table.py
 
+      - name: Guide operation anchors sync
+        run: python tools/dev/check-guide-anchors.py
+
       - name: HTML docs up to date
         run: python tools/dev/gen-html-docs.py --check

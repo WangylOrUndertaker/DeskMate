@@ -114,6 +114,15 @@ else
     fail=1
 fi
 
+# [2d-3] 操作指引三锚点↔代码 对账（T-965/D-84）：指引文件位置写错即拒
+if python tools/dev/check-guide-anchors.py >/tmp/deskmate-gate-anchors.log 2>&1; then
+    echo "  ✅ 操作指引三锚点与代码一致"
+else
+    echo "  ❌ 操作指引文件位置与代码不一致："
+    sed 's/^/     /' /tmp/deskmate-gate-anchors.log | head -10
+    fail=1
+fi
+
 # [2e] 任务卡路径白名单（T-950/C2）：有任务卡的任务，暂存区改动不得越界
 if python tools/dev/check-task-card.py >/tmp/deskmate-gate-card.log 2>&1; then
     grep -E '✅' /tmp/deskmate-gate-card.log | tail -1 | sed 's/^ */  /'

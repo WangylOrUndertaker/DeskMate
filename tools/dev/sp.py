@@ -282,6 +282,8 @@ GATES = (
     ("能力声明对账", [PY, "tools/dev/check-capability-sync.py"]),
     # T-961/D-83：命令协议表↔代码 对账（表漏登/登记不存在命令即红）
     ("命令协议表对账", [PY, "tools/dev/check-command-table.py"]),
+    # T-965/D-84：操作指引三锚点↔代码 对账（断言区/注入/组合根文件位置）
+    ("操作指引锚点对账", [PY, "tools/dev/check-guide-anchors.py"]),
     ("HTML 文档最新", [PY, "tools/dev/gen-html-docs.py", "--check"]),
 )
 

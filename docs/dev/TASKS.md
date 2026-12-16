@@ -207,6 +207,9 @@
 | T-961 | ③命令协议表脚本对账门禁（D-83） | 流程 | P1 | 流程 | 已交付 | check-command-table.py 从 CommandChannel.cpp 提取命令集与 TESTING 协议表比对，缺漏即 FAIL；接入 GATES/pre-commit/CI。验收：负向验证（删表行必 FAIL） | T-960 | D-83 |
 | T-962 | ④任务卡强制+new-task 自动生成（D-83） | 流程 | P1 | 流程 | 已交付 | check-task-card 渐进采纳改强制（feature 分支无卡即拒）；new-task.ps1 自动生成卡骨架。验收：负向验证（无卡提交必拒） | T-961 | D-83 |
 | T-963 | ⑤单一事实源原则入铁律+全量验证推送（D-83） | 流程 | P1 | 流程 | 已交付 | GUIDE 铁律 17/18 补派生只读+事实副本须有对账脚本原则；WORKFLOW/SCRIPTS/TESTING 同步；全量门禁+合并推送 | T-962 | D-83 |
+| T-964 | P0-1+P1②③④⑤ 文档修正批（D-84） | 文档 | P1 | 流程 | 已交付 | GUIDE L298/L349/L421 操作指引文件位置订正（selftest/Bootstrap）；gen-html J3/J5/F1 文案对齐+重生成HTML；WORKFLOW阶段7门禁声称改不写死+DoD同步；PROCESS阶段6补unit-tests；DoD双配置降条件项。验收：三门禁全PASS+HTML一致 | — | D-84 |
+| T-965 | P1① 操作指引三锚点对账门禁（D-84） | 流程 | P1 | 流程 | 已交付 | check-guide-anchors.py：断言区/注入/组合根三锚点，文档指引文件位置vs代码签名对账，接入GATES/pre-commit/CI。验收：负向验证（指引写错文件必FAIL） | T-964 | D-84、D-83 |
+| T-966 | D-84 全量验证+合并推送 | 流程 | P1 | 流程 | 已交付 | 任务卡+计数同步+preflight全绿+负向总验+合并推送D-71+CI确认 | T-965 | D-84 |
 | T-915 | 截图探针 `hintProbeName` 是死代码（无注入端） | 缺陷 | P2 | 表现 | 待确认·无需告知 | **实测**：`SettingsPanel.qml` 声明 `property string hintProbeName: ""` 并写了 `onHintProbeNameChanged` → `probeHint()`，但全仓 grep 只有 QML 自己 3 处引用，**C++ 侧从未赋值，也从未读取注释里说的 `SPIRITPET_HINT_PROBE` 环境变量**（该变量全仓仅出现在这一行注释里）。后果：截图探针永远不触发，注释描述的能力实际不存在（D-33 形状：文档声称有、实际没有）。影响面仅限截图自动化，不影响产品功能。**修法二选一**：① 在 C++ 侧按环境变量注入 `hintProbeName`；② 删掉这个属性与注释，承认 hover 截图无自动化 | — | D-75 |
 | T-917 | 图标系统落地：字体化 + 24 处调用点替换 | 功能 | P1 | 表现 | 已交付 | **验收**：① 24 个字形全部可渲染（`U+E900`–`U+E917`，family `DeskMate Icons`，25 字形）；② 8 处调用点全部替换——导航 4 项（原 emoji 💬☑▦⚙）、`nav-quit`（原字符 ⏻）、`brand-mark`（原字母 D）、`IconButton` 4 种（原 11 个 `Rectangle` 手绘线：垃圾桶 5 笔 + 关闭 2 笔 + 加减各 2 笔）、待办删除（原字符 ×）、聊天发送（原纯文字）、`HintIcon`（原"圆环 + 字母 i"）、功能页 4 个分类页签（原纯文字）；③ 所有字形可被 `color` 染色且保持单色矢量（emoji 做不到，这是换掉的核心理由）；④ `build-ninja` 与 `--selftest` E1~E20 全 PASS。<br>**技术选型见 D-76**：Shapes 模块被裁、SVG dll 被裁、PNG 染色发灰——字体是唯一四件事同时成立的路。**遗留**：`action-jump-bottom` 无落点（`ChatPanel.qml` 无实例化点，属 T-286 收尾），详见 `docs/dev/ICONS.md` §四 | — | D-76 |
 | T-903 | 托盘图标为系统默认图标 | 缺陷 | P2 | 平台 | 已交付 | 托盘与 exe 文件图标显示品牌猫头图标（`ui/assets/deskmate.ico`——T-287 前名为 `spiritpet.ico`，由 `tools/dev/gen-icon.py` 生成） | — | D-04 |
@@ -237,7 +240,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 170 |
+| 任务总数 | 173 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。

@@ -190,6 +190,10 @@ if ($LASTEXITCODE -ne 0) { throw "能力声明漂移，见上方 check-capabilit
 python (Join-Path $PSScriptRoot 'check-command-table.py')
 if ($LASTEXITCODE -ne 0) { throw "命令协议表与代码不一致，见上方 check-command-table 输出" }
 
+# T-965/D-84：操作指引三锚点↔代码 对账门禁
+python (Join-Path $PSScriptRoot 'check-guide-anchors.py')
+if ($LASTEXITCODE -ne 0) { throw "操作指引文件位置与代码不一致，见上方 check-guide-anchors 输出" }
+
 # 用户可见文档（D-16）：功能介绍.html / 需求路线图.html 由数据源生成，数据源变了就必须重新生成。
 # --check 只比对不写入，过期则报错并给出重新生成的命令。
 python (Join-Path $PSScriptRoot 'gen-html-docs.py') --check

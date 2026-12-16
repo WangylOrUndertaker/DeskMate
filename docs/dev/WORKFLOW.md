@@ -17,7 +17,7 @@
 | 4 开发 | AI | 代码 + 单元自测 + 文档更新 | 编译通过；`check-deps.py` 通过 |
 | 5 自测 | AI | `--selftest` 日志 | E1~E27 全 PASS；**退出码 0** |
 | 6 测试 | AI | `unit-tests`（纯逻辑）+ `e2e_test.py`（跨进程）报告 | 无 FAIL（SKIP 需说明原因） |
-| 7 提交 | AI | 合并到 main + DELIVERY/TASKS 更新 + 关联文档同步 + **推送 GitHub** | 本地 commit 已产生；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行 check-deps + check-doc-sync + HTML 一致性 + 两项环境检查）；**推送成功**（`branch.ps1 -Merge` 自动执行，见 2.3） |
+| 7 提交 | AI | 合并到 main + DELIVERY/TASKS 更新 + 关联文档同步 + **推送 GitHub** | 本地 commit 已产生；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行全部静态门禁，**项数以钩子脚本为准、此处不写死**——写死的数字必腐化，见 §四 sp.py 同理；另含自测证据指纹校验）；**推送成功**（`branch.ps1 -Merge` 自动执行，见 2.3） |
 
 **门禁规则**：任一阶段不通过，回到阶段 4 修复；不得跳过任何阶段。
 
@@ -198,6 +198,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `hooks/commit-msg` | **分支约束门禁**：禁止在 main 直提（`MERGE_HEAD` 时放行合并）。**必须独立成钩子**——pre-commit 运行时提交信息尚未生成，无法识别 `[direct-main]` 豁免标记 | 自动 |
 | `check-gate.py` | 流程门禁强限制：`branch` 拦 main 直提、`staged-docs` 校验暂存区内容、`selftest` 要求改产品代码时**自测覆盖的正是这份代码**（按内容指纹比对，不再按 HEAD/时效）、`digest` 输出当前工作区产品代码指纹 | `python tools\dev\check-gate.py {branch\|staged-docs\|selftest\|digest\|all}` |
 | `check-command-table.py` | **命令协议表↔代码 对账**（T-961/D-83）：CommandChannel.cpp 命令集与 TESTING 协议表双向比对，漏登/多余即红 | `python tools\dev\check-command-table.py` |
+| `check-guide-anchors.py` | **操作指引三锚点↔代码 对账**（T-965/D-84）：断言区/注入/组合根文件位置，指引写错即红 | `python tools\dev\check-guide-anchors.py` |
 | `check-ui-spec.py` | **UI 设计规范 R1~R8**（T-256）：色值/字号/圆角字面量、原生 Button、缺光标、禁用模块、QML 网络 IO。零例外硬判（豁免只能写在代码行内 `// ui-spec-allow R<n>: 理由`） | `python tools\dev\check-ui-spec.py` |
 | `check-scripts.py` | **脚本语法可解析**（T-260）：`tools/` 与 `installer/` 下全部 `.py`（`ast.parse`）/ `.ps1`（PowerShell `Parser::ParseFile`）/ `.sh`（`bash -n`）。只解析、不执行。为什么要它：`sync-github.ps1` 只在推 GitHub 时才跑，它语法坏了要等推的时候才知道——本轮真实踩过（PowerShell 双引号字符串里 `\"` 会提前结束字符串，后续 `<` 变成重定向符 → ParseException → 推送直接失败，而 12 项门禁全绿） | `python tools\dev\check-scripts.py` |
 | `git_push_history.py` | **按真实 git 历史推送**（T-285，推荐；T-290 修好增量）：逐条重建提交，保留信息/作者/时间。**同步位置按内容指纹判断**（tree + 去末尾换行的信息 + 归一到 UTC 的时间），不再依赖 sha——GitHub 会剥掉提交信息末尾换行，导致远端 sha 永远不等于本地。靠本地 blob sha 去重上传，建 tree 时若缺 blob 会自然报错，因此**不做存在性探测** | `GH_TOKEN=... python tools\dev\git_push_history.py .`（加 `--verify` 只核对不推送、`--dry-run` 看清单） |
@@ -212,12 +213,12 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 
 一个任务"已交付"必须同时满足：
 
-- [ ] 编译通过（Release + Debug 双配置）
+- [ ] 编译通过（**日常 Release 即可**；全量改名 / 架构改动 / 动构建图时加 Debug 双配置——selftest 默认 Release，双配置是条件项不是每次必做）
 - [ ] `check-deps.py` 退出码 0
 - [ ] `--selftest` E1~E27 全 PASS，退出码 0
 - [ ] 涉及交互的改动：`e2e_test.py` 对应用例 PASS（或 🤖 脚本就绪 + 拦截原因）
 - [ ] TASKS.md 状态 → 已交付；DELIVERY.md 新增/更新条目
-- [ ] 关联文档已同步，提交门禁通过（pre-commit 自动执行 check-deps + check-doc-sync + HTML 文档一致性，铁律 17/18 + D-16）
+- [ ] 关联文档已同步，提交门禁通过（pre-commit 自动执行全部静态门禁，项数以钩子为准不写死，铁律 17/18 + D-16）
 - [ ] **`build-ninja\bin\` 是最新的**（构建过一次、可运行即可，见下方 §5.1）
 - [ ] **开发分支已删除，本地只剩 `main`**（`branch.ps1 -Action Merge` 会自动删；手工合并时补跑 `python tools\dev\audit-branches.py --delete-merged --yes`）
 - [ ] **已推送到 GitHub 且远端 main 与本地一致**（`branch.ps1 -Action Merge` 自动完成；`-NoPush` 跳过时必须在交付说明里写明原因与补推命令）
