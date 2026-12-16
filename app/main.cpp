@@ -15,6 +15,8 @@
 #include <QSurfaceFormat>
 #include <QQuickWindow>
 #include <QDebug>
+#include <QSet>
+#include <QRegularExpression>
 
 #include "Bootstrap.h"
 #include "Diagnostics.h"
@@ -80,8 +82,25 @@ int main(int argc, char *argv[])
         bootstrap.shell()->setCurrentPage(args.at(pageIdx + 1));
 
     // 自检模式：断言在 app/selftest.cpp（T-937 拆出）。
-    if (selfTest)
-        DeskMate::runSelfTest(app, bootstrap.shell(), bootstrap.core());
+    // D-89 / T-971：--only E28,E29 → 真定向（core 恒跑 + 指定断言）；不传 = 全量。
+    if (selfTest) {
+        QSet<int> only;
+        const int onlyIdx = args.indexOf(QStringLiteral("--only"));
+        if (onlyIdx >= 0 && onlyIdx + 1 < args.size()) {
+            const QStringList parts = args.at(onlyIdx + 1)
+                                          .split(QRegularExpression(QStringLiteral("[,\\s]+")),
+                                                 Qt::SkipEmptyParts);
+            for (const QString &p : parts) {
+                QString t = p;
+                if (t.startsWith(QLatin1Char('E')) || t.startsWith(QLatin1Char('e')))
+                    t = t.mid(1);
+                bool ok = false;
+                const int n = t.toInt(&ok);
+                if (ok && n >= 1 && n <= 31) only.insert(n);
+            }
+        }
+        DeskMate::runSelfTest(app, bootstrap.shell(), bootstrap.core(), only);
+    }
 
     const int rc = app.exec();
     delete bootstrap.shell();

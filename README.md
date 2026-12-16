@@ -55,19 +55,20 @@ F:\Qt\5.15.2\msvc2019_64\bin\windeployqt.exe build-ninja\bin\DeskMate.exe --qmld
 |---|---|
 | 版本 | v0.4.0（主窗形态；AI 对话已上线，文字+贴图可用；飞书查询可用、配置入口在设置页、缺日期先反问） |
 | 自动化验证 | `--selftest` 进程内断言 **E1~E31 全 PASS**，退出码 0 |
-| 交付项 | 74 项功能条目：60 项完全自动化通过；2 项 🤖 待沙箱外执行；其余为已删除能力或已随形态失效（见 [交付清单](docs/test/DELIVERY.md) E/F/J 节） |
+| 交付项 | 75 项功能条目：61 项完全自动化通过；2 项 🤖 待沙箱外执行；其余为已删除能力或已随形态失效（见 [交付清单](docs/test/DELIVERY.md) E/F/J 节） |
 | 安装包 | 约 13.96 MB，已验证完整安装→启动→自测→静默卸载闭环。`dist/` 不入库，默认是空的 |
 | 已知缺陷 | 见 [TASKS.md](docs/dev/TASKS.md) 缺陷节（`sp.py status` 可看分布）；另安装包未做代码签名（SmartScreen 会提示"未知发布者"）。QML 增量构建缺陷已修（T-935，OBJECT_DEPENDS） |
 
-**日常怎么测**（分级方案见 [研发流程 · 自测分级](docs/dev/WORKFLOW.md#自测分级t-221)）：
+**日常怎么测**（分级方案见 [研发流程 · 自测分级](docs/dev/WORKFLOW.md#自测分级d-89--t-971-重写源-t-221)）：
 
 ```powershell
-python tools\dev\plan-tests.py        # 按本次改动推导该测哪些断言
-.\tools\dev\selftest.ps1 -Quick       # 只跑行为断言（约 5s）
-.\tools\dev\selftest.ps1              # 完整（约 17s），提交前/每天一次
+python tools\dev\plan-tests.py        # 按本次改动+注册表推导必跑集
+.\tools\dev\selftest.ps1              # 常规提交：自动定向（A 档恒跑+按改动触发，环境当日摊销，约 6-8s）
+.\tools\dev\selftest.ps1 -Quick       # 日常改完就测（跳过环境，约 5s）
+.\tools\dev\selftest.ps1 -Full        # 串行区/架构变更/发版：E1~E31 全量+环境实跑（约 17s）
 ```
 
-**底线：不删断言**——分级只砍环境类检查的重复执行，行为断言（E1~E31）在任何模式下都完整跑。
+**底线（D-89）：不删守有效契约的断言**——A 档核心契约（18 条）任何模式都跑；分级砍的是重复执行与无关断言的执行。死测试可凭退役登记正常删除。
 
 ## 文档地图
 

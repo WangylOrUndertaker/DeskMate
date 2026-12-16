@@ -69,7 +69,38 @@ $log = "$env:TEMP\sp.log"
 Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 
-**通过标准**：日志里 E1~E31 全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）：
+### 测试分层与触发策略（D-89 / T-971，固定流程·强制约束）
+
+> **唯一事实源 = `tools/dev/assertion_registry.py`**（编号→档位→触发路径→退役状态）。
+> selftest.ps1 / plan-tests.py / check-gate.py / check-doc-sync.py 全部读它，不各抄一份。
+> **这是固定流程，对任何执行 AI 具强制约束**：机械可判的未按标准执行一律判不通过（拒绝提交/推送）。
+> 硬门禁 G1-G8 与判断类（靠自觉）的完整清单见 [PLAN-D-89 §五](../dev/PLAN-D-89.md)。
+
+**三档**：
+
+| 档 | 断言 | 执行时机 |
+|---|---|---|
+| **A 核心契约**（18 条） | E1/E2/E5/E6-E14/E15/E17/E18-E20/E25 | 任何产品代码改动**必跑**（静默失效兜底，一条不丢） |
+| **B 影响触发**（13 条） | 图标组 E4/E21-E24、剪贴板组 E28-E31、E3/E16/E26/E27 | 改到对应代码才跑（触发路径见注册表 TRIGGERS） |
+| **C 合并/退役候选** | E3/E16/E24 | 本轮只登记不执行（T-972 待确认）；执行须走退役登记流程 |
+
+**必跑集 = A 档 ∪ 改动命中的 B 档**；碰串行区/共享接线（CMakeLists/AppCore/AppShell/Bootstrap/CapabilityBus/CommandChannel/main.cpp/SettingsStore/ExtensionManager/SingleInstanceGuard）→ **自动升级全量**。
+
+**真定向**：`--only E28,E29` 现在**真跳过执行**（C++ 侧裁剪，A 档恒跑），不再"内部全跑只收窄校验"。
+
+**环境检查按日摊销**：无控制台/单实例两项（~12s）当日首次产品提交跑一次、当日复用，结论落 `build-ninja/.envcheck-passed`（日期+环境相关代码指纹）。改业务代码不作废环境结论，改启动/子系统才作废。
+
+**证据口径（D-89）**：`check-gate.py selftest` 验"内容指纹一致 + 本次必跑集 ⊆ 已通过集（scope）"。指纹算法（T-258）一条不改。
+
+**底线改写（D-89 取代 T-221「不删断言」）**：不删守有效契约的断言；分级砍的是重复执行与无关断言的执行，A 档任何模式都跑。死测试可凭退役登记正常删除（见下「退役登记表」）。
+
+**退役登记表**（编号→理由；与注册表 RETIRED 对账，check-doc-sync [1]）：
+
+| 编号 | 退役理由 | 登记任务 |
+|---|---|---|
+| （本轮无退役） | C 档候选 E3/E16/E24 仅登记于注册表 CANDIDATES，未退役 | T-972 待确认 |
+
+**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E31：
 ```
 [DeskMate][selftest] 主窗行为断言（E1~E31）：
   ✅ E1 主窗默认可见

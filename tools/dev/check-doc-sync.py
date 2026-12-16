@@ -141,6 +141,16 @@ def fail(errors, msg):
     print(f"  ❌ {msg}")
 
 
+def _assertion_registry():
+    """加载断言注册表（D-89 唯一事实源）。"""
+    import importlib.util
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assertion_registry.py")
+    spec = importlib.util.spec_from_file_location("assertion_registry", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def max_assertion_in_testing(text):
     """TESTING.md 断言表里的最大 E 编号 = 当前断言总数。"""
     nums = [int(m) for m in MAX_E_IN_TESTING_RE.findall(text)]
@@ -148,47 +158,65 @@ def max_assertion_in_testing(text):
 
 
 def missing_assertions_in_testing(text):
-    """TESTING.md 断言表里**缺号**的 E 编号。
+    """TESTING.md 断言表里**漏登的活跃断言**（D-89 改注册表驱动）。
 
-    为什么需要这一项（2026-12-14 用户要求"检查规则是否都能按预期执行"时发现）：
-      原来的 [1] 只取最大编号做比对——`E1~E23` 的"23"对了就算通过。
-      但**删掉中间任何一行都不影响最大值**。实测当时 TESTING.md 的断言表
-      正好缺 E18（子窗口拖动，代码与 selftest 日志里都真实存在），
-      而所有 8 项文档门禁全绿：README/WORKFLOW/AI_WORK_GUIDE/PROCESS-CHECKLIST
-      写的都是"E1~E23"，[1] 只验 23 = 23。
+    原判据是"编号必须 1..max 连续"。D-89 起改为：
+      **活跃断言（注册表 active）必须全部在 TESTING 表里登记**；
+      已退役编号（注册表 RETIRED）允许留空档——解除"删一条要同步 ~12 份文档"的绑架。
 
-      **"总数对"和"每一条都在"是两件事**——同 D-44 的 `grep -c` 教训：
-      总数只回答"有没有"，分布才回答"是什么"。
-
-    判据：断言表编号必须是 1..max 的**连续整数集合**，缺任何一号即 FAIL。
+    仍保留"每一条都在"的精神（D-44 总数对≠每条都在）：只是"每条"的范围
+    从"1..max 连续整数"改为"注册表里的活跃断言"。漏登活跃断言照样 FAIL。
     """
-    nums = sorted({int(m) for m in MAX_E_IN_TESTING_RE.findall(text)})
-    if not nums:
-        return []
-    top = max(nums)
-    have = set(nums)
-    return [i for i in range(1, top + 1) if i not in have]
+    reg = _assertion_registry()
+    have = {int(m) for m in MAX_E_IN_TESTING_RE.findall(text)}
+    return [n for n in reg.active() if n not in have]
 
 
 def check_assertion_numbers(root, errors):
-    print("[1] 断言编号一致性")
+    print("[1] 断言编号一致性（D-89 注册表驱动）")
     testing = os.path.join(root, "docs", "test", "TESTING.md")
     if not os.path.isfile(testing):
         fail(errors, "缺少 docs/test/TESTING.md，无法确定断言事实源")
         return
+    reg = _assertion_registry()
     expected = max_assertion_in_testing(read(testing))
-    print(f"  事实源：TESTING.md 断言表最大编号 = E{expected}")
+    print(f"  事实源：注册表活跃断言 {len(reg.active())} 条（最大 E{reg.max_active()}）；"
+          f"TESTING 表最大编号 E{expected}")
 
-    # 编号必须连续（2026-12-14 补）。只验最大值查不出"中间漏登一条"——
-    # 当时 E18 就漏了，而 8 项门禁全绿。**总数对 ≠ 每一条都在**（D-44 同一教训）。
+    # D-89：活跃断言必须全部登记；退役编号允许留空档（解除连续性绑架）。
     missing = missing_assertions_in_testing(read(testing))
     if missing:
-        fail(errors, "TESTING.md 断言表缺编号：" +
+        fail(errors, "TESTING.md 断言表漏登活跃断言：" +
                      "、".join(f"E{n}" for n in missing) +
-                     "——代码里有该断言但表里没登记，"
+                     "——注册表里是活跃断言但表里没登记，"
                      "后人读表会以为这些断言不存在（实测 E18 曾漏登）")
     else:
-        print(f"  ✅ 断言编号连续（E1~E{expected} 无缺号）")
+        print(f"  ✅ 活跃断言全部登记（{len(reg.active())} 条；退役空档合法）")
+
+    # 注册表 ↔ C++ kCore 对账：A 档核心契约两侧必须一致（防 C++ 执行副本漂移）。
+    selftest_cpp = os.path.join(root, "app", "selftest.cpp")
+    if os.path.isfile(selftest_cpp):
+        cpp = read(selftest_cpp)
+        m = re.search(r"kCore\s*=\s*\{([^}]*)\}", cpp)
+        if m:
+            cpp_core = {int(x) for x in re.findall(r"\d+", m.group(1))}
+            if cpp_core != set(reg.CORE):
+                fail(errors, "C++ kCore 与注册表 CORE 不一致："
+                             f"C++={sorted(cpp_core)} 注册表={sorted(reg.CORE)}")
+            else:
+                print(f"  ✅ C++ kCore 与注册表 CORE 一致（{len(cpp_core)} 条）")
+
+    # 退役登记对账：注册表 RETIRED 的编号必须在 TESTING「退役登记表」小节里有表格行。
+    # 判据只认退役表内的 `| E<n> |` 行——不扫全文，避免散文里提到 E3 就误判已登记。
+    if reg.RETIRED:
+        ttext = read(testing)
+        sec = re.search(r"\*\*退役登记表\*\*[^\n]*\n(.*?)(?=\n\*\*|\n##|\Z)", ttext, re.S)
+        retired_rows = set()
+        if sec:
+            retired_rows = {int(m) for m in re.findall(r"^\|\s*E(\d+)\s*\|", sec.group(1), re.M)}
+        for n in reg.RETIRED:
+            if n not in retired_rows:
+                fail(errors, f"注册表标退役 E{n}，但 TESTING 退役登记表无对应表格行")
 
     # T-959 / D-83：从 search（只查第一个匹配）改 finditer（查**全部**匹配）。
     # 原 bug：GUIDE L56 写 E1~E27 对了就放行，L123 的 E1~E25、L288 的 E1~E24
@@ -246,27 +274,17 @@ def check_assertion_numbers(root, errors):
         else:
             print(f"  ✅ {label} 全部 {len(ranges)} 处范围 = E{expected}")
 
-    # selftest.ps1：foreach 机器范围必须 == expected（无豁免，这是真执行判据）
+    # selftest.ps1：D-89 起断言范围由注册表驱动（$MaxAssertion = registry max）。
+    # 校验它确实读注册表（而非写死数字），且注释里的全量上界声明 == expected。
     sp_path = os.path.join(root, "tools", "dev", "selftest.ps1")
     if os.path.isfile(sp_path):
         sp_text = read(sp_path)
-        m = ASSERT_RANGE_RE.search(sp_text)
-        if not m:
-            fail(errors, "selftest.ps1：未找到 foreach 断言范围")
+        if "assertion_registry.py" not in sp_text:
+            fail(errors, "selftest.ps1：未读断言注册表（D-89 要求范围由注册表驱动，不写死）")
+        elif "$MaxAssertion = [int](Get-Registry 'max'" not in sp_text:
+            fail(errors, "selftest.ps1：$MaxAssertion 未取自注册表 max（D-89）")
         else:
-            raw = m.group(1)
-            if raw == "$MaxAssertion":
-                vm = MAX_ASSERTION_VAR_RE.search(sp_text)
-                if not vm:
-                    fail(errors, "selftest.ps1：foreach 用了 $MaxAssertion 但未找到该变量定义")
-                    raw = None
-                else:
-                    raw = vm.group(1)
-            if raw is not None:
-                if int(raw) != expected:
-                    fail(errors, f"selftest.ps1 foreach 范围 1..{raw}，应为 1..{expected}")
-                else:
-                    print(f"  ✅ selftest.ps1 foreach 范围 = {expected}")
+            print(f"  ✅ selftest.ps1 断言范围由注册表驱动（max=E{expected}）")
         # ps1 注释里的全量上界声明也查（历史叙述豁免）
         ps_bad = [(ln, n, s) for ln, n, s in scan_full_ranges(sp_text) if n != expected]
         for ln, n, s in ps_bad:

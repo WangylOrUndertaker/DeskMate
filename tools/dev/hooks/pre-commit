@@ -141,62 +141,20 @@ else
     fail=1
 fi
 
-# ---- [6][5] 两项"启动真实进程"的慢检查（T-238 改为读标记，不再实跑）----
+# ---- [6][5] 环境检查（D-89 按日摊销，读 .envcheck-passed 秒级复核）----
 #
-# 为什么改（用户 2026-12-11）："代码提交比较慢……不需要在代码提交过程中再去校验问题，
-# 需要在校验前完成的"。实测这三项合计约 45 秒：
-#     兜底还原 33.9s + 无控制台 6.3s + 单实例 5.6s
-# （T-288：兜底还原那一项 33.9s 已随宠物删除——自测不再改用户设置，
-#   没有可"还原"的东西了，编号与措辞随之收敛为两项。）
-# 而它们全部包含在 selftest.ps1 的**完整模式**里。让 pre-commit 再跑一遍是重复劳动，
-# 代价是每次提交都要多等几十秒。
-#
-# 新做法：selftest 完整模式通过后把结论写进 build-ninja/.selftest-passed 标记；
-# 这里只读标记做**秒级复核**。为防止"改了代码没重跑自测"，
-# 标记里记录的**内容指纹**必须与暂存区一致（见下方 T-258 说明）。
-#
-# 标记缺失/过期时不静默放行：明确报"请先跑完整自测"，把校验前移到提交之前。
-STAMP=build-ninja/.selftest-passed
+# D-89 起环境结论独立落 build-ninja/.envcheck-passed（日期+环境相关代码指纹+console/single）。
+# 当日 + 环境相关代码未变 → 复用（省 ~12s）；跨日或改了启动/子系统 → 需重跑。
+# 这里只读标记做秒级复核（check-gate env-status），不在提交过程实跑（用户 2026-12-11 要求）。
+# 自测证据（指纹+必跑集）由下方 [10] check-gate selftest 独立校验，与本段解耦。
 if [ -f build-ninja/bin/DeskMate.exe ]; then
-    if [ ! -f "$STAMP" ]; then
-        echo "  ❌ 缺少完整自测标记（$STAMP）"
-        echo "     修复：.\\tools\\dev\\selftest.ps1"
-        fail=1
+    env_status=$(python tools/dev/check-gate.py env-status 2>/dev/null | tr -d '\r\n ')
+    if [ "$env_status" = "valid" ]; then
+        echo "  ✅ 环境检查已通过（当日摊销标记，环境相关代码未变）"
     else
-        # 标记里应含 "console=ok single=ok" 与 "digest=<sha1>"
-        #
-        # T-288：这里原来是 "restore=ok console=ok single=ok"。restore 那一项
-        # 对应 check-selftest-restore.py（强杀后能否兜底还原用户设置），而
-        # 皮肤与尺寸随宠物删除后，自测已经**不改任何用户设置**了——
-        # 那个脚本连同它要守护的行为一起消失，于是整项删除。
-        # 标记少了 restore 之后这里必须同步，否则每次都判「旧格式标记」而被拦。
-        if grep -q 'console=ok single=ok' "$STAMP" 2>/dev/null; then
-            echo "  ✅ 环境检查已通过（标记）"
-        else
-            echo "  ❌ 标记缺少环境检查结论（旧格式标记，需重跑完整自测）"
-            echo "     修复：.\\tools\\dev\\selftest.ps1"
-            fail=1
-        fi
-        # T-258：环境检查的可信度**绑定到内容指纹**，不再按"HEAD 相同 / 未满 12 小时"放行。
-        # 原实现的判据是"标记 HEAD == 当前 HEAD，否则只要标记未超 12 小时就放行"。
-        # 但自测必然跑在提交**之前**，HEAD 必然不同 → 那条路永远走宽限，等于
-        # 「最近 12 小时内跑过自测」就够，与你要提交的代码无关。
-        # 现在改为比对内容指纹：自测跑过的产品代码 vs 暂存区要提交的产品代码。
-        # 完全一致才认账；改一个字节就不认。
-        stamp_digest=$(grep -o 'digest=[0-9a-f]*' "$STAMP" 2>/dev/null | head -1 | cut -d= -f2)
-        cur_digest=$(python tools/dev/check-gate.py digest 2>/dev/null | tr -d '\r\n ')
-        if [ -z "$stamp_digest" ]; then
-            echo "  ❌ 标记是旧格式（无内容指纹），无法判断它对应哪份代码"
-            echo "     修复：.\\tools\\dev\\selftest.ps1"
-            fail=1
-        elif [ "$stamp_digest" = "$cur_digest" ]; then
-            echo "  ✅ 无控制台窗口 + 单实例有效（标记；内容指纹与当前代码一致）"
-        else
-            echo "  ❌ 自测跑的不是当前代码（标记 ${stamp_digest%????????????}… ≠ 当前 ${cur_digest%????????????}…）"
-            echo "     自测之后又改过产品代码，或改动未一起提交。"
-            echo "     修复：.\\tools\\dev\\selftest.ps1"
-            fail=1
-        fi
+        echo "  ❌ 环境检查标记缺失/跨日/环境相关代码已变（D-89）"
+        echo "     修复：.\\tools\\dev\\selftest.ps1 -Full   # 实跑环境检查并写当日标记"
+        fail=1
     fi
 else
     echo "  ⏭  跳过环境检查（exe 未构建）"

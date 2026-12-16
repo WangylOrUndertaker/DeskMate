@@ -1,0 +1,158 @@
+# -*- coding: utf-8 -*-
+"""断言注册表：E 断言的唯一事实源（D-89 / T-971）。
+
+档位、触发路径、退役状态都只在这里维护一份。selftest.ps1 / plan-tests.py /
+check-gate.py / check-doc-sync.py 全部读它，不各抄一份（铁律 17 单一事实源）。
+
+三档：
+  core      A 档核心契约——任何产品代码改动必跑（静默失效兜底，一条不丢）。
+  triggered B 档影响触发——改到对应代码才跑（触发路径见 triggers）。
+  retired   已退役——允许编号留空档，但必须有退役理由（check-doc-sync [1] 对账）。
+
+C 档合并/退役候选（E3/E16/E24）本轮只登记不执行，见 CANDIDATES（T-972 待确认）。
+"""
+from __future__ import print_function
+
+import os
+import re
+import subprocess
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# ---- A 档：核心契约（18 条，任何产品代码改动必跑）----
+CORE = [1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 25]
+
+# ---- B 档：影响触发（13 条）----
+# 编号 → 触发路径关键词（匹配仓库相对路径）。改到这些路径才跑对应断言。
+TRIGGERS = {
+    3:  ["core/AppShell"],                       # 托盘提示文本
+    4:  ["ui/assets/", "app.rc", "core/AppShell"],  # exe 内嵌图标
+    16: ["core/AppShell", "ui/qml/ReminderBubble.qml"],  # 无提醒收起空操作
+    21: ["core/AppShell", "ui/assets/"],         # 窗口大图标
+    22: ["core/AppShell", "ui/assets/"],         # 窗口小图标
+    23: ["core/AppShell", "app/Bootstrap.cpp"],  # 任务栏可见（窗口类型）
+    24: ["core/AppShell", "ui/assets/"],         # 托盘图标尺寸
+    26: ["app/Diagnostics", "app/main.cpp"],     # 可观测性基建
+    27: ["core/CommandChannel", "core/CapabilityBus", "features/workbuddy/"],  # 任务查询
+    28: ["features/conversation/", "ui/qml/pages/ChatPage.qml"],  # 文本剪贴板判据
+    29: ["features/conversation/", "ui/qml/pages/ChatPage.qml"],  # 图片剪贴板判据
+    30: ["features/conversation/", "ui/qml/pages/ChatPage.qml"],  # 复制接口
+    31: ["features/conversation/", "ui/qml/pages/ChatPage.qml"],  # 清空列表
+}
+
+# ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----
+RETIRED = {}
+
+# ---- C 档合并/退役候选（本轮只登记不执行，T-972 待确认·无需告知）----
+CANDIDATES = {
+    3:  "可并入 E17（statusJson.trayTip 已含品牌名断言）",
+    16: "可并入 E20（提醒往返已覆盖收起路径）",
+    24: "视 DPI 策略评估（系统度量断言，换屏成立）",
+}
+
+# ---- 串行区 / 共享接线：碰这些 → 必跑集升级全量（防跨功能干扰漏检）----
+# AppShell 是外壳唯一业务宿主（托盘/导航/待办/提醒/通知全经它），改它等于动共享接线，
+# 必须全量——否则"只跑影响组"会漏掉它对其它能力的副作用（D-89 残余风险兜底）。
+SERIAL_ZONE = [
+    "CMakeLists.txt",
+    "core/AppCore", "core/AppShell", "core/CommandChannel", "core/CapabilityBus",
+    "core/ExtensionManager", "core/SettingsStore",
+    "app/Bootstrap.cpp", "app/main.cpp",
+    "platform/SingleInstanceGuard",
+]
+
+# 环境相关代码：改这些才作废环境检查结论（.envcheck-passed 的 envdigest）。
+# 改业务代码不作废环境结论——这是"按日摊销"能成立的前提。
+ENV_RELATED = [
+    "CMakeLists.txt",                 # WIN32_EXECUTABLE 子系统
+    "platform/SingleInstanceGuard",   # 单实例
+    "app/main.cpp",                   # 启动入口
+    "app/Bootstrap.cpp",              # 装配/启动
+]
+
+
+def active():
+    """全部活跃断言编号（core ∪ triggered，排除 retired），升序。"""
+    nums = set(CORE) | set(TRIGGERS)
+    return sorted(n for n in nums if n not in RETIRED)
+
+
+def max_active():
+    a = active()
+    return max(a) if a else 0
+
+
+def is_serial(files):
+    """改动是否碰串行区/共享接线 → 需要全量。"""
+    for f in files:
+        f = f.replace("\\", "/")
+        if any(k in f for k in SERIAL_ZONE):
+            return True
+    return False
+
+
+def required_set(files):
+    """本次必跑集 = A 档 ∪ 改动命中的 B 档；碰串行区 → 全量。
+
+    files: 仓库相对路径列表（git 改动）。返回升序编号列表。
+    """
+    files = [f.replace("\\", "/") for f in files]
+    if is_serial(files):
+        return active()
+    req = set(CORE)
+    for n, keys in TRIGGERS.items():
+        if n in RETIRED:
+            continue
+        if any(any(k in f for k in keys) for f in files):
+            req.add(n)
+    return sorted(req)
+
+
+def env_files():
+    """环境相关代码路径（用于 envdigest）。返回 git ls-files 中命中的相对路径。"""
+    try:
+        r = subprocess.run(["git", "-C", ROOT, "-c", "core.quotepath=false",
+                            "ls-files", "-z"], capture_output=True)
+        paths = [p.replace("\\", "/") for p in r.stdout.decode("utf-8", "replace").split("\0") if p.strip()]
+    except Exception:
+        paths = []
+    return [p for p in paths if any(k in p for k in ENV_RELATED)]
+
+
+def parse_only(text):
+    """解析 --only / -Only 的编号串（"E28,E29" / "28,29" / "E1~E5"）。返回升序去重编号。"""
+    nums = set()
+    for part in re.split(r"[,\s]+", text.strip()):
+        if not part:
+            continue
+        m = re.fullmatch(r"E?(\d+)\s*[~～-]\s*E?(\d+)", part)
+        if m:
+            lo, hi = int(m.group(1)), int(m.group(2))
+            nums.update(range(lo, hi + 1))
+            continue
+        m = re.fullmatch(r"E?(\d+)", part)
+        if m:
+            nums.add(int(m.group(1)))
+            continue
+        raise ValueError("无法识别的断言编号：%s" % part)
+    return sorted(nums)
+
+
+if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser(description="断言注册表 CLI（D-89 唯一事实源）")
+    ap.add_argument("cmd", nargs="?", default="active",
+                    choices=["active", "required", "env", "serial", "max"],
+                    help="子命令：active|required|env|serial|max")
+    ap.add_argument("files", nargs="*", help="required/serial 子命令的改动文件路径")
+    args = ap.parse_args()
+    if args.cmd == "active":
+        print(",".join("E%d" % n for n in active()))
+    elif args.cmd == "required":
+        print(",".join("E%d" % n for n in required_set(args.files)))
+    elif args.cmd == "env":
+        print("\n".join(env_files()))
+    elif args.cmd == "serial":
+        print("1" if is_serial(args.files) else "0")
+    elif args.cmd == "max":
+        print(max_active())

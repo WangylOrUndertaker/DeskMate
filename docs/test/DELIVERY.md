@@ -149,6 +149,7 @@
 | G13 | 多AI协作规范制度化 | 共享文件串行区/新功能四问/显式契约先冻结/交叉评审制度化 | WORKFLOW §六 + 需求单模板四问节 + PROCESS-CHECKLIST 检查项 | ✅ 通过（T-957） |
 | G14 | 状态一致性根治门禁 | 断言范围全量finditer/任务状态对账B5c/命令表对账/任务卡强制 | check-doc-sync[1]+check-capability-sync B5c+check-command-table+check-task-card（四道负向验证全拦截） | ✅ 通过（T-959~963/D-83） |
 | G15 | 操作指引三锚点对账门禁 | 断言区/注入/组合根文件位置，指引所述vs代码签名对账 | check-guide-anchors.py（三向负向验证全拦截）+ GUIDE三处误指订正 | ✅ 通过（T-965/D-84） |
+| G16 | 测试分层与提速（固定流程·强制约束） | 三档分层（A核心18恒跑/B触发13/C候选登记）+真定向（--only真跳过）+环境按日摊销（.envcheck-passed当日+环境指纹）+证据口径（指纹+必跑集⊆通过集）+稳定编号退役登记（注册表唯一事实源，连续性解除）；串行区改动自动升级全量 | assertion_registry.py + selftest.ps1 -Full/-Only + check-gate selftest/envcheck + check-doc-sync[1]注册表驱动；负向G1/G2/G4/G5/G6全红；完整E1~E31全PASS退出码0 | ✅ 通过（T-971/D-89） |
 
 ### H. 性能（红线）
 

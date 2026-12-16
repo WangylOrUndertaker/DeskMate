@@ -15,7 +15,7 @@
 | 2 评审 | AI 独立评估 | 需求单"评审记录"节；复杂任务另写 `PLAN-D-xx.md` | 评估完整性、遗漏风险、副作用；结论登记 DIRECTIVES.md |
 | 3 分支 | AI | `feature/T-###-<slug>` 分支 | 基于最新 main；`tools/dev/branch.ps1 -Action New` |
 | 4 开发 | AI | 代码 + 单元自测 + 文档更新 | 编译通过；`check-deps.py` 通过 |
-| 5 自测 | AI | `--selftest` 日志 | E1~E31 全 PASS；**退出码 0** |
+| 5 自测 | AI | `--selftest` 日志 | 本次必跑集全 PASS（A 档恒跑；串行区/发版=E1~E31 全量）；**退出码 0**；环境检查当日摊销（D-89） |
 | 6 测试 | AI | `unit-tests`（纯逻辑）+ `e2e_test.py`（跨进程）报告 | 无 FAIL（SKIP 需说明原因） |
 | 7 提交 | AI | 合并到 main + DELIVERY/TASKS 更新 + 关联文档同步 + **推送 GitHub** | 本地 commit 已产生；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行全部静态门禁，**项数以钩子脚本为准、此处不写死**——写死的数字必腐化，见 §四 sp.py 同理；另含自测证据指纹校验）；**推送成功**（`branch.ps1 -Merge` 自动执行，见 2.3） |
 
@@ -124,25 +124,25 @@ python tools\dev\git_push_history.py . --verify
 python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 ```
 
-### 自测分级（T-221）
+### 自测分级（D-89 / T-971 重写，源 T-221）
 
-完整模式约 17s：行为断言约 4s，其余约 12s 是两项**环境检查**（无控制台 6.2s / 单实例 5.7s；原第三项「兜底还原」已随 T-288 删除）。这类检查与具体业务改动无关，一天跑一次足够。因此：
+**三档分层 + 真定向 + 环境按日摊销**（事实源 `tools/dev/assertion_registry.py`，详见 [TESTING · 测试分层与触发策略](../test/TESTING.md#测试分层与触发策略d-89--t-971固定流程强制约束)）：
 
 | 模式 | 命令 | 耗时 | 何时用 |
 |------|------|------|--------|
-| L1 快速 | `.\tools\dev\selftest.ps1 -Quick` | ~5s | 每次改完代码 |
-| L1 定向 | `.\tools\dev\selftest.ps1 -Quick -Only E9,E11` | ~5s | 只看相关断言（信噪比更好） |
-| L2 完整 | `.\tools\dev\selftest.ps1` | ~17s | **提交前 / 每天一次** |
-| L3 全量 | L2 + `e2e_test.py` | 沙箱外 | 里程碑 / 发版 |
+| 自动定向 | `.\tools\dev\selftest.ps1` | ~6-8s | **常规产品提交**（按 git 改动推导必跑集，A 档恒跑，环境当日复用） |
+| 真定向 | `.\tools\dev\selftest.ps1 -Only E28,E29` | ~5s | 只看相关断言（C++ 真跳过，A 档恒跑，跳过环境） |
+| 快速 | `.\tools\dev\selftest.ps1 -Quick` | ~5s | 日常改完就测（自动定向但跳过环境） |
+| 全量 | `.\tools\dev\selftest.ps1 -Full` | ~17s | **串行区/架构变更/发版**（E1~E31 + 环境实跑） |
+| L3 全量 | -Full + `e2e_test.py` | 沙箱外 | 里程碑 / 发版 |
 
-不确定该跑哪几条：`python tools\dev\plan-tests.py` 按 git 改动自动推导（规则表在脚本的 `RULES`）。
+不确定该跑哪几条：`python tools\dev\plan-tests.py` 按 git 改动 + 注册表自动推导必跑集与串行区升级。
 
-**底线：不删断言。** 分级只砍"环境检查"的重复执行，行为断言（E1~E31）在任何模式下都完整执行。`-Quick` 通过时会明确提示"提交前请跑完整模式"。
+**底线（D-89 改写 T-221「不删断言」）：不删守有效契约的断言。** 分级砍的是重复执行与无关断言的执行，A 档核心契约（18 条）任何模式都跑。死测试可凭退役登记正常删除（注册表 RETIRED + TESTING 退役表）。
 
-> ~~`-SkipHeavy` 参数仍保留~~ —— **该参数已于 T-288 删除**（原文写于皮肤/尺寸还存在时）。
-> 它跳的正是 E11 的皮肤与尺寸切换段，而这两者随 `PetModel` 一起删了；
-> 留一个只能跳过「不存在的东西」的开关，比没有更容易误导。
-> 现在缩小范围只有一条路：`-Only`（配合 `plan-tests.py` 推导出的编号）。
+**固定流程·强制约束**：必跑集 ⊆ 已通过集、串行区升级全量、环境当日+环境指纹绑定、定向真跳过——这些是硬门禁（G1-G8），违反即拒绝提交/推送。判断类（新增断言"能失败"、触发映射完整性）靠自觉，如实标注。
+
+> ~~`-SkipHeavy` 参数仍保留~~ —— **该参数已于 T-288 删除**。~~`-Only` 必须配 `-Quick`~~ —— **D-89 起废除该限制**：`-Only` 真跳过执行，可独立使用。
 
 ---
 
@@ -215,7 +215,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 
 - [ ] 编译通过（**日常 Release 即可**；全量改名 / 架构改动 / 动构建图时加 Debug 双配置——selftest 默认 Release，双配置是条件项不是每次必做）
 - [ ] `check-deps.py` 退出码 0
-- [ ] `--selftest` E1~E31 全 PASS，退出码 0
+- [ ] `--selftest` 本次必跑集全 PASS，退出码 0（A 档恒跑；串行区/架构变更/发版须 `-Full` E1~E31 全量，D-89）
 - [ ] 涉及交互的改动：`e2e_test.py` 对应用例 PASS（或 🤖 脚本就绪 + 拦截原因）
 - [ ] TASKS.md 状态 → 已交付；DELIVERY.md 新增/更新条目
 - [ ] 关联文档已同步，提交门禁通过（pre-commit 自动执行全部静态门禁，项数以钩子为准不写死，铁律 17/18 + D-16）

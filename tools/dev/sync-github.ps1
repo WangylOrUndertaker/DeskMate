@@ -161,34 +161,20 @@ if (-not $SkipGate) {
         Write-Host "  ✅ HTML 文档最新"
     }
 
-    # [5] 不弹控制台（T-217）：CMakeLists 的 WIN32_EXECUTABLE 若被误删，
-    # exe 会退回 CONSOLE 子系统，用户双击就见到黑窗。
+    # [5][7] 环境检查（D-89 按日摊销）：读 .envcheck-passed 秒级复核，不在推送过程实跑。
+    # 当日 + 环境相关代码未变 → 复用；否则需先跑 selftest -Full 实跑环境检查。
+    # 与 pre-commit 同源（check-gate env-status），两条提交路径查同一套规则（D-20）。
     if (Test-Path "build-ninja\bin\DeskMate.exe") {
-        python tools/dev/check-no-console.py 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "  ❌ 控制台窗口检测失败（python tools/dev/check-no-console.py 查看详情）"
-            $gateFailed += "无控制台"
+        $envStatus = (python tools/dev/check-gate.py env-status 2>$null | Out-String).Trim()
+        if ($envStatus -eq "valid") {
+            Write-Host "  ✅ 无控制台 + 单实例有效（当日摊销标记，环境相关代码未变）"
         } else {
-            Write-Host "  ✅ 无控制台窗口（GUI 子系统）"
+            Write-Host "  ❌ 环境检查标记缺失/跨日/环境相关代码已变（D-89）"
+            Write-Host "     修复：.\tools\dev\selftest.ps1 -Full   # 实跑环境检查并写当日标记"
+            $gateFailed += "环境检查"
         }
     } else {
-        Write-Host "  ⏭  跳过控制台检查（exe 未构建）"
-    }
-
-    # [6] T-288 步骤 3：原「自测不污染用户数据」检查已删除。
-    # 它验证「自测改皮肤/尺寸 → 写备份 → 强杀后下次启动还原」，而皮肤、尺寸
-    # 与备份还原代码都随 PetModel 删除了。现在的自测不改用户任何设置。
-
-    # [7] 单实例有效（T-220）：Windows 上 removeServer() 是空实现 + 管道允许多实例，
-    # 旧逻辑导致第二个实例也能启动。坏了的症状极隐蔽（自测偶发 E9 fired=0）。
-    if (Test-Path "build-ninja\bin\DeskMate.exe") {
-        python tools/dev/check-single-instance.py 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "  ❌ 单实例机制失效（python tools/dev/check-single-instance.py 查看详情）"
-            $gateFailed += "单实例"
-        } else {
-            Write-Host "  ✅ 单实例有效（第二实例自行退出）"
-        }
+        Write-Host "  ⏭  跳过环境检查（exe 未构建）"
     }
 
     if ($gateFailed.Count -gt 0) {

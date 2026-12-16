@@ -85,6 +85,20 @@
 
 ---
 
+## 五点五、自检命令行契约（D-89 / T-971）
+
+| 参数 | 行为 | 消费方 |
+|---|---|---|
+| `--selftest` | 进程内行为断言，跑完 app.exit(0/1) | selftest.ps1 |
+| `--only E28,E29` | **真定向**：只跑 A 档核心契约（恒跑）+ 指定编号，其余真跳过（打 SKIP） | selftest.ps1 -Only / 自动定向 |
+| `--log <file>` | 日志落盘（GUI 子系统无 stdout） | selftest.ps1 |
+
+**档位事实源**：`tools/dev/assertion_registry.py`（CORE/TRIGGERS/RETIRED/SERIAL_ZONE）。
+C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对账两侧一致。
+**新增/删除断言必须同步注册表**；退役须登记 RETIRED + TESTING 退役表（编号可留空档）。
+
+---
+
 ## 六、维护规则
 
 1. 新增隐式契约（上下文属性/objectName/命令/信号/持久化文件）→ 登记到对应节。

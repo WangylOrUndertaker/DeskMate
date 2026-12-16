@@ -289,6 +289,115 @@ def check_staged_docs():
 # ---------- 阶段 5：产品代码改动必须有自测证据 ----------
 
 SELFTEST_STAMP = os.path.join(ROOT, "build-ninja", ".selftest-passed")
+ENVCHECK_STAMP = os.path.join(ROOT, "build-ninja", ".envcheck-passed")
+
+
+def _registry():
+    """加载断言注册表（唯一事实源，D-89）。"""
+    import importlib.util
+    p = os.path.join(ROOT, "tools", "dev", "assertion_registry.py")
+    spec = importlib.util.spec_from_file_location("assertion_registry", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _changed_product_paths():
+    """本次改动（暂存区 + 工作区 + 未跟踪）里的产品代码路径。用于推导必跑集。"""
+    paths = set()
+    for args in (["diff", "--cached", "--name-only", "-z"],
+                 ["diff", "--name-only", "-z"],
+                 ["ls-files", "--others", "--exclude-standard", "-z"]):
+        code, out = git_bytes(*args)
+        if code == 0:
+            for p in out.decode("utf-8", "replace").split("\0"):
+                p = p.strip().replace("\\", "/")
+                if p and _is_product(p):
+                    paths.add(p)
+    return sorted(paths)
+
+
+def env_digest():
+    """环境相关代码的内容指纹（D-89）。改业务代码不作废环境结论，改启动/子系统才作废。"""
+    reg = _registry()
+    paths = reg.env_files()
+    return _digest_of_paths(paths, "worktree")
+
+
+def check_envcheck(force=False):
+    """环境检查按日摊销（D-89）：当日 + 环境指纹一致 → 复用；否则实跑两项并写标记。
+
+    返回 0=通过（复用或实跑均 ok）；1=实跑失败。
+    force=True 时忽略当日复用，强制实跑（发版/架构变更用）。
+    """
+    import datetime
+    print("[环境检查] 无控制台 + 单实例（D-89 按日摊销）")
+    today = datetime.date.today().isoformat()
+    cur_env = env_digest()
+
+    if not force and os.path.isfile(ENVCHECK_STAMP):
+        try:
+            with open(ENVCHECK_STAMP, encoding="utf-8-sig", errors="replace") as f:
+                info = f.read()
+        except OSError:
+            info = ""
+        d_ok = ("date=%s" % today) in info
+        e_ok = ("envdigest=%s" % cur_env) in info
+        c_ok = "console=ok" in info and "single=ok" in info
+        if d_ok and e_ok and c_ok:
+            say_ok("当日已跑且环境相关代码未变，复用结论（省 ~12s）")
+            return 0
+        why = []
+        if not d_ok:
+            why.append("跨日")
+        if not e_ok:
+            why.append("环境相关代码已变")
+        if not c_ok:
+            why.append("上次结论非 ok")
+        print("     需重跑：%s" % "、".join(why))
+
+    # 实跑两项环境检查
+    exe = os.path.join(ROOT, "build-ninja", "bin", "DeskMate.exe")
+    if not os.path.isfile(exe):
+        return fail(["exe 未构建，无法跑环境检查。先 .\\tools\\dev\\build.ps1"])
+    ok = True
+    for script, label in (("check-no-console.py", "无控制台"),
+                          ("check-single-instance.py", "单实例")):
+        sp = os.path.join(ROOT, "tools", "dev", script)
+        r = subprocess.run([sys.executable, sp], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        if r.returncode != 0:
+            ok = False
+            say_fail("%s 检查失败（%s）" % (label, script))
+            for line in (r.stdout or "").split("\n")[-6:]:
+                if line.strip():
+                    print("     %s" % line.strip())
+        else:
+            say_ok("%s 有效" % label)
+    if not ok:
+        return 1
+    lines = ["date=%s envdigest=%s" % (today, cur_env), "console=ok single=ok"]
+    with open(ENVCHECK_STAMP, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    say_ok("环境结论已写入 %s（当日+环境指纹绑定）" % os.path.basename(ENVCHECK_STAMP))
+    return 0
+
+
+def read_envcheck():
+    """读环境标记，返回 (是否当日有效, info文本)。供 pre-commit/sync-github 秒级复核。"""
+    import datetime
+    if not os.path.isfile(ENVCHECK_STAMP):
+        return False, ""
+    try:
+        with open(ENVCHECK_STAMP, encoding="utf-8-sig", errors="replace") as f:
+            info = f.read()
+    except OSError:
+        return False, ""
+    today = datetime.date.today().isoformat()
+    valid = ("date=%s" % today) in info and "console=ok" in info and "single=ok" in info
+    if valid:
+        valid = ("envdigest=%s" % env_digest()) in info
+    return valid, info
 
 
 def _product_code_changed():
@@ -438,10 +547,10 @@ def check_selftest():
     if not os.path.isfile(SELFTEST_STAMP):
         return fail([
             "本次提交改动了产品代码，但没有自测通过的证据。",
-            "WORKFLOW 阶段 5 要求：--selftest E1~E31 全 PASS + 退出码 0。",
+            "WORKFLOW 阶段 5（D-89）：内容指纹一致 + 本次必跑集 ⊆ 已通过集。",
             "修复：",
-            "    .\\tools\\dev\\selftest.ps1          # 完整模式（提交前必须）",
-            "      # 通过后会自动写入 build-ninja\\.selftest-passed 标记",
+            "    .\\tools\\dev\\selftest.ps1          # 按改动自动定向（core 恒跑）",
+            "      # 通过后会自动写入 build-ninja\\.selftest-passed 标记（含 scope）",
         ])
 
     try:
@@ -450,21 +559,19 @@ def check_selftest():
     except OSError:
         return fail(["自测标记不可读，请重新跑 .\\tools\\dev\\selftest.ps1"])
 
-    # T-258：按**内容指纹**比对，不按 HEAD。
-    # 原实现要求标记的 HEAD == 当前 HEAD，正常流程下永不成立（自测跑在提交之前），
-    # 于是退化成"12 小时内即可"——门禁名字叫"改了代码必须有自测"，实际保护为零。
+    # T-258：按**内容指纹**比对，不按 HEAD（D-89 保留此机制，一条不改）。
     recorded = ""
+    scope_str = ""
     for line in info.split("\n"):
-        if "digest=" in line:
+        if "digest=" in line and not recorded:
             recorded = line.split("digest=", 1)[1].strip().split()[0]
-            break
+        if "scope=" in line:
+            scope_str = line.split("scope=", 1)[1].strip()
 
     if not recorded:
         return fail([
             "自测标记是旧格式（没有内容指纹），无法判断它对应哪份代码。",
-            "旧格式只记 HEAD，而自测必然跑在提交之前、HEAD 必然不同——",
-            "这正是原先「宽限 12 小时」那条口子的来源（等于没门禁）。",
-            "修复：重新跑一次完整自测（会写入带 digest 的新标记）",
+            "修复：重新跑自测（会写入带 digest 的新标记）",
             "    .\\tools\\dev\\selftest.ps1",
         ])
 
@@ -477,25 +584,48 @@ def check_selftest():
             f"自测跑的不是这份代码（标记 digest={recorded[:12]}…，当前暂存区 {current[:12]}…）。",
             "说明自测之后又改过产品代码，或改动没有一起提交。",
             "本检查按**内容**比对，与先后顺序、HEAD 无关：改一个字节就会变。",
-            "修复：重新跑完整自测",
+            "修复：重新跑自测",
             "    .\\tools\\dev\\selftest.ps1",
         ])
 
+    # D-89：证据口径从"完整模式"改为"本次必跑集 ⊆ 已通过集"。
+    # 必跑集 = A 档核心契约 ∪ 改动命中的 B 档；碰串行区 → 全量。
+    reg = _registry()
+    changed = _changed_product_paths()
+    required = reg.required_set(changed)
+    if scope_str.upper() == "FULL":
+        passed = set(reg.active())
+    else:
+        passed = set()
+        for tok in scope_str.replace("E", " ").replace("e", " ").split():
+            if tok.isdigit():
+                passed.add(int(tok))
+    missing = [n for n in required if n not in passed]
+    if missing:
+        return fail([
+            "自测通过集未覆盖本次必跑集（D-89 证据口径）。",
+            f"必跑集缺：{', '.join('E%d' % n for n in missing)}",
+            f"已通过集 scope={scope_str or '(无)'}；改动碰串行区={reg.is_serial(changed)}",
+            "修复：跑覆盖必跑集的自测（碰串行区需 -Full 全量）",
+            "    .\\tools\\dev\\selftest.ps1            # 自动定向",
+            "    .\\tools\\dev\\selftest.ps1 -Full      # 串行区/发版全量",
+        ])
+
     first = info.strip().split("\n")[0] if info.strip() else ""
-    say_ok(f"自测覆盖的正是这份代码（内容指纹一致）：{first}")
+    say_ok(f"自测覆盖的正是这份代码（指纹一致 + 必跑集 {len(required)} 条全覆盖）：{first}")
     return 0
 
 
 def main():
     if len(sys.argv) < 2:
         print("用法：python tools/dev/check-gate.py "
-              "{branch|staged-docs|selftest|digest|all} [提交信息文件]")
+              "{branch|staged-docs|selftest|digest|env-digest|envcheck|env-status|all} [提交信息文件]")
         return 2
     # 子命令是位置参数，不按开关解析；但多余的 argv[2] 之外一律拒绝，
     # 否则拼错的子命令会落到"未知子命令"以外的分支里（T-266 / D-48）。
     if sys.argv[1].startswith("-"):
         print("❌ 第一个参数必须是子命令，不是开关：%s" % sys.argv[1])
-        print("   可用：branch / staged-docs / selftest / digest / all")
+        print("   可用：branch / staged-docs / selftest / digest / env-digest / envcheck / env-status / all")
         return 3
     if len(sys.argv) > 3:
         print("❌ 参数过多：%s" % " ".join(sys.argv[3:]))
@@ -505,10 +635,21 @@ def main():
     msg_file = sys.argv[2] if len(sys.argv) > 2 else None
     if what == "digest":
         # 供 selftest.ps1 写入标记用：输出当前**工作区**产品代码的内容指纹。
-        # 注意这里必须用工作区而不是暂存区——自测跑的是刚构建出来的那份代码，
-        # 此刻改动通常还没 git add。
         print(worktree_digest() or "unknown")
         return 0
+    if what == "env-digest":
+        # 环境相关代码指纹（D-89）：改业务代码不变，改启动/子系统才变。
+        print(env_digest() or "unknown")
+        return 0
+    if what == "envcheck":
+        # 环境检查按日摊销：当日+环境指纹一致复用，否则实跑。--force 强制实跑。
+        force = (msg_file == "--force")
+        return check_envcheck(force=force)
+    if what == "env-status":
+        # 供 pre-commit/sync-github 秒级复核：输出 valid/invalid + 原因。
+        valid, info = read_envcheck()
+        print("valid" if valid else "invalid")
+        return 0 if valid else 1
     if what == "all":
         rc = 0
         for fn in (check_branch, check_staged_docs, check_selftest):
