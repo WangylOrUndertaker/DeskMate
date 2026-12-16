@@ -33,7 +33,14 @@ import _cliargs
 
 # 这些目录是构建产物 / 版本控制内部目录，不属于"项目结构"，不要求出现在 README 目录树
 IGNORED_DIRS = {".git", ".workbuddy", "build-ninja", "build-debug", "build-vs", "__pycache__"}
-ASSERT_RANGE_RE = re.compile(r"foreach\s*\(\s*\$e\s+in\s+1\.\.(\d+)\s*\)")
+ASSERT_RANGE_RE = re.compile(r"foreach\s*\(\s*\$e\s+in\s+1\.\.(\d+|\$MaxAssertion)\s*\)")
+# selftest.ps1 的断言上界单点真源（T-967 加）：
+# 原先 27 这个数字在 ps1 里散落 6 处（foreach 范围、-Only 越界判定、3 条注释、
+# 通过提示），每补一批断言就要全改一遍，漏一处就出现「E30 跑了但 -Only E30 被判越界」
+# 这种自相矛盾。现改为 $MaxAssertion 一处定义、其余引用。
+# 门禁仍做**数值**校验（把变量解析成数字再比对），不是"看到变量就放行"——
+# 否则改错 $MaxAssertion 反而没人管。
+MAX_ASSERTION_VAR_RE = re.compile(r"^\$MaxAssertion\s*=\s*(\d+)", re.M)
 E_RANGE_RE = re.compile(r"E1~E(\d+)")
 MAX_E_IN_TESTING_RE = re.compile(r"^\|\s*E(\d+)\b", re.M)
 # 断言编号引用：`E<数字>`，但前后都不能紧贴字母/数字/下划线。
@@ -246,10 +253,20 @@ def check_assertion_numbers(root, errors):
         m = ASSERT_RANGE_RE.search(sp_text)
         if not m:
             fail(errors, "selftest.ps1：未找到 foreach 断言范围")
-        elif int(m.group(1)) != expected:
-            fail(errors, f"selftest.ps1 foreach 范围 1..{m.group(1)}，应为 1..{expected}")
         else:
-            print(f"  ✅ selftest.ps1 foreach 范围 = {expected}")
+            raw = m.group(1)
+            if raw == "$MaxAssertion":
+                vm = MAX_ASSERTION_VAR_RE.search(sp_text)
+                if not vm:
+                    fail(errors, "selftest.ps1：foreach 用了 $MaxAssertion 但未找到该变量定义")
+                    raw = None
+                else:
+                    raw = vm.group(1)
+            if raw is not None:
+                if int(raw) != expected:
+                    fail(errors, f"selftest.ps1 foreach 范围 1..{raw}，应为 1..{expected}")
+                else:
+                    print(f"  ✅ selftest.ps1 foreach 范围 = {expected}")
         # ps1 注释里的全量上界声明也查（历史叙述豁免）
         ps_bad = [(ln, n, s) for ln, n, s in scan_full_ranges(sp_text) if n != expected]
         for ln, n, s in ps_bad:

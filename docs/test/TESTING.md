@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E27） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E31） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -69,9 +69,9 @@ $log = "$env:TEMP\sp.log"
 Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 
-**通过标准**：日志里 E1~E27 全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）：
+**通过标准**：日志里 E1~E31 全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E27）：
+[DeskMate][selftest] 主窗行为断言（E1~E31）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -79,17 +79,21 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
   ✅ E25 完成待办触发任务完成通知（总线真链路）
   ✅ E26 可观测性基建：崩溃处理器已装+默认日志通道就绪
   ✅ E27 任务查询真链路：我有什么任务→程序列任务
-[DeskMate][selftest] 结果：27 PASS / 0 FAIL
+  ✅ E28 Ctrl+V 判据：文本剪贴板不被误判为图片
+  ✅ E29 Ctrl+V 判据：图片剪贴板能被识别
+  ✅ E30 复制接口：文本可写剪贴板、按条复制全文、越界下标拒绝
+  ✅ E31 清空列表彻底清空：消息与模型上下文同时为空
+[DeskMate][selftest] 结果：31 PASS / 0 FAIL
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E27 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E31 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E27 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E31 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27，现 E1~E27）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31，现 E1~E31）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -123,6 +127,10 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E25 完成待办触发任务完成通知（总线真链路） | T-934 | 完成一条待办 → `CapabilityBus::notify()` → `notificationPosted` 信号 → 外壳订阅 → 抑制规则放行 → `lastNotificationTitle()` 等于该待办标题。**这条守的是「触发点接没接上」**——T-288~T-933 期间信号零订阅、notify() 零产品调用方，通知永不触发而 E15 照样 PASS（E15 只验抑制规则，验不到触发）。只验 suppressed 标志验不到链路，必须验「哪条待办真的弹了」 |
 | E26 可观测性基建：崩溃处理器已装+默认日志通道就绪 | T-948 | `crashHandlerInstalled() && defaultLogDirReady() && !currentLogPath().isEmpty()`。守的是「双击运行也有日志、崩溃能取证」——原来日志仅 `--log` 参数下生效，用户端故障完全不可追溯（架构 P2-3）。minidump 真落盘由 `tools/test/crash_probe.py` 验（人为触发崩溃→dump+旁注齐全） |
 | E27 任务查询真链路：我有什么任务→程序列任务，无关话不误拦 | T-946 | `handleCommandForTest("tasks-say","我有什么任务")` handled=true 且 reply 非空；`"今天天气不错"` handled=false。走对话里同一份 m_taskQueryBridge → `CapabilityBus::allTasks()`（T-288 起零调用方，T-946 接通）。程序直接列真实任务，不经模型转述（防编造） |
+| E28 文本剪贴板不被误判为图片 | T-967 | 置入纯文本（含 URL 与换行）→ `clipboardHasImage()` 必须 false。守的是「Ctrl+V 不再被吞」：原实现无条件 `accepted=true` 转去贴图，无图时文字静默丢失 |
+| E29 图片剪贴板能被识别 | T-967 | 置入 4×4 位图 → `clipboardHasImage()` 必须 true。**与 E28 成对**：只验 E28 的话「恒返回 false」也能绿（负向验证已证：注入 `return false` 后 E29 FAILED、E28 仍 PASS） |
+| E30 复制接口：文本/按条全文/越界拒绝 | T-967 | `copyTextToClipboard` 后剪贴板文本相等；`copyMessageToClipboard(idx)` 复制第 idx 条全文；**`copyMessageToClipboard(9999)` 必须 false**（否则会把最后一条当越界下标复制出去）。跑完恢复用户剪贴板原内容 |
+| E31 清空列表彻底清空 | T-967 | `clearHistory()` 后 `messages()` 与 `messagesJson()` 同时为空。判据必须是两者都空——只清界面不清上下文，模型仍"记得"前面说的话，与用户拍板的「彻底清空含历史」不符 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -426,7 +434,7 @@ python tools/test/e2e_test.py --only I4,I5     # 子集（跨进程持久化类�
 ```
 测试人/AL：
 测试日期：
-自动化测试：编译[ ] 自检(E1~E27)[ ] 截图核对[ ] 数据链路[ ]
+自动化测试：编译[ ] 自检(E1~E31)[ ] 截图核对[ ] 数据链路[ ]
 人工测试：M1[ ] M2[ ] M3[ ] M4[ ] T5[ ] T6[ ] T6b[ ] T8[ ]
 发现问题：（描述+复现步骤）
 结论：通过 / 有条件通过（列条件）/ 不通过（列阻塞项）

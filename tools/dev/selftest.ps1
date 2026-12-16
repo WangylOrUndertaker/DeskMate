@@ -1,10 +1,10 @@
-﻿# 自测：构建 + 运行 --selftest + 断言 E1~E27 与退出码
+﻿# 自测：构建 + 运行 --selftest + 断言 E1~E31 与退出码
 #
 # ── 分级（2026-12-10 用户提出，按实测数据设计）──────────────────────────
 # 用户原话："修改了什么内容，就测什么地方……一天可以测一次全部功能，不要每次都全测"。
 #
 # 实测各环节耗时（本机，Release）：
-#   --selftest 本体            4.0s   ← E1~E27，改代码就必须跑
+#   --selftest 本体            4.0s   ← E1~E31，改代码就必须跑
 #   check-no-console           6.2s   ← 启动子进程看 PE 头 + conhost
 #   check-single-instance      5.7s   ← 起两个实例
 #   文档/依赖三项              1.0s
@@ -46,6 +46,11 @@ param(
     [string[]]$Only = @()
 )
 $ErrorActionPreference = 'Stop'
+# 断言编号上界——单点真源。加断言时只改这一处，注释与越界判定都跟着它走，
+# 避免上一次"补了 E28~E31 却漏改 -Only 越界判定"的重复劳动。
+# 与 app/selftest.cpp 的 check(N, ...) 最大编号、TESTING.md 断言表末行三者必须一致，
+# check-doc-sync.py 会核对。
+$MaxAssertion = 31
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 
@@ -61,12 +66,12 @@ if ($Only.Count -gt 0) {
         foreach ($s in ($item -split ',')) {
             $t = $s.Trim().ToUpper() -replace '^E', ''
             if ($t -match '^\d+$') { $wantEs += [int]$t }
-            elseif ($t -ne '') { throw "无法识别的断言编号：$s（应为 E1~E27）" }
+            elseif ($t -ne '') { throw "无法识别的断言编号：$s（应为 E1~E$MaxAssertion）" }
         }
     }
     if ($wantEs.Count -eq 0) { throw "-Only 没有解析出任何有效编号" }
     foreach ($e in $wantEs) {
-        if ($e -lt 1 -or $e -gt 27) { throw "断言编号越界：E$e（有效范围 E1~E27）" }
+        if ($e -lt 1 -or $e -gt $MaxAssertion) { throw "断言编号越界：E$e（有效范围 E1~E$MaxAssertion）" }
     }
 }
 
@@ -105,14 +110,14 @@ $failed = $false
 # 那五步是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 → 改尺寸 → 关窗 → requestQuit），
 # 皮肤与尺寸随 PetModel 一起没了，五步都不再输出。
 #
-# 它原来承担的职责（"自测跑完了，而不是中途崩掉"）转给下面的 E1~E27：
+# 它原来承担的职责（"自测跑完了，而不是中途崩掉"）转给下面的 E1~E31：
 # 少任何一条 E<n> 都会让对应那条报「未 PASS」，所以"跑到一半崩了"照样失败，
 # 不需要额外的轨迹检查。**职责要有人接，不能只是删掉。**
 
-# 断言范围：默认 E1~E27（完整模式），-Quick -Only 时只查指定编号。
+# 断言范围：默认 E1~E31（完整模式），-Quick -Only 时只查指定编号。
 # ⚠ 这一行逐项遍历的形式被 tools/dev/check-doc-sync.py 用于「断言编号一致性」检查
 #    （铁律 17）——它要求这里能解析出最终编号。改动这行结构必须同步 check-doc-sync.py。
-$checkEs = if ($wantEs.Count -gt 0) { $wantEs } else { foreach ($e in 1..27) { $e } }
+$checkEs = if ($wantEs.Count -gt 0) { $wantEs } else { foreach ($e in 1..$MaxAssertion) { $e } }
 foreach ($e in $checkEs) {
     $line = $out | Where-Object { $_ -match "E$e\b" }
     $joined = $line -join ''
@@ -134,7 +139,7 @@ if (-not $Quick) {
     # T-288 步骤 3：原「自测兜底还原」（check-selftest-restore.py）已删除。
     # 它验证的是「自测改皮肤/尺寸 → 写 .selftest-backup → 被强杀后下次启动自动还原」，
     # 而皮肤、尺寸与备份/还原代码都随 PetModel 一起删除了。
-    # 现在的自测**不改用户任何设置**（E1~E27 只读状态 + 增删自己的探针待办），
+    # 现在的自测**不改用户任何设置**（E1~E31 只读状态 + 增删自己的探针待办），
     # 所以「测试污染用户数据」这个风险本身消失了，不是漏测。
     Write-Host "── 环境检查（-Quick 可跳过）──────────────" -ForegroundColor Cyan
     # 不弹控制台（T-217）：exe 必须是 GUI 子系统。若有人把 CMakeLists 的 WIN32_EXECUTABLE
@@ -200,10 +205,10 @@ python (Join-Path $PSScriptRoot 'gen-html-docs.py') --check
 if ($LASTEXITCODE -ne 0) { throw "HTML 文档过期，执行：python tools/dev/gen-html-docs.py" }
 
 if ($Quick) {
-    $scope = if ($wantEs.Count -gt 0) { "E" + ($wantEs -join ",E") } else { "E1~E27" }
+    $scope = if ($wantEs.Count -gt 0) { "E" + ($wantEs -join ",E") } else { "E1~E$MaxAssertion" }
     Write-Host "✅ 快速自测通过：$scope 全 PASS，退出码 0，文档同步、UI 规范、意图覆盖（已跳过环境检查，提交前请跑完整模式）" -ForegroundColor Green
 } else {
-    Write-Host "✅ 自测通过：E1~E27 全 PASS，退出码 0，无控制台窗口，单实例有效，文档同步，UI 规范，HTML 文档最新，提交门禁启用" -ForegroundColor Green
+    Write-Host "✅ 自测通过：E1~E$MaxAssertion 全 PASS，退出码 0，无控制台窗口，单实例有效，文档同步，UI 规范，HTML 文档最新，提交门禁启用" -ForegroundColor Green
 }
 
 # 自测通过标记（T-229）：提交门禁 [阶段 5] 要求"改了产品代码必须有自测证据"。

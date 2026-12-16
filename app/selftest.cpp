@@ -1,10 +1,10 @@
-// 进程内行为自检（--selftest）：E1~E27 断言。
+// 进程内行为自检（--selftest）：E1~E31 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
 // 断言契约（selftest.ps1 / check-doc-sync.py 依赖，改动须同步）：
 //   · 编号必须进输出行（E<n>），行尾必须带 "PASS" 字样（机器判据，不是 ✅ 图标）
-//   · 编号连续 E1~E27，少一条即「中途断了」，与 FAIL 同样不通过
+//   · 编号连续 E1~E31，少一条即「中途断了」，与 FAIL 同样不通过
 //   · 退出码 0=全 PASS，非 0=缺陷
 #include "selftest.h"
 
@@ -15,12 +15,16 @@
 #include <QDateTime>
 #include <QDebug>
 #include <QWindow>
+#include <QClipboard>
+#include <QImage>
+#include <QMimeData>
 #include <windows.h>
 
 #include "core/AppCore.h"
 #include "core/AppShell.h"
 #include "core/CapabilityBus.h"
 #include "core/SettingsStore.h"
+#include "features/conversation/ConversationExtension.h"
 #include "Diagnostics.h"
 
 namespace DeskMate {
@@ -33,7 +37,7 @@ namespace DeskMate {
     //   「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、
     //     提醒往返、待办往返、页面切换、截图核验），总数可能从 28 降到 20 左右」
     //
-    // 编号仍是 E<n> 且连续到 E27——tools/dev/selftest.ps1 与 check-doc-sync.py
+    // 编号仍是 E<n> 且连续到 E31——tools/dev/selftest.ps1 与 check-doc-sync.py
     // 按 `E<n>\b` 从日志里抓编号（铁律 17）。门禁不能变，所以要改的是
     // 断言本身，不是它读日志的方式。
     //
@@ -66,7 +70,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core)
         }
     };
 
-    qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E27）：";
+    qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E31）：";
 
     // ---- 窗口与托盘（E1~E5）----------------------------------
     check(1, shell->isWindowVisible(), "主窗默认可见");
@@ -257,6 +261,69 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core)
                 && !miss.value(QStringLiteral("handled")).toBool();
     }
     check(27, e27Ok, "任务查询真链路：我有什么任务→程序列任务，无关话不误拦");
+
+    // ---- T-967：剪贴板复制与"有图才贴图" ----
+    //
+    // 为什么这几条必须在进程内跑：`clipboardHasImage()` 是 Ctrl+V 行为的唯一判据。
+    // 它若恒返回 true，"无图时把 Ctrl+V 交还 TextArea" 就永远不成立，
+    // 而界面上表现为"复制粘贴又坏了"——正是本次要修的那个缺陷。
+    // 所以两条都要验：**文本剪贴板必须判为无图**（否则回归），
+    // **图片剪贴板必须判为有图**（否则贴图功能被误伤）。
+    {
+        QClipboard *clip = QGuiApplication::clipboard();
+        const QString savedText = clip->text();
+        const QMimeData *savedMime = clip->mimeData();
+        // 深拷贝一份原始剪贴板内容，用于跑完恢复（不污染用户剪贴板）
+        QMimeData *backup = new QMimeData();
+        if (savedMime) {
+            if (savedMime->hasText())
+                backup->setText(savedMime->text());
+            if (savedMime->hasHtml())
+                backup->setHtml(savedMime->html());
+            if (savedMime->hasImage())
+                backup->setImageData(savedMime->imageData());
+            if (savedMime->hasUrls())
+                backup->setUrls(savedMime->urls());
+        }
+
+        // E28：文本剪贴板 → 必须判"无图"（这是 Ctrl+V 不再被吞的判据）
+        clip->setText(QStringLiteral("这是一段普通文字 https://example.com 多行\n第二行"),
+                      QClipboard::Clipboard);
+        const bool textNotImage = !core.conversation()->clipboardHasImage();
+
+        // E29：图片剪贴板 → 必须判"有图"（贴图功能未被误伤）
+        QImage probe(4, 4, QImage::Format_ARGB32);
+        probe.fill(Qt::red);
+        clip->setImage(probe, QClipboard::Clipboard);
+        const bool imageDetected = core.conversation()->clipboardHasImage();
+
+        // E30：复制文本到剪贴板 + 复制第 N 条消息全文
+        core.conversation()->copyTextToClipboard(QStringLiteral("__copy_probe__"));
+        const bool copyTextOk = clip->text() == QStringLiteral("__copy_probe__");
+
+        // 复制指定消息：先注入一条固定内容，再按最后一条的下标复制
+        const int idx = core.conversation()->injectMessageForTest(
+            QStringLiteral("user"), QStringLiteral("__msg_copy_probe__"));
+        const bool copyMsgOk =
+            core.conversation()->copyMessageToClipboard(idx)
+            && clip->text() == QStringLiteral("__msg_copy_probe__");
+        // 越界下标必须返回 false（不能把最后一条当第 999 条复制出去）
+        const bool copyOutOfRange = !core.conversation()->copyMessageToClipboard(9999);
+
+        // E31：清空后历史为空且上下文不再含旧消息（"彻底清空"的判据）
+        core.conversation()->clearHistory();
+        const bool clearedOk = core.conversation()->messages().isEmpty()
+                               && core.conversation()->messagesJson().isEmpty();
+
+        // 恢复剪贴板原状（别把用户的剪贴板留成探针文字）
+        clip->setMimeData(backup);
+
+        check(28, textNotImage, "Ctrl+V 判据：文本剪贴板不被误判为图片（不再吞掉粘贴）");
+        check(29, imageDetected, "Ctrl+V 判据：图片剪贴板能被识别（贴图功能未被误伤）");
+        check(30, copyTextOk && copyMsgOk && copyOutOfRange,
+              "复制接口：文本可写剪贴板、按条复制全文、越界下标拒绝");
+        check(31, clearedOk, "清空列表彻底清空：消息与模型上下文同时为空中");
+    }
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")
                              .arg(pass).arg(fail);
