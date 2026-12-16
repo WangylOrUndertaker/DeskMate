@@ -27,6 +27,7 @@
 | 检查报告整改 | D-82 | 按 C→B→A 完成检查报告未完成项：回写遗漏/门禁补强/规范制度化；D 基建加固用户拍板废弃（T-958 已撤销） |
 | 状态一致性根治 | D-83 | 状态不一致反复出现→制度+脚本根治：断言范围finditer/任务状态对账/命令表对账/任务卡强制/单一事实源原则 |
 | 审查残留清零 | D-84 | P0-1操作指引指向已迁移文件+P1五项（指引对账门禁/功能介绍文案/阶段7声称/阶段6漏项/DoD双配置）做掉 |
+| 聊天交互四项 | D-85 | 发消息跳顶部/缺清空入口/无一键置底/编辑框与消息不支持复制；根因=model整体替换+Ctrl+V无条件拦截 |
 
 ---
 
@@ -712,6 +713,14 @@
 | 原始指令 | 「P0 和 P1 得做掉」（指桌面《DeskMate文档与流程审查报告_20261216.md》第二章 P0-1 与 P1-1~P1-5） |
 | 结论与约束 | **P0-1（T-964）**：GUIDE 操作指引指向已迁移文件——L298 断言区 main.cpp→selftest.cpp、L349 注入 main.cpp→Bootstrap.cpp、L421 QML加载失败 main.cpp→Bootstrap.cpp（load failed 实际在 Bootstrap.cpp:80）。<br>**P1-1（T-965）**：新增 check-guide-anchors.py 操作指引三锚点对账（断言区=runSelfTest/check(、注入=setContextProperty、组合根=setupExtensions/new扩展），文档指引所述文件位置 vs 代码签名 grep 对账，接入 GATES/pre-commit/CI，负向验证。把「操作指引」纳入 D-83「事实副本必须有对账」原则。<br>**P1-2（T-964）**：gen-html 映射表 J3（发图已补回 T-941）/J5（清空未迁入如实标）/F1（对话查询出口已接通 T-946）文案对齐 DELIVERY，重生成 HTML。<br>**P1-3（T-964）**：WORKFLOW 阶段7门禁声称「4项」改「全部静态门禁，项数以钩子为准不写死」（实际11项），与 L178 口径一致；DoD 同句同步。<br>**P1-4（T-964）**：PROCESS-CHECKLIST 阶段6补 unit-tests（与 WORKFLOW 阶段6一致）。<br>**P1-5（T-964）**：DoD「Release+Debug 双配置」降为条件项（日常 Release；全量改名/架构改动加 Debug），与 selftest 默认 Release 实况一致。 |
 | 关联 | T-964/T-965/T-966、审查报告第二章、check-guide-anchors、D-83 / 铁律 17/18 |
+
+### D-85 聊天列表交互四项（2026-12-16）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「我们软件聊天列表，发送一条消息，就跳到上面去了，预期是和微信一样，发送消息后我们是在列表底部，然后需要有一个清空列表的功能，添加在右键菜单内吧，另外我往上滚动列表后，需要一个一键置底的功能，这些都可以参考微信的交互。另外编辑框不支持复制。我们的消息不支持复制，都需要支持上」 |
+| 结论与约束 | **① 发消息后停在底部**：根因是 `messages` 每次 `messagesChanged` 都返回**全新 `QVariantList`**（`ConversationExtension::messages()` 逐项重建），ListView 把 model 整体替换 → 滚动位置归零。改判据而非改时序：以「新消息追加且原本在底部」为复位条件。<br>**② 清空列表（右键菜单）**：复用已有 `clearHistory()`；用户拍板**彻底清空含模型历史**（清了就真的忘掉），不做"只清屏保留上下文"。<br>**③ 一键置底**：用户上翻后出现悬浮按钮，复用预留图标 `action-jump-bottom`（T-921 无落点项之一）。<br>**④ 复制**：输入框 `Ctrl+V` 当前被 `Keys.onPressed` **无条件 `accepted=true` 拦去试贴图**，剪贴板无图时什么都不发生——这是"编辑框不支持复制"的真因。改为「有图贴图、无图还原文字粘贴」，并补 Ctrl+C/Ctrl+X/A。消息侧要**两种复制**：拖选片段 + 右键复制全文。<br>**⑤ 贴入链接/文档**：用户要求「另外支持网页链接，文档这些」——粘贴多行文本/URL 走文字通路，不因含 URL 被当成图片路径失败。 |
+| 关联 | T-967、ChatPage.qml / ConversationExtension、D-79（发图）、T-921（action-clear / action-jump-bottom 落点）、铁律 4/17 |
 
 ---
 

@@ -65,6 +65,7 @@
 | REQ-002 | [研发流程与工具链](requirements/REQ-002-dev-workflow.md) | P0 | 已评审 |
 | REQ-003 | [飞书消息提醒](requirements/REQ-003-feishu-notify.md) | P1 | 提出 |
 | REQ-004 | [对话意图匹配升级：三层漏斗路由](requirements/REQ-004-intent-routing.md) | P1 | 第①步收表执行中（T-942，D-79）；L2/L3 先不做（T-930/931） |
+| REQ-967 | [聊天列表交互四项：置底跟随/清空/一键置底/复制粘贴](requirements/REQ-967-chat-list-interaction.md) | P1 | 已评审 → 开发中（T-967，D-85） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）
