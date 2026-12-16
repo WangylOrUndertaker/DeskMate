@@ -409,16 +409,16 @@ def check_delivery(root, errors):
 
 
 def check_pool_count(root, errors):
-    """候选需求条数：`待您处理.md` 里写的「N 条候选需求」必须等于 ROADMAP 第六节的实际条数。
+    """候选需求条数：`待您处理.md` 里写的「N 条候选需求」必须等于 ROADMAP 第五节的实际条数。
 
     ## 为什么加这一项（T-298）
 
     2026-12-15 全仓审计时发现 `docs/todo/待您处理.md` 写的是「127 条候选需求」，
-    而 `ROADMAP.md` 第六节与生成的 `需求路线图.html` 实际都是 **131 条**。
+    而 `ROADMAP.md` 第五节与生成的 `需求路线图.html` 实际都是 **131 条**。
     这个数字是用户唯一的行动入口（"要不要标注优先级"），报小了会让人以为
     "快标完了"，报大了又显得收不完——两种都错，而且**没有任何门禁在看它**。
 
-    判据只认「第六节里首列是 R-\\d+ 的表格行」——这和 `gen-html-docs.py` 的
+    判据只认「第五节里首列是 R-\\d+ 的表格行」——这和 `gen-html-docs.py` 的
     `parse_pool()` 用的是同一形状，两处口径必须一致，否则页面和文档会各说各话。
     """
     print("[7] 候选需求条数")
@@ -427,22 +427,22 @@ def check_pool_count(root, errors):
         fail(errors, "docs/dev/ROADMAP.md 不存在")
         return
     text = read(roadmap)
-    sec = re.search(r"^##\s*六、候选需求池[^\n]*\n(.*?)(?=^##\s|\Z)",
+    sec = re.search(r"^##\s*五、候选需求池[^\n]*\n(.*?)(?=^##\s|\Z)",
                     text, re.M | re.S)
     if not sec:
-        fail(errors, "ROADMAP.md 里找不到「## 六、候选需求池」小节")
+        fail(errors, "ROADMAP.md 里找不到「## 五、候选需求池」小节")
         return
     ids = re.findall(r"^\|\s*(R-\d+)\s*\|", sec.group(1), re.M)
     actual = len(set(ids))
     groups = re.findall(r"^###\s+([A-Z])\s*组", sec.group(1), re.M)
-    print(f"  事实源：ROADMAP 第六节 = {actual} 条（{len(groups)} 组）")
+    print(f"  事实源：ROADMAP 第五节 = {actual} 条（{len(groups)} 组）")
     if actual == 0:
-        fail(errors, "ROADMAP 第六节解析出 0 条候选需求，解析口径可能坏了")
+        fail(errors, "ROADMAP 第五节解析出 0 条候选需求，解析口径可能坏了")
         return
 
     decls = [
         ("docs/todo/待您处理.md",
-         r"第六节有\s*(\d+)\s*条候选需求"),
+         r"第五节有\s*(\d+)\s*条候选需求"),
     ]
     for rel, pattern in decls:
         path = os.path.join(root, rel)
