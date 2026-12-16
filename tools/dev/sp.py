@@ -280,6 +280,8 @@ GATES = (
     ("意图触发词覆盖", [PY, "tools/dev/check-intent-coverage.py"]),
     # T-950/B1~B5：能力声明↔实现 对账（信号订阅/qrc可达/图标落点/索引收录/回写语境）
     ("能力声明对账", [PY, "tools/dev/check-capability-sync.py"]),
+    # T-961/D-83：命令协议表↔代码 对账（表漏登/登记不存在命令即红）
+    ("命令协议表对账", [PY, "tools/dev/check-command-table.py"]),
     ("HTML 文档最新", [PY, "tools/dev/gen-html-docs.py", "--check"]),
 )
 

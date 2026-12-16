@@ -57,6 +57,47 @@ if ($content -notmatch [regex]::Escape("| $Id |")) {
     Write-Host "TASKS 条目已存在，跳过：$Id" -ForegroundColor Yellow
 }
 
-# 3) 分支
+# 3) 任务卡（T-962/D-83：强制——feature 分支提交必须有卡，check-task-card 无卡即拒）
+#    自动生成骨架：paths_allow 先按 Layer 给默认目录，开发者按实际改动面补全。
+$cardDir = 'docs\dev\tasks'
+if (-not (Test-Path $cardDir)) { New-Item -ItemType Directory -Path $cardDir -Force | Out-Null }
+$cardPath = Join-Path $cardDir "$Id.md"
+if (-not (Test-Path $cardPath)) {
+    # 按层给默认白名单（开发者须按实际改动面补全，越界文件门禁会拒）
+    $layerDir = switch ($Layer) {
+        '能力' { 'features/**' }
+        '集成' { 'integration/**' }
+        '内核' { 'core/**' }
+        '平台' { 'platform/**' }
+        '表现' { 'ui/qml/**' }
+        '构建' { 'CMakeLists.txt' }
+        '流程' { 'tools/dev/**' }
+        default { 'features/**' }
+    }
+    $cardContent = @"
+---
+id: $Id
+paths_allow:
+  - $layerDir
+  - docs/dev/TASKS.md
+  - docs/test/DELIVERY.md
+---
+# $Id $Title
+
+> 任务卡（T-962/D-83 强制）。paths_allow 是允许修改的路径 glob，
+> check-task-card.py 比对暂存区 diff，越界即拒。按实际改动面补全白名单。
+> 串行区文件（CMakeLists/AppCore/Bootstrap/TASKS/GUIDE/DIRECTIVES/DELIVERY）
+> 同一时刻只一个任务改（WORKFLOW §六规则2）。
+
+## 验收标准
+<可自动化的判定条件>
+"@
+    Set-Content $cardPath -Value $cardContent -Encoding UTF8
+    Write-Host "✅ 任务卡已生成：$cardPath（按实际改动面补全 paths_allow）" -ForegroundColor Green
+} else {
+    Write-Host "任务卡已存在，跳过：$cardPath" -ForegroundColor Yellow
+}
+
+# 4) 分支
 & (Join-Path $PSScriptRoot 'branch.ps1') -Action New -Id $Id -Slug $Slug -Type feature
-Write-Host "`n下一步：填写需求单验收标准 -> 评审 -> 开发 -> .\tools\dev\selftest.ps1" -ForegroundColor Cyan
+Write-Host "`n下一步：补全任务卡 paths_allow -> 填需求单验收 -> 评审 -> 开发 -> .\tools\dev\selftest.ps1" -ForegroundColor Cyan

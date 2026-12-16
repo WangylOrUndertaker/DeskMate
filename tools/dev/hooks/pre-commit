@@ -105,6 +105,15 @@ else
     fail=1
 fi
 
+# [2d-2] 命令协议表↔代码 对账（T-961/D-83）：表漏登/登记不存在命令即拒
+if python tools/dev/check-command-table.py >/tmp/deskmate-gate-cmdtable.log 2>&1; then
+    echo "  ✅ 命令协议表与代码一致"
+else
+    echo "  ❌ 命令协议表与代码不一致："
+    sed 's/^/     /' /tmp/deskmate-gate-cmdtable.log | head -10
+    fail=1
+fi
+
 # [2e] 任务卡路径白名单（T-950/C2）：有任务卡的任务，暂存区改动不得越界
 if python tools/dev/check-task-card.py >/tmp/deskmate-gate-card.log 2>&1; then
     grep -E '✅' /tmp/deskmate-gate-card.log | tail -1 | sed 's/^ */  /'

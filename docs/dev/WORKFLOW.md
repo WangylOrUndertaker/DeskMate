@@ -197,6 +197,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `hooks/pre-commit` | **提交门禁**（铁律 18）：check-deps + check-doc-sync + **check-ui-spec** + HTML 一致性 + 禁止入库文件 + 两项环境检查（读自测标记，**按内容指纹校验**）+ 暂存区文档校验 / 自测证据 | 自动；启用 `git config core.hooksPath tools/dev/hooks` |
 | `hooks/commit-msg` | **分支约束门禁**：禁止在 main 直提（`MERGE_HEAD` 时放行合并）。**必须独立成钩子**——pre-commit 运行时提交信息尚未生成，无法识别 `[direct-main]` 豁免标记 | 自动 |
 | `check-gate.py` | 流程门禁强限制：`branch` 拦 main 直提、`staged-docs` 校验暂存区内容、`selftest` 要求改产品代码时**自测覆盖的正是这份代码**（按内容指纹比对，不再按 HEAD/时效）、`digest` 输出当前工作区产品代码指纹 | `python tools\dev\check-gate.py {branch\|staged-docs\|selftest\|digest\|all}` |
+| `check-command-table.py` | **命令协议表↔代码 对账**（T-961/D-83）：CommandChannel.cpp 命令集与 TESTING 协议表双向比对，漏登/多余即红 | `python tools\dev\check-command-table.py` |
 | `check-ui-spec.py` | **UI 设计规范 R1~R8**（T-256）：色值/字号/圆角字面量、原生 Button、缺光标、禁用模块、QML 网络 IO。零例外硬判（豁免只能写在代码行内 `// ui-spec-allow R<n>: 理由`） | `python tools\dev\check-ui-spec.py` |
 | `check-scripts.py` | **脚本语法可解析**（T-260）：`tools/` 与 `installer/` 下全部 `.py`（`ast.parse`）/ `.ps1`（PowerShell `Parser::ParseFile`）/ `.sh`（`bash -n`）。只解析、不执行。为什么要它：`sync-github.ps1` 只在推 GitHub 时才跑，它语法坏了要等推的时候才知道——本轮真实踩过（PowerShell 双引号字符串里 `\"` 会提前结束字符串，后续 `<` 变成重定向符 → ParseException → 推送直接失败，而 12 项门禁全绿） | `python tools\dev\check-scripts.py` |
 | `git_push_history.py` | **按真实 git 历史推送**（T-285，推荐；T-290 修好增量）：逐条重建提交，保留信息/作者/时间。**同步位置按内容指纹判断**（tree + 去末尾换行的信息 + 归一到 UTC 的时间），不再依赖 sha——GitHub 会剥掉提交信息末尾换行，导致远端 sha 永远不等于本地。靠本地 blob sha 去重上传，建 tree 时若缺 blob 会自然报错，因此**不做存在性探测** | `GH_TOKEN=... python tools\dev\git_push_history.py .`（加 `--verify` 只核对不推送、`--dry-run` 看清单） |
@@ -266,7 +267,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `docs/DIRECTIVES.md` | 决策台账，所有拍板都登记 |
 | `docs/test/DELIVERY.md` | 交付清单，所有交付都回写 |
 
-**执行点**：`check-task-card.py` 路径白名单（越界即拒）守任务卡边界；
+**执行点**：`check-task-card.py` 路径白名单（越界即拒）守任务卡边界——**T-962/D-83 起强制**：feature 分支提交必须有任务卡（new-task.ps1 自动生成骨架），无卡即拒，原渐进采纳 0 张卡空转已修；
 串行区「同一时刻一个任务」靠编排者调度（判断类，**靠自觉**——无法静态判定
 两个并行任务是否同时改了同一文件，合并冲突时 git 会拦）。
 

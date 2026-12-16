@@ -202,6 +202,11 @@
 | T-956 | B 批：API 直传门禁 + B5 语境门禁扩展 | 流程 | P1 | 流程 | 已交付 | git_push_history.py 推送前跑 preflight（豁免 --skip-gate-reason ≥6字进 DIRECTIVES 台账）；B5 扩到全文档（GUIDE/DELIVERY/TESTING/TASKS/README）+ 能力事实短语判据。验收：负向验证（注入过时短语/无理由豁免必拒）+ 正常 PASS | T-955 | D-82、D-20 |
 | T-957 | A 批：协作规范制度化（规则2/3/4/9） | 流程 | P1 | 流程 | 已交付 | WORKFLOW 增多AI协作规范节：共享文件串行区清单、需求单四问（放哪层/依赖谁/被谁依赖/如何删除）、显式契约先冻结（变更附消费方清单）、交叉评审制度化（非平凡任务另一AI评审+结论进台账）；PROCESS-CHECKLIST 同步。验收：四规则成文 + 检查项入表 | T-956 | D-82 |
 | T-958 | D 批：基建加固 4 子项（OAuth单测/UI不阻塞断言/迁移备份/日志分类脱敏） | 基建 | P1 | 内核 | 已撤销 | **用户拍板不做，直接废弃（D-82，2026-12-16）**：原列 OAuth URL/token 单测、网络不阻塞 UI 实测断言、设置迁移备份、QLoggingCategory 分类+脱敏四子项，用户明确「D任务不做，直接废弃」。保留行以说明撤销事实；如将来要做另立新任务 | T-957 | D-82 |
+| T-959 | ①断言范围校验 finditer 修 bug（D-83） | 流程 | P1 | 流程 | 已交付 | check-doc-sync 断言范围从 search 改 finditer，查全部匹配而非第一个。验收：注入第二处旧值必 FAIL + 正常 PASS | — | D-83 |
+| T-960 | ②任务状态一致性门禁 B5c（D-83） | 流程 | P1 | 流程 | 已交付 | check-capability-sync 新增 B5c：任务状态 vs 全仓现在时叙述对账，历史叙述豁免。验收：负向验证（已交付任务被说未修必 FAIL） | T-959 | D-83 |
+| T-961 | ③命令协议表脚本对账门禁（D-83） | 流程 | P1 | 流程 | 已交付 | check-command-table.py 从 CommandChannel.cpp 提取命令集与 TESTING 协议表比对，缺漏即 FAIL；接入 GATES/pre-commit/CI。验收：负向验证（删表行必 FAIL） | T-960 | D-83 |
+| T-962 | ④任务卡强制+new-task 自动生成（D-83） | 流程 | P1 | 流程 | 已交付 | check-task-card 渐进采纳改强制（feature 分支无卡即拒）；new-task.ps1 自动生成卡骨架。验收：负向验证（无卡提交必拒） | T-961 | D-83 |
+| T-963 | ⑤单一事实源原则入铁律+全量验证推送（D-83） | 流程 | P1 | 流程 | 已交付 | GUIDE 铁律 17/18 补派生只读+事实副本须有对账脚本原则；WORKFLOW/SCRIPTS/TESTING 同步；全量门禁+合并推送 | T-962 | D-83 |
 | T-915 | 截图探针 `hintProbeName` 是死代码（无注入端） | 缺陷 | P2 | 表现 | 待确认·无需告知 | **实测**：`SettingsPanel.qml` 声明 `property string hintProbeName: ""` 并写了 `onHintProbeNameChanged` → `probeHint()`，但全仓 grep 只有 QML 自己 3 处引用，**C++ 侧从未赋值，也从未读取注释里说的 `SPIRITPET_HINT_PROBE` 环境变量**（该变量全仓仅出现在这一行注释里）。后果：截图探针永远不触发，注释描述的能力实际不存在（D-33 形状：文档声称有、实际没有）。影响面仅限截图自动化，不影响产品功能。**修法二选一**：① 在 C++ 侧按环境变量注入 `hintProbeName`；② 删掉这个属性与注释，承认 hover 截图无自动化 | — | D-75 |
 | T-917 | 图标系统落地：字体化 + 24 处调用点替换 | 功能 | P1 | 表现 | 已交付 | **验收**：① 24 个字形全部可渲染（`U+E900`–`U+E917`，family `DeskMate Icons`，25 字形）；② 8 处调用点全部替换——导航 4 项（原 emoji 💬☑▦⚙）、`nav-quit`（原字符 ⏻）、`brand-mark`（原字母 D）、`IconButton` 4 种（原 11 个 `Rectangle` 手绘线：垃圾桶 5 笔 + 关闭 2 笔 + 加减各 2 笔）、待办删除（原字符 ×）、聊天发送（原纯文字）、`HintIcon`（原"圆环 + 字母 i"）、功能页 4 个分类页签（原纯文字）；③ 所有字形可被 `color` 染色且保持单色矢量（emoji 做不到，这是换掉的核心理由）；④ `build-ninja` 与 `--selftest` E1~E20 全 PASS。<br>**技术选型见 D-76**：Shapes 模块被裁、SVG dll 被裁、PNG 染色发灰——字体是唯一四件事同时成立的路。**遗留**：`action-jump-bottom` 无落点（`ChatPanel.qml` 无实例化点，属 T-286 收尾），详见 `docs/dev/ICONS.md` §四 | — | D-76 |
 | T-903 | 托盘图标为系统默认图标 | 缺陷 | P2 | 平台 | 已交付 | 托盘与 exe 文件图标显示品牌猫头图标（`ui/assets/deskmate.ico`——T-287 前名为 `spiritpet.ico`，由 `tools/dev/gen-icon.py` 生成） | — | D-04 |
@@ -232,7 +237,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 165 |
+| 任务总数 | 170 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。
