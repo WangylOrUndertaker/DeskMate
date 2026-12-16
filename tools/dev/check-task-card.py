@@ -61,6 +61,10 @@ def load_card(task_id):
     if not os.path.isfile(path):
         return None
     text = io.open(path, encoding="utf-8").read()
+    # Windows 下用记事本/PowerShell 建的文件常带 UTF-8 BOM，而 `^---` 匹配不到
+    # BOM 后面的 `---`，会把「卡在但解析失败」误报成「无任务卡」，提示还让人去建卡——
+    # 排查方向整个偏掉（T-967 实测：卡确实存在，门禁说没有）。先剥 BOM 再解析。
+    text = text.lstrip("\ufeff")
     m = re.match(r"^---\s*\n(.*?)\n---", text, re.S)
     if not m:
         return None

@@ -522,6 +522,66 @@ QString ConversationExtension::saveClipboardImage()
     return path;
 }
 
+// T-967：剪贴板里是否有可用图片——只判断，不落盘、不碰 lastError。
+//
+// 判据与 saveClipboardImage() 的入参判断保持一致（URL 列表里的图片文件 / 位图），
+// 但**不校验体积**：这里的用途是"决定 Ctrl+V 该走贴图还是走文字"，
+// 体积超限该由 saveClipboardImage() 报错，不该让 QML 误以为"没图"而把
+// 一张超大截图当文字粘进输入框。
+bool ConversationExtension::clipboardHasImage() const
+{
+    const QClipboard *clip = QGuiApplication::clipboard();
+    if (!clip)
+        return false;
+    const QMimeData *mime = clip->mimeData();
+    if (!mime)
+        return false;
+
+    if (mime->hasImage())
+        return true;
+
+    if (mime->hasUrls()) {
+        static const QStringList kImageSuffix = {
+            QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"),
+            QStringLiteral("webp"), QStringLiteral("gif"), QStringLiteral("bmp")
+        };
+        for (const QUrl &u : mime->urls()) {
+            if (!u.isLocalFile())
+                continue;
+            const QFileInfo fi(u.toLocalFile());
+            if (fi.exists() && fi.isFile() && kImageSuffix.contains(fi.suffix().toLower()))
+                return true;
+        }
+    }
+    return false;
+}
+
+// T-967：写文本到系统剪贴板。QML 侧不能直接碰剪贴板（铁律 4 / R8）。
+void ConversationExtension::copyTextToClipboard(const QString &text)
+{
+    if (text.isEmpty())
+        return;
+    if (QClipboard *clip = QGuiApplication::clipboard())
+        clip->setText(text, QClipboard::Clipboard);
+}
+
+// T-967：复制第 index 条消息全文。
+//
+// 直接读 m_history 而不是复用 messages()：后者每次构造整个 QVariantList，
+// 只为取一条太浪费，且它的 images 过滤逻辑与"复制文本"无关。
+bool ConversationExtension::copyMessageToClipboard(int index)
+{
+    if (index < 0 || index >= m_history.size())
+        return false;
+    const QString content =
+        m_history.at(index).toObject().value(QStringLiteral("content")).toString();
+    if (content.isEmpty())
+        return false;
+    if (QClipboard *clip = QGuiApplication::clipboard())
+        clip->setText(content, QClipboard::Clipboard);
+    return true;
+}
+
 // ---- 对话 ----
 
 void ConversationExtension::openPanel()

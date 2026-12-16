@@ -409,7 +409,7 @@ def check_selftest():
     if not os.path.isfile(SELFTEST_STAMP):
         return fail([
             "本次提交改动了产品代码，但没有自测通过的证据。",
-            "WORKFLOW 阶段 5 要求：--selftest E1~E27 全 PASS + 退出码 0。",
+            "WORKFLOW 阶段 5 要求：--selftest E1~E31 全 PASS + 退出码 0。",
             "修复：",
             "    .\\tools\\dev\\selftest.ps1          # 完整模式（提交前必须）",
             "      # 通过后会自动写入 build-ninja\\.selftest-passed 标记",

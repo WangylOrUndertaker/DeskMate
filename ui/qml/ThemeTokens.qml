@@ -61,6 +61,13 @@ QtObject {
     readonly property color accentPressed: "#D4722B"
     readonly property color accentSoft: "#FBEADE"
 
+    // T-967：消息文本的拖选高亮底色。
+    // 为什么必须做成令牌而不是直接写色值：R1 禁止 QML 出现颜色字面量，
+    // 而 TextEdit 的 selectionColor 没有默认值可继承（不设就是未定义色）。
+    // 取主强调色的淡版，与气泡底色（accentSoft 用于用户气泡）相比更淡一档，
+    // 保证"选中区域"在两种气泡上都看得出边界。
+    readonly property color selectionBg: "#F5D2B8"
+
     // 输入控件
     readonly property color fieldBg: "#F7F8FA"
     readonly property color fieldBgReadOnly: "#F0F2F5"

@@ -34,11 +34,11 @@
 | `U+E904` | `nav-quit` | 退出 | 16 | **无落点**（退出键 T-923 已删，见 §四） |
 | `U+E905` | `win-minimize` | 最小化 | 16 | **无活调用点**（原 ChatPanel 用，已删；主窗走原生标题栏） |
 | `U+E906` | `win-close` | 关闭 | 16 | `ChatPage.qml` 待发图片撤销按钮（T-941） |
-| `U+E907` | `action-clear` | 清空对话 | 16 | **无活调用点**（清空入口未迁入 ChatPage） |
+| `U+E907` | `action-clear` | 清空对话 | 16 | `ChatPage.qml` 消息右键菜单「清空列表」（T-967） |
 | `U+E908` | `action-plus` | 新增 | 16 | **无活调用点**（IconButton 组件零实例化；待办新增走输入框回车，T-950 审计） |
 | `U+E909` | `action-delete` | 删除单条 | 14 | `TodoPage.qml` 待办条右侧 |
 | `U+E90A` | `action-send` | 发送 | 14 | `ChatPage.qml` 提交按钮 |
-| `U+E90B` | `action-jump-bottom` | 回到最新消息 | 16 | **无落点**，见 §四 |
+| `U+E90B` | `action-jump-bottom` | 回到最新消息 | 16 | `ChatPage.qml` 一键置底按钮（T-967） |
 | `U+E90C` | `hint-info` | 说明提示 | 14 | `HintIcon.qml`（设置页 9 处） |
 | `U+E90D` | `cat-reminder` | 时间提醒 | 11 | `FeaturesPage.qml` 分类页签（`name: "cat-" + modelData.id`） |
 | `U+E90E` | `cat-web` | 网络查询 | 11 | 同上 |
@@ -47,7 +47,7 @@
 | `U+E911` | `brand-mark` | 品牌标记 | 17 | `MainWindow.qml` 左上角方形 logo |
 | `U+E912` | `search` | 搜索 | — | **预留**（R-050 全局搜索） |
 | `U+E913` | `calendar` | 日历 | — | **预留**（日程/会议页） |
-| `U+E914` | `doc` | 文档 | — | **预留**（长文/PDF 摘要） |
+| `U+E914` | `doc` | 文档 | 14 | `ChatPage.qml` 消息右键菜单「复制」（T-967） |
 | `U+E915` | `image` | 图片附件 | — | **预留**（对话发图） |
 | `U+E916` | `retry` | 重试 | — | **预留**（请求失败重发） |
 | `U+E917` | `help` | 帮助 | — | **预留**（关于/帮助入口） |
@@ -83,7 +83,7 @@ IconGlyph {
 
 ### 1. 无落点字形（T-935 删死 QML 后更新）
 
-`action-jump-bottom`（回到最新消息）、`nav-quit`（退出键 T-954 已删）、`win-minimize`/`action-clear`（原 ChatPanel 的 IconButton，死文件已删，主窗走原生标题栏）当前都没有活调用点。`win-close` 已有活调用点（ChatPage 待发图片撤销按钮，T-941，见表内）。对应能力迁入 ChatPage 或新需求落地时，直接用 `IconGlyph { name: "..." }` 即可，无需改字体。
+`nav-quit`（退出键 T-954 已删）、`win-minimize`（原 ChatPanel 的 IconButton，死文件已删，主窗走原生标题栏）当前都没有活调用点。`win-close` 已有活调用点（ChatPage 待发图片撤销按钮，T-941，见表内）。**`action-jump-bottom`、`action-clear`、`doc` 已由 T-967 接上**：`action-jump-bottom` 是 ChatPage 右侧浮层的一键置底按钮，`action-clear` 是消息右键菜单的「清空列表」，`doc` 是同一菜单的「复制」（原为预留字形，其"长文/PDF 摘要"用途仍未落地，此处先借用于复制项）。对应能力迁入 ChatPage 或新需求落地时，直接用 `IconGlyph { name: "..." }` 即可，无需改字体。
 
 > ⚠ **这个坑我踩过一次**：一开始把分类图标加在旧 `FeatureManual.qml`（无实例化点，已删 T-935），改完截图**毫无变化**，排查半天以为是 qmldir 或 Row 布局问题。真正原因是**改错了文件**——当前功能页是 `pages/FeaturesPage.qml`。
 > **教训：改任何 QML 之前先 grep 确认它有实例化点**（`grep "组件名 {"` 看有没有调用方）。无实例化点的文件，改了等于没改，而且连"没生效"都看不出来。
@@ -92,7 +92,8 @@ IconGlyph {
 这个图标本身是有效的（`U+E90B`，码点已注册、字体里也有字形），**只是对应的能力还没迁到主窗的 `ChatPage.qml`**。
 
 - **不是图标问题**，是「ChatPanel 整体待迁移/待删除」的遗留（T-286 收尾）。
-- 迁移 ChatPage 补上「回到最新消息」时，直接用 `IconGlyph { name: "action-jump-bottom" }` 即可，无需改字体。
+- **已由 T-967 接上**：ChatPage 右下角「回到最新消息」浮层按钮用的就是它。下面这条待办已闭环。
+- 早期做法备忘：迁移 ChatPage 补上「回到最新消息」时，直接用 `IconGlyph { name: "action-jump-bottom" }` 即可，无需改字体。
 - 已登记在 `docs/dev/TASKS.md`。
 
 ### 2. 6 个预留图标暂无落点

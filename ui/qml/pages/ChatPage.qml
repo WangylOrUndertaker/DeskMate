@@ -70,6 +70,30 @@ Item {
         pendingImages = arr
     }
 
+    // T-967：滚动到底部并恢复"贴底跟随"。
+    // 只 positionViewAtEnd() 不改 stickyToBottom 的话，下一帧 onAtYEndChanged
+    // 虽然会把 sticky 置回 true，但在快速连续消息下可能又被打断，故显式置位。
+    function jumpToBottom() {
+        msgList.stickyToBottom = true
+        msgList.bottomRetries = 0
+        msgList.positionViewAtEnd()
+        // 一次可能没到底（delegate 懒创建），交给 listView 内同一个校正定时器收尾
+        msgList.syncToBottom()
+    }
+
+    // T-967：当前打开的上下文菜单（同一时刻只允许一个）
+    property var ctxMenu: null
+
+    // T-967：清空确认状态。用户拍板"彻底清空含历史"，不可撤销 →
+    // 必须二次确认（DESIGN-SPEC 的破坏性操作用例）。
+    property bool confirmClear: false
+
+    function doClear() {
+        if (!conversation) return
+        conversation.clearHistory()
+        confirmClear = false
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -137,89 +161,237 @@ Item {
         }
 
         // ---- 消息区 ----
-        ListView {
-            id: msgList
-            objectName: "msgList"
+        // T-967：这一块是"发消息就跳到顶部"的修复点，改动逻辑见下方 onCountChanged 注释。
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.leftMargin: 20
-            Layout.rightMargin: 20
-            Layout.topMargin: 12
-            clip: true
-            spacing: 12
-            model: conversation ? conversation.messages : []
 
-            // 停留在底部时跟随新消息；用户上翻阅读时不打断。
-            // 判据用 atYEnd 而不是「新消息到达就滚」——后者会把正在
-            // 回翻历史的用户硬拽回底部，是很烦人的体验。
-            onCountChanged: if (atYEnd) positionViewAtEnd()
-            Component.onCompleted: positionViewAtEnd()
+            ListView {
+                id: msgList
+                objectName: "msgList"
+                anchors.fill: parent
+                anchors.leftMargin: 20
+                anchors.rightMargin: 20
+                anchors.topMargin: 12
+                clip: true
+                spacing: 12
+                model: conversation ? conversation.messages : []
 
-            delegate: Item {
-                width: msgList.width
-                // 行高读 bubble.height 结果值（不用 implicitHeight，防循环绑定）。
-                height: bubble.height
+                // ── T-967：为什么会"发一条就跳回顶部" ──────────────────────
+                // `messages` 是 Q_PROPERTY(QVariantList)，`messagesChanged` 每次都由
+                // ConversationExtension::messages() **重新构造整个列表**返回。
+                // ListView 拿到的是"一个新 model"，于是把滚动位置重置为 0 ——
+                // 原写法 `onCountChanged: if (atYEnd) positionViewAtEnd()` 因此永远无效：
+                // atYEnd 是在 model 已被替换（contentY 已归零）之后才求值的，
+                // 此时列表在顶部，atYEnd 恒为 false，`positionViewAtEnd()` 一次也不会执行。
+                //
+                // 修法：**在 model 变化之前**把"用户是否停在底部"记下来。
+                // `aboutToChange` 没有现成信号，所以用两个互补的判据：
+                //   ① 每次滚动/尺寸变化时刷新 stickyToBottom（用 atYEnd 的实时值）；
+                //   ② onCountChanged 时如果 stickyToBottom 为真就回到底部，
+                //      否则保持不动（用户正在上翻读历史，不能被拽回来）。
+                // stickyToBottom 默认 true：首次进页面、以及用户从未滚动过时，
+                // 期望"新消息出现在眼前"而不是停在第一屏。
+                property bool stickyToBottom: true
+                readonly property bool atBottom: atYEnd
 
-                Rectangle {
-                    id: bubble
-                    readonly property bool isUser: modelData.role === "user"
-                    readonly property var imgs: modelData.images || []
-                    readonly property bool hasImgs: imgs.length > 0
-                    readonly property real maxBubbleW: msgList.width * 0.78
-                    // 文字可用宽度（单向，唯一算宽度处）。有图时至少给缩略图留宽。
-                    readonly property real textW: Math.min(maxBubbleW - 28,
-                                                           Math.max(bubbleText.implicitWidth,
-                                                                    hasImgs ? 168 : 0))
+                // ── 为什么 positionViewAtEnd() 一次不够（T-967 实测）────────
+                // 首次截图核验时列表**停在第 11 条**（共 15 条），置底按钮亮着——
+                // 说明 positionViewAtEnd() 跑了但没到底。原因是 ListView 的
+                // delegate 是**懒创建**的：调用那一刻只有前若干条有真实高度，
+                // 后面的还是估算值，滚到估算位置后真实高度撑开，位置又偏了。
+                //
+                // ⚠ 这里踩过一次自己的坑，记下来免得后人重犯：
+                // 一开始还写了 `onAtYEndChanged: stickyToBottom = atYEnd`，
+                // 结果**正是它把修复废掉的**——positionViewAtEnd() 没真正到底时
+                // atYEnd 仍是 false，于是这行把 stickyToBottom 置回 false，
+                // 重试逻辑随即失效（syncToBottom 一进门就 return），列表永远停在中途。
+                //
+                // 正确分工：**stickyToBottom 只表达"用户意图"，不由几何自动推导。**
+                //   · 用户滚轮/拖动后 → 按滚动结果决定（见 WheelHandler / onMovementEnded）
+                //   · 用户发消息、点置底按钮 → 强制置 true
+                //   · 程序自己滚动（含 model 整体替换）→ 一律不改它
+                property int bottomRetries: 0
+                function syncToBottom() {
+                    if (!stickyToBottom)
+                        return
+                    positionViewAtEnd()
+                    bottomRetries = 0
+                    bottomSync.restart()
+                }
 
-                    x: isUser ? parent.width - width : 0
-                    width: textW + 28
-                    height: bubbleCol.implicitHeight + 24
-                    radius: theme.radiusMedium
-                    color: isUser ? theme.accentSoft : theme.cardBg
-                    border.width: isUser ? 0 : 1
-                    border.color: theme.cardBorder
+                // 布局稳定前反复校正。atYEnd 一旦为真就停，不会空转。
+                Timer {
+                    id: bottomSync
+                    interval: 16
+                    repeat: true
+                    running: false
+                    onTriggered: {
+                        if (!msgList.stickyToBottom || msgList.atYEnd
+                                || msgList.bottomRetries >= 8) {
+                            running = false
+                            return
+                        }
+                        msgList.bottomRetries++
+                        msgList.positionViewAtEnd()
+                    }
+                }
 
-                    // ⚠ 绝不 anchors.fill: parent（会让 implicitWidth 依赖 width 成环，
-                    // QML 静默放弃绑定 → 消息叠在同一点，T-286 实测坑）。
-                    // width 由 textW 单向给定，height 读 Column.implicitHeight。
-                    Column {
-                        id: bubbleCol
-                        x: 14
-                        y: 12
-                        width: bubble.textW
-                        spacing: theme.spaceSm
+                // 滚轮：让 ListView 自己滚动（accepted 保持 false），滚完再按结果定意图。
+                WheelHandler {
+                    onWheel: function(event) {
+                        wheelIntent.restart()
+                        event.accepted = false
+                    }
+                }
+                Timer {
+                    id: wheelIntent
+                    interval: 140
+                    onTriggered: msgList.stickyToBottom = msgList.atYEnd
+                }
 
-                        Text {
-                            id: bubbleText
-                            width: parent.width
-                            text: modelData.content
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            font.pixelSize: theme.fontBody
-                            color: theme.textPrimary
-                            lineHeight: 1.5
-                            visible: text.length > 0
+                // 内容高度变化（新消息、窗口拉伸、delegate 布局落定）时跟着贴底。
+                // 用 contentHeight 而非 count：同一条消息的流式增量也会改变布局。
+                onContentHeightChanged: syncToBottom()
+
+                onCountChanged: syncToBottom()
+                Component.onCompleted: syncToBottom()
+
+                // 拖动/甩动结束：这一次是用户主动滚的，按结果更新意图。
+                onMovementEnded: stickyToBottom = atYEnd
+
+                delegate: Item {
+                    width: msgList.width
+                    // 行高读 bubble.height 结果值（不用 implicitHeight，防循环绑定）。
+                    height: bubble.height
+
+                    Rectangle {
+                        id: bubble
+                        readonly property bool isUser: modelData.role === "user"
+                        readonly property var imgs: modelData.images || []
+                        readonly property bool hasImgs: imgs.length > 0
+                        readonly property real maxBubbleW: msgList.width * 0.78
+                        // 文字可用宽度（单向，唯一算宽度处）。有图时至少给缩略图留宽。
+                        readonly property real textW: Math.min(maxBubbleW - 28,
+                                                               Math.max(bubbleText.implicitWidth,
+                                                                        hasImgs ? 168 : 0))
+
+                        x: isUser ? parent.width - width : 0
+                        width: textW + 28
+                        height: bubbleCol.implicitHeight + 24
+                        radius: theme.radiusMedium
+                        color: isUser ? theme.accentSoft : theme.cardBg
+                        border.width: isUser ? 0 : 1
+                        border.color: theme.cardBorder
+
+                        // T-967：消息右键菜单（复制全文 / 清空列表）。
+                        // 用 MouseArea 的 acceptedButtons=RightButton 单独接管右键，
+                        // 不干扰左键（左键要留给拖选文字）。
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.RightButton
+                            cursorShape: Qt.ArrowCursor
+                            onClicked: {
+                                page.ctxMenu = ctxMenu
+                                ctxMenu.targetIndex = index
+                                ctxMenu.targetHasText = (modelData.content || "").length > 0
+                                ctxMenu.popup()
+                            }
                         }
 
-                        // T-941：用户消息的图片缩略图（file:// 读本地临时文件）。
-                        Flow {
-                            width: parent.width
-                            spacing: theme.spaceXs
-                            visible: bubble.hasImgs
-                            Repeater {
-                                model: bubble.imgs
-                                Image {
-                                    source: "file:///" + modelData
-                                    width: 80
-                                    height: 80
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
-                                    clip: true
+                        // ⚠ 绝不 anchors.fill: parent（会让 implicitWidth 依赖 width 成环，
+                        // QML 静默放弃绑定 → 消息叠在同一点，T-286 实测坑）。
+                        // width 由 textW 单向给定，height 读 Column.implicitHeight。
+                        Column {
+                            id: bubbleCol
+                            x: 14
+                            y: 12
+                            width: bubble.textW
+                            spacing: theme.spaceSm
+
+                            // T-967：可拖选 —— 原来只有 Text 不能选，用户无法复制片段。
+                            // TextEdit + readOnly 而不是 TextArea：TextArea 自带背景/内边距，
+                            // 会把气泡高度和宽度算歪（§6.2 实测过 TextArea 的坑）。
+                            // 这里用 TextEdit（基础类型），显式给 height，不让它撑参数。
+                            TextEdit {
+                                id: bubbleText
+                                width: parent.width
+                                text: modelData.content
+                                // 纯文本渲染，避免消息里的 <b> 之类被当富文本解析
+                                textFormat: TextEdit.PlainText
+                                wrapMode: TextEdit.Wrap
+                                readOnly: true
+                                selectByMouse: true
+                                // 选中高亮用系统色，避免 R1（颜色字面量）约束
+                                selectionColor: theme.selectionBg
+                                selectedTextColor: theme.textPrimary
+                                font.pixelSize: theme.fontBody
+                                color: theme.textPrimary
+                                // lineHeight 在 TextEdit 上不受支持（Text 才有），
+                                // 用行高令牌换算成像素高度差会比硬编码更脆，故不设。
+                                height: contentHeight
+                                visible: text.length > 0
+                                // 拖选时不要把它当成可聚焦控件抢走 Tab 焦点
+                                activeFocusOnTab: false
+                                cursorVisible: false
+                            }
+
+                            // T-941：用户消息的图片缩略图（file:// 读本地临时文件）。
+                            Flow {
+                                width: parent.width
+                                spacing: theme.spaceXs
+                                visible: bubble.hasImgs
+                                Repeater {
+                                    model: bubble.imgs
+                                    Image {
+                                        source: "file:///" + modelData
+                                        width: 80
+                                        height: 80
+                                        fillMode: Image.PreserveAspectCrop
+                                        asynchronous: true
+                                        clip: true
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
+
+            // ---- T-967：一键置底（复用了预留图标 action-jump-bottom，T-921 无落点项）----
+            // 只在用户上翻、看不到最新消息时出现。悬浮在右下角，点击回到底部并恢复贴底跟随。
+            Rectangle {
+                id: jumpBottomBtn
+                objectName: "jumpBottomBtn"
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.rightMargin: 28
+                anchors.bottomMargin: 12
+                width: 32
+                height: 32
+                radius: width / 2
+                color: jumpHover.hovered ? theme.btnSecondaryHover : theme.cardBg
+                border.width: 1
+                border.color: theme.cardBorder
+                visible: !msgList.atBottom
+                opacity: visible ? 1 : 0
+
+                HoverHandler { id: jumpHover; cursorShape: Qt.PointingHandCursor }
+
+                IconGlyph {
+                    anchors.centerIn: parent
+                    name: "action-jump-bottom"
+                    size: 16
+                    color: theme.inkSecondary
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: page.jumpToBottom()
+                }
+
+                Behavior on opacity { NumberAnimation { duration: theme.animFast } }
             }
         }
 
@@ -387,7 +559,9 @@ Item {
                 anchors.top: page.pendingImages.length > 0 ? pendingStrip.bottom : parent.top
                 anchors.margins: 12
                 anchors.rightMargin: 96
-                placeholderText: qsTr("说点什么…  Enter 发送 / Shift+Enter 换行 / Ctrl+V 贴图")
+                // T-967：原文案只写"Ctrl+V 贴图"，而实际行为是"有图贴图、无图粘文字"，
+                // 用户看到提示会以为贴文字不生效。改成两种都说清楚。
+                placeholderText: qsTr("说点什么…  Enter 发送 / Shift+Enter 换行 / Ctrl+V 粘贴图片或文字")
                 font.pixelSize: theme.fontBody
                 color: theme.fieldText
                 wrapMode: TextArea.Wrap
@@ -402,17 +576,29 @@ Item {
                 // 长文本超出行高时允许内部纵向滚动，但不许画出输入框外
                 clip: true
 
-                // Enter 发送、Shift+Enter 换行、Ctrl+V 贴图（T-941）。
+                // Enter 发送、Shift+Enter 换行、Ctrl+V 贴图或贴文字（T-941 / T-967）。
                 // 用 Keys 而不是 onAccepted：TextArea 的 accepted 只在单行模式下触发。
                 Keys.onPressed: function(ev) {
                     if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) {
                         if (ev.modifiers & Qt.ShiftModifier) return   // 让 TextArea 自己插入换行
                         ev.accepted = true
                         page.send()
-                    } else if (ev.key === Qt.Key_V && (ev.modifiers & Qt.ControlModifier)) {
-                        // Ctrl+V：剪贴板有图则贴图，否则让 TextArea 正常粘贴文字
-                        ev.accepted = true
-                        page.pasteImage()
+                        return
+                    }
+                    if (ev.key === Qt.Key_V && (ev.modifiers & Qt.ControlModifier)) {
+                        // ── T-967：这里原来是**无条件** `ev.accepted = true` 后调
+                        // pasteImage()，于是剪贴板里是文字时也把它吞掉了：
+                        // pasteImage() 拿不到图就 return，文字既没进输入框也没提示，
+                        // 用户体感就是"编辑框不支持复制"。
+                        //
+                        // 现在先问"有没有图"：有图才贴图（并吃掉事件），
+                        // 没图就**不 accepted**，把 Ctrl+V 原样交还 TextArea 正常粘贴。
+                        // 链接/多行文档/任意文字因此都走系统默认粘贴，不需要特判。
+                        if (conversation && conversation.clipboardHasImage()) {
+                            ev.accepted = true
+                            page.pasteImage()
+                        }
+                        return
                     }
                 }
             }
@@ -481,6 +667,222 @@ Item {
             inputArea.text = ""
             page.pendingImages = []
             page.pasteHint = ""
+            // T-967：发出后无条件回到"贴底跟随"。
+            // 用户主动发了消息，语义上就是"我要看最新"，此时即使他刚才在上翻，
+            // 也应回到最新（微信/Telegram 同样是这个行为）。
+            page.jumpToBottom()
+        }
+    }
+
+    // ---- T-967：消息上下文菜单 ----
+    // 为什么自绘而不 import QtQuick.Controls 的 Menu：项目没有现成菜单组件，
+    // 而 Controls 的 Menu 默认样式（阴影、圆角、高亮色）与 UI-DESIGN-SPEC 不符，
+    // 且 R1/R2/R6 要求所有颜色/字号/圆角走令牌——自绘反而更容易合规。
+    Popup {
+        id: ctxMenu
+        // 目标消息下标与"有没有文字可复制"。图片消息也可能有文字，两者独立判断。
+        property int targetIndex: -1
+        property bool targetHasText: false
+
+        padding: 0
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        parent: Overlay.overlay
+
+        // 关闭后清掉引用，避免 page.ctxMenu 指向一个已关的菜单
+        onClosed: if (page.ctxMenu === ctxMenu) page.ctxMenu = null
+
+        background: Rectangle {
+            implicitWidth: menuCol.implicitWidth + 12
+            implicitHeight: menuCol.implicitHeight + 12
+            radius: theme.radiusControlSpec
+            color: theme.cardBg
+            border.width: 1
+            border.color: theme.cardBorder
+        }
+
+        contentItem: Column {
+            id: menuCol
+            spacing: 2
+            topPadding: 6
+            bottomPadding: 6
+            leftPadding: 6
+            rightPadding: 6
+
+            // 菜单项：图标 + 文字，悬停变色。
+            // 为什么手写两条而不是 Repeater 遍历数组：图标名若写成 modelData.icon，
+            // check-capability-sync 的 B3 静态扫描抓不到字面量，会误判「图标无落点」。
+            // 图标落点必须可被门禁验证，故宁可重复这十几行。两条菜单项各自独立，
+            // 也免去为"哪一项禁用"再传一个 enabled 字段。
+            Rectangle {
+                id: copyItem
+                width: menuCol.width - 12
+                height: 32
+                radius: theme.radiusSmall
+                color: copyHover.hovered && ctxMenu.targetHasText ? theme.btnSecondaryHover : "transparent"
+                opacity: ctxMenu.targetHasText ? 1 : 0.45
+
+                HoverHandler {
+                    id: copyHover
+                    cursorShape: ctxMenu.targetHasText ? Qt.PointingHandCursor : Qt.ArrowCursor
+                }
+
+                Row {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+
+                    IconGlyph {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "doc"
+                        size: 14
+                        color: theme.inkSecondary
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("复制")
+                        font.pixelSize: theme.fontBody
+                        color: theme.textPrimary
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: ctxMenu.targetHasText
+                    cursorShape: ctxMenu.targetHasText ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: {
+                        ctxMenu.close()
+                        if (conversation)
+                            conversation.copyMessageToClipboard(ctxMenu.targetIndex)
+                    }
+                }
+            }
+
+            Rectangle {
+                id: clearItem
+                width: menuCol.width - 12
+                height: 32
+                radius: theme.radiusSmall
+                color: clearItemHover.hovered ? theme.btnSecondaryHover : "transparent"
+
+                HoverHandler {
+                    id: clearItemHover
+                    cursorShape: Qt.PointingHandCursor
+                }
+
+                Row {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+
+                    IconGlyph {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "action-clear"
+                        size: 14
+                        color: theme.inkSecondary
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("清空列表")
+                        font.pixelSize: theme.fontBody
+                        color: theme.textPrimary
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        ctxMenu.close()
+                        page.confirmClear = true
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- T-967：清空确认 ----
+    // 彻底清空不可撤销（用户拍板含模型历史），必须先问一次。
+    Popup {
+        id: confirmDialog
+        visible: page.confirmClear
+        modal: true
+        padding: 0
+        closePolicy: Popup.CloseOnEscape
+        parent: Overlay.overlay
+        anchors.centerIn: Overlay.overlay
+
+        background: Rectangle {
+            implicitWidth: 320
+            implicitHeight: confirmCol.implicitHeight + 40
+            radius: theme.radiusMedium
+            color: theme.cardBg
+            border.width: 1
+            border.color: theme.cardBorder
+        }
+
+        contentItem: Column {
+            id: confirmCol
+            spacing: 12
+            padding: 20
+
+            Text {
+                text: qsTr("清空聊天列表？")
+                font.pixelSize: theme.fontBodySpec
+                font.weight: Font.Medium
+                color: theme.textPrimary
+            }
+            Text {
+                width: 280
+                text: qsTr("所有消息和对话上下文都会被删除，无法恢复。")
+                font.pixelSize: theme.fontHint
+                color: theme.inkTertiary
+                wrapMode: Text.Wrap
+                lineHeight: 1.4
+            }
+            Row {
+                anchors.right: parent.right
+                spacing: 8
+
+                Rectangle {
+                    width: 64; height: 30
+                    radius: theme.radiusSmall
+                    color: cancelHover.hovered ? theme.btnSecondaryHover : theme.btnSecondaryBg
+                    border.width: 1
+                    border.color: theme.borderControl
+                    HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
+                    Text {
+                        anchors.centerIn: parent
+                        text: qsTr("取消")
+                        font.pixelSize: theme.fontOption
+                        color: theme.btnSecondaryText
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: page.confirmClear = false
+                    }
+                }
+
+                Rectangle {
+                    width: 64; height: 30
+                    radius: theme.radiusSmall
+                    color: clearHover.hovered ? theme.accentHover : theme.accent
+                    HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+                    Text {
+                        anchors.centerIn: parent
+                        text: qsTr("清空")
+                        font.pixelSize: theme.fontOption
+                        color: theme.textOnAccent
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: page.doClear()
+                    }
+                }
+            }
         }
     }
 }

@@ -149,6 +149,18 @@ public:
     // 存在意义是"减少入口"——用户直接 Ctrl+V 粘贴截图即可，这是发图的唯一入口。
     // 内部已做体积上限校验（超 kMaxImageBytes 返回空并设置 lastError）。
     Q_INVOKABLE QString saveClipboardImage();
+    // T-967：剪贴板里是否有可用图片（不落盘、不改 lastError）。
+    // 为什么需要它：原来 QML 对 Ctrl+V 无条件 accepted=true 再调 saveClipboardImage()，
+    // 剪贴板里只有文字时该方法返回空串、且不设置任何错误 → **文字既没进输入框，
+    // 也没有任何提示**，"编辑框不支持复制"的体感就是这么来的。
+    // QML 现在先问这一句：有图才走贴图，否则把 Ctrl+V 交还给 TextArea 正常粘贴。
+    Q_INVOKABLE bool clipboardHasImage() const;
+    // T-967：把指定文本写入系统剪贴板（消息右键"复制"用）。
+    // 为什么放 C++ 而不是 QML：铁律 4 / R8 禁止 QML 做 IO，剪贴板同属进程外资源。
+    Q_INVOKABLE void copyTextToClipboard(const QString &text);
+    // T-967：把第 index 条消息的**全文**写入剪贴板（右键菜单"复制全文"用）。
+    // 返回是否复制成功（下标越界或内容为空返回 false，由 QML 决定是否提示）。
+    Q_INVOKABLE bool copyMessageToClipboard(int index);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void clearHistory();
 

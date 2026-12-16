@@ -742,7 +742,7 @@
 | 8 | 空 `catch (...) {}` 即 FAIL（块内只有注释视为已留痕） | D-52 | `check-invariants.py` |
 | 9 | QML 零宿主 API（`XMLHttpRequest`/`fetch`/`require`/`process.*`/`createQmlObject`/`Qt.include`） | D-52 | `check-invariants.py` |
 | 10 | UI 规范 R1~R8 零例外：色值/字号/原生控件/光标/状态/圆角/禁用模块 | D-44/D-46 | `check-ui-spec.py` |
-| 11 | 断言编号 E1~E27 必须连续无缺号 | D-52 | `check-doc-sync.py [1]` |
+| 11 | 断言编号 E1~E31 必须连续无缺号 | D-52 | `check-doc-sync.py [1]` |
 | 12 | `TASKS.md` 每任务行 ≥9 列；来源列须为 `D-xx` / `REQ-xxx` / 「AI 建议」 | D-20/D-52 | `check-doc-sync.py [5]` |
 | 13 | 引用的每个 `D-xx` 必须在本文档真实存在；每个 `REQ-xxx` 必须有需求单文件 | D-20 | `check-doc-sync.py [5]` |
 | 14 | 需求单必须含背景/目标/验收/边界/风险五类（按语义判） | D-52 | `check-doc-sync.py [9]` |
@@ -792,3 +792,4 @@
 - 2026-12-16：盘点任务完成状态时发现索引表 D-78 重复登记两行，去重保持索引唯一
 - 2026-12-16：上一条提交的留痕由钩子在提交后写入工作区，补登进仓库形成闭环
 - 2026-12-16：仅文档，任务卡与需求单先入库以解锁分支创建
+- 2026-12-16：钩子自动写入的留痕记录，形成闭环
