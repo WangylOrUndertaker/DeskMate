@@ -128,6 +128,18 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 > 退出码非 0（如 `0xC0000374` 堆损坏 / `0xC0000005` 访问冲突）说明析构顺序有问题，**不得视为通过**。
 > 2026-12-09 曾因扩展析构访问已销毁总线导致该问题，已修复（见 [DELIVERY.md](DELIVERY.md) 变更记录）。
 
+### 2a. 单元测试（QTest，无头可跑，T-938）
+
+纯逻辑第一级验证（架构 P1-4）：不依赖 GUI/单实例，CI 与日常快速反馈用。
+
+```powershell
+cmake --build build-ninja --target unit-tests
+.\build-ninja\bin\tools\unit-tests.exe
+```
+
+覆盖：TodoIntent 解析五类路径（Ready/NeedTime/NeedTitle/Ignore）+ 设置迁移语义。
+**通过标准**：Totals 0 failed，退出码 0。新增纯逻辑模块时在此补用例。
+
 ### 2b. 退出崩溃定位方法（仅在自检退出码非 0 时使用）
 
 ```powershell

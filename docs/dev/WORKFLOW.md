@@ -16,7 +16,7 @@
 | 3 分支 | AI | `feature/T-###-<slug>` 分支 | 基于最新 main；`tools/dev/branch.ps1 -Action New` |
 | 4 开发 | AI | 代码 + 单元自测 + 文档更新 | 编译通过；`check-deps.py` 通过 |
 | 5 自测 | AI | `--selftest` 日志 | E1~E25 全 PASS；**退出码 0** |
-| 6 测试 | AI | `e2e_test.py` 报告 | 无 FAIL（SKIP 需说明原因） |
+| 6 测试 | AI | `unit-tests`（纯逻辑）+ `e2e_test.py`（跨进程）报告 | 无 FAIL（SKIP 需说明原因） |
 | 7 提交 | AI | 合并到 main + DELIVERY/TASKS 更新 + 关联文档同步 + **推送 GitHub** | 本地 commit 已产生；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行 check-deps + check-doc-sync + HTML 一致性 + 两项环境检查）；**推送成功**（`branch.ps1 -Merge` 自动执行，见 2.3） |
 
 **门禁规则**：任一阶段不通过，回到阶段 4 修复；不得跳过任何阶段。

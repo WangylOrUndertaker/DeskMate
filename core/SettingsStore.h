@@ -87,7 +87,9 @@ signals:
 private:
     QString configPath() const;
     void touchAndSave();
+    void migrate();   // T-938：前向迁移（读旧写新）
 
+    static constexpr int kSchemaVersion = 1;
     QJsonObject m_root;
     bool m_loaded = false;
 };
