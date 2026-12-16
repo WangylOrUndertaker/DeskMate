@@ -76,17 +76,44 @@ Item {
         }
 
         // ---- 列表 ----
-        ListView {
-            id: list
-            objectName: "todoList"
+        // ⚠ T-969：用一个 Item 包住 ListView，Item 负责吃下布局，
+        // ListView 用 anchors.fill 铺满它。
+        //
+        // 为什么改成这样（这是滚轮能不能用的根因）：
+        // 原来 ListView 直接作为 ColumnLayout 的子项，用 Layout.fillHeight 撑高。
+        // 这种写法下列表**能显示、能拖动**，但滚轮事件到不了它身上——
+        // 实测 `WheelHandler.onWheel` 一次都没被调用（加 console.log 后日志 0 条）。
+        // 而对话页的 ListView 是 `anchors.fill: parent` 铺在一个 Item 上，
+        // 同一个滚轮消息就能滚。两页唯一的实质差异就是这一层。
+        // 让布局只作用在 Item 上、ListView 走 anchors，两页结构才算一致。
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.leftMargin: 24
             Layout.rightMargin: 24
             Layout.topMargin: 12
-            clip: true
-            spacing: 8
-            model: page.items
+
+            ListView {
+                id: list
+                objectName: "todoList"
+                anchors.fill: parent
+                clip: true
+                spacing: 8
+                model: page.items
+
+                // 滚轮兜底：事件若已到 Flickable 会由它自己滚，这里不抢；
+                // 万一在某些合成输入路径下 Flickable 没接到，这里补一次。
+                WheelHandler {
+                    onWheel: function(event) {
+                        if (list.contentHeight > list.height) {
+                            var step = event.angleDelta.y / 120 * 60
+                            list.contentY = Math.max(0,
+                                Math.min(list.contentHeight - list.height,
+                                         list.contentY - step))
+                            event.accepted = true
+                        }
+                    }
+                }
 
             delegate: Rectangle {
                 width: list.width
@@ -168,6 +195,7 @@ Item {
                         }
                     }
                 }
+            }
             }
         }
 

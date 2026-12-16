@@ -35,12 +35,32 @@ Item {
         // 正解：把 contentWidth 钉到可视宽度，环就断了。
         // 与 T-280「QML 循环绑定 → 160×160 透明方块」是同一类坑。
         contentWidth: availableWidth
+        // T-969：内容高度也必须显式给（理由见下方 settingsCol 上方注释）。
+        // 用 ColumnLayout 的 implicitHeight：Layout 会把子项首选高度累加成
+        // implicitHeight，这是唯一可靠的"我到底多高"来源。
+        contentHeight: settingsCol.implicitHeight
 
         ColumnLayout {
+            id: settingsCol
             width: parent.width
+            // 在 Flickable 里，内容项的 height 必须自己长开，否则它只有可视高度，
+            // implicitHeight 也就停在可视高度上，contentHeight 一样滚不动。
+            height: implicitHeight
             spacing: 16
 
-            // T-953：原来这里有一个"设置"标题，与左侧导航当前项重复，已删除。
+            // ── T-969：为什么设置页滚不动 ────────────────────────────
+            // ScrollView 只给了 contentWidth，**没给 contentHeight**。
+            // contentItem 是 Flickable，它的 contentHeight 默认绑定
+            // contentItem 的 implicitHeight；而里面这个 ColumnLayout 是
+            // **anchors 无关的 width: parent.width 布局**，在 Flickable 里
+            // 不会把自己的 implicitHeight 反向喂给 Flickable——
+            // 结果 contentHeight 恒等于可视高度，`contentHeight > height`
+            // 永远为假，Flickable 认为"没有可滚内容" → 滚轮完全无效。
+            // 症状正是用户说的"页面不能滚动"：内容明明超出屏幕（底部"基础项"
+            // 被裁掉），但滚不动。
+            // 修法：显式把 contentHeight 钉到 ColumnLayout 的实际高度。
+            // 这与上面 contentWidth 那条注释是同一类问题（Flickable 的内容尺寸
+            // 必须显式给），只是宽度那次已经踩过、高度这次漏了。
 
             // ---- 飞书连接卡片（T-923 恢复）----
             //

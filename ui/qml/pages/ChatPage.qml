@@ -238,8 +238,31 @@ Item {
                 }
 
                 // 滚轮：让 ListView 自己滚动（accepted 保持 false），滚完再按结果定意图。
+                //
+                // ── T-969：为什么"有时候发完消息就滚不动"──────────────────
+                // 原来这里只有 wheelIntent（140ms 后才把 stickyToBottom 更新为 atYEnd），
+                // 而 `onContentHeightChanged: syncToBottom()` 是**同步**的。
+                // 于是下面这条时序会出现：
+                //   t=0    用户滚轮向上 → ListView 开始滚 → onWheel 启动 140ms 计时
+                //   t=0    同帧内 contentHeight 因 delegate 懒创建/流式回复变了
+                //          → syncToBottom() 读到 stickyToBottom 还是 **true**
+                //          → positionViewAtEnd() 把列表**拽回底部**
+                //   t=140  wheelIntent 触发，此时 atYEnd 为 true → stickyToBottom 保持 true
+                // 结果：用户怎么滚都被弹回底部，看起来就是"页面滚不动了"。
+                // 打字发消息时 contentHeight 恰好在高频变化，所以这个 bug 表现为
+                // "有些时候发送消息后不能滚动"——不是随机，是**恰好撞上 contentHeight 变化**。
+                //
+                // 修法：**滚轮一发生就立刻把意图置 false**（同步、不等计时器），
+                // 让整个 140ms 窗口内的 syncToBottom() 都不再动手；
+                // 计时器只负责在滚动停下来之后，按**最终**位置重新校准一次意图
+                // （滚回底部时它要能恢复 true，否则下次新消息不会自动跟随）。
+                // 方向：只要是"向上"就一定是想离开底部；向下则交给计时器按 atYEnd 定。
                 WheelHandler {
                     onWheel: function(event) {
+                        if (event.angleDelta.y > 0)
+                            msgList.stickyToBottom = false
+                        else if (event.angleDelta.y < 0)
+                            msgList.stickyToBottom = true
                         wheelIntent.restart()
                         event.accepted = false
                     }
@@ -291,11 +314,25 @@ Item {
                             anchors.fill: parent
                             acceptedButtons: Qt.RightButton
                             cursorShape: Qt.ArrowCursor
-                            onClicked: {
+                            onClicked: function(mouse) {
                                 page.ctxMenu = ctxMenu
                                 ctxMenu.targetIndex = index
                                 ctxMenu.targetHasText = (modelData.content || "").length > 0
-                                ctxMenu.popup()
+                                // ⚠ T-969 修了两处，**两处都让菜单"看起来没反应"**：
+                                //
+                                // ① 原来写的是 ctxMenu.popup()。QtQuick.Controls 2 的
+                                //    Popup 只有 open()/close()，`popup` 是**属性**
+                                //    （popup(item,...) 静态辅助属于 Menu 一系），
+                                //    对它调用 () 直接抛
+                                //      TypeError: Property 'popup' of object Popup_... is not a function
+                                //
+                                // ② 就算改对 open()，也只会在 (0,0) 弹一个 12×12 的点
+                                //    （尺寸环形绑定的问题，见 ctxMenu 定义处注释）。
+                                //
+                                // 这条链能一路躲过交付，是因为 QML 运行时错误**只进日志、
+                                // 界面上什么都不显**；E28~E31 又全是 C++ 判据。
+                                // 教训：UI 入口必须按真实点击验证（verify_ctxmenu_scroll.py）。
+                                ctxMenu.popupAt(mouse.x, mouse.y, this)
                             }
                         }
 
@@ -684,6 +721,22 @@ Item {
         property int targetIndex: -1
         property bool targetHasText: false
 
+        // ── 尺寸必须在这里给死值，不能在 background 里由 contentItem 反推 ──
+        // ❌ 初版写法（错，T-969 实测发现）：
+        //      background.implicitWidth: menuCol.implicitWidth + 12
+        //      contentItem 的子项:       width: menuCol.width - 12
+        //    这构成环：
+        //      menuCol.width ← Popup.width ← background.implicitWidth
+        //        ← menuCol.implicitWidth ← 子项 width ← menuCol.width
+        //    QML 解不开这种环，只能停在初值上——**菜单实际只有 12×12**，
+        //    贴在窗口左上角，肉眼等同"没弹出来"。而它**不报任何错**：
+        //    绑定环只是静默不生效，运行时日志一片干净。
+        //    这正是"日志无 TypeError 但界面没变化"的原因。
+        // ✅ 正确做法：宽度用常量（菜单项宽度 = menuW - 12），高度按行数算死。
+        //    菜单是固定两项，行数不会变，估算成死值是安全的。
+        readonly property int menuW: 132
+        width: menuW
+        height: 88
         padding: 0
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         parent: Overlay.overlay
@@ -691,9 +744,29 @@ Item {
         // 关闭后清掉引用，避免 page.ctxMenu 指向一个已关的菜单
         onClosed: if (page.ctxMenu === ctxMenu) page.ctxMenu = null
 
+        // 在 item 内的 (px,py) 处弹出。
+        // 为什么要自己算坐标：parent 是 Overlay.overlay，Popup 的 x/y 是**相对 overlay** 的，
+        // 不给就默认 0,0（弹在窗口左上角，看起来像"没弹"）。
+        // 用 mapToItem 而不是 mouse.x/y 直接用：delegate 里的坐标是气泡局部的，
+        // 必须先映射到 overlay，再夹到窗口内——否则点右侧气泡时菜单会顶出右边界。
+        function popupAt(px, py, item) {
+            // ⚠ 这里必须用 parent，不能写 `overlay`：
+            //    `overlay` 只是 Popup 的**附加属性名**（Overlay.overlay），
+            //    不是能直接引用的标识符。写成 overlay 会抛
+            //      ReferenceError: overlay is not defined
+            //    而这个 Popup 已经 `parent: Overlay.overlay`，所以 parent 就是它。
+            var ov = parent
+            var p = item.mapToItem(ov, px, py)
+            var ow = ov ? ov.width : 0
+            var oh = ov ? ov.height : 0
+            var gx = Math.max(4, Math.min(p.x, ow - width - 4))
+            var gy = Math.max(4, Math.min(p.y, oh - height - 4))
+            x = gx
+            y = gy
+            open()
+        }
+
         background: Rectangle {
-            implicitWidth: menuCol.implicitWidth + 12
-            implicitHeight: menuCol.implicitHeight + 12
             radius: theme.radiusControlSpec
             color: theme.cardBg
             border.width: 1
@@ -715,7 +788,7 @@ Item {
             // 也免去为"哪一项禁用"再传一个 enabled 字段。
             Rectangle {
                 id: copyItem
-                width: menuCol.width - 12
+                width: ctxMenu.menuW - 12
                 height: 32
                 radius: theme.radiusSmall
                 color: copyHover.hovered && ctxMenu.targetHasText ? theme.btnSecondaryHover : "transparent"
@@ -760,7 +833,7 @@ Item {
 
             Rectangle {
                 id: clearItem
-                width: menuCol.width - 12
+                width: ctxMenu.menuW - 12
                 height: 32
                 radius: theme.radiusSmall
                 color: clearItemHover.hovered ? theme.btnSecondaryHover : "transparent"

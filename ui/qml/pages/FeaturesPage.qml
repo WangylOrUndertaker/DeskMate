@@ -47,62 +47,84 @@ Item {
                 color: theme.cardBorder
             }
 
-            ColumnLayout {
+            // ── T-969：分类栏必须能滚动 ──────────────────────────────
+            // 原来是 ColumnLayout 直铺，分类一多（或窗口一矮）就直接**溢出被裁掉**，
+            // 底部几个分类永远点不到，也没有任何滚动条提示。
+            // 换 Flickable + Column：行高固定 36、间距 2，contentHeight 可以精确算，
+            // 不用 ListView 是因为分类是**等宽单列的小列表**，没有复用收益，
+            // 而且 ColumnLayout 里的 Layout.preferredHeight 在 ListView delegate 中
+            // 不生效（会全部塌成 0 高），改用 Column 的显式 height 更稳。
+            Flickable {
+                id: catFlick
                 anchors.fill: parent
                 anchors.topMargin: 56
                 anchors.leftMargin: 10
                 anchors.rightMargin: 10
-                spacing: 2
+                clip: true
+                contentWidth: width
+                contentHeight: catCol.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                // 内容装得下就不拦截滚轮，让外层（如果有）接管
+                interactive: contentHeight > height
 
-                Repeater {
-                    model: page.cats
+                ScrollBar.vertical: ScrollBar {
+                    policy: catFlick.contentHeight > catFlick.height
+                            ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                }
 
-                    delegate: Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 36
-                        radius: theme.radiusSmall
-                        readonly property bool sel: page.currentCat === modelData.id
-                        color: sel ? theme.accentSoft
-                             : (catHover.hovered ? theme.fieldBg : "transparent")
+                Column {
+                    id: catCol
+                    width: catFlick.width
+                    spacing: 2
 
-                        HoverHandler { id: catHover; cursorShape: Qt.PointingHandCursor }
+                    Repeater {
+                        model: page.cats
 
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            spacing: 8
+                        delegate: Rectangle {
+                            width: catCol.width
+                            height: 36
+                            radius: theme.radiusSmall
+                            readonly property bool sel: page.currentCat === modelData.id
+                            color: sel ? theme.accentSoft
+                                 : (catHover.hovered ? theme.fieldBg : "transparent")
 
-                            // T-917：分类图标。modelData.id 是 C++ 表里的分类 id
-                            // （reminder / web / feishu / ai），与字体码点表里
-                            // cat-* 一一对应，所以按前缀拼即可，不写死 4 个分支。
-                            IconGlyph {
-                                Layout.preferredWidth: theme.fontOption
-                                Layout.preferredHeight: theme.fontOption
-                                Layout.alignment: Qt.AlignVCenter
-                                name: "cat-" + modelData.id
-                                size: theme.fontOption
-                                color: sel ? theme.accent : theme.inkSecondary
+                            HoverHandler { id: catHover; cursorShape: Qt.PointingHandCursor }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                spacing: 8
+
+                                // T-917：分类图标。modelData.id 是 C++ 表里的分类 id
+                                // （reminder / web / feishu / ai），与字体码点表里
+                                // cat-* 一一对应，所以按前缀拼即可，不写死 4 个分支。
+                                IconGlyph {
+                                    Layout.preferredWidth: theme.fontOption
+                                    Layout.preferredHeight: theme.fontOption
+                                    Layout.alignment: Qt.AlignVCenter
+                                    name: "cat-" + modelData.id
+                                    size: theme.fontOption
+                                    color: sel ? theme.accent : theme.inkSecondary
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.title + " (" + modelData.count + ")"
+                                    font.pixelSize: theme.fontOption
+                                    font.bold: sel
+                                    color: sel ? theme.accent : theme.textPrimary
+                                    elide: Text.ElideRight
+                                }
                             }
-                            Text {
-                                Layout.fillWidth: true
-                                text: modelData.title + " (" + modelData.count + ")"
-                                font.pixelSize: theme.fontOption
-                                font.bold: sel
-                                color: sel ? theme.accent : theme.textPrimary
-                                elide: Text.ElideRight
-                            }
-                        }
 
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: page.currentCat = modelData.id
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: page.currentCat = modelData.id
+                            }
                         }
                     }
                 }
-
-                Item { Layout.fillHeight: true }
             }
 
             // T-953：这里原来有一个"功能"大标题，与左侧导航当前项重复，
@@ -111,16 +133,35 @@ Item {
         }
 
         // ---- 条目列表 ----
-        ListView {
-            id: entryList
-            objectName: "featureEntryList"
+        // ⚠ T-969：必须用 Item 包住、ListView 走 anchors.fill，
+        // 不能让 ListView 直接做 ColumnLayout 的子项——后者滚轮收不到。
+        // 完整实测与原理见 TodoPage.qml 列表处的注释（那边踩得更细）。
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.leftMargin: 20
             Layout.rightMargin: 20
             Layout.topMargin: 56
-            clip: true
-            spacing: 10
+
+            ListView {
+                id: entryList
+                objectName: "featureEntryList"
+                anchors.fill: parent
+                clip: true
+                spacing: 10
+
+                // 兜底：Flickable 已能滚时不抢事件
+                WheelHandler {
+                    onWheel: function(event) {
+                        if (entryList.contentHeight > entryList.height) {
+                            var step = event.angleDelta.y / 120 * 60
+                            entryList.contentY = Math.max(0,
+                                Math.min(entryList.contentHeight - entryList.height,
+                                         entryList.contentY - step))
+                            event.accepted = true
+                        }
+                    }
+                }
 
             // entriesOf 是 Q_INVOKABLE：每次 currentCat 变化重新取
             model: page.currentCat !== "" && featureManualModel
@@ -195,6 +236,7 @@ Item {
                         }
                     }
                 }
+            }
             }
         }
     }
