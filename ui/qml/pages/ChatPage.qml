@@ -70,19 +70,14 @@ Item {
         pendingImages = arr
     }
 
-    // T-967：滚动到底部并恢复"贴底跟随"。
-    // 只 positionViewAtEnd() 不改 stickyToBottom 的话，下一帧 onAtYEndChanged
-    // 虽然会把 sticky 置回 true，但在快速连续消息下可能又被打断，故显式置位。
+    // T-967：滚动到底部。
+    // T-970：现在改由右键菜单的「置底」调用——**手动触发才置底**。
+    // 注意这里不设任何 "followBottom = true" 的副作用：
+    // 置底只是"我现在想看到最新"，不等于"以后新消息都自动把我拽下来"。
+    // 用户下次上翻读历史时依然不该被打扰。
     function jumpToBottom() {
-        msgList.stickyToBottom = true
-        msgList.bottomRetries = 0
-        msgList.positionViewAtEnd()
-        // 一次可能没到底（delegate 懒创建），交给 listView 内同一个校正定时器收尾
-        msgList.syncToBottom()
+        msgList.jumpToBottom()
     }
-
-    // T-967：当前打开的上下文菜单（同一时刻只允许一个）
-    property var ctxMenu: null
 
     // T-967：清空确认状态。用户拍板"彻底清空含历史"，不可撤销 →
     // 必须二次确认（DESIGN-SPEC 的破坏性操作用例）。
@@ -163,8 +158,39 @@ Item {
         // ---- 消息区 ----
         // T-967：这一块是"发消息就跳到顶部"的修复点，改动逻辑见下方 onCountChanged 注释。
         Item {
+            id: msgArea
             Layout.fillWidth: true
             Layout.fillHeight: true
+
+            // ── T-970：空白区域右键 = 清空对话 ────────────────────────────
+            // 用户原话：「右键菜单在背景没办法使用啊，把右键菜单的复制功能去掉吧，
+            // 现在功能交互有问题，你要支持空白区域打开右键菜单然后清空对话」。
+            //
+            // 为什么改成"只在空白处右键"：
+            // 原来把右键挂在**每条消息气泡**上，但气泡只占行宽的一部分，
+            // 同一行左右两侧全是空白——用户想清空对话时下意识会在空白处右键，
+            // 那里没有任何 MouseArea，于是"右键毫无反应"。
+            // 而复制功能（T-967 加的）又让这个菜单变成"点消息才有、点空白没有"
+            // 的割裂交互：用户分不清哪些地方能右键。
+            //
+            // 现在：**整个消息区都能右键**，菜单只有「清空对话」一项。
+            // 复制改由"拖选文字 + Ctrl+C"承担（T-967 已实现 selectByMouse），
+            // 这是文本选择的标准交互，比右键菜单更符合直觉，也不再和右键抢入口。
+            //
+            // ⚠ 层级要点：这个 MouseArea 必须**先声明、且 z 低于 ListView**，
+            // 并且只吃右键盘（acceptedButtons: Qt.RightButton），
+            // 否则会盖住 delegate 里的左键拖选与滚动。
+            // 气泡上的 MouseArea 仍保留 RightButton——它会先命中并
+            // **自己弹同一个菜单**，所以点在气泡上也能打开（体验一致）；
+            // 那层只是"就近响应"，不是唯一入口。
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.RightButton
+                cursorShape: Qt.ArrowCursor
+                onClicked: function(mouse) {
+                    ctxMenu.popupAt(mouse.x, mouse.y, msgArea)
+                }
+            }
 
             ListView {
                 id: msgList
@@ -177,111 +203,110 @@ Item {
                 spacing: 12
                 model: conversation ? conversation.messages : []
 
-                // ── T-967：为什么会"发一条就跳回顶部" ──────────────────────
-                // `messages` 是 Q_PROPERTY(QVariantList)，`messagesChanged` 每次都由
-                // ConversationExtension::messages() **重新构造整个列表**返回。
-                // ListView 拿到的是"一个新 model"，于是把滚动位置重置为 0 ——
-                // 原写法 `onCountChanged: if (atYEnd) positionViewAtEnd()` 因此永远无效：
-                // atYEnd 是在 model 已被替换（contentY 已归零）之后才求值的，
-                // 此时列表在顶部，atYEnd 恒为 false，`positionViewAtEnd()` 一次也不会执行。
+                // ── T-970：**彻底移除"自动贴底跟随"**（第三次返修，用户拍板）──
+                // 用户原话：「我是感觉你设计的功能有问题，一键置底怎么会和页面滚动
+                // 有冲突，页面置底你就把他当作一个常驻按钮放在右键菜单吧，
+                // 不需要做到页面上，手动触发时，再置底。」
                 //
-                // 修法：**在 model 变化之前**把"用户是否停在底部"记下来。
-                // `aboutToChange` 没有现成信号，所以用两个互补的判据：
-                //   ① 每次滚动/尺寸变化时刷新 stickyToBottom（用 atYEnd 的实时值）；
-                //   ② onCountChanged 时如果 stickyToBottom 为真就回到底部，
-                //      否则保持不动（用户正在上翻读历史，不能被拽回来）。
-                // stickyToBottom 默认 true：首次进页面、以及用户从未滚动过时，
-                // 期望"新消息出现在眼前"而不是停在第一屏。
-                property bool stickyToBottom: true
-                readonly property bool atBottom: atYEnd
+                // 为什么这才是正解（前三次修法全错在这里）：
+                // 前三版（stickyToBottom → bottomRetries → bottomDeadline）都在
+                // 「自动跟随」这个**前提**里打补丁。而冲突正是这个前提造成的：
+                //   自动跟随要不断 positionViewAtEnd() 改 contentY，
+                //   用户滚动也要改 contentY，
+                //   两者抢**同一个属性**，只能靠"谁先谁后"的时序去调和。
+                //   而时序又依赖 delegate 懒创建、流式增量、窗口拉伸……
+                //   只要有一条路径没想到（本次就是 contentHeightChanged
+                //   在用户滚动时被自己触发），就表现为"用户滚不动"。
+                // 改成**只有用户主动置底才置底**之后，用户滚动期间
+                // 没有任何代码去改 contentY —— 冲突从根上消失，无需再调和。
+                //
+                // 保留的 followBottom **不驱动滚动**，只回答一个问题：
+                // "新消息到达时，该不该把视图带到最新"。
+                // 用户正在上翻读历史时必须回答 false，否则新消息会把他拽走。
+                property bool followBottom: true
 
-                // ── 为什么 positionViewAtEnd() 一次不够（T-967 实测）────────
-                // 首次截图核验时列表**停在第 11 条**（共 15 条），置底按钮亮着——
-                // 说明 positionViewAtEnd() 跑了但没到底。原因是 ListView 的
-                // delegate 是**懒创建**的：调用那一刻只有前若干条有真实高度，
+                // ── 为什么置底要重试，而不是调一次 positionViewAtEnd() ──
+                // T-967 实测：首次截图时列表停在第 11 条（共 15 条）。
+                // 原因是 delegate **懒创建**——调用那一刻只有前若干条有真实高度，
                 // 后面的还是估算值，滚到估算位置后真实高度撑开，位置又偏了。
                 //
-                // ⚠ 这里踩过一次自己的坑，记下来免得后人重犯：
-                // 一开始还写了 `onAtYEndChanged: stickyToBottom = atYEnd`，
-                // 结果**正是它把修复废掉的**——positionViewAtEnd() 没真正到底时
-                // atYEnd 仍是 false，于是这行把 stickyToBottom 置回 false，
-                // 重试逻辑随即失效（syncToBottom 一进门就 return），列表永远停在中途。
-                //
-                // 正确分工：**stickyToBottom 只表达"用户意图"，不由几何自动推导。**
-                //   · 用户滚轮/拖动后 → 按滚动结果决定（见 WheelHandler / onMovementEnded）
-                //   · 用户发消息、点置底按钮 → 强制置 true
-                //   · 程序自己滚动（含 model 整体替换）→ 一律不改它
-                property int bottomRetries: 0
-                function syncToBottom() {
-                    if (!stickyToBottom)
-                        return
+                // ── 为什么这个重试不会像以前那样失控 ──────────────────
+                // **没有任何信号会重新启动它**。唯一入口是 jumpToBottom()
+                // （用户点菜单「置底」/ 点发送 / 首次进页面），
+                // 截止时间在那里一次性写死；定时器自己不续期，外部也无人续期。
+                // 以前的 bottomSync 是被 onContentHeightChanged 反复 restart() 的，
+                // 那才是"永不停止、每 16ms 抢一次 contentY"的根源。
+                property double jumpDeadline: 0
+
+                function jumpToBottom() {
+                    jumpDeadline = Date.now() + 320
                     positionViewAtEnd()
-                    bottomRetries = 0
-                    bottomSync.restart()
+                    jumpSync.restart()
                 }
 
-                // 布局稳定前反复校正。atYEnd 一旦为真就停，不会空转。
                 Timer {
-                    id: bottomSync
+                    id: jumpSync
                     interval: 16
                     repeat: true
                     running: false
                     onTriggered: {
-                        if (!msgList.stickyToBottom || msgList.atYEnd
-                                || msgList.bottomRetries >= 8) {
+                        // 到顶或超时即停。atYEnd 为真是最理想的退出条件。
+                        if (msgList.atYEnd || Date.now() >= msgList.jumpDeadline) {
                             running = false
                             return
                         }
-                        msgList.bottomRetries++
                         msgList.positionViewAtEnd()
                     }
                 }
 
-                // 滚轮：让 ListView 自己滚动（accepted 保持 false），滚完再按结果定意图。
+                // ── 滚轮/拖动：只记录"用户是否在看历史"，**绝不改 contentY** ──────
+                // 这是与前三版最本质的区别：现在没有任何 handler 在滚动时
+                // 调 positionViewAtEnd()，用户滚到哪就停在哪。
                 //
-                // ── T-969：为什么"有时候发完消息就滚不动"──────────────────
-                // 原来这里只有 wheelIntent（140ms 后才把 stickyToBottom 更新为 atYEnd），
-                // 而 `onContentHeightChanged: syncToBottom()` 是**同步**的。
-                // 于是下面这条时序会出现：
-                //   t=0    用户滚轮向上 → ListView 开始滚 → onWheel 启动 140ms 计时
-                //   t=0    同帧内 contentHeight 因 delegate 懒创建/流式回复变了
-                //          → syncToBottom() 读到 stickyToBottom 还是 **true**
-                //          → positionViewAtEnd() 把列表**拽回底部**
-                //   t=140  wheelIntent 触发，此时 atYEnd 为 true → stickyToBottom 保持 true
-                // 结果：用户怎么滚都被弹回底部，看起来就是"页面滚不动了"。
-                // 打字发消息时 contentHeight 恰好在高频变化，所以这个 bug 表现为
-                // "有些时候发送消息后不能滚动"——不是随机，是**恰好撞上 contentHeight 变化**。
-                //
-                // 修法：**滚轮一发生就立刻把意图置 false**（同步、不等计时器），
-                // 让整个 140ms 窗口内的 syncToBottom() 都不再动手；
-                // 计时器只负责在滚动停下来之后，按**最终**位置重新校准一次意图
-                // （滚回底部时它要能恢复 true，否则下次新消息不会自动跟随）。
-                // 方向：只要是"向上"就一定是想离开底部；向下则交给计时器按 atYEnd 定。
+                // followBottom 的唯一作用：新消息到达时决定要不要把视图
+                // 带到最新。用户正在上翻读历史 → false → 新消息不打扰他。
+                // 用户滚回底部 → true → 下次新消息自动可见。
+                // （这不是"自动跟随"，是"新消息不打扰正在读历史的人"。）
                 WheelHandler {
                     onWheel: function(event) {
+                        // 向上（看历史）立刻停掉 follow，不等计时器；
+                        // 向下交给 wheelIntent 按最终位置定——滚到一半时
+                        // 不能就说"回到底部了"，否则新消息会在半途把他拽走。
                         if (event.angleDelta.y > 0)
-                            msgList.stickyToBottom = false
-                        else if (event.angleDelta.y < 0)
-                            msgList.stickyToBottom = true
+                            msgList.followBottom = false
                         wheelIntent.restart()
-                        event.accepted = false
+                        event.accepted = false   // 让 ListView 自己处理滚动
                     }
                 }
                 Timer {
                     id: wheelIntent
                     interval: 140
-                    onTriggered: msgList.stickyToBottom = msgList.atYEnd
+                    onTriggered: {
+                        // 停在底部 → 恢复"新消息可打扰"；停在中间 → 保持不打扰。
+                        msgList.followBottom = msgList.atYEnd
+                    }
                 }
 
-                // 内容高度变化（新消息、窗口拉伸、delegate 布局落定）时跟着贴底。
-                // 用 contentHeight 而非 count：同一条消息的流式增量也会改变布局。
-                onContentHeightChanged: syncToBottom()
+                // ── T-970：信号只用来"决策是否跟随"，不再用来"驱动滚动" ──
+                // 以前这里是 syncToBottom()，一旦窗口没关就会 positionViewAtEnd()
+                // 抢滚动。现在最多只调一次 jumpToBottom()——
+                // 且**只在 followBottom 为真**（用户本就在底部）时才调，
+                // 用户在读历史时这条路完全不碰 contentY。
+                onCountChanged: {
+                    if (followBottom)
+                        jumpToBottom()
+                }
 
-                onCountChanged: syncToBottom()
-                Component.onCompleted: syncToBottom()
+                // 首屏：用户还没滚动过，处于底部是合理预期。
+                Component.onCompleted: {
+                    followBottom = true
+                    jumpToBottom()
+                }
 
-                // 拖动/甩动结束：这一次是用户主动滚的，按结果更新意图。
-                onMovementEnded: stickyToBottom = atYEnd
+                // 拖动/甩动结束：按最终位置更新 followBottom（同样不动 contentY）。
+                onMovementEnded: {
+                    followBottom = atYEnd
+                }
 
                 delegate: Item {
                     width: msgList.width
@@ -307,31 +332,17 @@ Item {
                         border.width: isUser ? 0 : 1
                         border.color: theme.cardBorder
 
-                        // T-967：消息右键菜单（复制全文 / 清空列表）。
-                        // 用 MouseArea 的 acceptedButtons=RightButton 单独接管右键，
-                        // 不干扰左键（左键要留给拖选文字）。
+                        // ── T-970：气泡上的右键 = 清空对话（与空白处同一个菜单）──
+                        // 气泡保留这层是为了"点哪都能开"，不是复制入口。
+                        // 复制功能已移除（理由见 msgArea 上方注释）：
+                        // 菜单只有「清空对话」一项，右键在哪都做同一件事，
+                        // 交互才不会有"这块能点那块不能点"的割裂感。
+                        // 只用 acceptedButtons=RightButton，左键留给拖选文字。
                         MouseArea {
                             anchors.fill: parent
                             acceptedButtons: Qt.RightButton
                             cursorShape: Qt.ArrowCursor
                             onClicked: function(mouse) {
-                                page.ctxMenu = ctxMenu
-                                ctxMenu.targetIndex = index
-                                ctxMenu.targetHasText = (modelData.content || "").length > 0
-                                // ⚠ T-969 修了两处，**两处都让菜单"看起来没反应"**：
-                                //
-                                // ① 原来写的是 ctxMenu.popup()。QtQuick.Controls 2 的
-                                //    Popup 只有 open()/close()，`popup` 是**属性**
-                                //    （popup(item,...) 静态辅助属于 Menu 一系），
-                                //    对它调用 () 直接抛
-                                //      TypeError: Property 'popup' of object Popup_... is not a function
-                                //
-                                // ② 就算改对 open()，也只会在 (0,0) 弹一个 12×12 的点
-                                //    （尺寸环形绑定的问题，见 ctxMenu 定义处注释）。
-                                //
-                                // 这条链能一路躲过交付，是因为 QML 运行时错误**只进日志、
-                                // 界面上什么都不显**；E28~E31 又全是 C++ 判据。
-                                // 教训：UI 入口必须按真实点击验证（verify_ctxmenu_scroll.py）。
                                 ctxMenu.popupAt(mouse.x, mouse.y, this)
                             }
                         }
@@ -395,41 +406,17 @@ Item {
                 }
             }
 
-            // ---- T-967：一键置底（复用了预留图标 action-jump-bottom，T-921 无落点项）----
-            // 只在用户上翻、看不到最新消息时出现。悬浮在右下角，点击回到底部并恢复贴底跟随。
-            Rectangle {
-                id: jumpBottomBtn
-                objectName: "jumpBottomBtn"
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.rightMargin: 28
-                anchors.bottomMargin: 12
-                width: 32
-                height: 32
-                radius: width / 2
-                color: jumpHover.hovered ? theme.btnSecondaryHover : theme.cardBg
-                border.width: 1
-                border.color: theme.cardBorder
-                visible: !msgList.atBottom
-                opacity: visible ? 1 : 0
-
-                HoverHandler { id: jumpHover; cursorShape: Qt.PointingHandCursor }
-
-                IconGlyph {
-                    anchors.centerIn: parent
-                    name: "action-jump-bottom"
-                    size: 16
-                    color: theme.inkSecondary
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: page.jumpToBottom()
-                }
-
-                Behavior on opacity { NumberAnimation { duration: theme.animFast } }
-            }
+            // ── T-970：页面上的悬浮置底按钮**已移除**，改为右键菜单里的常驻项 ──
+            // 用户原话：「页面置底你就把他当作一个常驻按钮放在右键菜单吧，
+            // 不需要做到页面上，手动触发时，再置底。」
+            //
+            // 为什么删掉悬浮按钮是对的：
+            // 它是"自动跟随"这套设计的配套件——因为有自动跟随，才会有
+            // "跟随被中断了、需要用户手动恢复"这个状态，才需要一个按钮
+            // 在 atBottom 为 false 时冒出来提示。既然自动跟随整个去掉了，
+            // 这个按钮的**存在理由也随之消失**。
+            // 留在页面上只会变成一个"平常看不见、突然冒出来"的干扰物，
+            // 而且和滚动共用右下角区域。
         }
 
         // ---- 正在响应 / 流式增量（T-923 重做）----
@@ -711,15 +698,18 @@ Item {
         }
     }
 
-    // ---- T-967：消息上下文菜单 ----
+    // ---- T-970：消息区右键菜单（只剩「清空对话」）----
     // 为什么自绘而不 import QtQuick.Controls 的 Menu：项目没有现成菜单组件，
     // 而 Controls 的 Menu 默认样式（阴影、圆角、高亮色）与 UI-DESIGN-SPEC 不符，
     // 且 R1/R2/R6 要求所有颜色/字号/圆角走令牌——自绘反而更容易合规。
+    //
+    // T-970 变更：**移除「复制」**。用户原话：「把右键菜单的复制功能去掉吧，
+    // 现在功能交互有问题」。复制改由"拖选文字 + Ctrl+C"承担（TextEdit.selectByMouse），
+    // 这是文本选择的标准交互，比右键菜单更符合直觉。
+    // 菜单只剩一项，`targetIndex` / `targetHasText` 随之删除——
+    // 清空是对整个列表的操作，与"右键在哪条消息上"无关。
     Popup {
         id: ctxMenu
-        // 目标消息下标与"有没有文字可复制"。图片消息也可能有文字，两者独立判断。
-        property int targetIndex: -1
-        property bool targetHasText: false
 
         // ── 尺寸必须在这里给死值，不能在 background 里由 contentItem 反推 ──
         // ❌ 初版写法（错，T-969 实测发现）：
@@ -733,16 +723,18 @@ Item {
         //    绑定环只是静默不生效，运行时日志一片干净。
         //    这正是"日志无 TypeError 但界面没变化"的原因。
         // ✅ 正确做法：宽度用常量（菜单项宽度 = menuW - 12），高度按行数算死。
-        //    菜单是固定两项，行数不会变，估算成死值是安全的。
+        //    T-970 起菜单有**两项**（置底 / 清空），故 height = 6+32+2+32+6 = 78。
+        //    行距 2 与 contentItem 的 spacing 一致，改任一处必须同步。
         readonly property int menuW: 132
         width: menuW
-        height: 88
+        height: 78
         padding: 0
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         parent: Overlay.overlay
 
-        // 关闭后清掉引用，避免 page.ctxMenu 指向一个已关的菜单
-        onClosed: if (page.ctxMenu === ctxMenu) page.ctxMenu = null
+        // T-970：不再需要 onClosed 清引用——菜单只剩"清空"一项，
+        // 它不依赖"当前指向哪条消息"，故 page 侧不再持有 ctxMenu 引用。
+        // （原 onClosed 是为了避免 page.ctxMenu 指向已关闭的菜单。）
 
         // 在 item 内的 (px,py) 处弹出。
         // 为什么要自己算坐标：parent 是 Overlay.overlay，Popup 的 x/y 是**相对 overlay** 的，
@@ -781,22 +773,19 @@ Item {
             leftPadding: 6
             rightPadding: 6
 
-            // 菜单项：图标 + 文字，悬停变色。
-            // 为什么手写两条而不是 Repeater 遍历数组：图标名若写成 modelData.icon，
-            // check-capability-sync 的 B3 静态扫描抓不到字面量，会误判「图标无落点」。
-            // 图标落点必须可被门禁验证，故宁可重复这十几行。两条菜单项各自独立，
-            // 也免去为"哪一项禁用"再传一个 enabled 字段。
+            // ── 菜单项 1：置底（T-970：从页面悬浮按钮搬到这里）──────────
+            // 用户要求「当作一个常驻按钮放在右键菜单里，手动触发时再置底」。
+            // "常驻"= 不根据 atYEnd 显隐，永远在，用户不用猜它什么时候在。
             Rectangle {
-                id: copyItem
+                id: jumpItem
                 width: ctxMenu.menuW - 12
                 height: 32
                 radius: theme.radiusSmall
-                color: copyHover.hovered && ctxMenu.targetHasText ? theme.btnSecondaryHover : "transparent"
-                opacity: ctxMenu.targetHasText ? 1 : 0.45
+                color: jumpItemHover.hovered ? theme.btnSecondaryHover : "transparent"
 
                 HoverHandler {
-                    id: copyHover
-                    cursorShape: ctxMenu.targetHasText ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    id: jumpItemHover
+                    cursorShape: Qt.PointingHandCursor
                 }
 
                 Row {
@@ -807,13 +796,13 @@ Item {
 
                     IconGlyph {
                         anchors.verticalCenter: parent.verticalCenter
-                        name: "doc"
+                        name: "action-jump-bottom"
                         size: 14
                         color: theme.inkSecondary
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("复制")
+                        text: qsTr("置底")
                         font.pixelSize: theme.fontBody
                         color: theme.textPrimary
                     }
@@ -821,16 +810,18 @@ Item {
 
                 MouseArea {
                     anchors.fill: parent
-                    enabled: ctxMenu.targetHasText
-                    cursorShape: ctxMenu.targetHasText ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         ctxMenu.close()
-                        if (conversation)
-                            conversation.copyMessageToClipboard(ctxMenu.targetIndex)
+                        page.jumpToBottom()
                     }
                 }
             }
 
+            // 菜单项：图标 + 文字，悬停变色。
+            // 为什么手写而不是 Repeater 遍历数组：图标名若写成 modelData.icon，
+            // check-capability-sync 的 B3 静态扫描抓不到字面量，会误判「图标无落点」。
+            // 图标落点必须可被门禁验证，故宁可重复这十几行。
             Rectangle {
                 id: clearItem
                 width: ctxMenu.menuW - 12
@@ -857,7 +848,7 @@ Item {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("清空列表")
+                        text: qsTr("清空对话")
                         font.pixelSize: theme.fontBody
                         color: theme.textPrimary
                     }

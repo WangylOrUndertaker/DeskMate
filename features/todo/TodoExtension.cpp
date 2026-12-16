@@ -61,9 +61,17 @@ void TodoExtension::setEnabled(bool enabled)
         const QDateTime now = QDateTime::currentDateTime();
         const QStringList overdue = [this]() {
             QStringList ids;
-            for (auto it = m_todos.constBegin(); it != m_todos.constEnd(); ++it)
+            for (auto it = m_todos.constBegin(); it != m_todos.constEnd(); ++it) {
+                // ⚠ T-970：必须先判 isValid()。
+                // 无效 QDateTime 在比较里等于"最小时间"，`dueAt <= now`
+                // **永远为真** —— 无期限待办会在每次启动时被当成"已逾期"，
+                // 立刻弹提醒。这是引入"无时间待办"时最容易踩的一脚：
+                // 类型允许无效值，但比较运算不会替你把无效值挡掉。
+                if (!it->dueAt.isValid())
+                    continue;
                 if (!it->reminded && it->dueAt <= QDateTime::currentDateTime())
                     ids << it.key();
+            }
             return ids;
         }();
         for (const QString &id : overdue)
@@ -105,7 +113,12 @@ void TodoExtension::load()
         t.title = o.value(QStringLiteral("title")).toString();
         t.dueAt = QDateTime::fromString(o.value(QStringLiteral("dueAt")).toString(), Qt::ISODate);
         t.reminded = o.value(QStringLiteral("reminded")).toBool(false);
-        if (t.id.isEmpty() || !t.dueAt.isValid())
+        // T-970：**无时间的待办也要能读回来**。
+        // 原来是 `if (t.id.isEmpty() || !t.dueAt.isValid()) continue;`——
+        // 少了 dueAt 的条目会被静默丢弃。那正是"存进去立刻就消失"的形态：
+        // 用户看着它出现在列表里，重启后不见了，且**没有任何提示**。
+        // 现在 dueAt 无效是合法状态（无期限），只拦 id 缺失。
+        if (t.id.isEmpty())
             continue;
         m_todos.insert(t.id, t);
         // 保持 id 单调递增，避免复用已删除条目的 id
@@ -150,6 +163,12 @@ void TodoExtension::scheduleAll()
     for (auto it = m_todos.begin(); it != m_todos.end(); ++it) {
         Todo &t = it.value();
         if (t.reminded)
+            continue;
+        // ⚠ T-970：无期限待办（dueAt 无效）不参与调度。
+        // 不判这一行的话 `now.msecsTo(无效)` 会得到极大负值，
+        // 经 qMax(0,·) 变 0 → 定时器立刻到期 → 启动就弹提醒。
+        // 与上面 overdue 那段是同一个坑的两个入口，两处都要挡。
+        if (!t.dueAt.isValid())
             continue;
         // 按绝对到期时刻计算剩余毫秒：休眠唤醒后仍按真实时间触发
         const qint64 ms = now.msecsTo(t.dueAt);
@@ -197,16 +216,30 @@ void TodoExtension::onDue(const QString &id)
 
 QString TodoExtension::add(const QString &title, const QDateTime &dueAt)
 {
-    if (!m_enabled || title.trimmed().isEmpty() || !dueAt.isValid())
+    // T-970：**允许没有时间的待办**。用户原话：
+    //   「添加代办不一定需要时间限制，有时间就写时间，没有时间就不管它」。
+    // 原来这里要求 dueAt.isValid()，没时间就直接返回空串 → 上层报
+    // "时间没解析出来"，用户想记一件"没有截止时间的事"记不进去。
+    //
+    // 用 invalid QDateTime 表示"无期限"，**不编一个假时间**：
+    //   · 编 max 时间：会进调度器，虽然几百年不触发，但列表里会显示
+    //     "9999-12-31"，看起来像日期算错了；
+    //   · 编 now+1h：那正是 T-925 被投诉的行为（"我说1分钟后，它显示一小时"）。
+    // 无效值在下面的分支里自然跳过调度与到期判定，语义最干净。
+    if (!m_enabled || title.trimmed().isEmpty())
         return QString();
 
     Todo t;
     t.id = QString::number(m_nextId++);
     t.title = title.trimmed();
-    t.dueAt = dueAt;
+    t.dueAt = dueAt;                 // 可能无效 = 无期限
     t.reminded = false;
     m_todos.insert(t.id, t);
     save();
+
+    // 无时间待办：不参与到期/调度，只是列表里的一个条目。
+    if (!dueAt.isValid())
+        return t.id;
 
     // 已过期的时间直接视为立即到期
     if (dueAt <= QDateTime::currentDateTime()) {

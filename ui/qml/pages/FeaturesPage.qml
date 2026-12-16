@@ -150,18 +150,13 @@ Item {
                 clip: true
                 spacing: 10
 
-                // 兜底：Flickable 已能滚时不抢事件
-                WheelHandler {
-                    onWheel: function(event) {
-                        if (entryList.contentHeight > entryList.height) {
-                            var step = event.angleDelta.y / 120 * 60
-                            entryList.contentY = Math.max(0,
-                                Math.min(entryList.contentHeight - entryList.height,
-                                         entryList.contentY - step))
-                            event.accepted = true
-                        }
-                    }
-                }
+                // ── T-970：删掉"滚轮兜底"（同 TodoPage 的理由，见那边的详细注释）──
+                // 它手动写 contentY、并用 accepted = true 吃掉事件，
+                // 与 Flickable 的原生滚动互相覆盖 —— 用户看到的就是
+                // 「不要乱操作滚动条，莫名其妙的弹来弹去」。
+                // T-969 需要它的那个前提（ListView 直接做 ColumnLayout 子项
+                // 导致收不到滚轮）已由外层 Item + anchors.fill 修复，
+                // 兜底从此只是干扰源。已实测：删掉后滚轮正常。
 
             // entriesOf 是 Q_INVOKABLE：每次 currentCat 变化重新取
             model: page.currentCat !== "" && featureManualModel

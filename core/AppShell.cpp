@@ -541,15 +541,18 @@ QString AppShell::addTodoFromText(const QString &text)
     QString title;
     QDateTime dueAt;
     QString hint;
-    // 返回 true 表示两个槽位都齐了、可以建；false 时 hint 里是给用户的提示
+    // 返回 true 表示可以建；false 时 hint 是给用户的提示。
+    // T-970：**无时间也是可建状态**——适配层对 NeedTime 已返回 true
+    // 并留空 dueAt（见 app/TodoAdapter.cpp）。这里只处理"真的不能建"。
     if (!m_todoParse(raw, &title, &dueAt, &hint))
-        return hint.isEmpty() ? QStringLiteral("没看懂这个时间，换个说法试试") : hint;
+        return hint.isEmpty() ? QStringLiteral("没看懂这句话，换个说法试试") : hint;
 
-    if (!dueAt.isValid())
-        return QStringLiteral("时间没解析出来，换个说法试试");
+    // title 兜底：解析器没抽到标题就用原文（不去掉任何字，宁可标题长一点，
+    // 也不能因为"抽干了"而建出一条空待办）。
     if (title.trimmed().isEmpty())
         title = raw;
 
+    // dueAt 无效 = 无期限，合法（用户：「没有时间就不管它」）。
     return addTodo(title.trimmed(), dueAt).isEmpty() ? QStringLiteral("保存失败，请重试")
                                                      : QString();
 }
@@ -597,6 +600,16 @@ void AppShell::openChat()
     showWindow();
     setCurrentPage(QStringLiteral("chat"));
     emit openChatRequested();
+}
+
+void AppShell::openTodo()
+{
+    // T-970：与 openChat/openSettings/openFeatures 同构。
+    // 待办页原来没有这个入口，自动化测试只能点导航（不稳定），
+    // 导致"在错页面上验收"——见 AppShell.h 的说明。
+    showWindow();
+    setCurrentPage(QStringLiteral("todo"));
+    emit openTodoRequested();
 }
 
 void AppShell::dismissReminder()

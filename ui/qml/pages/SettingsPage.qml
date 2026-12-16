@@ -40,6 +40,48 @@ Item {
         // implicitHeight，这是唯一可靠的"我到底多高"来源。
         contentHeight: settingsCol.implicitHeight
 
+        // ── T-970：为什么"滚到上面会自己弹下来"（用户报的）────────────
+        // 用户原话：「我感觉设置页滚动到上面，会自己弹下来」。
+        //
+        // 实测（像素级差分，间隔 2s/4s/7s 连续采样）：
+        //   到顶后 0~2s 静止，2~4s 跳一次（0.148），4~7s 又跳一次（0.125）。
+        //   不是抖动，是**内容高度变大把 contentY 往下推**。
+        //
+        // 机理：Flickable 在 contentHeight 增大时，会按比例把 contentY
+        // 往下带（保持"看的是内容的相对位置"）。这页的 contentHeight 是
+        // `settingsCol.implicitHeight`，而它**分多次才长到真实高度**：
+        //   ① 飞书卡片是 Loader，item 就绪前 implicitHeight 为 0；
+        //   ② 卡片里"上次连接成功: 2026-..."这类文本是异步拿到的；
+        //   ③ 模型卡片高度是 modelCol.implicitHeight + 32，随换行数变。
+        // 于是用户滚到顶之后，每当高度再长一点，contentY 就被按比例推下去
+        // —— 表现就是"自己往下滑/弹下来"。
+        //
+        // 修法：**只在内容变高时把 contentY 按像素补偿回去**，
+        // 保住用户当前看到的绝对位置。用 delta 补偿而不是"恢复旧值"，
+        // 因为内容变高可能同时带来合法位移，硬恢复会和用户操作打架。
+        //
+        // ⚠ 为什么不用 `boundsBehavior: Flickable.StopAtBounds`：
+        //   那只管越界回弹，管不了"高度变化导致 contentY 漂移"。
+        property real lastContentHeight: 0
+
+        onContentHeightChanged: {
+            var now = contentHeight
+            // ⚠ 这里踩过：直接写 `atYEnd` 会抛
+            //     ReferenceError: atYEnd is not defined
+            // 因为 atYEnd 是 **Flickable** 的属性，ScrollView 本身没有——
+            // 它在 ScrollView.contentItem（一个 Flickable）上。
+            // 而这个异常会让**整个 handler 中断**：`lastContentHeight`
+            // 也不更新了，补偿一次都没执行，症状与"没写这段代码"完全一样，
+            // 只在日志里留一行 WARN。QML 的这类静默失败是本项目反复踩的坑。
+            var fl = contentItem
+            var atEnd = fl ? (fl.contentY >= fl.contentHeight - fl.height - 1) : false
+            // 只在"用户不在底部、且内容变高"时补偿。
+            // 在底部时应当继续贴住底部（新内容在下方是合理的）。
+            if (lastContentHeight > 0 && now > lastContentHeight && !atEnd)
+                contentY = Math.max(0, contentY - (now - lastContentHeight))
+            lastContentHeight = now
+        }
+
         ColumnLayout {
             id: settingsCol
             width: parent.width

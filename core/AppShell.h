@@ -113,6 +113,12 @@ public:
     Q_INVOKABLE void openSettings();
     Q_INVOKABLE void openFeatures();
     Q_INVOKABLE void openChat();
+    // T-970：待办页此前**没有**切页入口（只有 chat/settings/features 三个
+    // open*），自动化测试只能靠点导航，而 PostMessage 点击在本环境时成时不成
+    // （实测同一坐标两次结果相反）。后果很具体：测试脚本以为进了待办页、
+    // 实际还在对话页，于是在**错的页面**上验收，得出全绿的假结论。
+    // 补一个入口，让这页也能被确定性验证。
+    Q_INVOKABLE void openTodo();
 
     // 待办提醒气泡（原 PetEngine 的 ReminderBubble 链路）。
     // 提醒是**业务**不是宠物：到点了必须弹出来，不管宿主长什么样。
@@ -228,6 +234,7 @@ signals:
     void openSettingsRequested();
     void openFeaturesRequested();
     void openChatRequested();
+    void openTodoRequested();
     void reminderChanged();
 
 protected:

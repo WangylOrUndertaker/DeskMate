@@ -153,6 +153,22 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
+    // open-todo：打开待办页（T-970 补）。
+    // 为什么必须有：待办页原先**没有**切页命令，自动化只能点导航，
+    // 而注入的鼠标消息在本环境不稳定（同坐标两次结果不同）。
+    // 后果实测发生过两次：脚本以为进了待办页、实际停在对话页，
+    // 于是把输入打进了聊天输入框、把"选中态"比对做在对话页上，
+    // 得出一串**假通过**。有确定入口才不会重犯。
+    if (cmd == QStringLiteral("open-todo")) {
+        QJsonObject reply;
+        reply["ok"] = m_core->m_shell != nullptr;
+        reply["cmd"] = cmd;
+        m_core->replyTo(reply, client);
+        if (m_core->m_shell)
+            m_core->m_shell->openTodo();
+        return;
+    }
+
     // open-settings：打开设置页（自动化截图/验证用；等价于导航栏点「设置」）
     if (cmd == QStringLiteral("open-settings")) {
         QJsonObject reply;
@@ -291,6 +307,25 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         reply["cmd"] = cmd;
         reply["ok"] = true;
         reply["removed"] = m_core->m_todo ? m_core->m_todo->remove(arg) : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // todo-add-text <一句话>：与待办页输入框**完全同一条**解析链路
+    // （appShell->addTodoFromText → parseTodoIntent）。
+    // T-970 补：原来只有结构化的 todo-add（必须带 "|时间"），
+    // "没有时间的待办"这条新行为**无法被自动化验证**——
+    // 只能靠注入鼠标去点输入框，而注入在本环境不稳定，
+    // 于是这个功能等于"没人测过"。补一个入口，让它可验证。
+    if (cmd == QStringLiteral("todo-add-text")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        const QString err = m_core->m_shell
+                                ? m_core->m_shell->addTodoFromText(arg)
+                                : QStringLiteral("外壳未就绪");
+        // 空串 = 建成；非空 = 给用户看的提示（与 QML 里 inputHint 同一份文案）
+        reply["ok"] = err.isEmpty();
+        reply["error"] = err;
         m_core->replyTo(reply, client);
         return;
     }

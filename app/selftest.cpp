@@ -297,18 +297,41 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core)
         clip->setImage(probe, QClipboard::Clipboard);
         const bool imageDetected = core.conversation()->clipboardHasImage();
 
-        // E30：复制文本到剪贴板 + 复制第 N 条消息全文
+        // E30：复制文本到剪贴板 + 复制第 N 条消息全文 + 越界下标拒绝
+        //
+        // ⚠ 这三步原来合成一个 `&&`，失败时只知道"E30 红了"，不知道是
+        //   哪一步——而它**真的偶发红过**（2026-12-16 18:36 一次 FAILED，
+        //   紧接着连跑三次全 PASS）。查不出是哪一步，就只能靠重跑，
+        //   那等于把偶发失败按住不管。
+        //
+        // 所以每步单独记一份结果，失败行里直接打印是哪一步、实际读到什么。
+        // 判据仍是三步全过（语义不变），只是**可诊断**了。
         core.conversation()->copyTextToClipboard(QStringLiteral("__copy_probe__"));
-        const bool copyTextOk = clip->text() == QStringLiteral("__copy_probe__");
+        const QString afterCopyText = clip->text();
+        const bool copyTextOk = afterCopyText == QStringLiteral("__copy_probe__");
 
-        // 复制指定消息：先注入一条固定内容，再按最后一条的下标复制
+        // 复制指定消息：先注入一条固定内容，再按它的下标复制
         const int idx = core.conversation()->injectMessageForTest(
             QStringLiteral("user"), QStringLiteral("__msg_copy_probe__"));
-        const bool copyMsgOk =
-            core.conversation()->copyMessageToClipboard(idx)
-            && clip->text() == QStringLiteral("__msg_copy_probe__");
+        const bool copyMsgRet = core.conversation()->copyMessageToClipboard(idx);
+        const QString afterCopyMsg = clip->text();
+        const bool copyMsgOk = copyMsgRet
+                               && afterCopyMsg == QStringLiteral("__msg_copy_probe__");
         // 越界下标必须返回 false（不能把最后一条当第 999 条复制出去）
         const bool copyOutOfRange = !core.conversation()->copyMessageToClipboard(9999);
+
+        const bool e30Ok = copyTextOk && copyMsgOk && copyOutOfRange;
+        if (!e30Ok) {
+            // 这三行只在失败时出现，不进正常日志。
+            // 带上"实际读到什么"是因为剪贴板被别的进程改掉时，
+            // 唯一能区分"没写进去"和"写进去又被覆盖"的证据就是内容本身。
+            qWarning().noquote()
+                << "      E30 分解：写文本=" << copyTextOk
+                << "（读回" << afterCopyText.left(40) << "）"
+                << "复制第N条=" << copyMsgOk << "（接口返回" << copyMsgRet
+                << "，读回" << afterCopyMsg.left(40) << "）"
+                << "越界拒绝=" << copyOutOfRange << "（下标" << idx << "）";
+        }
 
         // E31：清空后历史为空且上下文不再含旧消息（"彻底清空"的判据）
         core.conversation()->clearHistory();
@@ -320,7 +343,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core)
 
         check(28, textNotImage, "Ctrl+V 判据：文本剪贴板不被误判为图片（不再吞掉粘贴）");
         check(29, imageDetected, "Ctrl+V 判据：图片剪贴板能被识别（贴图功能未被误伤）");
-        check(30, copyTextOk && copyMsgOk && copyOutOfRange,
+        check(30, e30Ok,
               "复制接口：文本可写剪贴板、按条复制全文、越界下标拒绝");
         check(31, clearedOk, "清空列表彻底清空：消息与模型上下文同时为空中");
     }

@@ -72,13 +72,88 @@ void attachTodoAdapter(AppCore &core, AppShell *shell)
                 if (hint) hint->clear();
                 return true;
             case TodoIntentKind::Ignore:
-                // 待办页不是闲聊场景：按"没说时间"处理，不静默丢内容。
-                if (hint) *hint = QStringLiteral("没看出什么时候提醒你，加个时间试试，比如「20分钟后」");
-                return false;
+                // ── T-970：待办页里"忽略"是错的，但**不能把时间也丢掉** ────
+                // 用户原话：「添加代办不一定需要时间限制，有时间就写时间，
+                // 没有时间就不管它」。
+                //
+                // 为什么这里需要额外解析，而不是直接用 r：
+                // parseTodoIntent 在**判断时间之前**就有
+                //     if (!hasAction) return out;      // TodoIntent.cpp:410
+                // 也就是"没有动作词（提醒/记得/待办…）"→ 直接 Ignore，
+                // 连时间都没解析过。而待办页的输入框本身就是建待办意图，
+                // 用户不会再说一遍"提醒我"。
+                //
+                // ⚠ 这里踩过一个严重错误，记下来：
+                //   第一版把 Ignore 直接当"无期限待办"，标题=原文、时间=空。
+                //   结果**「明天九点交周报」也被存成无期限**——比原来的 bug 更糟：
+                //   用户明确说了时间，时间却消失了，而且界面上看不出来
+                //   （只是 dueText 变成"无期限"）。
+                //   这就是"放开一个限制"时最容易犯的错：把"不该拦"
+                //   错做成"该留的信息也不留"。
+                //
+                // 正确做法：Ignore 时**自己再解析一次时间**，
+                // 抽到就带上，抽不到才是无期限。
+                {
+                    // 第一件事：重复提醒（每天/每周…）不支持，必须反问。
+                    // 这原本由 parseTodoIntent 内部判断，但它在 hasAction
+                    // 检查**之后**，所以「每天早上跑步」这种没有动作词的输入
+                    // 走不到那里，会静默变成一条无期限待办——
+                    // 用户以为"每天都提醒"，实际一条都不会响。
+                    {
+                        const TodoIntent again = parseTodoIntent(
+                            QStringLiteral("提醒我") + raw, QDateTime::currentDateTime());
+                        if (again.kind == TodoIntentKind::Ambiguous
+                                && !again.ambiguity.isEmpty()) {
+                            // 提示里要出现**用户原话**，不是拼接后的串
+                            // （否则会说"「提醒我每天早上跑步」是重复提醒吗"，
+                            //  把内部拼接泄漏给用户）。
+                            QString msg = again.ambiguity;
+                            msg.replace(QStringLiteral("提醒我") + raw, raw);
+                            if (hint) *hint = msg;
+                            return false;
+                        }
+                    }
+
+                    QString amb;
+                    const QDateTime due =
+                        parseTimeExpression(raw, QDateTime::currentDateTime(), &amb);
+                    // 时间有歧义（听不懂的说法）→ 老实反问，不猜。
+                    // 静默建成无期限会让用户以为"时间被吃了"。
+                    if (!amb.isEmpty()) {
+                        if (hint) *hint = amb;
+                        return false;
+                    }
+                    // 有解析结果就带上；标题去掉时间片段，避免"明天九点交周报"
+                    // 这种标题里还写着时间（列表里会重复显示）。
+                    if (due.isValid()) {
+                        const QString cleaned = stripTimeAndAction(raw).trimmed();
+                        if (title) *title = cleaned.isEmpty() ? raw : cleaned;
+                        if (dueAt) *dueAt = due;
+                    } else {
+                        // 真的没提时间 → 无期限，标题就是原文
+                        if (title) *title = raw;
+                        if (dueAt) *dueAt = QDateTime();
+                    }
+                    if (hint) hint->clear();
+                    return true;
+                }
             case TodoIntentKind::NeedTime:
-                // 不再偷偷给 1 小时（历史 bug 正是这个默认值）。
-                if (hint) *hint = QStringLiteral("还差个时间，试试「20分钟后」「明天九点」");
-                return false;
+                // ── T-970：没有时间也不再拦 ─────────────────────────────
+                // 用户原话：「添加代办不一定需要时间限制，有时间就写时间，
+                // 没有时间就不管它」。
+                //
+                // 这里原来返回 false + "还差个时间"，用户就被卡住了：
+                // 想记「整理发票」这种没有截止时间的事，在待办页**根本建不了**。
+                //
+                // 现在：NeedTime 意味着"事由拿到了、时间是空的"——这是
+                // **合法的无期限待办**，交回 true 并把 dueAt 留成无效值
+                // （TodoExtension::add 已支持无效 dueAt = 无期限）。
+                // 判据用 r.title 而不是原文：原文里可能带着"提醒我"之类的词，
+                // 标题该是抽干净的那一份。
+                if (title) *title = r.title;
+                if (dueAt) *dueAt = QDateTime();     // 无期限
+                if (hint) hint->clear();
+                return true;
             case TodoIntentKind::NeedTitle:
                 if (hint) *hint = QStringLiteral("还差个事由，告诉我要提醒你做什么");
                 return false;

@@ -1,5 +1,7 @@
 import QtQuick 2.15
 import QtQuick.Layouts 1.15
+// T-970：批量删除确认用到 Popup，它属于 Controls。
+import QtQuick.Controls 2.15
 // 目录导入：同 ChatPage.qml 的说明——pages/ 子目录需要显式挂上父目录。
 import ".."
 
@@ -17,7 +19,37 @@ Item {
     // Q_INVOKABLE 方法在 QML 里不是可绑定属性，调用一次就定住了；
     // 必须由 todosChanged 信号驱动重新拉取。
     property var items: []
-    function reload() { items = appShell ? appShell.todos() : [] }
+    function reload() {
+        items = appShell ? appShell.todos() : []
+        // ⚠ 重载后必须把选择集与现存 id 求交，否则：
+        // 用户选了 5 条 → 其中 2 条到点被自动完成（todosChanged 触发重载）
+        // → selectedIds 里留着 2 个已不存在的 id，计数显示 "已选 5 项，共 3 项"
+        // 这种自相矛盾的文案，且删除时会拿废弃 id 去调 removeTodo。
+        var alive = {}
+        for (var i = 0; i < items.length; i++)
+            alive[items[i].id] = true
+        var kept = page.selectedIds.filter(function (id) { return alive[id] === true })
+        if (kept.length !== page.selectedIds.length)
+            page.selectedIds = kept
+    }
+
+    // T-970：多选删除的选择集（存 id 而不是下标——列表会因完成/新增而重排，
+    // 下标会指到别的一条上去）。
+    property var selectedIds: []
+    // 批量删除的二次确认（与清空对话同一设计原则：破坏性且不可撤销，先问一次）
+    property bool confirmDeleteSelected: false
+
+    function deleteSelected() {
+        if (!appShell) return
+        // 逐个删除：TodoExtension 只暴露单条 remove，批量是视图层的组合动作。
+        // 倒序无意义（按 id 删，与顺序无关），故直接正序遍历。
+        var ids = selectedIds.slice()
+        for (var i = 0; i < ids.length; i++)
+            appShell.removeTodo(ids[i])
+        selectedIds = []
+        confirmDeleteSelected = false
+        reload()
+    }
 
     Component.onCompleted: reload()
     Connections {
@@ -29,23 +61,136 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        // ---- 信息行（T-953：去掉与左侧导航重复的"待办"标题）----
-        // 左导航当前选中的就是"待办"，这里再写一遍是同一个信息说两次。
-        // 只保留右侧的计数——那个是**新信息**（有多少项），不是重复。
+        // ---- 信息行 + 批量操作（T-970：新增全选删除）----
+        // 布局说明：左边是计数（原有信息），右边是「全选」与「删除所选」。
+        // 为什么放在标题行而不是列表里每行加勾选框：
+        //   ① 每行加勾选框会让"完成"/"删除"之外多出第三个可点区域，
+        //      三种语义挤在 60px 高的行里必然点错；
+        //   ② 用户要的是"清空这一批"，勾选粒度到行没有额外价值。
+        // 因此做成"全选 → 删除所选"两步，勾选态只存在于顶部工具条。
         Item {
+            id: todoHeader
             Layout.fillWidth: true
             Layout.preferredHeight: 40
             Layout.leftMargin: 24
             Layout.rightMargin: 24
 
+            // 是否处于多选态。false 时只显示计数，界面保持干净；
+            // 用户点「管理」才展开两个按钮，避免日常看到一堆红字。
+            property bool selecting: false
+            property bool allSelected: page.items.length > 0
+                                       && page.selectedIds.length === page.items.length
+
             Text {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 text: page.items.length > 0
-                      ? page.items.length + qsTr(" 项待办")
+                      ? (todoHeader.selecting
+                         ? qsTr("已选 ") + page.selectedIds.length + qsTr(" 项，共 ")
+                           + page.items.length + qsTr(" 项")
+                         : page.items.length + qsTr(" 项待办"))
                       : qsTr("暂无待办")
                 font.pixelSize: theme.fontHint
                 color: theme.inkTertiary
+            }
+
+            Row {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+
+                // 「管理」/「取消」：进入或退出多选态
+                Rectangle {
+                    width: 56; height: 26
+                    radius: theme.radiusSmall
+                    visible: page.items.length > 0
+                    color: manageHover.hovered ? theme.btnSecondaryHover
+                                               : theme.btnSecondaryBg
+                    border.width: 1
+                    border.color: theme.borderControl
+
+                    HoverHandler { id: manageHover; cursorShape: Qt.PointingHandCursor }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: todoHeader.selecting ? qsTr("取消") : qsTr("管理")
+                        font.pixelSize: theme.fontOption
+                        color: theme.btnSecondaryText
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            todoHeader.selecting = !todoHeader.selecting
+                            // 退出多选时清掉选择，避免下次进来看到上次的选择态
+                            if (!todoHeader.selecting)
+                                page.selectedIds = []
+                        }
+                    }
+                }
+
+                // 「全选」/「取消全选」：一键切换
+                Rectangle {
+                    width: 64; height: 26
+                    radius: theme.radiusSmall
+                    visible: todoHeader.selecting && page.items.length > 0
+                    color: selectAllHover.hovered ? theme.btnSecondaryHover
+                                                  : theme.btnSecondaryBg
+                    border.width: 1
+                    border.color: theme.borderControl
+
+                    HoverHandler { id: selectAllHover; cursorShape: Qt.PointingHandCursor }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: todoHeader.allSelected ? qsTr("取消全选") : qsTr("全选")
+                        font.pixelSize: theme.fontOption
+                        color: theme.btnSecondaryText
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            // 全选时把当前所有 id 抄进 selectedIds；
+                            // 已是全选则清空。判据用长度比对而非遍历，
+                            // 因为 items 与 selectedIds 都由本页维护，不会不同步。
+                            if (todoHeader.allSelected)
+                                page.selectedIds = []
+                            else
+                                page.selectedIds = page.items.map(function (t) { return t.id })
+                        }
+                    }
+                }
+
+                // 「删除所选」：只在有选择时可点
+                Rectangle {
+                    width: 72; height: 26
+                    radius: theme.radiusSmall
+                    readonly property bool armed: page.selectedIds.length > 0
+                    visible: todoHeader.selecting
+                    color: !armed ? theme.btnSecondaryBg
+                         : (delSelHover.hovered ? theme.error : theme.hintErrorBg)
+                    border.width: 1
+                    border.color: armed ? theme.error : theme.borderControl
+
+                    HoverHandler { id: delSelHover; cursorShape: Qt.PointingHandCursor }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: qsTr("删除所选")
+                        font.pixelSize: theme.fontOption
+                        color: parent.armed ? theme.textOnAccent : theme.inkTertiary
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: parent.armed
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: page.confirmDeleteSelected = true
+                    }
+                }
             }
         }
 
@@ -101,27 +246,69 @@ Item {
                 spacing: 8
                 model: page.items
 
-                // 滚轮兜底：事件若已到 Flickable 会由它自己滚，这里不抢；
-                // 万一在某些合成输入路径下 Flickable 没接到，这里补一次。
-                WheelHandler {
-                    onWheel: function(event) {
-                        if (list.contentHeight > list.height) {
-                            var step = event.angleDelta.y / 120 * 60
-                            list.contentY = Math.max(0,
-                                Math.min(list.contentHeight - list.height,
-                                         list.contentY - step))
-                            event.accepted = true
-                        }
-                    }
-                }
+                // ── T-970：**删掉了原来的"滚轮兜底"，它是"乱动滚动条"的元凶** ──
+                // 原代码：
+                //   WheelHandler {
+                //       onWheel: {
+                //           list.contentY = ... 手动算式 ...
+                //           event.accepted = true
+                //       }
+                //   }
+                //
+                // 为什么必须删（用户原话：「不要乱操作滚动条，莫名其妙的弹来弹去」）：
+                //   ① 它**手动设 contentY**，用自己的算式（每格 60px、线性）
+                //      顶替 Flickable 的原生滚动（带像素级平滑、惯性、边界处理）。
+                //   ② `event.accepted = true` 把事件**吃掉**，原生滚动就收不到。
+                //   ③ 但 Qt 的输入路由不保证每次都先给它——一旦某次原生滚动
+                //      也执行了，两者就在同一帧里各改一次 contentY，
+                //      表现正是"弹来弹去"。
+                //   ④ 它写的 `contentY - step` 方向是对的，但**没有阻尼/惯性**，
+                //      与旁边页面（设置页走原生）手感不一致。
+                //
+                // 那为什么当初加它：T-969 遇到过"ListView 收不到滚轮"
+                // （ListView 直接做 ColumnLayout 子项时的真实缺陷）。
+                // 但那个问题**已经在外层用 Item 包住 + anchors.fill 修好了**，
+                // 兜底就成了纯粹的干扰源——修复到位后仍留着的补丁，
+                // 迟早会和新行为打架。这条写进 D-88。
 
-            delegate: Rectangle {
+                delegate: Rectangle {
+                // ── T-970：选中态（用户要求"菜单项需要展示被选中态"）──────
+                // 用户原话：「代办页面一键全选功能，下面菜单项需要展示被选中态，
+                // 这个是正常的交互，你需要考虑到」。
+                //
+                // 为什么必须有：全选之后如果列表看起来毫无变化，用户无法确认
+                // "到底选了哪些"——只能靠顶部那句"已选 N 项"去猜，
+                // 而 N 是否等于"我以为的那些"完全不可见。
+                // 选中态是把**状态**变成**可见事实**，不是装饰。
+                id: todoRow
+                readonly property bool checked:
+                    page.selectedIds.indexOf(modelData.id) >= 0
+
                 width: list.width
                 height: 60
                 radius: theme.radiusMedium
-                color: theme.cardBg
+                // 选中时用浅橙底 + 橙边，与左导航的选中态同一套语言
+                // （theme.accentSoft / accent），用户不用学第二套配色含义。
+                color: todoRow.checked ? theme.accentSoft : theme.cardBg
                 border.width: 1
-                border.color: theme.cardBorder
+                border.color: todoRow.checked ? theme.accent : theme.cardBorder
+
+                // 整行可点（仅多选态）。单选态下点击行没有明确定义，
+                // 不做事比"猜一个行为"更安全。
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: todoHeader.selecting
+                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: {
+                        var arr = page.selectedIds.slice()
+                        var i = arr.indexOf(modelData.id)
+                        if (i >= 0)
+                            arr.splice(i, 1)
+                        else
+                            arr.push(modelData.id)
+                        page.selectedIds = arr
+                    }
+                }
 
                 RowLayout {
                     anchors.fill: parent
@@ -130,20 +317,71 @@ Item {
                     spacing: 12
 
                     // 完成勾选框（点它 = 完成，不是删除）
+                    // T-970：多选态下这个框改为显示**选中态**（橙色实心 + 勾），
+                    // 并让点击变成"切换选中"。理由：多选态里用户的目标是选，
+                    // 不是完成；这时还让圆圈去"完成待办"会造成误操作。
                     Rectangle {
                         width: 18
                         height: 18
                         radius: theme.radiusSmall
-                        color: "transparent"
+                        color: todoRow.checked ? theme.accent : "transparent"
                         border.width: 1
-                        border.color: checkHover.hovered ? theme.accent : theme.fieldBorder
+                        border.color: todoRow.checked ? theme.accent
+                                    : (checkHover.hovered ? theme.accent : theme.fieldBorder)
 
                         HoverHandler { id: checkHover; cursorShape: Qt.PointingHandCursor }
+
+                        // 勾：选中才显示。
+                        // ⚠ 这里不用 IconGlyph：图标字体只有 24 个字形
+                        //（U+E900~E917，见 IconGlyph.qml 的码点表），
+                        // 里面**没有对勾**。硬写一个不存在的 name 会静默
+                        // 返回空串 → 选中态看不见勾，而日志一片干净
+                        //（这正是本项目反复出现的"静默失效"形态）。
+                        // 加字形要改 .ttf 与码点表，为一个 12px 的勾不值得；
+                        // 用两条 2px 线段自绘，颜色仍走令牌。
+                        Item {
+                            anchors.centerIn: parent
+                            visible: todoRow.checked
+                            width: 10
+                            height: 10
+
+                            // 圆角写 height / 2 而不是 1：这表达的是
+                            // "两端是半圆"，与 R6「圆用推导式、不写死数字」
+                            // 的判据一致。值恰好也是 1，但意图可读。
+                            Rectangle {
+                                x: 0; y: 4
+                                width: 5; height: 2
+                                radius: height / 2
+                                color: theme.textOnAccent
+                                rotation: 45
+                                transformOrigin: Item.Center
+                            }
+                            Rectangle {
+                                x: 3; y: 4
+                                width: 8; height: 2
+                                radius: height / 2
+                                color: theme.textOnAccent
+                                rotation: -45
+                                transformOrigin: Item.Center
+                            }
+                        }
 
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: if (appShell) appShell.completeTodo(modelData.id)
+                            onClicked: {
+                                if (todoHeader.selecting) {
+                                    var arr = page.selectedIds.slice()
+                                    var i = arr.indexOf(modelData.id)
+                                    if (i >= 0)
+                                        arr.splice(i, 1)
+                                    else
+                                        arr.push(modelData.id)
+                                    page.selectedIds = arr
+                                } else if (appShell) {
+                                    appShell.completeTodo(modelData.id)
+                                }
+                            }
                         }
                     }
 
@@ -162,8 +400,14 @@ Item {
                             // dueText 由 C++ 适配层格式化（今天/明天/月日 + 时分）。
                             // 原来直接用 dueAt 会显示 2026-12-16T09:00:00 这种
                             // 原始 ISO 串——截图核对时发现的真实缺陷。
-                            text: modelData.dueText || ""
+                            //
+                            // T-970：无时间的待办 dueText 为空串。留空会让行高
+                            // 塌陷、列表节奏突然不齐，所以给一句"无期限"
+                            // 明确告知：不是忘了写时间，是它本来就没有时间。
+                            text: modelData.dueText || qsTr("无期限")
                             font.pixelSize: theme.fontHint
+                            // 逾期红、其余灰 —— 无期限同样用灰：
+                            // 它没有"逾期"概念，标红会让人误以为出问题了。
                             color: modelData.overdue ? theme.error : theme.textTertiary
                         }
                     }
@@ -308,6 +552,92 @@ Item {
             reload()
         } else {
             inputHint.text = err
+        }
+    }
+
+    // ---- T-970：批量删除确认 ----
+    // 为什么必须二次确认：这是一次性删掉多条，且 TodoExtension 没有撤销栈。
+    // 与 ChatPage 的清空确认同一设计原则（破坏性 + 不可撤销 → 先问）。
+    Popup {
+        id: delSelDialog
+        objectName: "todoDeleteConfirm"
+        visible: page.confirmDeleteSelected
+        modal: true
+        padding: 0
+        closePolicy: Popup.CloseOnEscape
+        parent: Overlay.overlay
+        anchors.centerIn: Overlay.overlay
+
+        background: Rectangle {
+            implicitWidth: 320
+            implicitHeight: delSelCol.implicitHeight + 40
+            radius: theme.radiusMedium
+            color: theme.cardBg
+            border.width: 1
+            border.color: theme.cardBorder
+        }
+
+        contentItem: Column {
+            id: delSelCol
+            spacing: 12
+            padding: 20
+
+            Text {
+                text: qsTr("删除所选待办？")
+                font.pixelSize: theme.fontBodySpec
+                font.weight: Font.Medium
+                color: theme.textPrimary
+            }
+            Text {
+                width: 280
+                text: qsTr("将删除 %1 项待办，无法恢复。").arg(page.selectedIds.length)
+                font.pixelSize: theme.fontHint
+                color: theme.inkTertiary
+                wrapMode: Text.Wrap
+                lineHeight: 1.4
+            }
+            Row {
+                anchors.right: parent.right
+                spacing: 8
+
+                Rectangle {
+                    width: 64; height: 30
+                    radius: theme.radiusSmall
+                    color: cancelDelHover.hovered ? theme.btnSecondaryHover : theme.btnSecondaryBg
+                    border.width: 1
+                    border.color: theme.borderControl
+                    HoverHandler { id: cancelDelHover; cursorShape: Qt.PointingHandCursor }
+                    Text {
+                        anchors.centerIn: parent
+                        text: qsTr("取消")
+                        font.pixelSize: theme.fontOption
+                        color: theme.btnSecondaryText
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: page.confirmDeleteSelected = false
+                    }
+                }
+
+                Rectangle {
+                    width: 64; height: 30
+                    radius: theme.radiusSmall
+                    color: okDelHover.hovered ? theme.accentHover : theme.accent
+                    HoverHandler { id: okDelHover; cursorShape: Qt.PointingHandCursor }
+                    Text {
+                        anchors.centerIn: parent
+                        text: qsTr("删除")
+                        font.pixelSize: theme.fontOption
+                        color: theme.textOnAccent
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: page.deleteSelected()
+                    }
+                }
+            }
         }
     }
 }

@@ -38,7 +38,7 @@
 | `U+E908` | `action-plus` | 新增 | 16 | **无活调用点**（IconButton 组件零实例化；待办新增走输入框回车，T-950 审计） |
 | `U+E909` | `action-delete` | 删除单条 | 14 | `TodoPage.qml` 待办条右侧 |
 | `U+E90A` | `action-send` | 发送 | 14 | `ChatPage.qml` 提交按钮 |
-| `U+E90B` | `action-jump-bottom` | 回到最新消息 | 16 | `ChatPage.qml` 一键置底按钮（T-967） |
+| `U+E90B` | `action-jump-bottom` | 回到最新消息 | 16 | `ChatPage.qml` 消息右键菜单「置底」（T-970 从页面浮层搬入） |
 | `U+E90C` | `hint-info` | 说明提示 | 14 | `HintIcon.qml`（设置页 9 处） |
 | `U+E90D` | `cat-reminder` | 时间提醒 | 11 | `FeaturesPage.qml` 分类页签（`name: "cat-" + modelData.id`） |
 | `U+E90E` | `cat-web` | 网络查询 | 11 | 同上 |
@@ -47,7 +47,7 @@
 | `U+E911` | `brand-mark` | 品牌标记 | 17 | `MainWindow.qml` 左上角方形 logo |
 | `U+E912` | `search` | 搜索 | — | **预留**（R-050 全局搜索） |
 | `U+E913` | `calendar` | 日历 | — | **预留**（日程/会议页） |
-| `U+E914` | `doc` | 文档 | 14 | `ChatPage.qml` 消息右键菜单「复制」（T-967） |
+| `U+E914` | `doc` | 文档 | 14 | **预留**（T-967 曾用于右键菜单「复制」，T-970 删掉复制项后已无调用点；"长文/PDF 摘要"用途仍未落地） |
 | `U+E915` | `image` | 图片附件 | — | **预留**（对话发图） |
 | `U+E916` | `retry` | 重试 | — | **预留**（请求失败重发） |
 | `U+E917` | `help` | 帮助 | — | **预留**（关于/帮助入口） |
@@ -83,7 +83,9 @@ IconGlyph {
 
 ### 1. 无落点字形（T-935 删死 QML 后更新）
 
-`nav-quit`（退出键 T-954 已删）、`win-minimize`（原 ChatPanel 的 IconButton，死文件已删，主窗走原生标题栏）当前都没有活调用点。`win-close` 已有活调用点（ChatPage 待发图片撤销按钮，T-941，见表内）。**`action-jump-bottom`、`action-clear`、`doc` 已由 T-967 接上**：`action-jump-bottom` 是 ChatPage 右侧浮层的一键置底按钮，`action-clear` 是消息右键菜单的「清空列表」，`doc` 是同一菜单的「复制」（原为预留字形，其"长文/PDF 摘要"用途仍未落地，此处先借用于复制项）。对应能力迁入 ChatPage 或新需求落地时，直接用 `IconGlyph { name: "..." }` 即可，无需改字体。
+`nav-quit`（退出键 T-954 已删）、`win-minimize`（原 ChatPanel 的 IconButton，死文件已删，主窗走原生标题栏）当前都没有活调用点。`win-close` 已有活调用点（ChatPage 待发图片撤销按钮，T-941，见表内）。**`action-jump-bottom`、`action-clear` 已由 T-967/T-970 接上**：`action-jump-bottom` 是 ChatPage 消息右键菜单的「置底」（T-970 由页面浮层搬入，见 D-88），`action-clear` 是同一菜单的「清空对话」。
+
+**`doc` 是「曾被接上又放空」的那个**：T-967 的右键菜单有「复制」项用了它，T-970 用户反馈"右键菜单在背景没办法使用、把复制功能去掉"，复制项整个删除（复制改由"拖选文字 + Ctrl+C"承担），于是 `doc` 又回到无调用点。它的「长文/PDF 摘要」用途仍未落地。**这是 B3 门禁的真实价值**：删一个菜单项会让一个图标悄悄变成死声明，而界面上毫无征兆。对应能力落地时直接用 `IconGlyph { name: "doc" }` 即可，无需改字体。
 
 > ⚠ **这个坑我踩过一次**：一开始把分类图标加在旧 `FeatureManual.qml`（无实例化点，已删 T-935），改完截图**毫无变化**，排查半天以为是 qmldir 或 Row 布局问题。真正原因是**改错了文件**——当前功能页是 `pages/FeaturesPage.qml`。
 > **教训：改任何 QML 之前先 grep 确认它有实例化点**（`grep "组件名 {"` 看有没有调用方）。无实例化点的文件，改了等于没改，而且连"没生效"都看不出来。
