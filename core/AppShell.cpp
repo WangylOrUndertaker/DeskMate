@@ -783,4 +783,74 @@ QJsonObject AppShell::reminderLayoutJson() const
     return out;
 }
 
+QJsonObject AppShell::scrollStateJson() const
+{
+    // D-90：读当前页 ScrollArea 的滚动几何。ScrollArea 暴露了只读属性
+    // contentY/contentHeight/viewportHeight/atBottom/scrollable，这里按 objectName
+    // 找到当前页那个 ScrollArea，读这些属性。规则仍在 QML，这里只读结果。
+    QJsonObject out;
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    QObject *scope = quickWin;
+    if (!scope) {
+        out[QStringLiteral("available")] = false;
+        return out;
+    }
+
+    // 当前页 → ScrollArea 的 objectName。
+    const QString page = currentPage();
+    QString target;
+    if (page == QStringLiteral("chat")) target = QStringLiteral("msgList");
+    else if (page == QStringLiteral("todo")) target = QStringLiteral("todoList");
+    else if (page == QStringLiteral("features")) target = QStringLiteral("featureEntryList");
+    else if (page == QStringLiteral("settings")) target = QStringLiteral("settingsScroll");
+
+    out[QStringLiteral("page")] = page;
+    if (target.isEmpty()) {
+        out[QStringLiteral("available")] = false;
+        return out;
+    }
+
+    QQuickItem *area = nullptr;
+    const QList<QQuickItem *> hits = scope->findChildren<QQuickItem *>();
+    for (QQuickItem *it : hits) {
+        if (it->objectName() == target) { area = it; break; }
+    }
+    if (!area) {
+        out[QStringLiteral("available")] = false;
+        return out;
+    }
+
+    // ScrollArea 的只读属性（QML property real/bool）。
+    out[QStringLiteral("available")] = true;
+    out[QStringLiteral("contentY")] = area->property("contentY").toDouble();
+    out[QStringLiteral("contentHeight")] = area->property("contentHeight").toDouble();
+    out[QStringLiteral("viewportHeight")] = area->property("viewportHeight").toDouble();
+    out[QStringLiteral("atBottom")] = area->property("atBottom").toBool();
+    out[QStringLiteral("scrollable")] = area->property("scrollable").toBool();
+    return out;
+}
+
+bool AppShell::scrollToForTest(double y)
+{
+    // D-90：测试用，把当前页 ScrollArea 滚到指定 contentY（模拟用户滚动）。
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    const QString page = currentPage();
+    QString target;
+    if (page == QStringLiteral("chat")) target = QStringLiteral("msgList");
+    else if (page == QStringLiteral("todo")) target = QStringLiteral("todoList");
+    else if (page == QStringLiteral("features")) target = QStringLiteral("featureEntryList");
+    else if (page == QStringLiteral("settings")) target = QStringLiteral("settingsScroll");
+    if (target.isEmpty()) return false;
+    const QList<QQuickItem *> hits = quickWin->findChildren<QQuickItem *>();
+    for (QQuickItem *it : hits) {
+        if (it->objectName() == target) {
+            // 调 QML 的 scrollToForTest(y)（夹到合法范围）。
+            QMetaObject::invokeMethod(it, "scrollToForTest", Q_ARG(QVariant, y));
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace DeskMate

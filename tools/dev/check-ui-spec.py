@@ -234,6 +234,39 @@ def check_r8_no_io(path, lines, errors):
                 errors.append(f"{path}:{i+1} R8 QML 内出现{what}")
 
 
+def check_r9_scroll(path, lines, errors):
+    """R9（D-90 / T-973）：页面级可滚动容器必须走共享 ScrollArea。
+
+    为什么必须门禁：此前四页各用一套滚动容器（ListView/Flickable/ScrollView），
+    聊天页还用 WheelHandler+定时器抢 contentY → "发消息卡死/弹来弹去"。
+    统一成 ScrollArea 后，若不禁裸容器，下一个新页面又会各写一套，规则立刻散。
+    判据机械可判：pages/ 下出现裸 ListView/Flickable/ScrollView/WheelHandler 即违规。
+    豁免须行内 ui-spec-allow R9 + ≥6字理由（铁律 20）。
+
+    只约束 pages/（页面级滚动）；ScrollArea/AppScrollBar 自身是封装层，豁免。
+    输入框内部滚动（TextArea/TextInput）不在约束内——它们不是页面级容器。
+    """
+    rel = path.replace("\\", "/")
+    if "/pages/" not in rel:
+        return
+    base = os.path.basename(path)
+    if base in ("ScrollArea.qml", "AppScrollBar.qml"):
+        return
+    # 裸容器声明（行首缩进 + 类型 + {）。WheelHandler 任意位置都禁。
+    container = re.compile(r"^\s*(ListView|Flickable|ScrollView)\s*\{")
+    wheel = re.compile(r"\bWheelHandler\b")
+    for i, line in enumerate(lines):
+        body = strip_qml_comment(line)
+        if container.match(body) and not has_allow(lines, i, "R9"):
+            errors.append(
+                f"{path}:{i+1} R9 页面用了裸滚动容器 {container.match(body).group(1)}"
+                f" —— 改用共享 ScrollArea（统一滚动条/边界/行为，D-90）")
+        if wheel.search(body) and not has_allow(lines, i, "R9"):
+            errors.append(
+                f"{path}:{i+1} R9 出现 WheelHandler —— 禁止抢 contentY，"
+                f"滚轮交给 ScrollArea 内的 Flickable 原生处理（D-88/D-90）")
+
+
 def check_button_states(path, lines, errors):
     """R5（结构部分）：按钮封装必须具备四态 + 聚焦环的结构。
 
@@ -290,7 +323,7 @@ def main():
 
     errors = []
     theme_file = "ThemeTokens.qml"
-    print("[UI 规范] R1~R8 静态检查（docs/design/UI-DESIGN-SPEC.md）")
+    print("[UI 规范] R1~R9 静态检查（docs/design/UI-DESIGN-SPEC.md）")
 
     for rel, path, fn in files:
         rel = f"ui/{rel}"
@@ -305,6 +338,7 @@ def main():
         check_r6_radius(rel, lines, errors)
         check_r4_cursor(rel, lines, errors)
         check_r8_no_io(rel, lines, errors)
+        check_r9_scroll(rel, lines, errors)
         check_button_states(rel, lines, errors)
 
     # 令牌文件自身的一致性：字阶/圆角令牌值必须与规范表一致
@@ -328,7 +362,7 @@ def main():
         print("      让豁免在代码里可见可审计，而不是给脚本加白名单。")
         return 1
 
-    print(f"  ✅ {len(files)} 个 QML 文件通过 R1/R2/R3/R4/R6/R7/R8 静态检查")
+    print(f"  ✅ {len(files)} 个 QML 文件通过 R1/R2/R3/R4/R6/R7/R8/R9 静态检查")
     print(f"  ✅ 令牌一致性：{len(FONT_TOKENS_SPEC)} 级字阶 + {len(RADIUS_TOKENS)} 个圆角令牌与规范一致")
     print("  ℹ  R5 只判结构（四态 + 聚焦环是否存在）；"
           "「看起来对不对」必须看截图（规范 §10.4）")

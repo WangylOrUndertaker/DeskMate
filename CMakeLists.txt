@@ -235,6 +235,8 @@ set(PET_QML
     ui/qml/TextButton.qml
     ui/qml/HintIcon.qml
     ui/qml/IconGlyph.qml
+    ui/qml/ScrollArea.qml
+    ui/qml/AppScrollBar.qml
     ui/qml/qmldir
 )
 

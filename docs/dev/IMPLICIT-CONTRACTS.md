@@ -99,6 +99,19 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 
 ---
 
+## 五点六、滚动容器契约（D-90 / T-973）
+
+| 契约 | 内容 | 消费方 | 守护 |
+|---|---|---|---|
+| 页面级滚动唯一入口 | `ScrollArea.qml`（Flickable+Column）+ `AppScrollBar.qml`；pages/ 禁裸 ListView/Flickable/ScrollView/WheelHandler | 四页 QML | check-ui-spec R9 |
+| ScrollArea 只读属性 | contentY/contentHeight/viewportHeight/atBottom/scrollable；方法 scrollToBottom()/scrollToTop()；stickToBottom 开关 | 页面 + C++ scrollStateJson | scroll-state 命令 |
+| 滚动几何诊断 | `scroll-state` IPC 读当前页 ScrollArea（objectName: msgList/todoList/featureEntryList/settingsScroll） | verify_scroll_unify.py | check-command-table |
+| 设置页卡片断环 | 卡片 Rectangle.implicitHeight ← 内部普通 Column.implicitHeight（非 ColumnLayout，避免锚定 parent 成环） | SettingsPage | 日志零 Binding loop |
+
+**新增可滚动页面必须用 ScrollArea**（R9 强制），不得各写一套滚动条/行为。
+
+---
+
 ## 六、维护规则
 
 1. 新增隐式契约（上下文属性/objectName/命令/信号/持久化文件）→ 登记到对应节。

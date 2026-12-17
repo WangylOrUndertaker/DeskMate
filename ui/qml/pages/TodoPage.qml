@@ -221,16 +221,9 @@ Item {
         }
 
         // ---- 列表 ----
-        // ⚠ T-969：用一个 Item 包住 ListView，Item 负责吃下布局，
-        // ListView 用 anchors.fill 铺满它。
-        //
-        // 为什么改成这样（这是滚轮能不能用的根因）：
-        // 原来 ListView 直接作为 ColumnLayout 的子项，用 Layout.fillHeight 撑高。
-        // 这种写法下列表**能显示、能拖动**，但滚轮事件到不了它身上——
-        // 实测 `WheelHandler.onWheel` 一次都没被调用（加 console.log 后日志 0 条）。
-        // 而对话页的 ListView 是 `anchors.fill: parent` 铺在一个 Item 上，
-        // 同一个滚轮消息就能滚。两页唯一的实质差异就是这一层。
-        // 让布局只作用在 Item 上、ListView 走 anchors，两页结构才算一致。
+        // D-90：改用统一 ScrollArea（Flickable+Column）。此前是裸 ListView，
+        // 无滚动条样式/边界；现在与其余三页同一套规则（R9 门禁强制）。
+        // 待办几十条量级，Column 立即创建可接受；contentHeight 稳定不漂移。
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -238,48 +231,17 @@ Item {
             Layout.rightMargin: 24
             Layout.topMargin: 12
 
-            ListView {
+            ScrollArea {
                 id: list
                 objectName: "todoList"
                 anchors.fill: parent
-                clip: true
                 spacing: 8
-                model: page.items
 
-                // ── T-970：**删掉了原来的"滚轮兜底"，它是"乱动滚动条"的元凶** ──
-                // 原代码：
-                //   WheelHandler {
-                //       onWheel: {
-                //           list.contentY = ... 手动算式 ...
-                //           event.accepted = true
-                //       }
-                //   }
-                //
-                // 为什么必须删（用户原话：「不要乱操作滚动条，莫名其妙的弹来弹去」）：
-                //   ① 它**手动设 contentY**，用自己的算式（每格 60px、线性）
-                //      顶替 Flickable 的原生滚动（带像素级平滑、惯性、边界处理）。
-                //   ② `event.accepted = true` 把事件**吃掉**，原生滚动就收不到。
-                //   ③ 但 Qt 的输入路由不保证每次都先给它——一旦某次原生滚动
-                //      也执行了，两者就在同一帧里各改一次 contentY，
-                //      表现正是"弹来弹去"。
-                //   ④ 它写的 `contentY - step` 方向是对的，但**没有阻尼/惯性**，
-                //      与旁边页面（设置页走原生）手感不一致。
-                //
-                // 那为什么当初加它：T-969 遇到过"ListView 收不到滚轮"
-                // （ListView 直接做 ColumnLayout 子项时的真实缺陷）。
-                // 但那个问题**已经在外层用 Item 包住 + anchors.fill 修好了**，
-                // 兜底就成了纯粹的干扰源——修复到位后仍留着的补丁，
-                // 迟早会和新行为打架。这条写进 D-88。
+                Repeater {
+                    model: page.items
 
-                delegate: Rectangle {
+                    delegate: Rectangle {
                 // ── T-970：选中态（用户要求"菜单项需要展示被选中态"）──────
-                // 用户原话：「代办页面一键全选功能，下面菜单项需要展示被选中态，
-                // 这个是正常的交互，你需要考虑到」。
-                //
-                // 为什么必须有：全选之后如果列表看起来毫无变化，用户无法确认
-                // "到底选了哪些"——只能靠顶部那句"已选 N 项"去猜，
-                // 而 N 是否等于"我以为的那些"完全不可见。
-                // 选中态是把**状态**变成**可见事实**，不是装饰。
                 id: todoRow
                 readonly property bool checked:
                     page.selectedIds.indexOf(modelData.id) >= 0
@@ -287,14 +249,10 @@ Item {
                 width: list.width
                 height: 60
                 radius: theme.radiusMedium
-                // 选中时用浅橙底 + 橙边，与左导航的选中态同一套语言
-                // （theme.accentSoft / accent），用户不用学第二套配色含义。
                 color: todoRow.checked ? theme.accentSoft : theme.cardBg
                 border.width: 1
                 border.color: todoRow.checked ? theme.accent : theme.cardBorder
 
-                // 整行可点（仅多选态）。单选态下点击行没有明确定义，
-                // 不做事比"猜一个行为"更安全。
                 MouseArea {
                     anchors.fill: parent
                     enabled: todoHeader.selecting
@@ -316,10 +274,7 @@ Item {
                     anchors.rightMargin: 10
                     spacing: 12
 
-                    // 完成勾选框（点它 = 完成，不是删除）
-                    // T-970：多选态下这个框改为显示**选中态**（橙色实心 + 勾），
-                    // 并让点击变成"切换选中"。理由：多选态里用户的目标是选，
-                    // 不是完成；这时还让圆圈去"完成待办"会造成误操作。
+                    // 完成勾选框（点它 = 完成，不是删除）；多选态下显示选中态。
                     Rectangle {
                         width: 18
                         height: 18
@@ -331,23 +286,13 @@ Item {
 
                         HoverHandler { id: checkHover; cursorShape: Qt.PointingHandCursor }
 
-                        // 勾：选中才显示。
-                        // ⚠ 这里不用 IconGlyph：图标字体只有 24 个字形
-                        //（U+E900~E917，见 IconGlyph.qml 的码点表），
-                        // 里面**没有对勾**。硬写一个不存在的 name 会静默
-                        // 返回空串 → 选中态看不见勾，而日志一片干净
-                        //（这正是本项目反复出现的"静默失效"形态）。
-                        // 加字形要改 .ttf 与码点表，为一个 12px 的勾不值得；
-                        // 用两条 2px 线段自绘，颜色仍走令牌。
+                        // 勾：选中才显示（图标字体无对勾字形，两条线段自绘）。
                         Item {
                             anchors.centerIn: parent
                             visible: todoRow.checked
                             width: 10
                             height: 10
 
-                            // 圆角写 height / 2 而不是 1：这表达的是
-                            // "两端是半圆"，与 R6「圆用推导式、不写死数字」
-                            // 的判据一致。值恰好也是 1，但意图可读。
                             Rectangle {
                                 x: 0; y: 4
                                 width: 5; height: 2
@@ -397,23 +342,13 @@ Item {
                             elide: Text.ElideRight
                         }
                         Text {
-                            // dueText 由 C++ 适配层格式化（今天/明天/月日 + 时分）。
-                            // 原来直接用 dueAt 会显示 2026-12-16T09:00:00 这种
-                            // 原始 ISO 串——截图核对时发现的真实缺陷。
-                            //
-                            // T-970：无时间的待办 dueText 为空串。留空会让行高
-                            // 塌陷、列表节奏突然不齐，所以给一句"无期限"
-                            // 明确告知：不是忘了写时间，是它本来就没有时间。
                             text: modelData.dueText || qsTr("无期限")
                             font.pixelSize: theme.fontHint
-                            // 逾期红、其余灰 —— 无期限同样用灰：
-                            // 它没有"逾期"概念，标红会让人误以为出问题了。
                             color: modelData.overdue ? theme.error : theme.textTertiary
                         }
                     }
 
-                    // 删除：与"完成"分开。完成是"我做完了"，删除是"这条不要了"，
-                    // 两者语义不同，合并成一个会让人不敢点。
+                    // 删除：与"完成"分开。
                     Rectangle {
                         width: 24
                         height: 24
@@ -422,9 +357,6 @@ Item {
 
                         HoverHandler { id: delHover; cursorShape: Qt.PointingHandCursor }
 
-                        // T-917：改用图标字体字形，替换原先的字符 "×"。
-                        // 理由：字符 "×" 在不同字体下宽高比和粗细都不同，
-                        // 而它旁边就是自绘的"完成"圆圈，两者风格对不上。
                         IconGlyph {
                             anchors.centerIn: parent
                             name: "action-delete"
@@ -439,7 +371,8 @@ Item {
                         }
                     }
                 }
-            }
+                    }
+                }
             }
         }
 

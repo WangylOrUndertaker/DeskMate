@@ -425,6 +425,8 @@ python tools\test\verify_t970_ipc.py
 |------|------|
 | `activate`（或空行） | `{"ok":true,"cmd":"activate"}` + 激活窗口 |
 | `status` | `{"ok":true,"status":{shell/settings/state/...}}`（外壳/设置/扩展状态快照）。**当前页的读路径是 `status.status.shell.page`**，多一层 `status` 键——不是顶层 `page`，也不是 `shell`。本轮连猜错两次 |
+| `scroll-state` | `{"ok":true,"scroll":{page,available,contentY,contentHeight,viewportHeight,atBottom,scrollable}}`（D-90：读当前页 ScrollArea 滚动几何，只读诊断；不在可滚动页时 available=false） |
+| `scroll-to <y>` | `{"ok":bool}`（D-90：测试用，把当前页 ScrollArea 滚到指定 contentY，模拟用户滚动；夹到合法范围） |
 | `quit` | `{"ok":true}` 后进程退出，退出码 0 |
 | `open-settings` / `open-features` / `open-chat` | `{"ok":true}` + 切到对应页（自动化截图用） |
 | `open-todo` | `{"ok":true}` + 切到待办页（T-970 补；待办页原先无切页命令，只能点导航，注入不稳已致两次"在错的页面上验收"） |

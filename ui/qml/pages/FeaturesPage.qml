@@ -47,81 +47,58 @@ Item {
                 color: theme.cardBorder
             }
 
-            // ── T-969：分类栏必须能滚动 ──────────────────────────────
-            // 原来是 ColumnLayout 直铺，分类一多（或窗口一矮）就直接**溢出被裁掉**，
-            // 底部几个分类永远点不到，也没有任何滚动条提示。
-            // 换 Flickable + Column：行高固定 36、间距 2，contentHeight 可以精确算，
-            // 不用 ListView 是因为分类是**等宽单列的小列表**，没有复用收益，
-            // 而且 ColumnLayout 里的 Layout.preferredHeight 在 ListView delegate 中
-            // 不生效（会全部塌成 0 高），改用 Column 的显式 height 更稳。
-            Flickable {
+            // ── D-90：分类栏改用统一 ScrollArea ──────────────────────────────
+            // 此前是 Flickable + 未样式化 ScrollBar（系统默认粗滚动条，违反 §9.5）。
+            // 现在与其余页面同一套滚动条/边界/行为（R9 门禁强制）。
+            ScrollArea {
                 id: catFlick
                 anchors.fill: parent
                 anchors.topMargin: 56
                 anchors.leftMargin: 10
                 anchors.rightMargin: 10
-                clip: true
-                contentWidth: width
-                contentHeight: catCol.implicitHeight
-                boundsBehavior: Flickable.StopAtBounds
-                // 内容装得下就不拦截滚轮，让外层（如果有）接管
-                interactive: contentHeight > height
+                spacing: 2
 
-                ScrollBar.vertical: ScrollBar {
-                    policy: catFlick.contentHeight > catFlick.height
-                            ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-                }
+                Repeater {
+                    model: page.cats
 
-                Column {
-                    id: catCol
-                    width: catFlick.width
-                    spacing: 2
+                    delegate: Rectangle {
+                        width: catFlick.width
+                        height: 36
+                        radius: theme.radiusSmall
+                        readonly property bool sel: page.currentCat === modelData.id
+                        color: sel ? theme.accentSoft
+                             : (catHover.hovered ? theme.fieldBg : "transparent")
 
-                    Repeater {
-                        model: page.cats
+                        HoverHandler { id: catHover; cursorShape: Qt.PointingHandCursor }
 
-                        delegate: Rectangle {
-                            width: catCol.width
-                            height: 36
-                            radius: theme.radiusSmall
-                            readonly property bool sel: page.currentCat === modelData.id
-                            color: sel ? theme.accentSoft
-                                 : (catHover.hovered ? theme.fieldBg : "transparent")
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            spacing: 8
 
-                            HoverHandler { id: catHover; cursorShape: Qt.PointingHandCursor }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 10
-                                spacing: 8
-
-                                // T-917：分类图标。modelData.id 是 C++ 表里的分类 id
-                                // （reminder / web / feishu / ai），与字体码点表里
-                                // cat-* 一一对应，所以按前缀拼即可，不写死 4 个分支。
-                                IconGlyph {
-                                    Layout.preferredWidth: theme.fontOption
-                                    Layout.preferredHeight: theme.fontOption
-                                    Layout.alignment: Qt.AlignVCenter
-                                    name: "cat-" + modelData.id
-                                    size: theme.fontOption
-                                    color: sel ? theme.accent : theme.inkSecondary
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: modelData.title + " (" + modelData.count + ")"
-                                    font.pixelSize: theme.fontOption
-                                    font.bold: sel
-                                    color: sel ? theme.accent : theme.textPrimary
-                                    elide: Text.ElideRight
-                                }
+                            IconGlyph {
+                                Layout.preferredWidth: theme.fontOption
+                                Layout.preferredHeight: theme.fontOption
+                                Layout.alignment: Qt.AlignVCenter
+                                name: "cat-" + modelData.id
+                                size: theme.fontOption
+                                color: sel ? theme.accent : theme.inkSecondary
                             }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: page.currentCat = modelData.id
+                            Text {
+                                Layout.fillWidth: true
+                                text: modelData.title + " (" + modelData.count + ")"
+                                font.pixelSize: theme.fontOption
+                                font.bold: sel
+                                color: sel ? theme.accent : theme.textPrimary
+                                elide: Text.ElideRight
                             }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: page.currentCat = modelData.id
                         }
                     }
                 }
@@ -133,9 +110,7 @@ Item {
         }
 
         // ---- 条目列表 ----
-        // ⚠ T-969：必须用 Item 包住、ListView 走 anchors.fill，
-        // 不能让 ListView 直接做 ColumnLayout 的子项——后者滚轮收不到。
-        // 完整实测与原理见 TodoPage.qml 列表处的注释（那边踩得更细）。
+        // D-90：改用统一 ScrollArea（与其余页面同一套规则，R9 门禁强制）。
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -143,95 +118,84 @@ Item {
             Layout.rightMargin: 20
             Layout.topMargin: 56
 
-            ListView {
+            ScrollArea {
                 id: entryList
                 objectName: "featureEntryList"
                 anchors.fill: parent
-                clip: true
                 spacing: 10
 
-                // ── T-970：删掉"滚轮兜底"（同 TodoPage 的理由，见那边的详细注释）──
-                // 它手动写 contentY、并用 accepted = true 吃掉事件，
-                // 与 Flickable 的原生滚动互相覆盖 —— 用户看到的就是
-                // 「不要乱操作滚动条，莫名其妙的弹来弹去」。
-                // T-969 需要它的那个前提（ListView 直接做 ColumnLayout 子项
-                // 导致收不到滚轮）已由外层 Item + anchors.fill 修复，
-                // 兜底从此只是干扰源。已实测：删掉后滚轮正常。
+                Repeater {
+                    // entriesOf 是 Q_INVOKABLE：每次 currentCat 变化重新取
+                    model: page.currentCat !== "" && featureManualModel
+                           ? featureManualModel.entriesOf(page.currentCat) : []
 
-            // entriesOf 是 Q_INVOKABLE：每次 currentCat 变化重新取
-            model: page.currentCat !== "" && featureManualModel
-                   ? featureManualModel.entriesOf(page.currentCat) : []
+                    delegate: Rectangle {
+                        width: entryList.width
+                        height: entryCol.implicitHeight + 28
+                        radius: theme.radiusMedium
+                        color: theme.cardBg
+                        border.width: 1
+                        border.color: theme.cardBorder
 
-            delegate: Rectangle {
-                width: entryList.width
-                height: entryCol.implicitHeight + 28
-                radius: theme.radiusMedium
-                color: theme.cardBg
-                border.width: 1
-                border.color: theme.cardBorder
+                        ColumnLayout {
+                            id: entryCol
+                            anchors.fill: parent
+                            anchors.margins: 14
+                            spacing: 6
 
-                ColumnLayout {
-                    id: entryCol
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 6
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
+                                Text {
+                                    text: modelData.name
+                                    font.pixelSize: theme.fontBody
+                                    font.bold: true
+                                    color: theme.textPrimary
+                                }
 
-                        Text {
-                            text: modelData.name
-                            font.pixelSize: theme.fontBody
-                            font.bold: true
-                            color: theme.textPrimary
-                        }
+                                Rectangle {
+                                    visible: modelData.needsSetup === true
+                                    width: setupLabel.implicitWidth + 12
+                                    height: 18
+                                    radius: theme.radiusSmall
+                                    color: theme.accentSoft
 
-                        // 需要先配置的条目给出明确提示：用户照着做才能用，
-                        // 不标出来会让他点了没反应而在别处找原因。
-                        Rectangle {
-                            visible: modelData.needsSetup === true
-                            width: setupLabel.implicitWidth + 12
-                            height: 18
-                            radius: theme.radiusSmall
-                            color: theme.accentSoft
+                                    Text {
+                                        id: setupLabel
+                                        anchors.centerIn: parent
+                                        text: qsTr("需配置")
+                                        font.pixelSize: theme.fontMicro
+                                        color: theme.accent
+                                    }
+                                }
+
+                                Item { Layout.fillWidth: true }
+                            }
 
                             Text {
-                                id: setupLabel
-                                anchors.centerIn: parent
-                                text: qsTr("需配置")
-                                font.pixelSize: theme.fontMicro
-                                color: theme.accent
+                                Layout.fillWidth: true
+                                text: modelData.summary
+                                font.pixelSize: theme.fontOption
+                                color: theme.textSecondary
+                                wrapMode: Text.Wrap
+                                lineHeight: 1.4
                             }
-                        }
 
-                        Item { Layout.fillWidth: true }
-                    }
+                            Repeater {
+                                model: modelData.examples || []
 
-                    Text {
-                        Layout.fillWidth: true
-                        text: modelData.summary
-                        font.pixelSize: theme.fontOption
-                        color: theme.textSecondary
-                        wrapMode: Text.Wrap
-                        lineHeight: 1.4
-                    }
-
-                    // 示例说法：这是功能页最有价值的部分——
-                    // 用户真正想知道的是"我该怎么跟它说"，而不是功能简介。
-                    Repeater {
-                        model: modelData.examples || []
-
-                        delegate: Text {
-                            Layout.fillWidth: true
-                            text: "· " + modelData
-                            font.pixelSize: theme.fontHint
-                            color: theme.textTertiary
-                            wrapMode: Text.Wrap
+                                delegate: Text {
+                                    Layout.fillWidth: true
+                                    text: "· " + modelData
+                                    font.pixelSize: theme.fontHint
+                                    color: theme.textTertiary
+                                    wrapMode: Text.Wrap
+                                }
+                            }
                         }
                     }
                 }
-            }
             }
         }
     }

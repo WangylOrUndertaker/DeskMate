@@ -70,13 +70,11 @@ Item {
         pendingImages = arr
     }
 
-    // T-967：滚动到底部。
-    // T-970：现在改由右键菜单的「置底」调用——**手动触发才置底**。
-    // 注意这里不设任何 "followBottom = true" 的副作用：
-    // 置底只是"我现在想看到最新"，不等于"以后新消息都自动把我拽下来"。
-    // 用户下次上翻读历史时依然不该被打扰。
+    // 置底（D-90）：右键菜单「置底」/ 发送时调用。
+    // 延迟一帧确保新消息的 delegate 已创建、contentHeight 已含它，置底落在最终位置。
+    // 不设任何"自动跟随"副作用：置底只是"我现在想看最新"，用户下次上翻读历史仍不打扰。
     function jumpToBottom() {
-        msgList.jumpToBottom()
+        Qt.callLater(msgList.scrollToBottom)
     }
 
     // T-967：清空确认状态。用户拍板"彻底清空含历史"，不可撤销 →
@@ -192,217 +190,137 @@ Item {
                 }
             }
 
-            ListView {
+            // ── D-90：消息列表改用统一 ScrollArea（Flickable+Column）──────────
+            // 此前是 ListView + WheelHandler + 16ms jumpSync 定时器 + followBottom
+            // 自动跟随。自动跟随与用户滚动抢同一个 contentY，是"发消息后滚轮卡死、
+            // 切页恢复"的根源（D-88：取消竞争，不要调和竞争）。
+            //
+            // 现在：ScrollArea 立即创建全部消息（Column），contentHeight 一次到位，
+            // scrollToBottom() = contentHeight - height 恒对，不再与懒创建搏斗。
+            // 滚轮交给 Flickable 原生处理，**没有任何 WheelHandler/定时器改 contentY**。
+            //
+            // 置底语义（保留 D-88 用户拍板）：
+            //   · 进页 / 发送 / 对方回复结束（busy true→false）→ scrollToBottom()。
+            //   · 流式增量期间：stickToBottom 仅在用户本就在底部时贴底；
+            //     用户上翻读历史 → 不碰 contentY，不打扰。
+            //   · 右键菜单「置底」手动触发（常驻项，不随状态显隐）。
+            ScrollArea {
                 id: msgList
                 objectName: "msgList"
                 anchors.fill: parent
                 anchors.leftMargin: 20
                 anchors.rightMargin: 20
                 anchors.topMargin: 12
-                clip: true
                 spacing: 12
-                model: conversation ? conversation.messages : []
-
-                // ── T-970：**彻底移除"自动贴底跟随"**（第三次返修，用户拍板）──
-                // 用户原话：「我是感觉你设计的功能有问题，一键置底怎么会和页面滚动
-                // 有冲突，页面置底你就把他当作一个常驻按钮放在右键菜单吧，
-                // 不需要做到页面上，手动触发时，再置底。」
-                //
-                // 为什么这才是正解（前三次修法全错在这里）：
-                // 前三版（stickyToBottom → bottomRetries → bottomDeadline）都在
-                // 「自动跟随」这个**前提**里打补丁。而冲突正是这个前提造成的：
-                //   自动跟随要不断 positionViewAtEnd() 改 contentY，
-                //   用户滚动也要改 contentY，
-                //   两者抢**同一个属性**，只能靠"谁先谁后"的时序去调和。
-                //   而时序又依赖 delegate 懒创建、流式增量、窗口拉伸……
-                //   只要有一条路径没想到（本次就是 contentHeightChanged
-                //   在用户滚动时被自己触发），就表现为"用户滚不动"。
-                // 改成**只有用户主动置底才置底**之后，用户滚动期间
-                // 没有任何代码去改 contentY —— 冲突从根上消失，无需再调和。
-                //
-                // 保留的 followBottom **不驱动滚动**，只回答一个问题：
-                // "新消息到达时，该不该把视图带到最新"。
-                // 用户正在上翻读历史时必须回答 false，否则新消息会把他拽走。
-                property bool followBottom: true
-
-                // ── 为什么置底要重试，而不是调一次 positionViewAtEnd() ──
-                // T-967 实测：首次截图时列表停在第 11 条（共 15 条）。
-                // 原因是 delegate **懒创建**——调用那一刻只有前若干条有真实高度，
-                // 后面的还是估算值，滚到估算位置后真实高度撑开，位置又偏了。
-                //
-                // ── 为什么这个重试不会像以前那样失控 ──────────────────
-                // **没有任何信号会重新启动它**。唯一入口是 jumpToBottom()
-                // （用户点菜单「置底」/ 点发送 / 首次进页面），
-                // 截止时间在那里一次性写死；定时器自己不续期，外部也无人续期。
-                // 以前的 bottomSync 是被 onContentHeightChanged 反复 restart() 的，
-                // 那才是"永不停止、每 16ms 抢一次 contentY"的根源。
-                property double jumpDeadline: 0
-
-                function jumpToBottom() {
-                    jumpDeadline = Date.now() + 320
-                    positionViewAtEnd()
-                    jumpSync.restart()
-                }
-
-                Timer {
-                    id: jumpSync
-                    interval: 16
-                    repeat: true
-                    running: false
-                    onTriggered: {
-                        // 到顶或超时即停。atYEnd 为真是最理想的退出条件。
-                        if (msgList.atYEnd || Date.now() >= msgList.jumpDeadline) {
-                            running = false
-                            return
-                        }
-                        msgList.positionViewAtEnd()
-                    }
-                }
-
-                // ── 滚轮/拖动：只记录"用户是否在看历史"，**绝不改 contentY** ──────
-                // 这是与前三版最本质的区别：现在没有任何 handler 在滚动时
-                // 调 positionViewAtEnd()，用户滚到哪就停在哪。
-                //
-                // followBottom 的唯一作用：新消息到达时决定要不要把视图
-                // 带到最新。用户正在上翻读历史 → false → 新消息不打扰他。
-                // 用户滚回底部 → true → 下次新消息自动可见。
-                // （这不是"自动跟随"，是"新消息不打扰正在读历史的人"。）
-                WheelHandler {
-                    onWheel: function(event) {
-                        // 向上（看历史）立刻停掉 follow，不等计时器；
-                        // 向下交给 wheelIntent 按最终位置定——滚到一半时
-                        // 不能就说"回到底部了"，否则新消息会在半途把他拽走。
-                        if (event.angleDelta.y > 0)
-                            msgList.followBottom = false
-                        wheelIntent.restart()
-                        event.accepted = false   // 让 ListView 自己处理滚动
-                    }
-                }
-                Timer {
-                    id: wheelIntent
-                    interval: 140
-                    onTriggered: {
-                        // 停在底部 → 恢复"新消息可打扰"；停在中间 → 保持不打扰。
-                        msgList.followBottom = msgList.atYEnd
-                    }
-                }
-
-                // ── T-970：信号只用来"决策是否跟随"，不再用来"驱动滚动" ──
-                // 以前这里是 syncToBottom()，一旦窗口没关就会 positionViewAtEnd()
-                // 抢滚动。现在最多只调一次 jumpToBottom()——
-                // 且**只在 followBottom 为真**（用户本就在底部）时才调，
-                // 用户在读历史时这条路完全不碰 contentY。
-                onCountChanged: {
-                    if (followBottom)
-                        jumpToBottom()
-                }
+                stickToBottom: true
 
                 // 首屏：用户还没滚动过，处于底部是合理预期。
-                Component.onCompleted: {
-                    followBottom = true
-                    jumpToBottom()
-                }
+                Component.onCompleted: scrollToBottom()
 
-                // 拖动/甩动结束：按最终位置更新 followBottom（同样不动 contentY）。
-                onMovementEnded: {
-                    followBottom = atYEnd
-                }
+                Repeater {
+                    model: conversation ? conversation.messages : []
 
-                delegate: Item {
-                    width: msgList.width
-                    // 行高读 bubble.height 结果值（不用 implicitHeight，防循环绑定）。
-                    height: bubble.height
+                    delegate: Item {
+                        width: msgList.width
+                        // 行高读 bubble.height 结果值（不用 implicitHeight，防循环绑定）。
+                        height: bubble.height
 
-                    Rectangle {
-                        id: bubble
-                        readonly property bool isUser: modelData.role === "user"
-                        readonly property var imgs: modelData.images || []
-                        readonly property bool hasImgs: imgs.length > 0
-                        readonly property real maxBubbleW: msgList.width * 0.78
-                        // 文字可用宽度（单向，唯一算宽度处）。有图时至少给缩略图留宽。
-                        readonly property real textW: Math.min(maxBubbleW - 28,
-                                                               Math.max(bubbleText.implicitWidth,
-                                                                        hasImgs ? 168 : 0))
+                        Rectangle {
+                            id: bubble
+                            readonly property bool isUser: modelData.role === "user"
+                            readonly property var imgs: modelData.images || []
+                            readonly property bool hasImgs: imgs.length > 0
+                            readonly property real maxBubbleW: msgList.width * 0.78
+                            // 文字可用宽度（单向，唯一算宽度处）。有图时至少给缩略图留宽。
+                            readonly property real textW: Math.min(maxBubbleW - 28,
+                                                                   Math.max(bubbleText.implicitWidth,
+                                                                            hasImgs ? 168 : 0))
 
-                        x: isUser ? parent.width - width : 0
-                        width: textW + 28
-                        height: bubbleCol.implicitHeight + 24
-                        radius: theme.radiusMedium
-                        color: isUser ? theme.accentSoft : theme.cardBg
-                        border.width: isUser ? 0 : 1
-                        border.color: theme.cardBorder
+                            x: isUser ? parent.width - width : 0
+                            width: textW + 28
+                            height: bubbleCol.implicitHeight + 24
+                            radius: theme.radiusMedium
+                            color: isUser ? theme.accentSoft : theme.cardBg
+                            border.width: isUser ? 0 : 1
+                            border.color: theme.cardBorder
 
-                        // ── T-970：气泡上的右键 = 清空对话（与空白处同一个菜单）──
-                        // 气泡保留这层是为了"点哪都能开"，不是复制入口。
-                        // 复制功能已移除（理由见 msgArea 上方注释）：
-                        // 菜单只有「清空对话」一项，右键在哪都做同一件事，
-                        // 交互才不会有"这块能点那块不能点"的割裂感。
-                        // 只用 acceptedButtons=RightButton，左键留给拖选文字。
-                        MouseArea {
-                            anchors.fill: parent
-                            acceptedButtons: Qt.RightButton
-                            cursorShape: Qt.ArrowCursor
-                            onClicked: function(mouse) {
-                                ctxMenu.popupAt(mouse.x, mouse.y, this)
-                            }
-                        }
-
-                        // ⚠ 绝不 anchors.fill: parent（会让 implicitWidth 依赖 width 成环，
-                        // QML 静默放弃绑定 → 消息叠在同一点，T-286 实测坑）。
-                        // width 由 textW 单向给定，height 读 Column.implicitHeight。
-                        Column {
-                            id: bubbleCol
-                            x: 14
-                            y: 12
-                            width: bubble.textW
-                            spacing: theme.spaceSm
-
-                            // T-967：可拖选 —— 原来只有 Text 不能选，用户无法复制片段。
-                            // TextEdit + readOnly 而不是 TextArea：TextArea 自带背景/内边距，
-                            // 会把气泡高度和宽度算歪（§6.2 实测过 TextArea 的坑）。
-                            // 这里用 TextEdit（基础类型），显式给 height，不让它撑参数。
-                            TextEdit {
-                                id: bubbleText
-                                width: parent.width
-                                text: modelData.content
-                                // 纯文本渲染，避免消息里的 <b> 之类被当富文本解析
-                                textFormat: TextEdit.PlainText
-                                wrapMode: TextEdit.Wrap
-                                readOnly: true
-                                selectByMouse: true
-                                // 选中高亮用系统色，避免 R1（颜色字面量）约束
-                                selectionColor: theme.selectionBg
-                                selectedTextColor: theme.textPrimary
-                                font.pixelSize: theme.fontBody
-                                color: theme.textPrimary
-                                // lineHeight 在 TextEdit 上不受支持（Text 才有），
-                                // 用行高令牌换算成像素高度差会比硬编码更脆，故不设。
-                                height: contentHeight
-                                visible: text.length > 0
-                                // 拖选时不要把它当成可聚焦控件抢走 Tab 焦点
-                                activeFocusOnTab: false
-                                cursorVisible: false
+                            // 气泡上的右键 = 清空对话（与空白处同一个菜单）。
+                            // 只用 acceptedButtons=RightButton，左键留给拖选文字。
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.RightButton
+                                cursorShape: Qt.ArrowCursor
+                                onClicked: function(mouse) {
+                                    ctxMenu.popupAt(mouse.x, mouse.y, this)
+                                }
                             }
 
-                            // T-941：用户消息的图片缩略图（file:// 读本地临时文件）。
-                            Flow {
-                                width: parent.width
-                                spacing: theme.spaceXs
-                                visible: bubble.hasImgs
-                                Repeater {
-                                    model: bubble.imgs
-                                    Image {
-                                        source: "file:///" + modelData
-                                        width: 80
-                                        height: 80
-                                        fillMode: Image.PreserveAspectCrop
-                                        asynchronous: true
-                                        clip: true
+                            // ⚠ 绝不 anchors.fill: parent（会让 implicitWidth 依赖 width 成环，
+                            // QML 静默放弃绑定 → 消息叠在同一点，T-286 实测坑）。
+                            Column {
+                                id: bubbleCol
+                                x: 14
+                                y: 12
+                                width: bubble.textW
+                                spacing: theme.spaceSm
+
+                                // 可拖选复制（T-967）。TextEdit 基础类型，显式给 height。
+                                TextEdit {
+                                    id: bubbleText
+                                    width: parent.width
+                                    text: modelData.content
+                                    textFormat: TextEdit.PlainText
+                                    wrapMode: TextEdit.Wrap
+                                    readOnly: true
+                                    selectByMouse: true
+                                    selectionColor: theme.selectionBg
+                                    selectedTextColor: theme.textPrimary
+                                    font.pixelSize: theme.fontBody
+                                    color: theme.textPrimary
+                                    height: contentHeight
+                                    visible: text.length > 0
+                                    activeFocusOnTab: false
+                                    cursorVisible: false
+                                }
+
+                                // 用户消息的图片缩略图（T-941）。
+                                Flow {
+                                    width: parent.width
+                                    spacing: theme.spaceXs
+                                    visible: bubble.hasImgs
+                                    Repeater {
+                                        model: bubble.imgs
+                                        Image {
+                                            source: "file:///" + modelData
+                                            width: 80
+                                            height: 80
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            clip: true
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                }
+            }
+
+            // ── D-90：对方回复结束（busy true→false）自动置底 ──────────────────
+            // 用户原话：「对方完整回复后，你自己调用下置底接口」「回复完成消息后，
+            // 自动置底，主动触发一次」。
+            // 只在下降沿置底一次；流式增量期间由 ScrollArea.stickToBottom 处理
+            //（用户本就在底部才跟随，读历史不打扰）。
+            //
+            // ⚠ 用 Qt.callLater 延迟一帧：busyChanged 信号到达时，最后一条消息虽已
+            // 进 messages 列表，但 Repeater 创建 delegate / Column 更新 implicitHeight
+            // 是下一帧的事。立即置底会落在旧高度上。延迟一帧确保 contentHeight 已含
+            // 最后一条，置底才落在最终位置。
+            Connections {
+                target: conversation
+                function onBusyChanged() {
+                    if (conversation && !conversation.busy)
+                        Qt.callLater(msgList.scrollToBottom)
                 }
             }
 

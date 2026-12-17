@@ -133,6 +133,33 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
+    // scroll-state（D-90 / T-973）：读当前页 ScrollArea 的滚动几何。
+    // 只读诊断，供验证脚本断言"置底后最后一条可见""静置不漂移"。
+    if (cmd == QStringLiteral("scroll-state")) {
+        QJsonObject reply;
+        reply["ok"] = true;
+        reply["cmd"] = cmd;
+        if (m_core->m_shell)
+            reply["scroll"] = m_core->m_shell->scrollStateJson();
+        else {
+            reply["ok"] = false;
+            reply["error"] = QStringLiteral("外壳未就绪");
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // scroll-to <y>（D-90 / T-973）：测试用，把当前页 ScrollArea 滚到指定 contentY。
+    // 模拟用户滚动，供 verify_scroll_reply.py 复现"回复后滚动是否被程序抢占"。
+    if (cmd == QStringLiteral("scroll-to")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        const double y = arg.toDouble();
+        reply["ok"] = m_core->m_shell ? m_core->m_shell->scrollToForTest(y) : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
     // ---- 以下四条命令随宠物窗一起消失（T-288）--------------------------
     // set-clickthrough / snapshot / open-menu / 以及 status 里的 bubble/skin/petSize：
     // 它们操作的对象是**宠物窗**——点击穿透、窗口截图、右键菜单、气泡窗几何。

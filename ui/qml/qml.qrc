@@ -26,5 +26,8 @@
         <file>HintIcon.qml</file>
         <!-- T-917 图标字形的唯一渲染入口（字体见 ui/assets/assets.qrc） -->
         <file>IconGlyph.qml</file>
+        <!-- D-90 统一滚动容器与滚动条（所有可滚动页面唯一入口，R9 门禁强制） -->
+        <file>ScrollArea.qml</file>
+        <file>AppScrollBar.qml</file>
     </qresource>
 </RCC>

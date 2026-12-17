@@ -32,6 +32,7 @@
 | 界面入口须真实点击验证 | D-87 | 断言全绿≠点得到；QML 错误只进日志；环形绑定静默失效；ListView 作 Layout 子项收不到滚轮；抢占鼠标的测试默认屏蔽 |
 | 取消竞争不调和竞争 | D-88 | 置底与滚轮抢同一 `contentY`，三轮时序补丁全错在前提里；次数/时长续期=没有超时；放开限制别把该留的信息丢掉；无效时间=最小时间；自写滚轮改 contentY 与 Flickable 打架；contentHeight 增长会带 contentY；批量操作每条须有可见态 |
 | 测试分层与提速 | D-89 | E1-31 不删资产删"每次全跑"制度：三档分层+真定向；环境检查按日摊销；证据口径改"必跑集覆盖"；稳定编号+退役登记解除连续性绑架；交互硬门禁不做 |
+| 滚动规则统一 | D-90 | 四页滚动各一套（ListView+Flickable+ScrollView 混用、聊天页 WheelHandler+16ms 定时器抢 contentY）→ 共享 ScrollArea（Flickable+Column 立即创建根治高度漂移）+统一 AppScrollBar（规范§9.5）+统一边界/原生滚轮+增高保持视口；四页全改用；R9 门禁强制新页面走 ScrollArea；聊天保留发送/进页/回复结束置底+读历史不打扰 |
 
 ---
 
@@ -761,6 +762,16 @@
 | 原始指令 | ①「请从架构与研发流程角度分析当前功能测试代码的有效性优化方案。背景：现有功能测试问题检出率低、通常不报错，但因流程要求每次全量执行，耗时严重；大部分缺陷由新增功能引入，存量测试通常只在架构调整时才有价值。请评估现存测试 E1-31 是否应保留，我的倾向是不保留……重点设计分层、按影响范围触发的测试策略……你可以先跟我讨论下方案，不要直接做」<br>②（讨论后）「先简单说一下，你得四个分叉全按照你得做，改变了什么，带来了什么好处」<br>③「E1-31 三档分层（不删资产，删"每次全跑"制度）……编号改稳定 ID + 退役登记……**只做这两个吧**」<br>④（执行中追加）「环境检查按日摊销 + 证据口径重定义 **这个也执行吧**」 |
 | 结论与约束 | **最终范围 = 三项**（①③④），第四分叉「交互层验收升为硬门禁」**用户未选，不做**。<br>**① E1-31 三档分层 + 真定向**：A 档核心契约 18 条（E1/E2/E5/E6-E14/E15/E17/E18-E20/E25）任何产品代码改动必跑；B 档影响触发 13 条（图标组 E4/E21-E24、剪贴板组 E28-E31、E3/E16/E26/E27）改到对应代码才跑；C 档合并/退役候选 E3/E16/E24 **本轮只登记不执行**（T-972 待确认）。`--only` 从"只收窄校验"改为**真跳过执行**（C++ 侧按档裁剪），`-Only` 不再强制 `-Quick` 搭配。**底线改写**：T-221「不删断言」改为「不删守有效契约的断言；分级砍的是重复执行与无关断言的执行，A 档任何模式都跑」。<br>**② 环境检查按日摊销 + 证据口径重定义**：无控制台/单实例两项（~12s）从"每次完整自测跑"改为"每日首次产品提交跑一次、当日复用"，结论落 `build-ninja/.envcheck-passed`（日期+环境相关代码指纹+console/single 结论）；`check-gate.py selftest` 证据从"完整模式标记"改为"内容指纹一致 + 本次必跑集 ⊆ 已通过集"。**指纹机制（D-53/T-258）一条不改**，改的是"覆盖"的定义。**串行区/共享接线改动自动升级全量**（CMakeLists/AppCore/Bootstrap/AppShell/CapabilityBus/CommandChannel/main.cpp/SettingsStore/ExtensionManager/SingleInstanceGuard/CapabilityBus 信号面），防"只跑影响组漏掉跨功能干扰"。<br>**③ 稳定编号 + 退役登记**：新增 `tools/dev/assertion_registry.py` 为断言**唯一事实源**（编号→档位→触发路径→退役状态）；`check-doc-sync [1]` 的"编号必须 1..max 连续"改为"**活跃断言必须全部登记且编号在注册表内**，已退役编号允许留空档"；TESTING 增退役登记表。解除"删一条要同步 ~12 份文档"的绑架，死测试可凭退役记录正常删除。<br>**独立评估结论（Plan 先行，铁律 9）**：整体删 E1-31 不可取——耗时大头是环境检查（12s）非断言（4s），删 31 条只省 4s；核心契约断言守的是本仓库最高发的静默失效（T-288 提醒订阅断链/T-934 死信号/quit 漏接），静态门禁与单测看不见；删除的文档维护成本反而更高（连续性对账 ~12 处）。用户"检出率低"的根因是**层配错**（交互缺陷落在进程内断言盲区，D-87），正解是补交互层+按触发跑存量，不是删存量。残余风险如实告知：跨功能干扰类缺陷在"只跑影响组"时可能延迟到每日/发版全量才暴露（上限 1 天/1 版本），由串行区升级规则兜住大头。<br>**⑤ 固定流程与强制约束（用户追问拍板）**：三项调整**定义为固定流程，对任何执行 AI 具强制约束，按门禁机制逐步执行；凡机械可判的未按标准执行一律判不通过**（拒绝提交/推送）。硬门禁 G1-G8（活跃断言全登记/退役须登记/指纹一致/必跑集⊆通过集/串行区升级全量/环境当日+环境指纹绑定/定向真跳过 core 恒跑/豁免留痕≥6字）由 check-doc-sync[1]、check-gate selftest/envcheck、plan-tests、pre-commit、sync-github 物理拦下；判断类（新增断言"能失败"、触发映射完整性、交互补 IPC/截图）如实标"靠自觉"，其中交互硬门禁本轮用户未选不做。约束范围限本仓库产品代码提交/推送，纯文档/工具改动自动跳过，其他项目按用户跨项目规则。详见 [PLAN-D-89](dev/PLAN-D-89.md) §五。 |
 | 关联 | T-971（本轮实现）、T-972（C 档合并/退役候选，待确认·无需告知）、`tools/dev/assertion_registry.py`（新增唯一事实源）、`app/selftest.cpp`/`selftest.h`（--only 真跳过）、`tools/dev/selftest.ps1`（分档/-Full）、`tools/dev/plan-tests.py`（改读注册表）、`tools/dev/check-gate.py`（envcheck/必跑集）、`tools/dev/check-doc-sync.py [1]`（连续性放宽）、`tools/dev/hooks/pre-commit`、`tools/dev/sync-github.ps1`（环境段读标记）、TESTING/WORKFLOW/GUIDE/README/PROCESS-CHECKLIST/IMPLICIT-CONTRACTS、D-53（指纹机制保留）、T-221（底线改写）、D-87（交互盲区，本轮不升硬门禁） |
+
+---
+
+### D-90 滚动规则统一：共享 ScrollArea + 门禁强制（2026-12-17）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | ①「请处理项目中的页面滚动条规则，使当前所有支持滚动的页面遵循同一套规则（包括滚动条显示、隐藏、样式和滚动行为等），并确保后续新增的可滚动页面也自动遵循，而不是依赖每个页面单独处理。此前其他 AI 未能解决，请基于实际代码检查现有滚动容器、布局结构和全局样式，定位不一致的根因，再实施统一、可复用的改造，避免只做局部修补。附带的问题描述文档仅作为参考，内容可能不准确，请结合项目代码验证后再采用。完成后请说明修改范围、影响页面和验证要点。」<br>②「是的，之前代码提交的内容我已经回退了」（确认上一任 AI 半成品已回退，当前基线=T-970/T-971） |
+| 结论与约束 | **根因（基于实际代码，非交接文档）**：四页各用一套滚动容器，无共享组件——ChatPage 用 ListView+WheelHandler+16ms jumpSync 定时器+140ms wheelIntent+followBottom 自动跟随（交接文档称"已删除"，实际全在）；TodoPage/FeaturesPage 条目用裸 ListView；FeaturesPage 分类栏用 Flickable+未样式化 ScrollBar（系统默认粗滚动条，违反规范§9.5）；SettingsPage 用 ScrollView+手写 contentHeight 漂移补偿。聊天页自动跟随与用户滚动抢同一 contentY，是"发消息后卡死、切页恢复"的根源（D-88 已论证取消竞争，聊天页未落实）。交接文档的 chat-scroll-state/chat-scroll-top IPC 命令在当前代码不存在。<br>**方案**：① 共享 `ScrollArea.qml`（Flickable+Column，立即创建全部 delegate→contentHeight 一次到位，根治懒创建高度漂移；统一 StopAtBounds 边界、原生滚轮、增高保持视口）+ `AppScrollBar.qml`（规范§9.5：6px 宽、圆角 width/2、令牌色、AsNeeded 显隐、悬浮不占布局）。② 四页全部改用 ScrollArea，删除聊天页 WheelHandler/jumpSync/wheelIntent/followBottom 自动跟随。③ 聊天保留语义：发送/进页/回复结束（busy true→false）置底、读历史不打扰、右键菜单手动置底（D-88）。④ **R9 静态门禁**：pages/ 下禁止裸 ListView/Flickable/ScrollView/WheelHandler，可滚动容器必须走 ScrollArea——新增页面自动遵循，不靠每页单独处理。⑤ 规范§9.5 补"统一组件 + 行为"条款。<br>**独立评估（Plan 先行）**：Flickable+Column 对几十条消息/待办/功能条目性能可接受（交接文档方向3亦认同）；立即创建使 contentHeight 稳定，置底=contentHeight-height 恒对，不再与懒创建搏斗。残余风险：超长列表（上千条）性能下降，当前量级无虞，将来再议虚拟化。 |
+| 关联 | T-973、`ui/qml/ScrollArea.qml`/`AppScrollBar.qml`（新增）、四页 QML、`tools/dev/check-ui-spec.py`（R9）、UI-DESIGN-SPEC §9.5、IMPLICIT-CONTRACTS、D-88（取消竞争）、T-970（聊天置底菜单）、[PLAN-D-90](dev/PLAN-D-90.md) |
 
 ---
 

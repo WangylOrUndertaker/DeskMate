@@ -220,6 +220,13 @@ QtObject {
     readonly property int animFast: 120
     readonly property int animNormal: 160
 
+    // ---- 滚动条（规范 §9.5；D-90 统一 AppScrollBar 唯一用色处）----
+    // 6px 宽、圆角 width/2、悬浮不占布局。常态淡、悬停/拖动加深。
+    // 为什么做成令牌：R1 禁止 QML 色值字面量，滚动条颜色必须集中在此。
+    readonly property color scrollThumb: "#00000024"
+    readonly property color scrollThumbHover: "#0000003D"
+    readonly property int scrollBarWidth: 6
+
     // ---- 皮肤色（T-279 起已移除）----
     // 这三个令牌原本是宠物调色板在 QML 侧的镜像，唯一用途是给设置页的皮肤色块
     // 上色（不让色块写魔数）。T-279 删除皮肤选择后色块不存在了，

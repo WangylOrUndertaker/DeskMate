@@ -433,12 +433,26 @@ Window {
 | 尾巴 | 沿用现有"旋转 45° 小方块"（成本 0），但要**同时改描边色和宽度**，否则尾巴和主体的边线会错位 |
 | 语义气泡 | 提醒气泡用 `hintWarnBg` + `hintWarnBorder`，不要自造 `#FFF8E6` |
 
-### 9.5 滚动条
+### 9.5 滚动条与滚动行为（D-90 统一）
 
-现在用系统默认粗滚动条（8px 以上，带箭头按钮）。规范要求：
-- 宽 6px，圆角 3px，`#00000024`，悬停加深到 `#0000003D`
-- 悬浮在内容上（不占布局宽度），输入区右侧留 8px 安全距
+**唯一入口是共享组件 `ScrollArea.qml` + `AppScrollBar.qml`**——所有可滚动页面必须用它，
+不得各写一套（R9 门禁强制：pages/ 下禁裸 ListView/Flickable/ScrollView/WheelHandler）。
+
+滚动条样式（AppScrollBar 统一实现）：
+- 宽 6px（`theme.scrollBarWidth`），圆角 `width / 2`，色 `theme.scrollThumb`（`#00000024`），
+  悬停/拖动加深到 `theme.scrollThumbHover`（`#0000003D`）
+- 悬浮在内容上（不占布局宽度），按需显隐（`ScrollBar.AsNeeded`），淡入淡出
 - 用 `ScrollBar { contentItem: Rectangle {...} }` 覆盖，无新增依赖
+
+滚动行为（ScrollArea 统一实现）：
+- 容器 = Flickable + Column（**立即创建全部子项**，contentHeight 一次到位，
+  根治 ListView 懒创建导致的高度漂移——置底算式 `contentHeight - height` 恒对）
+- 边界 `StopAtBounds`，到边即停不回弹（四页一致手感）
+- 滚轮交给 Flickable 原生处理（像素级平滑/惯性）；**禁止 WheelHandler/定时器抢 contentY**
+  （那是"发消息卡死/弹来弹去"的根源，D-88：取消竞争不调和竞争）
+- 内容增高保持视口：内容异步长高时按 delta 补偿 contentY，用户看到的绝对位置不漂移；
+  `stickToBottom: true`（聊天）时贴底跟随，读历史时不打扰
+- 置底/置顶用 `scrollToBottom()` / `scrollToTop()`（高度稳定，恒对）
 
 ---
 

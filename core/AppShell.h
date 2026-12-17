@@ -151,6 +151,17 @@ public:
     // 注意：这不是把布局逻辑搬到 C++——**规则仍在 QML**，这里只读取结果。
     QJsonObject reminderLayoutJson() const;
 
+    // ---- 滚动状态诊断（D-90 / T-973）----------------------------------
+    // 读当前页 ScrollArea 的实际滚动几何（contentY/contentHeight/视口/是否贴底），
+    // 供验证脚本断言"置底后最后一条可见""静置不漂移"。规则仍在 QML，这里只读结果。
+    // 按 objectName 找：msgList（对话）/ todoList（待办）/ featureEntryList（功能）/
+    // settingsScroll（设置）。不在可滚动页或找不到时 available=false。
+    QJsonObject scrollStateJson() const;
+
+    // 测试用：把当前页 ScrollArea 滚到指定 contentY（模拟用户滚动）。
+    // 仅供 verify_scroll_reply.py 复现"回复后滚动是否被程序抢占"。返回是否成功。
+    bool scrollToForTest(double y);
+
     // ---- 任务完成通知出口（T-934 接通；原 T-288 半成品）--------------
     // 链路：扩展（待办完成 / WorkBuddy 任务完成）→ CapabilityBus::notify()
     //       → notificationPosted 信号 → 外壳订阅 → notify() 走抑制规则
