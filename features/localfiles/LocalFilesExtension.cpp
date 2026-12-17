@@ -88,21 +88,24 @@ void LocalFilesExtension::registerTools()
     CapabilityBus::ToolSpec readFile;
     readFile.name = QStringLiteral("read_file");
     readFile.title = QStringLiteral("读取文件");
-    readFile.description = QStringLiteral(
-        "读取本地文本文件内容（UTF-8，最大 256KB）。用户要查看/分析某个本地文件时调用。"
-        "path 必须是绝对路径；文件不存在或为二进制时如实报错，不要编造内容。");
+    readFile.description = QStringLiteral("读取本地文本文件内容（最大256KB）。path 为绝对路径；不存在/二进制如实报错。");
+    readFile.aliases = QStringList{QStringLiteral("读文件"), QStringLiteral("打开文件"), QStringLiteral("看文件")};
+    QJsonObject rparam;
+    rparam.insert(QStringLiteral("name"), QStringLiteral("path"));
+    rparam.insert(QStringLiteral("kind"), QStringLiteral("path"));
+    readFile.params = QJsonArray{rparam};
     QJsonObject params;
     params.insert(QStringLiteral("type"), QStringLiteral("object"));
     QJsonObject props;
     QJsonObject pathProp;
     pathProp.insert(QStringLiteral("type"), QStringLiteral("string"));
-    pathProp.insert(QStringLiteral("description"), QStringLiteral("文件绝对路径，如 C:\\Users\\me\\note.txt"));
+    pathProp.insert(QStringLiteral("description"), QStringLiteral("文件绝对路径"));
     props.insert(QStringLiteral("path"), pathProp);
     params.insert(QStringLiteral("properties"), props);
     params.insert(QStringLiteral("required"), QJsonArray{QStringLiteral("path")});
     readFile.paramsJson = params;
     readFile.localCallable = true;
-    readFile.slashUsage = QStringLiteral("/读取文件 <文件绝对路径>");
+    readFile.slashUsage = QStringLiteral("/读取文件");
     readFile.directResult = false;   // 取数工具：模型据真实内容组织答案
     readFile.handler = [](const QJsonObject &args) -> QJsonObject {
         QJsonObject out;
@@ -153,21 +156,24 @@ void LocalFilesExtension::registerTools()
     CapabilityBus::ToolSpec listDir;
     listDir.name = QStringLiteral("list_dir");
     listDir.title = QStringLiteral("列出目录");
-    listDir.description = QStringLiteral(
-        "列出本地目录下的文件与子目录（最多 200 条）。用户想看某个文件夹里有什么时调用。"
-        "path 必须是绝对路径；目录不存在时如实报错。");
+    listDir.description = QStringLiteral("列出目录下的文件与子目录（最多200条）。path 为绝对路径；不存在如实报错。");
+    listDir.aliases = QStringList{QStringLiteral("列目录"), QStringLiteral("看目录"), QStringLiteral("打开目录")};
+    QJsonObject lparam;
+    lparam.insert(QStringLiteral("name"), QStringLiteral("path"));
+    lparam.insert(QStringLiteral("kind"), QStringLiteral("path"));
+    listDir.params = QJsonArray{lparam};
     QJsonObject dparams;
     dparams.insert(QStringLiteral("type"), QStringLiteral("object"));
     QJsonObject dprops;
     QJsonObject dpathProp;
     dpathProp.insert(QStringLiteral("type"), QStringLiteral("string"));
-    dpathProp.insert(QStringLiteral("description"), QStringLiteral("目录绝对路径，如 C:\\Users\\me\\Documents"));
+    dpathProp.insert(QStringLiteral("description"), QStringLiteral("目录绝对路径"));
     dprops.insert(QStringLiteral("path"), dpathProp);
     dparams.insert(QStringLiteral("properties"), dprops);
     dparams.insert(QStringLiteral("required"), QJsonArray{QStringLiteral("path")});
     listDir.paramsJson = dparams;
     listDir.localCallable = true;
-    listDir.slashUsage = QStringLiteral("/列出目录 <目录绝对路径>");
+    listDir.slashUsage = QStringLiteral("/列出目录");
     listDir.directResult = false;
     listDir.handler = [](const QJsonObject &args) -> QJsonObject {
         QJsonObject out;

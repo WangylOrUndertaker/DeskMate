@@ -174,9 +174,12 @@ void AppCore::setupExtensions()
         CapabilityBus::ToolSpec createTodo;
         createTodo.name = QStringLiteral("create_todo");
         createTodo.title = QStringLiteral("设提醒");
-        createTodo.description = QStringLiteral(
-            "创建一条待办提醒。用户明确说了事由和时间时调用；"
-            "缺时间必须先追问用户，绝不能自行假设时间。");
+        createTodo.description = QStringLiteral("创建待办提醒。事由+时间齐全才建；缺时间必须追问，不得假设。");
+        createTodo.aliases = QStringList{QStringLiteral("提醒"), QStringLiteral("设待办"), QStringLiteral("加提醒")};
+        QJsonObject tparam;
+        tparam.insert(QStringLiteral("name"), QStringLiteral("text"));
+        tparam.insert(QStringLiteral("kind"), QStringLiteral("nl"));
+        createTodo.params = QJsonArray{tparam};
         QJsonObject params;
         params.insert(QStringLiteral("type"), QStringLiteral("object"));
         QJsonObject props;
@@ -198,7 +201,7 @@ void AppCore::setupExtensions()
         params.insert(QStringLiteral("required"), QJsonArray{QStringLiteral("title")});
         createTodo.paramsJson = params;
         createTodo.localCallable = true;
-        createTodo.slashUsage = QStringLiteral("/设提醒 明天九点 交周报");
+        createTodo.slashUsage = QStringLiteral("/设提醒");
         createTodo.directResult = true;   // 建没建成是确定事实，直呈防编造（D-80）
         createTodo.handler = [todo](const QJsonObject &args) -> QJsonObject {
             QJsonObject out;
@@ -263,7 +266,9 @@ void AppCore::setupExtensions()
         CapabilityBus::ToolSpec listTasks;
         listTasks.name = QStringLiteral("list_tasks");
         listTasks.title = QStringLiteral("查任务");
-        listTasks.description = QStringLiteral("列出当前正在跟踪的任务及进度。用户问任务时调用。");
+        listTasks.description = QStringLiteral("列出当前跟踪的任务及进度。");
+        listTasks.aliases = QStringList{QStringLiteral("看任务"), QStringLiteral("任务列表")};
+        listTasks.params = QJsonArray();   // 无参数
         QJsonObject params;
         params.insert(QStringLiteral("type"), QStringLiteral("object"));
         params.insert(QStringLiteral("properties"), QJsonObject());

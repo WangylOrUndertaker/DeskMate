@@ -234,8 +234,9 @@ QVector<FeatureManual::Entry> FeatureManual::localEntries() const
         Entry e;
         e.id = t.name;
         e.name = t.title;
-        e.summary = t.description;
-        // 示例话术直接用 /用法模板——用户照着填参数就能跑（与 /菜单同一份）。
+        e.summary = t.description;   // D-93：精炼一句话说明
+        // D-93：示例=纯命令（"/读取文件"），不写 <占位符> 模板。
+        // 用户输入 / 即弹菜单，补路径/问句后解析器按 kind 提取，照着说就能跑。
         if (!t.slashUsage.isEmpty())
             e.examples.append(t.slashUsage);
         e.needsSetup = false;   // 本地技能无需配置

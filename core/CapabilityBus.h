@@ -31,11 +31,16 @@ public:
     // 扩展开关即工具可见性开关（权限口径：自研默认放行 + 设置可关）。
     struct ToolSpec {
         QString name;          // 模型用稳定英文名，如 "read_file"（全局唯一）
-        QString title;         // 中文显示名，如 "读取本地文件"（/菜单与功能页用）
-        QString description;   // 给模型看的能力说明（何时该调、参数语义）
-        QJsonObject paramsJson; // JSON-Schema 参数声明（OpenAI tools 格式）
+        QString title;         // 中文显示名，如 "读取文件"（/菜单与功能页用）
+        QString description;   // 给模型看的能力说明（何时该调、参数语义），精炼一句话
+        QJsonObject paramsJson; // JSON-Schema 参数声明（OpenAI tools 格式，模型侧）
+        // ---- D-93：本地智能匹配声明（人侧，与 paramsJson 同源一次写清）----
+        QStringList aliases;   // 命令别名，如 read_file:[读文件,打开文件]；/命令识别用
+        // params：每项 {name, kind, description}。kind=path（正则提取路径 token）
+        // 或 nl（取剩余自然语言）。本地参数提取按 kind 抓取，**不整串吞**。
+        QJsonArray params;
         bool localCallable = true;  // 是否允许无 AI 时经 /菜单本地执行
-        QString slashUsage;    // /菜单选中后填入输入框的用法模板，如 "/读取文件 <绝对路径>"
+        QString slashUsage;    // /菜单选中后填入输入框的命令（D-93 起纯命令如 "/读取文件"，不填占位符）
         // directResult=true：执行结果**直呈用户**，不经模型转述（防编造，D-80 原则）。
         // create_todo/list_tasks 用；read_file 等取数工具为 false（模型据实组织答案）。
         bool directResult = false;
@@ -76,6 +81,16 @@ public:
     QJsonObject invokeTool(const QString &name, const QJsonObject &args) const;
     // 供 /菜单与功能页：localCallable 工具的展示列表（QML 可直接用的 QVariantList）。
     QVariantList localToolList() const;
+
+    // ---- D-93：通用智能匹配（命令识别 + 参数提取，各层单一职责）----
+    // 命令识别：word 先 title 精确、再 aliases 包含、再 name 精确；只匹配 localCallable。
+    // 返回匹配的工具 name；无匹配返回空串。
+    QString resolveCommand(const QString &word) const;
+    // 参数提取：按 spec.params 的 kind 从混合文本 argStr 抓取，**不整串吞**。
+    //   kind=path：正则提取首个路径 token（盘符/UNC/引号包裹，支持含空格）；
+    //   kind=nl ：取去掉已提取路径后的剩余自然语言。
+    // 返回 {args: {name:value}, leftover: 剩余问句文本}。
+    QJsonObject extractArgs(const ToolSpec &spec, const QString &argStr) const;
 
 signals:
     // 任务数据变化（扩展调用 emitTasksChanged 触发）

@@ -398,6 +398,10 @@ Window {
 | 只读 | `#E8E4DC` | 1px `#DDD8CE`，文字用 `textSecondary` |
 | 禁用 | `#E8E4DC` | 无描边，文字 `textTertiary` |
 
+**复制粘贴规则（D-93 / R10 门禁强制）**：所有场景的输入框（`TextInput`/`TextArea`/`TextEdit`）
+必须 `selectByMouse: true`，支持拖选复制与 Ctrl+V 粘贴。`TextInput` 默认 false，须显式写明；
+新增输入框自动遵循（check-ui-spec R10 拦截缺失）。豁免须行内 `ui-spec-allow R10: ≥6字理由`。
+
 ### 9.2 开关（`ToggleSwitch`）
 
 现有实现已经不错（140ms OutCubic 滑动）。需补：

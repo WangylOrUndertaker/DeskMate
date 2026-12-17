@@ -76,6 +76,8 @@ extern const QString kEmptyReply;       // "模型没有返回内容，请稍后
 extern const QString kToolLoopLimit;    // "工具调用次数过多，已停止。请换个说法重试。"
 extern const QString kToolRelayFail;    // "工具结果回传失败，请检查接口配置"
 extern const QString kNotConfigured;    // 未配置引导（含 / 技能提示）
+extern const QString kLeftoverHint;     // "（%1）需配置 AI 后才能进一步分析。"
+extern const QString kLocalGuide;       // 无AI不命中引导："没听懂。可用本地技能：%1（输入 / 查看）。"
 extern const QString kSystemPrompt;     // 系统提示词主体
 extern const QString kFeishuPrompt;     // 飞书能力补充提示
 extern const QString kFeishuStatusCtx;  // 飞书连接状态上下文（%1=状态）

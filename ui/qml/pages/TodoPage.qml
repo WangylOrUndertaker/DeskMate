@@ -404,6 +404,7 @@ Item {
             TextInput {
                 id: newInput
                 objectName: "todoInput"
+                selectByMouse: true   // R10（D-93）：输入框必须支持拖选复制
                 anchors.fill: parent
                 anchors.leftMargin: 14
                 anchors.rightMargin: 84

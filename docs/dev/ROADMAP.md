@@ -69,6 +69,7 @@
 | REQ-973 | [页面滚动规则统一：共享 ScrollArea + R9 门禁](requirements/REQ-973-scroll-unify.md) | P1 | 已交付（T-973，D-90） |
 | REQ-974 | [研发流程可视化：脚本生成流程图](requirements/REQ-974-flowchart.md) | P2 | 已交付（T-974，D-91） |
 | REQ-975 | [插件化收敛：工具注册表 + function calling + /技能菜单 + 本地文件插件](requirements/REQ-975-plugin-tools.md) | P1 | 已交付（T-975，D-92） |
+| REQ-976 | [通用智能匹配策略 + 输入框复制粘贴规则](requirements/REQ-976-smart-match.md) | P1 | 已交付（T-976，D-93） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）

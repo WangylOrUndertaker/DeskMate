@@ -117,6 +117,7 @@ Item {
                             TextInput {
                                 id: urlField
                                 objectName: "setBaseUrl"
+                                selectByMouse: true   // R10（D-93）：输入框必须支持拖选复制
                                 anchors.fill: parent
                                 anchors.leftMargin: 11
                                 anchors.rightMargin: 11
@@ -152,6 +153,7 @@ Item {
                             TextInput {
                                 id: modelField
                                 objectName: "setModel"
+                                selectByMouse: true   // R10（D-93）：输入框必须支持拖选复制
                                 anchors.fill: parent
                                 anchors.leftMargin: 11
                                 anchors.rightMargin: 11
@@ -187,6 +189,7 @@ Item {
                             TextInput {
                                 id: keyField
                                 objectName: "setApiKey"
+                                selectByMouse: true   // R10（D-93）：输入框必须支持拖选复制
                                 anchors.fill: parent
                                 anchors.leftMargin: 11
                                 anchors.rightMargin: 11

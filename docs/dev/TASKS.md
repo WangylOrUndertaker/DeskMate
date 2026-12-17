@@ -39,6 +39,7 @@
 | T-973 | 页面滚动规则统一：共享 ScrollArea+AppScrollBar+R9 门禁 | 体验 | P1 | 表现 | 已交付 | **D-90**：根因=四页各用一套滚动容器（ListView/Flickable/ScrollView 混用，聊天页 WheelHandler+16ms 定时器抢 contentY）。①共享 ScrollArea.qml（Flickable+Column 立即创建根治高度漂移）+AppScrollBar.qml（规范§9.5：6px/圆角/令牌色/AsNeeded）；②四页全改用，删聊天页 WheelHandler/jumpSync/wheelIntent/followBottom；③保留发送/进页/回复结束置底+读历史不打扰+右键手动置底（D-88）；④R9 门禁强制 pages/ 走 ScrollArea（新页面自动遵循）；⑤设置页卡片改普通 Column 断绑定环；⑥scroll-state 只读诊断命令。**验收**：verify_scroll_unify 全过（四页 ScrollArea 可达+聊天注入30条精确贴底 contentY=955=target+静置3秒零漂移）；四页截图布局正常零 WARN；E1~E31 全 PASS；R9 负向注入裸 ListView/WheelHandler 必红 | — | D-90 |
 | T-974 | 研发流程可视化：脚本生成流程图（根目录产物） | 文档 | P2 | 流程 | 已交付 | **D-91**：gen-flowchart.py 为流程唯一事实源（七阶段定义在脚本内），手写 SVG 零依赖，产出总览+7阶段子图+HTML索引到根目录 `流程图/`；改流程重跑即最新（派生只读，铁律17）。覆盖需求/设计/开发/测试/校验/发布/运维，含门禁菱形/准入准出/通过绿退回橙阻塞红分支/角色/输入输出产物。**验收**：脚本退出码0+--check幂等；总览与子图截图核对布局无交叉文字简短；测试与门禁阶段完整不漏 | — | D-91 |
 | T-975 | 插件化收敛：工具注册表+function calling+/技能菜单+本地文件插件+文案静态化 | 基建 | P1 | 流程 | 已交付 | **D-92 方案A（自研静态编译）**：①CapabilityBus 工具注册表为能力唯一事实源（ToolSpec：name/title/description/paramsJson/localCallable/slashUsage/directResult+handler），AI function calling 与 /技能菜单共用；②OpenAiLlmClient 支持 tools/tool_calls（流式按 index 累积），ConversationExtension 工具循环≤5轮、directResult 直呈防编造；③**免费通道彻底删除**（defaultBaseUrl/customEnabled/usingDefault/authOptional/conv-custom 全删），仅付费接口、未配置给引导；④待办选项①（对话=function calling，本地解析留待办页+/提醒，parseTodoIntent 加 explicitIntent），删 AppCore 反问状态机+todo-say/tasks-say；⑤首个插件 features/localfiles（read_file≤256KB文本/list_dir≤200条，绝对路径校验）；⑥FeatureManual 增"本地技能"分类从注册表派生；⑦ChatPage /菜单（输入/弹出、上下键选、Enter填用法）；⑧**TextCatalog 文案静态化**（interfaces/TextCatalog，全仓~150处用户话术抽为具名常量，解析词表保留）；⑨新插件最小变更=目录+登记表一行+CMake+测试，核心零改动。**验收**：verify_plugin_tools 15项全过（注册表四工具+/菜单弹出收起+read_file边界+create_todo自然语言/缺时间反问+list_tasks直呈+未知工具拒绝+/读取文件经对话入口）；E27改写+E32/E33新增；selftest E1~E33全PASS；preflight全绿 | — | D-92 |
+| T-976 | 通用智能匹配策略+输入框复制粘贴规则 | 体验 | P1 | 表现 | 已交付 | **D-93**：根因=菜单填占位符污染参数+整串当参数+命令/参数/问句三层混合（截图：/读取文件 <文件绝对路径> 路径 问句→报错）。**四层分离通用策略**：①命令识别=/前缀+ToolSpec.aliases别名表（resolveCommand：title→name→aliases）；②参数提取=ToolSpec.params按kind（path正则提取路径token支持含空格/引号、nl取剩余），extractArgs返回args+leftover不整串吞；③问句路由=leftover有AI交模型续答/无AI附提示；④无/无AI=含完整别名才命中执行否则友好引导不瞎猜。菜单只填纯命令不填占位符；描述全精炼（slashUsage/description/报错一句话）；**R10门禁**所有输入框selectByMouse:true（补齐Chat/Todo/Settings5处），负向/正向/豁免三态验证。**验收**：verify_smart_match全过（截图场景混合输入路径提取不报错+别名/读文件命中+纯命令+菜单弹出）；R10三态；selftest+preflight全绿；用户本地修改（/设提醒纯命令/placeholder简化）一起提交 | — | D-93 |
 ### 集成层骨架（P0~P1，REQ-001）
 
 | ID | 标题 | 类型 | 优先级 | 层 | 状态 | 验收标准 | 依赖 | 来源 |
@@ -251,7 +252,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 182 |
+| 任务总数 | 183 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。

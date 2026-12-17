@@ -152,6 +152,7 @@
 | G16 | 测试分层与提速（固定流程·强制约束） | 三档分层（A核心18恒跑/B触发13/C候选登记）+真定向（--only真跳过）+环境按日摊销（.envcheck-passed当日+环境指纹）+证据口径（指纹+必跑集⊆通过集）+稳定编号退役登记（注册表唯一事实源，连续性解除）；串行区改动自动升级全量 | assertion_registry.py + selftest.ps1 -Full/-Only + check-gate selftest/envcheck + check-doc-sync[1]注册表驱动；负向G1/G2/G4/G5/G6全红；完整E1~E33全PASS退出码0 | ✅ 通过（T-971/D-89） |
 | G17 | 页面滚动规则统一（共享组件+门禁强制） | 四页可滚动容器全走共享 ScrollArea（Flickable+Column）+AppScrollBar（规范§9.5）；删聊天页 WheelHandler/定时器/自动跟随；保留发送/进页/回复结束置底+读历史不打扰；R9 门禁强制新页面走 ScrollArea；设置页卡片断绑定环 | verify_scroll_unify.py（四页可达+注入30条精确贴底+静置零漂移）+ verify_scroll_reply.py（**用户真实流程**：发送→回复完成自动置底 atBottom=True→滚到中间内容增高不被抢→切页往返正常；负向注入旧自动跟随必红）；四页截图零 WARN；E1~E33 全 PASS | ✅ 通过（T-973/D-90） |
 | G18 | 插件化收敛（工具注册表+function calling+/技能菜单+文案静态化） | CapabilityBus 工具注册表为能力唯一事实源（AI function calling 与 /技能菜单共用 handler）；OpenAiLlmClient tools/tool_calls 流式累积+工具循环≤5轮；免费通道彻底删除（仅付费接口+未配置引导）；待办选项①（对话=function calling，本地解析留待办页+/提醒）；首个插件 localfiles（read_file/list_dir）；功能页"本地技能"分类自动派生；TextCatalog 全仓话术静态化；新插件核心零改动 | verify_plugin_tools.py 15项全过（注册表四工具+/菜单弹出收起+read_file边界+create_todo自然语言/缺时间反问+list_tasks直呈+未知工具拒绝+/读取文件经对话入口）；E27改写+E32/E33新增；selftest E1~E33全PASS；preflight全绿 | ✅ 通过（T-975/D-92） |
+| G19 | 通用智能匹配+输入框复制粘贴规则 | 四层分离：命令识别（/前缀+aliases别名表）/参数提取（params kind：path正则/nl剩余，不整串吞）/问句路由（leftover有AI交模型/无AI附提示）/无/无AI别名命中或引导；菜单只填纯命令不填占位符；描述全精炼；R10门禁所有输入框selectByMouse | verify_smart_match.py 全过（截图场景混合输入路径提取不报错+别名/读文件命中+纯命令+菜单弹出）；R10负向/正向/豁免三态；selftest E1~E33全PASS；preflight全绿 | ✅ 通过（T-976/D-93） |
 
 ### H. 性能（红线）
 

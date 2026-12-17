@@ -57,6 +57,8 @@ const QString kToolRelayFail = QStringLiteral("工具结果回传失败，请检
 const QString kNotConfigured = QStringLiteral(
     "尚未配置 AI 接口：请在设置页填写接口地址、模型名与密钥。"
     "没配置时输入 / 可使用本地技能（读取文件、设提醒等）。");
+const QString kLeftoverHint = QStringLiteral("「%1」需配置 AI 后才能进一步分析。");
+const QString kLocalGuide = QStringLiteral("没听懂这句话。可用本地技能：%1。输入 / 查看用法。");
 const QString kSystemPrompt = QStringLiteral(
     "你是 DeskMate，一个常驻用户桌面的办公助手。回答简洁、友好，用中文。"
     "你可以通过工具完成本地操作（读取文件、列出目录、创建待办、查询任务等）。"

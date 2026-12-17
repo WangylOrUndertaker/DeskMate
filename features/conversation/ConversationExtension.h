@@ -88,6 +88,10 @@ public:
     // 返回 true=已处理（结果以 assistant 消息直呈）；false=不是技能命令/未知技能。
     // 与 AI 路径共用 CapabilityBus::invokeTool 同一 handler——一份事实源两条路。
     Q_INVOKABLE bool runSlashCommand(const QString &text);
+    // D-93 ④：无 / 自然语言 + 无 AI 时，输入含某工具完整 title/alias 才命中→
+    // 提取参数本地执行；不命中→友好引导（列出可用 /命令），不瞎猜不瞎执行。
+    // 返回 true=已处理（执行或引导）；false=不接管（交上层）。
+    bool tryLocalNaturalLanguage(const QString &text);
 
     // ---- QML 可调用 ----
     // 发送一条用户消息并请求回复；返回 false 表示未配置/正在忙/内容为空

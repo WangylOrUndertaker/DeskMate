@@ -35,6 +35,7 @@
 | 滚动规则统一 | D-90 | 四页滚动各一套（ListView+Flickable+ScrollView 混用、聊天页 WheelHandler+16ms 定时器抢 contentY）→ 共享 ScrollArea（Flickable+Column 立即创建根治高度漂移）+统一 AppScrollBar（规范§9.5）+统一边界/原生滚轮+增高保持视口；四页全改用；R9 门禁强制新页面走 ScrollArea；聊天保留发送/进页/回复结束置底+读历史不打扰 |
 | 研发流程可视化 | D-91 | 按用户不完整描述补全常见研发全过程（需求/设计/开发/测试/校验/发布/运维），突出质量卡点/门禁/准入准出/通过退回阻塞分支；**脚本生成**（gen-flowchart.py 唯一事实源，改流程重跑即最新）；总览图+阶段子图，统一节点命名/方向/角色，文字简短布局分明 |
 | 插件化收敛+工具注册表 | D-92 | 方案A（自研静态编译）：CapabilityBus 工具注册表为唯一能力事实源（AI function calling 与 /技能菜单共用）；**免费通道彻底删除**（仅付费 OpenAI 兼容接口，未配置给引导）；待办走选项①（对话=function calling，本地解析留待办页+/提醒）；删聊天反问状态机；首个插件=本地文件读取；新插件=新目录+登记表一行，核心零改动 |
+| 通用智能匹配策略 | D-93 | 匹配痛苦根因=命令/参数/问句混在整串解析+菜单填占位符污染。四层分离：①命令识别=/前缀+别名表（ToolSpec.aliases）②参数提取=按 params kind（path 正则提取/nl 取剩余），不整串吞③问句路由=剩余自然语言有AI交模型/无AI附结果④无/=有AI function calling/无AI别名命中或引导。菜单只填/命令不填占位符；描述全精炼；**R10 门禁：所有输入框必须 selectByMouse 支持复制粘贴** |
 
 ---
 
@@ -793,6 +794,14 @@
 | 结论与约束 | **方案A（编译期插件化收敛）**：①`CapabilityBus` 增**工具注册表**（ToolSpec：name/title/description/JSON-Schema 参数/localCallable/slashUsage + handler），为能力唯一事实源——AI 侧以 OpenAI function calling 暴露（`OpenAiLlmClient` 支持 tools/tool_calls，`ConversationExtension` 工具循环上限 5 轮），无 AI 侧以 **/技能菜单**暴露（对话框输入 `/` 弹出可本地执行技能，选中填用法，执行走 `tool-run` IPC 同一 handler）。②**免费通道彻底删除**：defaultBaseUrl/defaultModel/authOptional/usingDefault/customEnabled 全删；仅付费 OpenAI 兼容接口（地址+模型+密钥齐全才 configured）；未配置时对话页给引导文案（去设置页配置，/技能仍可用）；设置页删"使用自定义接口"开关、字段常开；`conv-custom` 命令删除；启动自检仅 customReady 时真发。③**待办选项①**：对话里待办=create_todo 工具（模型提取标题+时间，缺槽自然追问）；本地关键词解析保留给待办页输入框与 /提醒（parseTodoIntent 不动）；**AppCore 聊天反问状态机（m_todoAwaiting/m_todoPendingTitle）与 todo-say/tasks-say 命令删除**；任务查询=list_tasks 工具（无参，结果直呈防编造）。④**首个插件 features/localfiles**：read_file（文本≤256KB，二进制拒绝）/list_dir（≤200条），绝对路径、不存在如实报错；权限=自研默认放行+扩展开关可关（ExtensionManager 已有）。⑤**新插件最小变更**=新目录（IFeature+工具声明）+ AppCore 登记表一行 + CMake 源清单 + 测试；对话管线/CommandChannel 核心/Bootstrap/QML 页面零改动；FeatureManual 增"本地技能"分类，条目由注册表自动派生。⑥飞书查询桥、提醒/通知、task-source、组合根装配白名单**本期不动**（登记例外，后续迁移）。 |
 | 独立评估 | 见 [PLAN-D-92](dev/PLAN-D-92.md)：风险=免费通道拆除联动面（设置页/启动守卫脚本/图片判断/断言）、工具循环与流式/取消的交互、E27 改写、/菜单 QML 静默失效；负向验证逐项列明。残余：飞书仍走旧桥（有意保留）；function calling 依赖付费模型支持 tools（不支持时如实报错，不静默降级）。 |
 | 关联 | T-975、PLAN-D-92、REQ-975、`core/CapabilityBus.*`（工具注册表）、`integration/ILlmClient.h`/`OpenAiLlmClient.*`（tools 协议）、`features/conversation/*`（工具循环+去免费）、`features/localfiles/*`（新增）、`features/manual/*`（本地技能分类）、`ui/qml/pages/ChatPage.qml`（/菜单+引导）、`ui/qml/pages/SettingsPage.qml`（删开关）、D-56（待办准入，选项①后对话侧由模型承担）、D-80（任务直呈原则保留）、D-89（测试准入） |
+
+### D-93 通用智能匹配策略 + 输入框复制粘贴规则（2026-12-17）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「我目前感觉这个对话匹配规则非常痛苦，很多时候都没办法完全匹配。你需要制定一个详尽的方案，杜绝这种问题。架构性的方案……我们需要智能点。后期拓展功能，文案也需要匹配的准确点。指定一个通用的策略。另外 /读取文件 <文件绝对路径> 这种描述非常傻，你需要调整所有描述，只需要精炼点就行。另外所有场景的输入框都需要支持复制和粘贴，这个是规则。另外我本地的修改一起提交吧」（附截图：`/读取文件 <文件绝对路径> F:\…exe 这个文件是什么` → 报错"需要绝对路径"） |
+| 结论与约束 | **根因**：旧 runSlashCommand 把"命令识别+参数提取+自然语言理解"混在整串解析，且 pickSkill 把用法模板占位符 `<文件绝对路径>` 填进输入框 → 用户补路径后解析器把"占位符+路径+问句"整串当路径，必炸。**通用策略（四层分离，各层单一职责，扩展只声明不改动核心）**：①**命令识别**=/前缀+别名表（ToolSpec.aliases，如 read_file:[读取文件,读文件,打开文件]），菜单只填 `/命令 ` 不填占位符；②**参数提取**=ToolSpec.params 声明 kind（path/nl），path 用正则从混合文本提取路径 token（支持含空格/引号包裹），nl 取剩余自然语言，**不整串吞**；③**问句路由**=提取后剩余文本（"这个文件是什么"）有 AI 随工具结果交模型回答、无 AI 附在结果后；④**无 / 自然语言**=有 AI 走 function calling（语义最智能）、无 AI 别名/关键词命中→执行或给 /命令 建议、不命中→友好引导。**描述全精炼**（slashUsage/description/报错一句话）。**R10 门禁**：所有 TextInput/TextArea/TextEdit 输入框必须 selectByMouse:true（复制粘贴规则），新输入框自动遵循。用户本地修改（/设提醒 纯命令、placeholder 简化）一起提交。 |
+| 关联 | T-976、[PLAN-D-93](dev/PLAN-D-93.md)、`core/CapabilityBus.*`（ToolSpec.aliases/params）、`features/conversation/*`（resolveCommand/extractArgs/问句路由）、`features/localfiles/*`+`core/AppCore.cpp`（aliases/params 声明+描述精炼）、`ui/qml/pages/ChatPage.qml`（pickSkill 去占位符）、`tools/dev/check-ui-spec.py`（R10）、D-92（工具注册表）、D-56（待办词表） |
 
 ---
 

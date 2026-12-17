@@ -105,6 +105,9 @@ Item {
     function closeSkillMenu() { skillMenuOpen = false }
     function pickSkill(idx) {
         if (idx < 0 || idx >= skillList.length) return
+        // D-93：usage 现在是纯命令（"/读取文件"），**不填占位符模板**——
+        // 旧版填 "<文件绝对路径>" 污染参数导致混合输入必炸。用户自行补路径/问句，
+        // 解析器按 kind 提取（path 正则/nl 剩余），不整串吞。
         inputArea.text = skillList[idx].usage + " "
         inputArea.cursorPosition = inputArea.text.length
         closeSkillMenu()
@@ -526,10 +529,11 @@ Item {
                 anchors.rightMargin: 96
                 // T-967：原文案只写"Ctrl+V 贴图"，而实际行为是"有图贴图、无图粘文字"，
                 // 用户看到提示会以为贴文字不生效。改成两种都说清楚。
-                placeholderText: qsTr("说点什么…  Enter 发送 / Shift+Enter 换行 / Ctrl+V 粘贴图片或文字")
+                placeholderText: qsTr("说点什么…")
                 font.pixelSize: theme.fontBody
                 color: theme.fieldText
                 wrapMode: TextArea.Wrap
+                selectByMouse: true   // R10（D-93）：输入框必须支持拖选复制
                 background: Item {}
                 // T-926：TextArea 默认自带约 6px 内边距，再叠加 anchors.margins: 12
                 // 会让首行文字偏低、右侧贴住发送按钮区。这里显式归零，
@@ -904,9 +908,10 @@ Item {
                             font.pixelSize: theme.fontBody
                             color: theme.textPrimary
                         }
+                        // D-93：副标题显示精炼说明（description），不再显示用法模板。
                         Text {
                             width: parent.width
-                            text: modelData.usage
+                            text: modelData.description
                             font.pixelSize: theme.fontHint
                             color: theme.inkTertiary
                             elide: Text.ElideRight

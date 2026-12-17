@@ -267,6 +267,40 @@ def check_r9_scroll(path, lines, errors):
                 f"滚轮交给 ScrollArea 内的 Flickable 原生处理（D-88/D-90）")
 
 
+def check_r10_input_copy(path, lines, errors):
+    """R10（D-93 / T-976）：所有输入框必须支持复制粘贴（selectByMouse: true）。
+
+    用户定规则："所有场景的输入框都需要支持复制和粘贴"。TextInput 默认
+    selectByMouse=false（不能拖选复制），TextArea/TextEdit 默认 true 但须显式写明
+    以防被改回。判据机械可判：每个 TextInput/TextArea/TextEdit 块内必须有
+    selectByMouse: true。豁免须行内 ui-spec-allow R10 + ≥6字理由（铁律 20）。
+
+    块扫描：从开块行起按花括号配平找到块尾，检查块内是否含 selectByMouse: true。
+    """
+    opener = re.compile(r"^\s*(TextInput|TextArea|TextEdit)\s*\{")
+    for i, line in enumerate(lines):
+        body = strip_qml_comment(line)
+        m = opener.match(body)
+        if not m:
+            continue
+        if has_allow(lines, i, "R10"):
+            continue
+        # 按花括号配平扫到块尾
+        depth = 0
+        block = []
+        for j in range(i, len(lines)):
+            lb = strip_qml_comment(lines[j])
+            depth += lb.count("{") - lb.count("}")
+            block.append(lb)
+            if depth <= 0 and j > i:
+                break
+        src = "\n".join(block)
+        if not re.search(r"selectByMouse\s*:\s*true", src):
+            errors.append(
+                f"{path}:{i+1} R10 输入框 {m.group(1)} 缺 selectByMouse: true"
+                f" —— 所有输入框必须支持复制粘贴（D-93 用户规则）")
+
+
 def check_button_states(path, lines, errors):
     """R5（结构部分）：按钮封装必须具备四态 + 聚焦环的结构。
 
@@ -323,7 +357,7 @@ def main():
 
     errors = []
     theme_file = "ThemeTokens.qml"
-    print("[UI 规范] R1~R9 静态检查（docs/design/UI-DESIGN-SPEC.md）")
+    print("[UI 规范] R1~R10 静态检查（docs/design/UI-DESIGN-SPEC.md）")
 
     for rel, path, fn in files:
         rel = f"ui/{rel}"
@@ -339,6 +373,7 @@ def main():
         check_r4_cursor(rel, lines, errors)
         check_r8_no_io(rel, lines, errors)
         check_r9_scroll(rel, lines, errors)
+        check_r10_input_copy(rel, lines, errors)
         check_button_states(rel, lines, errors)
 
     # 令牌文件自身的一致性：字阶/圆角令牌值必须与规范表一致
@@ -362,7 +397,7 @@ def main():
         print("      让豁免在代码里可见可审计，而不是给脚本加白名单。")
         return 1
 
-    print(f"  ✅ {len(files)} 个 QML 文件通过 R1/R2/R3/R4/R6/R7/R8/R9 静态检查")
+    print(f"  ✅ {len(files)} 个 QML 文件通过 R1/R2/R3/R4/R6/R7/R8/R9/R10 静态检查")
     print(f"  ✅ 令牌一致性：{len(FONT_TOKENS_SPEC)} 级字阶 + {len(RADIUS_TOKENS)} 个圆角令牌与规范一致")
     print("  ℹ  R5 只判结构（四态 + 聚焦环是否存在）；"
           "「看起来对不对」必须看截图（规范 §10.4）")

@@ -1,6 +1,8 @@
 #include "CapabilityBus.h"
 #include "interfaces/TextCatalog.h"
 
+#include <QRegularExpression>
+
 namespace DeskMate {
 
 CapabilityBus::CapabilityBus(QObject *parent)
@@ -137,6 +139,70 @@ QVariantList CapabilityBus::localToolList() const
         list.append(item);
     }
     return list;
+}
+
+// ---- D-93：通用智能匹配 ----
+
+QString CapabilityBus::resolveCommand(const QString &word) const
+{
+    const QString w = word.trimmed();
+    if (w.isEmpty())
+        return QString();
+    // ① title 精确 → ② name 精确 → ③ aliases 精确。只匹配 localCallable。
+    for (const ToolSpec &t : m_tools)
+        if (t.localCallable && t.title == w)
+            return t.name;
+    for (const ToolSpec &t : m_tools)
+        if (t.localCallable && t.name == w)
+            return t.name;
+    for (const ToolSpec &t : m_tools)
+        if (t.localCallable && t.aliases.contains(w))
+            return t.name;
+    return QString();
+}
+
+QJsonObject CapabilityBus::extractArgs(const ToolSpec &spec, const QString &argStr) const
+{
+    // 路径 token 正则：盘符路径 / UNC / 引号包裹（支持含空格）。
+    // 仅对 kind=path 的参数生效；nl 文本里的盘符串不会被误当参数（kind 区分）。
+    static const QRegularExpression pathRe(
+        QStringLiteral("\"[^\"]+\"|'[^\']+'|(?:[A-Za-z]:[\\\\/]|\\\\\\\\)[^\\s\"<>|]+"));
+
+    QJsonObject args;
+    QString remaining = argStr.trimmed();
+
+    for (const QJsonValue &pv : spec.params) {
+        const QJsonObject p = pv.toObject();
+        const QString name = p.value(QStringLiteral("name")).toString();
+        const QString kind = p.value(QStringLiteral("kind")).toString();
+        if (name.isEmpty())
+            continue;
+        if (kind == QLatin1String("path")) {
+            const QRegularExpressionMatch m = pathRe.match(remaining);
+            if (m.hasMatch()) {
+                QString path = m.captured(0);
+                // 去引号包裹
+                if ((path.startsWith('"') && path.endsWith('"'))
+                    || (path.startsWith('\'') && path.endsWith('\'')))
+                    path = path.mid(1, path.length() - 2);
+                args.insert(name, path);
+                // 从剩余文本里移除已提取的路径，剩下的是问句
+                remaining.remove(m.capturedStart(0), m.capturedLength(0));
+                remaining = remaining.trimmed();
+            } else {
+                args.insert(name, QString());   // 没提取到→空，handler 如实报错
+            }
+        } else {
+            // nl：取剩余自然语言（整段，不剥离）
+            args.insert(name, remaining);
+            remaining.clear();
+        }
+    }
+
+    QJsonObject out;
+    out.insert(QStringLiteral("args"), args);
+    out.insert(QStringLiteral("leftover"), remaining.trimmed());
+    return out;
 }
 
 } // namespace DeskMate

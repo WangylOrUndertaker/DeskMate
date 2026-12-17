@@ -133,53 +133,115 @@ bool ConversationExtension::runSlashCommand(const QString &text)
     if (!trimmed.startsWith(QLatin1Char('/')) || !m_bus)
         return false;
 
-    // "/读取文件 C:\a.txt" → 标题="读取文件"，参数串="C:\a.txt"
+    // D-93 ① 命令识别：/命令 + 别名表（不再只认 title）。
     const QString body = trimmed.mid(1).trimmed();
     const int sp = body.indexOf(QRegularExpression(QStringLiteral("\\s")));
-    const QString title = sp < 0 ? body : body.left(sp);
+    const QString word = sp < 0 ? body : body.left(sp);
     const QString argStr = sp < 0 ? QString() : body.mid(sp).trimmed();
-    if (title.isEmpty())
+    if (word.isEmpty())
         return false;
 
-    // 按中文标题匹配注册表工具（/菜单填的就是 title）
-    const CapabilityBus::ToolSpec *spec = nullptr;
-    for (const CapabilityBus::ToolSpec &t : m_bus->tools()) {
-        if (t.localCallable && t.title == title) {
-            spec = &t;
-            break;
-        }
-    }
-    if (!spec) {
+    const QString name = m_bus->resolveCommand(word);
+    if (name.isEmpty()) {
         appendMessage(QStringLiteral("user"), trimmed);
+        appendMessage(QStringLiteral("assistant"), Text::Conv::kNoSkill.arg(word));
+        save();
+        emit messagesChanged();
+        return true;
+    }
+    const CapabilityBus::ToolSpec *spec = m_bus->findTool(name);
+    if (!spec)
+        return false;
+
+    // D-93 ② 参数提取：按 kind 抓取（path 正则/nl 剩余），不整串吞。
+    const QJsonObject ex = m_bus->extractArgs(*spec, argStr);
+    const QJsonObject args = ex.value(QStringLiteral("args")).toObject();
+    const QString leftover = ex.value(QStringLiteral("leftover")).toString();
+
+    const QJsonObject result = m_bus->invokeTool(name, args);
+    appendMessage(QStringLiteral("user"), trimmed);
+
+    if (!result.value(QStringLiteral("ok")).toBool()) {
         appendMessage(QStringLiteral("assistant"),
-                      Text::Conv::kNoSkill.arg(title));
+                      Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString()));
         save();
         emit messagesChanged();
         return true;
     }
 
-    // 参数组装：从 paramsJson 的 required 取第一个必填参数名。
-    // /提醒 特殊：参数串是自然语言（"明天九点 交周报"），由 create_todo 的
-    // handler 内部走 parseTodoIntent——与待办页输入框同一解析器（D-56 词表不动）。
-    QJsonObject args;
-    const QJsonArray required = spec->paramsJson.value(QStringLiteral("required")).toArray();
-    if (!required.isEmpty()) {
-        const QString key = required.at(0).toString();
-        if (spec->name == QLatin1String("create_todo"))
-            args.insert(QStringLiteral("text"), argStr);
-        else
-            args.insert(key, argStr);
+    const QString resultText = result.value(QStringLiteral("result")).toString();
+
+    // D-93 ③ 问句路由：提取后剩余自然语言（"这个文件是什么"）不丢弃。
+    // 有 AI 且为取数工具 → 工具结果+问句交模型续答；否则直呈结果（附问句提示）。
+    if (!leftover.isEmpty() && !spec->directResult && m_llm && m_llm->isConfigured()) {
+        // 把工具结果作为上下文，问句作为新 user 消息，交模型组织答案。
+        appendMessage(QStringLiteral("assistant"), resultText);
+        save();
+        emit messagesChanged();
+        // 复用发送管线：问句进历史，工具结果已在上下文（assistant 消息）。
+        sendMessage(leftover);
+        return true;
     }
 
-    const QJsonObject result = m_bus->invokeTool(spec->name, args);
-    appendMessage(QStringLiteral("user"), trimmed);
-    if (result.value(QStringLiteral("ok")).toBool()) {
-        appendMessage(QStringLiteral("assistant"),
-                      result.value(QStringLiteral("result")).toString());
-    } else {
-        appendMessage(QStringLiteral("assistant"),
-                      Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString()));
+    appendMessage(QStringLiteral("assistant"), resultText);
+    if (!leftover.isEmpty())
+        appendMessage(QStringLiteral("assistant"), Text::Conv::kLeftoverHint.arg(leftover));
+    save();
+    emit messagesChanged();
+    return true;
+}
+
+// D-93 ④：无 / 自然语言 + 无 AI 的本地别名路由。
+// 仅当输入**包含某工具完整 title/alias** 才命中（D-56 准入：不单独常用词触发）。
+// 命中→提取参数执行；不命中→友好引导列出可用 /命令，不瞎猜。
+bool ConversationExtension::tryLocalNaturalLanguage(const QString &text)
+{
+    if (!m_bus)
+        return false;
+    const QString trimmed = text.trimmed();
+
+    // 找输入里包含的完整 title/alias（最长优先，避免"读文件"误中"读取文件"的子串）。
+    const CapabilityBus::ToolSpec *hit = nullptr;
+    QString hitWord;
+    for (const CapabilityBus::ToolSpec &t : m_bus->tools()) {
+        if (!t.localCallable)
+            continue;
+        QStringList words = t.aliases;
+        words.prepend(t.title);
+        for (const QString &w : words) {
+            if (w.size() >= 2 && trimmed.contains(w) && w.size() > hitWord.size()) {
+                hit = &t;
+                hitWord = w;
+            }
+        }
     }
+
+    if (hit) {
+        // 去掉命中的命令词，剩余作参数串提取（path/nl）。
+        QString argStr = trimmed;
+        argStr.remove(hitWord);
+        argStr = argStr.trimmed();
+        const QJsonObject ex = m_bus->extractArgs(*hit, argStr);
+        const QJsonObject args = ex.value(QStringLiteral("args")).toObject();
+        const QJsonObject result = m_bus->invokeTool(hit->name, args);
+        appendMessage(QStringLiteral("user"), trimmed);
+        if (result.value(QStringLiteral("ok")).toBool())
+            appendMessage(QStringLiteral("assistant"), result.value(QStringLiteral("result")).toString());
+        else
+            appendMessage(QStringLiteral("assistant"),
+                          Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString()));
+        save();
+        emit messagesChanged();
+        return true;
+    }
+
+    // 不命中：友好引导（列出可用 /命令），不瞎执行。
+    QStringList cmds;
+    for (const CapabilityBus::ToolSpec &t : m_bus->tools())
+        if (t.localCallable)
+            cmds << QStringLiteral("/") + t.title;
+    appendMessage(QStringLiteral("user"), trimmed);
+    appendMessage(QStringLiteral("assistant"), Text::Conv::kLocalGuide.arg(cmds.join(QStringLiteral("、"))));
     save();
     emit messagesChanged();
     return true;
@@ -617,6 +679,14 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
     // /技能命令：本地执行，结果直呈（不进模型）。
     if (trimmed.startsWith(QLatin1Char('/')) && runSlashCommand(trimmed))
         return true;
+
+    // D-93 ④ 无 / 自然语言 + 无 AI：别名命中→本地执行；不命中→友好引导（不瞎猜）。
+    // 有 AI 时不走这里（交 function calling 语义理解，最智能）。
+    if (!trimmed.isEmpty() && imagePaths.isEmpty() && m_bus
+        && (!m_llm || !m_llm->isConfigured())) {
+        if (tryLocalNaturalLanguage(trimmed))
+            return true;
+    }
 
     // 只保留真实存在且体积合理的图片，避免发出一堆读不到/超大的路径
     QStringList validImages;
