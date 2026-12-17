@@ -88,6 +88,7 @@ python tools\dev\plan-tests.py        # 按本次改动+注册表推导必跑集
 ├── README.md             ← 唯一的人读入口
 ├── 功能介绍.html          ← 每个功能是什么（gen-html-docs.py 生成）
 ├── 需求路线图.html        ← 接下来做什么（同上）
+├── 流程图/               ← 研发全流程图（gen-flowchart.py 生成，index.html 直达）
 ├── app/                  程序入口
 ├── core/                 内核：生命周期、主窗外壳、设置、能力总线（CapabilityBus）
 ├── platform/             Windows 平台集成：置顶、自启、单实例

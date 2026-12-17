@@ -192,6 +192,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `check-doc-sync.py` | 关联文档同步（断言编号 / 目录树 / 文档地图链接 / 门禁启用 / 任务可追溯 / 文档事实 / **孤儿文档** / **待办精简** / **需求单完整性** / 入口位置 / 图片引用 / **待确认告知**；**项数以脚本输出为准，此处不写死**——写死的数字没有执行点，必腐化）。第 7 项反向校验孤儿文档；第 8 项管待您处理 ≤60 行+禁止词；第 9 项管需求单五类信息（按语义判）；第 12 项管「待确认」任务必须在待您处理有对应条目（双向指针）；**[1] 校验断言编号连续性** | `python tools\dev\check-doc-sync.py` |
 | `check-doc-facts.py` | 文档事实校验：散文里的数字（任务数/代码规模/交付条目/阅读项数）逐项比对台账与代码实况。由 `check-doc-sync.py` [6] 调用 | `python tools\dev\check-doc-facts.py` |
 | `gen-html-docs.py` | 从 DELIVERY / TASKS / ROADMAP 生成根目录 `功能介绍.html` 与 `需求路线图.html`（D-16） | `python tools\dev\gen-html-docs.py [--check]` |
+| `gen-flowchart.py` | 研发流程可视化（D-91）：流程定义唯一事实源在脚本内，手写 SVG 零依赖，生成总览+7阶段子图+HTML索引到根目录 `流程图/`；改流程重跑即最新 | `python tools\dev\gen-flowchart.py [--check]` |
 | `check-no-console.py` | 验证不弹控制台：PE 头 `Subsystem` 静态判据 + `conhost.exe` 子进程判据 | `python tools\dev\check-no-console.py` |
 | `check-single-instance.py` | 验证单实例：启两个实例，断言第二个 8s 内退出、首实例存活 | `python tools\dev\check-single-instance.py` |
 | `hooks/pre-commit` | **提交门禁**（铁律 18）：check-deps + check-doc-sync + **check-ui-spec** + HTML 一致性 + 禁止入库文件 + 两项环境检查（读自测标记，**按内容指纹校验**）+ 暂存区文档校验 / 自测证据 | 自动；启用 `git config core.hooksPath tools/dev/hooks` |
