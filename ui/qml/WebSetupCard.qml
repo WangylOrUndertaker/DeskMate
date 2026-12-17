@@ -5,8 +5,8 @@ import QtQuick.Layouts 1.15
 // 联网查询卡片（D-101 / T-984）。
 //
 // 用户拍板：联网开关**默认关**（数据外发）；白名单可配多条（host 或 host/path
-// 前缀，如 confluence.xxx.com/wiki/）；全网模式独立开关默认关 + 每日上限；
-// 站点令牌（GitLab/GitHub/Confluence）按域名配置，令牌只存凭据管理器。
+// 前缀，如 wiki.example.com/wiki/）；全网模式独立开关默认关 + 每日上限；
+// 站点令牌（需登录的站点）按域名配置，令牌只存凭据管理器。
 //
 // 本卡片只做视图与绑定（R8）：全部状态读写走 petSettings 的 Q_INVOKABLE，
 // 令牌本体经 conversation 侧的凭据接口（web-token-set 命令通道同款逻辑在 C++）。
@@ -105,7 +105,7 @@ Rectangle {
             wrapMode: TextEdit.Wrap
             font.pixelSize: theme.fontOption
             color: theme.fieldText
-            placeholderText: qsTr("confluence.marvelstonemed.com\ngitlab.example.com/wiki/")
+            placeholderText: qsTr("wiki.example.com\ngit.example.com/wiki/")
             placeholderTextColor: theme.fieldPlaceholder
             text: card.allowlistText()
             onEditingFinished: card.saveAllowlist(text)
@@ -182,7 +182,7 @@ Rectangle {
             }
         }
 
-        // ---- 站点令牌（GitLab / GitHub / Confluence）----
+        // ---- 站点令牌（需登录站点）----
         Text {
             width: parent.width
             text: qsTr("站点访问令牌（可选）")
@@ -191,7 +191,7 @@ Rectangle {
         }
         Text {
             width: parent.width
-            text: qsTr("需要登录的站点（如公司 Confluence、GitLab）配一个令牌即可读取。令牌只存 Windows 凭据管理器，不落明文。")
+            text: qsTr("需要登录的站点配一个令牌即可读取。令牌只存 Windows 凭据管理器，不落明文；用途分只读/只写，抓取只用只读令牌。")
             font.pixelSize: theme.fontHint
             color: theme.inkTertiary
             wrapMode: Text.Wrap
@@ -203,13 +203,20 @@ Rectangle {
                 id: tokenHost
                 objectName: "webTokenHost"
                 Layout.fillWidth: true
-                placeholderText: qsTr("域名，如 confluence.xxx.com")
+                placeholderText: qsTr("域名，如 wiki.example.com")
             }
             ComboBox {
                 id: tokenScheme
                 objectName: "webTokenScheme"
-                Layout.preferredWidth: 150
+                Layout.preferredWidth: 140
                 model: ["bearer", "token", "private-token", "basic", "cookie"]
+                font.pixelSize: theme.fontOption
+            }
+            ComboBox {
+                id: tokenAccess
+                objectName: "webTokenAccess"
+                Layout.preferredWidth: 90
+                model: [qsTr("只读"), qsTr("只写")]
                 font.pixelSize: theme.fontOption
             }
         }
@@ -231,11 +238,51 @@ Rectangle {
                     if (typeof webRead === "undefined" || webRead === null) return
                     webRead.saveWebToken(tokenHost.text.trim(),
                                               tokenScheme.currentText,
-                                              tokenValue.text)
+                                              tokenValue.text,
+                                              tokenAccess.currentIndex === 1 ? "write" : "read")
                     tokenValue.text = ""
                 }
             }
         }
+        // 站点 API 模板（可选）：令牌只对 API 生效的站点，用户自配 URL 映射
+        Text {
+            width: parent.width
+            text: qsTr("站点 API 模板（可选，令牌只对 API 生效时用）")
+            font.pixelSize: theme.fontOption
+            color: theme.inkSecondary
+        }
+        RowLayout {
+            width: parent.width
+            spacing: theme.spaceSm
+            FormField {
+                id: apiHost
+                objectName: "webApiHost"
+                Layout.preferredWidth: 160
+                placeholderText: qsTr("域名")
+            }
+            FormField {
+                id: apiTpl
+                objectName: "webApiTemplate"
+                Layout.fillWidth: true
+                placeholderText: qsTr("{scheme}://{host}/rest/api/…（占位符 {path} {seg:N} {title}）")
+            }
+            SecondaryButton {
+                objectName: "webApiSave"
+                text: qsTr("保存")
+                enabled: apiHost.text.trim().length > 0
+                onClicked: {
+                    if (petSettings) petSettings.setWebApiTemplate(apiHost.text.trim(), apiTpl.text)
+                }
+            }
+        }
+        Text {
+            width: parent.width
+            text: qsTr("留空保存=清除该域模板。占位符：{scheme} {host} {path} {query} {seg:N}（路径第N段）{title}（末段标题）。")
+            font.pixelSize: theme.fontHint
+            color: theme.inkTertiary
+            wrapMode: Text.Wrap
+        }
+
         // 已配令牌的域名列表（只显 host 与方式，不显令牌）
         Repeater {
             model: petSettings ? Object.keys(petSettings.webTokenHosts()) : []
@@ -244,7 +291,7 @@ Rectangle {
                 spacing: theme.spaceSm
                 Text {
                     Layout.fillWidth: true
-                    text: modelData + "（" + petSettings.webTokenScheme(modelData) + "）"
+                    text: modelData + "（" + petSettings.webTokenScheme(modelData) + " · " + (petSettings.webTokenAccess(modelData) === "write" ? qsTr("只写") : qsTr("只读")) + "）"
                     font.pixelSize: theme.fontCaptionSpec
                     color: theme.inkSecondary
                     elide: Text.ElideRight

@@ -327,6 +327,49 @@ void SettingsStore::removeWebTokenHost(const QString &host)
     touchAndSave();
 }
 
+QString SettingsStore::webTokenAccess(const QString &host) const
+{
+    const QJsonObject o = m_root.value("webTokenAccess").toObject();
+    const QString a = o.value(host.trimmed().toLower()).toString();
+    return a.isEmpty() ? QStringLiteral("read") : a;
+}
+
+void SettingsStore::setWebTokenAccess(const QString &host, const QString &access)
+{
+    const QString h = host.trimmed().toLower();
+    const QString a = (access.trimmed().toLower() == QLatin1String("write"))
+                          ? QStringLiteral("write") : QStringLiteral("read");
+    if (h.isEmpty())
+        return;
+    QJsonObject o = m_root.value("webTokenAccess").toObject();
+    if (o.value(h).toString() == a)
+        return;
+    o[h] = a;
+    m_root["webTokenAccess"] = o;
+    touchAndSave();
+}
+
+QString SettingsStore::webApiTemplate(const QString &host) const
+{
+    const QJsonObject o = m_root.value("webApiTemplates").toObject();
+    return o.value(host.trimmed().toLower()).toString();
+}
+
+void SettingsStore::setWebApiTemplate(const QString &host, const QString &tpl)
+{
+    const QString h = host.trimmed().toLower();
+    if (h.isEmpty())
+        return;
+    QJsonObject o = m_root.value("webApiTemplates").toObject();
+    const QString t = tpl.trimmed();
+    if (t.isEmpty())
+        o.remove(h);
+    else
+        o[h] = t;
+    m_root["webApiTemplates"] = o;
+    touchAndSave();
+}
+
 // ---- 状态项 ----
 
 QPointF SettingsStore::petPosition() const

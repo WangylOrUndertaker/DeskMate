@@ -276,6 +276,44 @@ def check_b10_net_gate(errors):
         print("  ✅ B10 网络出口均经 WebPolicy 闸门（或豁免有据）")
 
 
+def check_b11_no_vendor_lockin(errors):
+    """B11（D-102 / G-GENERIC）：工程内不得出现具体站点/产品名（用户明令）。
+
+    用户原话：「代码和测试代码里面都不要包含confluence，只能用户去配置」
+    「整个工程都不要有confluence字样」。
+    产品必须站点无关：具体站点的适配（API 映射/鉴权方式）只能由用户在
+    设置页配置，代码/测试/文档不得内置任何具体站点名。
+    判据：全仓文本文件（排除 build/.git/二进制）扫描禁词表；
+    豁免：行内 `capability-allow B11: ≥6字理由`（如引用用户原话的指令台账）。
+    """
+    BANNED = ["confluence", "marvelstonemed"]
+    exts = (".cpp", ".h", ".qml", ".py", ".md", ".txt", ".json", ".iss", ".ps1", ".qrc")
+    bad = []
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        dirnames[:] = [d for d in dirnames if d not in (".git", "build-ninja", "build-debug", "dist")]
+        for fn in filenames:
+            if not fn.endswith(exts):
+                continue
+            path = os.path.join(dirpath, fn)
+            try:
+                text = read(path)
+            except Exception:
+                continue
+            rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+            low = text.lower()
+            for word in BANNED:
+                if word in low:
+                    # 指令台账引用用户原话可豁免（行内标记）
+                    if re.search(r"capability-allow B11:\s*.{6,}", text):
+                        continue
+                    bad.append(f"{rel} 含具体站点名「{word}」—— 产品必须站点无关，适配只能用户配置（D-102）")
+                    break
+    if bad:
+        errors.append("B11 站点名残留：\n     " + "\n     ".join(bad[:10]))
+    else:
+        print("  ✅ B11 工程零具体站点名（站点适配全由用户配置）")
+
+
 def check_b9_tool_category(errors):
     """B9（D-100 / G-CAT）：每个工具必须声明功能页分类，且属于统一分类集合。
 
@@ -665,7 +703,7 @@ def main():
     bad = _cliargs.reject_unknown(sys.argv, script_name="check-capability-sync.py", max_positional=0)
     if bad:
         return bad
-    print("能力声明↔实现 对账门禁（B1~B10）\n")
+    print("能力声明↔实现 对账门禁（B1~B11）\n")
     errors = []
     check_b1_signals(errors)
     check_b2_qrc_reachable(errors)
@@ -676,6 +714,7 @@ def main():
     check_b8_result_flow(errors)
     check_b9_tool_category(errors)
     check_b10_net_gate(errors)
+    check_b11_no_vendor_lockin(errors)
     check_b5_writeback(errors)
     print()
     if errors:

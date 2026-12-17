@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E49 断言。
+// 进程内行为自检（--selftest）：E1~E50 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -77,7 +77,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E49 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E50 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -541,26 +541,26 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     if (want(46)) {
         // E46 白名单匹配纯函数：精确 host / 路径前缀 / 通配子域 / 子域不越权 / 协议拒绝
         bool ok = true;
-        ok &= matchAllowlistEntry("confluence.marvelstonemed.com", "/wiki/x",
-                                  "confluence.marvelstonemed.com");
-        ok &= matchAllowlistEntry("Confluence.MarvelStoneMed.com", "/wiki/x",
-                                  "confluence.marvelstonemed.com");   // host 大小写不敏感
-        ok &= matchAllowlistEntry("confluence.marvelstonemed.com", "/wiki/x",
-                                  "confluence.marvelstonemed.com/wiki/");
-        ok &= !matchAllowlistEntry("confluence.marvelstonemed.com", "/other/x",
-                                   "confluence.marvelstonemed.com/wiki/");  // 路径前缀不符
-        ok &= !matchAllowlistEntry("evilconfluence.marvelstonemed.com", "/",
-                                   "confluence.marvelstonemed.com");   // 子域不越权
+        ok &= matchAllowlistEntry("wiki.example.com", "/wiki/x",
+                                  "wiki.example.com");
+        ok &= matchAllowlistEntry("WIKI.Example.COM", "/wiki/x",
+                                  "wiki.example.com");   // host 大小写不敏感
+        ok &= matchAllowlistEntry("wiki.example.com", "/wiki/x",
+                                  "wiki.example.com/wiki/");
+        ok &= !matchAllowlistEntry("wiki.example.com", "/other/x",
+                                   "wiki.example.com/wiki/");  // 路径前缀不符
+        ok &= !matchAllowlistEntry("evilwiki.example.com", "/",
+                                   "wiki.example.com");   // 子域不越权
         ok &= matchAllowlistEntry("a.example.com", "/", "*.example.com");
         ok &= !matchAllowlistEntry("example.com", "/", "*.example.com");
-        ok &= matchAllowlistEntry("gitlab.example.com", "/g/p",
-                                  "https://gitlab.example.com/g/");    // 粘贴完整URL当条目
+        ok &= matchAllowlistEntry("git.example.com", "/g/p",
+                                  "https://git.example.com/g/");    // 粘贴完整URL当条目
         // 闸门判定：开关关 / 白名单外+全网关 / 超限 / 私有IP / 白名单内不计量
         WebPolicyInput in;
-        in.allowlist = QStringList{"confluence.marvelstonemed.com"};
-        ok &= !evaluateWebUrl("http://confluence.marvelstonemed.com/x", in).allowed;  // 开关关
+        in.allowlist = QStringList{"wiki.example.com"};
+        ok &= !evaluateWebUrl("http://wiki.example.com/x", in).allowed;  // 开关关
         in.enabled = true;
-        const auto d1 = evaluateWebUrl("http://confluence.marvelstonemed.com/x", in);
+        const auto d1 = evaluateWebUrl("http://wiki.example.com/x", in);
         ok &= d1.allowed && d1.inAllowlist && !d1.countsAgainstLimit;
         ok &= !evaluateWebUrl("https://other.com/x", in).allowed;   // 白名单外+全网关
         ok &= !evaluateWebUrl("file:///c:/x", in).allowed;          // 协议拒绝
@@ -572,7 +572,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         in.usedToday = 20; in.dailyLimit = 20;
         ok &= !evaluateWebUrl("https://other.com/x", in).allowed;   // 超限
         // 白名单内不受全网限额影响
-        ok &= evaluateWebUrl("http://confluence.marvelstonemed.com/x", in).allowed;
+        ok &= evaluateWebUrl("http://wiki.example.com/x", in).allowed;
         check(46, ok, "白名单匹配与闸门：host/路径前缀/通配子域/子域不越权/协议/限额/私有IP");
     } else skip(46, "白名单匹配与闸门");
 
@@ -613,7 +613,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                 && r1.value(QStringLiteral("error")).toString().contains(QStringLiteral("设置页"));
             // ② 开关开 + 白名单外 + 全网关 → 拒绝
             st->setWebEnabled(true);
-            st->setWebAllowlist(QStringList{"confluence.marvelstonemed.com"});
+            st->setWebAllowlist(QStringList{"wiki.example.com"});
             st->setWebOpenNet(false);
             const auto r2 = spec->handler(QJsonObject{{QStringLiteral("url"),
                 QStringLiteral("https://not-in-list.example.org/x")}});
@@ -648,6 +648,27 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         check(49, hasSplit && noRefuse && keepGuard && injectGuard && hasTime,
               "知识题不拒答+取数题守工具+网页注入防护+本地时间上下文");
     } else skip(49, "知识题分界与时间注入");
+
+    // ---- D-102 站点无关性（E50，B 档，T-985）----
+    // 用户要求：整个工程不得含具体站点名，只能用户配置（D-102 原话见 DIRECTIVES）。
+    // 这里守运行时配置面：API 模板/令牌用途/读写分离 的接口存在且默认值正确。
+    if (want(50)) {
+        bool ok = false;
+        if (DeskMate::SettingsStore *st = core.settings()) {
+            // 默认只读；write 可设可回读；API 模板可设可清
+            const QString h = QStringLiteral("selftest-probe.example.com");
+            ok = st->webTokenAccess(h) == QLatin1String("read");
+            st->setWebTokenAccess(h, QStringLiteral("write"));
+            ok &= st->webTokenAccess(h) == QLatin1String("write");
+            st->setWebTokenAccess(h, QStringLiteral("read"));
+            st->setWebApiTemplate(h, QStringLiteral("{scheme}://{host}/api/{path}"));
+            ok &= st->webApiTemplate(h).contains(QLatin1String("{path}"));
+            st->setWebApiTemplate(h, QString());
+            ok &= st->webApiTemplate(h).isEmpty();
+            st->removeWebTokenHost(h);
+        }
+        check(50, ok, "站点无关配置：令牌用途默认只读/读写可切换/API模板可设可清（代码零站点名）");
+    } else skip(50, "站点无关配置");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {

@@ -21,7 +21,7 @@ class ICredentialStore;
 //   · 全网模式独立开关默认关 + 每日上限（白名单内不计量）；
 //   · 关闭自动重定向（Qt5.15 默认不跟随，这里显式声明防升级漂移），
 //     3xx 如实报"页面要求跳转"，不偷偷跟到白名单外；
-//   · 401/403/登录页如实报"需要登录态"，绝不编造内容（Confluence 常见）。
+//   · 401/403/登录页如实报"需要登录态"，绝不编造内容（内网知识库 常见）。
 //
 // 取数类工具：directResult=false（B8）——正文是给 AI 的原料，不是给用户的答复。
 class WebReadExtension : public QObject, public IFeature
@@ -40,10 +40,10 @@ public:
     void shutdown() override;   // 注销工具、置空指针（铁律 12）
 
     // ---- 站点令牌管理（设置页 WebSetupCard 调用，D-101）----
-    // 令牌本体只写凭据管理器（键 web.token.<host>，R7 不落明文）；
+    // 令牌本体只写凭据管理器（键 web.token.<host>.<access>，R7 不落明文）；
     // host→scheme 元数据存 SettingsStore（供列表展示与抓取时取用）。
     Q_INVOKABLE void saveWebToken(const QString &host, const QString &scheme,
-                                  const QString &secret);
+                                  const QString &secret, const QString &access = QStringLiteral("read"));
     Q_INVOKABLE void removeWebToken(const QString &host);
 
 private:
