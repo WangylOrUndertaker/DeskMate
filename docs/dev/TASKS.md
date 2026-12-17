@@ -171,6 +171,7 @@
 | T-982 | 设置页紧凑布局 + 共享确认弹窗 + 开关裁切修复 | 体验 | P1 | 表现 | 已交付 | **D-99**：设置页改响应式小卡片栅格（每功能一卡，可用宽≥760 两列、<760 单列，卡片最大宽520、内容上限1056居中，输入框/按钮恢复常规宽度不再拉满）；三卡统一「左标签84+右输入框、失焦自动保存」；删「保存凭证」按钮改失焦自动存；新增 ConfirmDialog.qml 共享组件替换待办删除/聊天清空两处弹窗（危险确认保持品牌橙）；ToggleSwitch 自带 implicitWidth 修右侧裁切；新 QML 三处注册。**验收**：check-ui-spec 20 QML 全过、check-deps 通过、Release 构建成功、settings 截图两列紧凑+缩窄退单列、e6/e8 弹窗截图一致；selftest E1~E45 全 PASS、preflight 全绿 | — | D-99 |
 
 | T-983 | 功能页分类规则重构（按用途统一归类 + 新增自动归入） | 功能 | P1 | 能力 | 已交付 | **D-100**：功能页建立统一分类规则 = 按「用户要做什么」（用途/使用场景）固定四类且顺序固定：待办提醒 / 本地文件 / 飞书办公 / 任务进度；删除「对话 AI」分类与 ai-chat 条目、网络查询 4 条未实现占位、静态 todo-create/todo-converse 重复条目；取消「本地技能」分类，条目全部由单一事实源派生——工具声明 `ToolSpec.category` 即自动归位（8 工具→4 类），飞书按 `feishuCapabilities()` 逐条生成（`query_feishu` 是其统一入口不单独成条）；门禁 B9（G-CAT）强制每个工具声明合法 category，B3 扩展识别分类图标显式映射；FeaturesPage 订阅 `entriesChanged` + currentCat 校验回退 + 不可用条目置灰标「未实现」；`open-features` 改实例口径、`tool-list` 输出 category。**验收**：selftest E1~E45 全 PASS（新增 E45：四类恰为 todo/files/feishu/task、各工具均归位且无不可用条目、open-features 与页面同口径）；B9 通过（8 工具→4 类）、B3 通过；功能页截图四分类无对话 AI；preflight 全绿 | — | D-100 |
+| T-984 | 直读网页+域名白名单+分流闸门 | 功能 | P0 | 集成 | 已交付 | **D-101**：用户拍板不接搜索服务——给URL直接抓正文（零API成本）。features/webread 插件 fetch_url（取数类B8）；WebPolicy纯函数闸门（开关默认关/白名单host+路径前缀/通配子域/全网开关默认关+每日上限20/私有IP拒绝）；HtmlToText剥脚本样式+截断12000字符；站点令牌按域名配（bearer/token/private-token/basic/cookie，只存凭据管理器R7）；设置页WebSetupCard（开关+白名单多行+全网限额+令牌管理）；功能页第五类web（cat-web接上）；P1分流：知识题不拒答+取数题守工具+网页注入防护+本地时间注入buildContext。**验收**：E46-E49；B10网络出口闸门负向必红；verify_web_read真抓example.com；selftest E1~E49全PASS；preflight全绿 | — | D-101 |
 
 ### 缺陷（AI 内部处理，不单独向用户汇报）
 
@@ -261,7 +262,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 190 |
+| 任务总数 | 191 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。

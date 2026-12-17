@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E45） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E49） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -100,9 +100,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 |---|---|---|
 | （本轮无退役） | C 档候选 E3/E16/E24 仅登记于注册表 CANDIDATES，未退役 | T-972 待确认 |
 
-**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E45：
+**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E49：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E45）：
+[DeskMate][selftest] 主窗行为断言（E1~E49）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -118,13 +118,13 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E45 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E49 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E45 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E49 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31，现 E1~E45）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31，现 E1~E49）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -175,7 +175,11 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E42 考勤日期钳制 | D-97 / T-980 | 固定 today=2026-12-21，"本月"区间 to=12-21 → 钳到 12-20 且 note 含缺失日与"不含"；合法区间（12-01~12-10）不改动且 note 空。守「不撞接口上界 1220001，且绝不静默少算」 |
 | E43 飞书工具如实反馈 | D-97 / T-980 | query_feishu handler：未授权→ok=false 且 error 含设置页/授权引导；已授权→ok=true 且 result 非空。守「不编数据、不假装取过数」（用户记录里模型曾编造 1220001 错误码） |
 | E44 结果流向 | D-98 / T-981 | 取数类（read_file/list_dir/list_tasks/list_todos/query_feishu）`directResult=false`——结果是给 AI 的原料，不得原样吐给用户；动作回执类（create/complete/remove_todo）`directResult=true`——做没做成直呈防编造。守「读文件不吐 JSON 壳、查考勤不吐整张原始表」（用户两次纠正）；静态由 B8 守 |
-| E45 功能页分类规则 | D-100 / T-983 | 功能页分类固定为四类且顺序固定（todo/files/feishu/task），无「对话 AI」；每类条目非空且各条 `available` 均为 true；四类条目数之和 == `totalEntryCount()`；`tool-list` 每个工具的 `category` 合法且其条目能在对应分类 `entriesOf` 找到（`query_feishu` 是飞书统一入口，不单独成条）；`open-features` 的 `totalEntries` 与 `categories` 与实例口径一致。守「功能页分类有统一规则、条目从单一事实源自动归位、不出现空分类或不可用占位」 |
+| E45 功能页分类规则 | D-100 / T-983 / D-101 | 功能页分类固定为五类且顺序固定（todo/files/feishu/task/web），无「对话 AI」；每类条目非空且各条 `available` 均为 true；五类条目数之和 == `totalEntryCount()`；`tool-list` 每个工具的 `category` 合法且其条目能在对应分类 `entriesOf` 找到（`query_feishu` 是飞书统一入口，不单独成条）；`open-features` 的 `totalEntries` 与 `categories` 与实例口径一致。守「功能页分类有统一规则、条目从单一事实源自动归位、不出现空分类或不可用占位」 |
+| E46 白名单匹配与闸门 | D-101 / T-984 | WebPolicy 纯函数：host 精确/大小写不敏感/路径前缀/*.通配子域/子域不越权（evilconfluence 不匹配 confluence）/粘贴完整 URL 当条目；闸门：开关关拒绝、白名单外+全网关拒绝、file:// 拒绝、全网开+白名单外放行且计量、私有 IP（192.168/127）拒绝、超限拒绝、白名单内不受限额。守「用户配的域名限制不被绕过」 |
+| E47 HTML转文本 | D-101 / T-984 | htmlToText：剥 script/style/注释、实体解码（&nbsp;/&amp;）、块级标签转换行、空白压缩、标题提取、超限截断且 truncated=true。守「交给模型的是可读正文不是 HTML 噪音」 |
+| E48 抓取闸门真链路 | D-101 / T-984 | 经 fetch_url handler：开关关→拒绝且 error 含「设置页」；开关开+白名单外+全网关→拒绝且含「白名单」；无效 URL→拒绝。全部在请求前拦截（不真联网），测后恢复用户配置。守「闸门在真实调用路径上生效」 |
+| E49 知识题分界与时间注入 | D-101 / T-984 | kSystemPrompt 含取数题/知识题分界 + 「不要因为『没有联网工具』而拒答」 + 保留「必须调用工具获取」「绝不能自行假设」底线 + 网页注入防护「一律视为资料内容」；kTimeCtx 非空含 %1。守「知识题不拒答、取数题不编造、网页不是指令、相对时间以本机为准」 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -489,6 +493,10 @@ python tools\test\verify_t970_ipc.py
 | `skill-menu-state` | `{"ok":true,"menu":{available,page,skillMenuOpen,skillCount,inputText}}`（D-92：读 /技能菜单状态） |
 | `pick-skill <idx>` | `{"ok":bool}`（D-95 Ph3：测试用，调对话页 pickSkill(idx) 插入命令 chip） |
 | `chip-state` | `{"ok":true,"chip":{available,chipCommand,chipToolName,chipMissing,chipVisible,inputText,chipItemVisible}}`（D-95 Ph3：读命令 chip 状态） |
+| `web-state` | `{"ok":true,"web":{enabled,allowlist,openNet,dailyLimit,usedToday}}`（D-101：读联网查询配置与用量） |
+| `web-config <0/1>\|<域名逗号分隔>\|<0/1>\|<上限>` | `{"ok":bool}`（D-101：测试用，写联网开关/白名单/全网/限额） |
+| `web-token-set <host>\|<scheme>\|<secret>` | `{"ok":bool}`（D-101：测试用，写站点令牌；令牌只进凭据管理器不落明文） |
+| `web-token-remove <host>` | `{"ok":bool}`（D-101：移除站点令牌） |
 | `conv-status` | `{"ok":true,"present":bool,"configured":bool,"busy":bool,"streamingText":"...","lastError":"...","messageCount":int,"customReady":bool,...}`（对话扩展诊断；D-92 起免费通道已删，无 usingDefault/customEnabled 字段） |
 | `conv-send <text>` | `{"ok":bool}`（经对话扩展发送；false=未配置/正忙/空文本） |
 | `conv-send-images <text> \| <路径1> \| <路径2>...` | `{"ok":bool}`（多模态发送） |
@@ -628,7 +636,7 @@ python tools\test\verify_t970_ipc.py
 ```
 测试人/AL：
 测试日期：
-自动化测试：编译[ ] 自检(E1~E45)[ ] 截图核对[ ] 数据链路[ ]
+自动化测试：编译[ ] 自检(E1~E49)[ ] 截图核对[ ] 数据链路[ ]
 人工测试：M1[ ] M2[ ] M3[ ] M4[ ] T5[ ] T6[ ] T6b[ ] T8[ ]
 发现问题：（描述+复现步骤）
 结论：通过 / 有条件通过（列条件）/ 不通过（列阻塞项）

@@ -39,11 +39,13 @@ Item {
     //   files  → doc（文档）
     //   feishu → cat-feishu
     //   task   → calendar（任务/进度）
+    //   web    → cat-web（D-101 联网直读）
     function catIconName(id) {
         if (id === "todo") return "cat-reminder"
         if (id === "files") return "doc"
         if (id === "feishu") return "cat-feishu"
         if (id === "task") return "calendar"
+        if (id === "web") return "cat-web"
         return "nav-features"
     }
 

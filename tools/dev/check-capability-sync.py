@@ -190,7 +190,7 @@ def check_b8_result_flow(errors):
       · 新工具必须在两张表之一登记，未登记即红（强制表态，不许默认漂过）；
       · 回传给模型的 tool 消息必须是业务正文，不得整体序列化 result 信封。
     """
-    FETCH_TOOLS = {"read_file", "list_dir", "list_tasks", "list_todos", "query_feishu"}
+    FETCH_TOOLS = {"read_file", "list_dir", "list_tasks", "list_todos", "query_feishu", "fetch_url"}
     ACTION_TOOLS = {"create_todo", "complete_todo", "remove_todo"}
 
     # 扫全仓 ToolSpec 的 name 与 directResult 赋值（按变量名关联）
@@ -238,6 +238,44 @@ def check_b8_result_flow(errors):
         print(f"  ✅ B8 结果流向正确（取数 {len(FETCH_TOOLS)} 交 AI / 动作 {len(ACTION_TOOLS)} 直呈）")
 
 
+def check_b10_net_gate(errors):
+    """B10（D-101 / G-NET）：features/ 下的网络出口必须经过 WebPolicy 闸门。
+
+    为什么必须门禁：联网抓取的安全边界（开关/白名单/全网限额/私有IP拒绝）
+    全在 WebPolicy 纯函数里。若某个新插件直接拿 IHttpClient 发请求而不过闸门，
+    白名单就形同虚设——用户配的域名限制被静默绕过，且数据外发不受控。
+    判据（机械可判）：
+      · features/ 下凡 include IHttpClient.h / HttpClient.h 的 .cpp，
+        同文件必须出现 evaluateWebUrl / matchAllowlistEntry / WebPolicy 调用；
+      · 豁免：行内 `capability-allow B10: ≥6字理由`（如纯本地回环测试桩）。
+    integration/ 层是基建本身（HttpClient/飞书后端），不在本门禁范围——
+    它们的服务对象各有自己的授权边界（飞书 OAuth），与"任意网页抓取"不同。
+    """
+    feat = os.path.join(ROOT, "features")
+    bad = []
+    for dirpath, _, filenames in os.walk(feat):
+        for fn in filenames:
+            if not fn.endswith(".cpp"):
+                continue
+            path = os.path.join(dirpath, fn)
+            text = read(path)
+            rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+            uses_http = ("integration/IHttpClient.h" in text
+                         or "integration/HttpClient.h" in text)
+            if not uses_http:
+                continue
+            has_gate = ("evaluateWebUrl" in text or "matchAllowlistEntry" in text
+                        or "WebPolicy" in text)
+            exempt = re.search(r"capability-allow B10:\s*(.{6,})", text)
+            if not has_gate and not exempt:
+                bad.append(f"{rel} 使用 HttpClient 但未经 WebPolicy 闸门 "
+                           f"—— 白名单/开关/限额会被绕过（D-101）")
+    if bad:
+        errors.append("B10 网络出口未过闸门：\n     " + "\n     ".join(bad))
+    else:
+        print("  ✅ B10 网络出口均经 WebPolicy 闸门（或豁免有据）")
+
+
 def check_b9_tool_category(errors):
     """B9（D-100 / G-CAT）：每个工具必须声明功能页分类，且属于统一分类集合。
 
@@ -248,13 +286,13 @@ def check_b9_tool_category(errors):
       对应分类；若新工具忘了声明 category（或写了个不存在的 id），它就会在
       功能页上**静默消失**（用户不知道有这个能力）。
       这与 B7「没注册 = 对用户不存在」是同一类失败模式，故机械拦住：
-        · 合法分类集合 = FeatureManual::categories() 的四个 id（todo/files/feishu/task），
+        · 合法分类集合 = FeatureManual::categories() 的五个 id（todo/files/feishu/task/web），
           与 QML 图标映射、DELIVERY 同一份口径；
         · 每个注册工具（registerTool(var) 所在的同名声明）必须同文件有
           `var.category = QStringLiteral("...")`，缺失或非法即红；
         · 豁免：行内 `capability-allow B9: ≥6字理由`（当前无需豁免）。
     """
-    VALID_CATEGORIES = {"todo", "files", "feishu", "task"}
+    VALID_CATEGORIES = {"todo", "files", "feishu", "task", "web"}
 
     specs = {}   # toolName -> (category值 or None, 文件, 变量名)
     for d in ("core", "features"):
@@ -308,6 +346,7 @@ def check_b7_tool_coverage(errors):
         "todo": ["create_todo", "list_todos", "complete_todo", "remove_todo"],
         "feishu": ["query_feishu"],
         "workbuddy": ["list_tasks"],
+        "webread": ["fetch_url"],   # D-101 网页直读
         # 豁免：只给 QML 提供手册数据，不是用户可对话调用的能力
         "manual": None,
         # 豁免：对话本身是宿主，不是被调用的能力
@@ -626,7 +665,7 @@ def main():
     bad = _cliargs.reject_unknown(sys.argv, script_name="check-capability-sync.py", max_positional=0)
     if bad:
         return bad
-    print("能力声明↔实现 对账门禁（B1~B9）\n")
+    print("能力声明↔实现 对账门禁（B1~B10）\n")
     errors = []
     check_b1_signals(errors)
     check_b2_qrc_reachable(errors)
@@ -636,6 +675,7 @@ def main():
     check_b7_tool_coverage(errors)
     check_b8_result_flow(errors)
     check_b9_tool_category(errors)
+    check_b10_net_gate(errors)
     check_b5_writeback(errors)
     print()
     if errors:

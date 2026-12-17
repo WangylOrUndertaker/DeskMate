@@ -890,6 +890,20 @@ QList<ChatMessage> ConversationExtension::buildContext() const
     ChatMessage sys;
     sys.role = QStringLiteral("system");
     sys.content = Text::Conv::kSystemPrompt;
+    // D-101：注入当前本地时间——"今天/本月/上周"这类相对时间必须以本机为准，
+    // 否则模型拿训练截止或 UTC 猜，日期类回答会系统性偏一天。
+    {
+        const QDateTime now = QDateTime::currentDateTime();
+        static const QStringList kWeekdays = {
+            QStringLiteral("周一"), QStringLiteral("周二"), QStringLiteral("周三"),
+            QStringLiteral("周四"), QStringLiteral("周五"), QStringLiteral("周六"),
+            QStringLiteral("周日"),
+        };
+        sys.content += QLatin1Char('\n')
+            + Text::Conv::kTimeCtx.arg(
+                  now.toString(QStringLiteral("yyyy-MM-dd hh:mm")),
+                  kWeekdays.at(now.date().dayOfWeek() - 1));
+    }
     if (m_feishuBridge)
         sys.content += Text::Conv::kFeishuPrompt;
     context.append(sys);

@@ -13,6 +13,7 @@
 #include "features/conversation/ConversationExtension.h"
 #include "features/feishu/FeishuExtension.h"
 #include "features/manual/FeatureManual.h"
+#include "features/webread/WebReadExtension.h"   // D-101
 #include "integration/FeishuConnector.h"
 #include "integration/FeishuOAuthBackend.h"
 #include "integration/IFeishuBackend.h"
@@ -37,6 +38,7 @@ bool AppBootstrap::initialize()
     m_core.setCredentialProbe([this](const QString &key) { return m_credentialStore.get(key); });
     m_core.setLlmClient(&m_llmClient);
     m_core.setCredentialStore(&m_credentialStore);
+    m_core.setHttpClient(&m_httpClient);   // D-101：网页直读复用同一 HTTP 基建
     m_core.setFeishuConnector(feishuConnector);
     return m_core.initialize();
 }
@@ -63,6 +65,9 @@ QWindow *AppBootstrap::setupUi(QQmlApplicationEngine &engine, bool selfTest)
     // 后者是 QML 根窗口 id，同名会让 QML 读到自己（分类列表为空）。
     if (FeatureManual *manual = m_core.manual())
         engine.rootContext()->setContextProperty(QStringLiteral("featureManualModel"), manual);
+    // D-101：网页直读（设置页令牌管理卡片用）。未注入 http 时为空，卡片侧判空。
+    if (WebReadExtension *web = m_core.webRead())
+        engine.rootContext()->setContextProperty(QStringLiteral("webRead"), web);
 
     // ---- 主窗外壳（T-288 起唯一形态）----
     m_shell = new AppShell(qApp);

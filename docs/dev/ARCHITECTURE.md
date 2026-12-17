@@ -182,6 +182,7 @@ public:
 | 新工具的意图语料（D-95 强制） | 注册工具**必须声明** `synonyms`（同义表述）+ `examples`（真实示例），IntentResolver 自动纳入匹配，菜单/兜底示例从 examples 派生。**门禁 B6 强制**（check-capability-sync），缺声明拒提交 | ToolSpec.synonyms/examples；IntentResolver（core/）消费 |
 | 新工具的功能页分类（D-100 强制） | 注册工具**必须声明** `ToolSpec.category`（合法值：`todo` 待办提醒 / `files` 本地文件 / `feishu` 飞书办公 / `task` 任务进度），功能页按分类过滤工具注册表自动派生条目；新增飞书能力只需在 `FeishuCapabilities.cpp` 表加一行。**门禁 B9（G-CAT）强制**（check-capability-sync），缺失/非法拒提交 | `features/manual/FeatureManual`；`core/CapabilityBus`；E45 |
 | 新能力必须注册为工具（D-97 强制） | 在 `initialize()` 或组合根 `registerTool()`；**不注册 = 模型看不见 = 对用户不存在**。同时在 check-capability-sync 的 CAPABILITY_TOOL_MAP 登记（门禁 B7） | `core/AppCore.cpp` 的 query_feishu / 待办三工具；飞书新接口只需 FeishuCapabilities 表加一条 + 后端实现 |
+| 新联网能力必须过闸门（D-101 强制） | features/ 下用 IHttpClient 的模块必须调 WebPolicy（evaluateWebUrl）；门禁 B10 静态拦。Confluence 类需登录站点按域名配令牌（只存凭据管理器），PAT 走 REST API | `features/webread/WebReadExtension.*` + `integration/WebPolicy.*`；设置页 WebSetupCard |
 | 意图匹配编排 | `core/IntentResolver`（normalize/模糊命令/同义词表/bigram/否定询问否决/上下文/置信仲裁/候选兜底/学习表）。规则层有否决权；有 AI 复用 function calling + 否决 | ConversationExtension 接入；E35-E40 |
 | /命令结构化编辑 | `ui/qml/CommandChip.qml` 富 chip 原子对象（整体删/样式区分/参数提示/缺参 warning）。**门禁 R11 强制**禁纯文本填命令 | ChatPage pickSkill 设 chip 状态 |
 | 用户可见话术 | `interfaces/TextCatalog.h/.cpp`（具名常量，唯一事实源；放最底层供各层引用，不破坏依赖方向）。改文案只改这里，不动逻辑代码。**解析词表/匹配关键词不收**（TodoIntent 动作词、FeishuCapabilities.keywords 是逻辑数据，留原处） | `Text::Todo::kCreated`、`Text::Llm::kBadKey`（D-92 / T-975） |

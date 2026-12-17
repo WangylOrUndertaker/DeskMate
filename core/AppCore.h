@@ -25,6 +25,8 @@ class FeatureManual;
 class IScheduler;
 class ILlmClient;
 class ICredentialStore;
+class IHttpClient;   // D-101：网页直读插件的联网基建（组合根注入）
+class WebReadExtension;
 class CommandChannel;
 
 // 应用组合根（需求单 11 章架构）。
@@ -75,6 +77,7 @@ public:
     SettingsStore *settings() const { return m_settings; }
     TodoExtension *todo() const { return m_todo; }
     ConversationExtension *conversation() const { return m_conversation; }
+    WebReadExtension *webRead() const { return m_webRead; }   // D-101
     FeishuExtension *feishu() const { return m_feishu; }
     FeatureManual *manual() const { return m_manual; }
     // 飞书连接器由组合根（app 层）创建并注入：内核不认识 OAuth/后端这些集成细节，
@@ -87,6 +90,8 @@ public:
     // 内核经裸指针持有扩展供命令通道/组合根访问（与 todo 同模式）。
     void setLlmClient(ILlmClient *llm);
     void setCredentialStore(ICredentialStore *store);
+    // D-101：联网基建注入（Bootstrap 的 HttpClient，worker 线程无嵌套事件循环）。
+    void setHttpClient(IHttpClient *http) { m_http = http; }
 
 signals:
     // 命令通道收到 quit：由 main.cpp 保存设置并结束事件循环
@@ -152,6 +157,8 @@ private:
     FeatureManual *m_manual = nullptr;
     ILlmClient *m_llm = nullptr;
     ICredentialStore *m_credentialStore = nullptr;
+    IHttpClient *m_http = nullptr;   // D-101：组合根注入，不持有所有权
+    WebReadExtension *m_webRead = nullptr;   // D-101：设置页令牌管理经它
     std::function<std::optional<QString>(const QString &)> m_credentialProbe;
 
     bool m_initialized = false;

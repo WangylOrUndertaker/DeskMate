@@ -83,6 +83,7 @@ extern const QString kCandidateHead;    // 候选兜底开头："你是想用这
 extern const QString kCandidateTail;    // 候选兜底结尾："输入 / 查看全部，或照着示例说。"
 extern const QString kCorrected;        // 显式纠正："好，已记下这次纠正，下次不会认错。"
 extern const QString kSystemPrompt;     // 系统提示词主体
+extern const QString kTimeCtx;          // 本地时间上下文（%1=日期时间 %2=星期）
 extern const QString kFeishuPrompt;     // 飞书能力补充提示
 extern const QString kFeishuStatusCtx;  // 飞书连接状态上下文（%1=状态）
 extern const QString kFeishuDataCtx;    // 飞书真实数据上下文（%1=能力,%2=数据）
@@ -193,6 +194,23 @@ extern const QString kBadFieldDefault;  // "飞书说这次请求的字段不合
 extern const QString kFieldDetail;      // "%1：%2；"（字段违规明细）
 extern const QString kGenericErr;       // "飞书返回错误：%1（错误码 %2）"
 extern const QString kUnrecognized;     // "飞书返回了无法识别的内容，请稍后重试"
+}
+
+// ---- 网页直读插件（D-101 / T-984，WebReadExtension）----
+namespace Web {
+extern const QString kManifestName;     // "网页读取"
+extern const QString kToolTitle;        // "读网页"
+extern const QString kToolDesc;         // 给模型的能力说明（何时调、参数语义）
+extern const QString kNotReady;         // 插件未就绪
+extern const QString kNeedUrl;          // 请给出完整网址
+extern const QString kFetchFail;        // 抓取失败（%1=原因）+ 降级指引
+extern const QString kRedirect;         // 页面要求跳转（%1=状态码），未跟随
+extern const QString kLoginWall;        // 需要登录态，如实报不编造
+extern const QString kLoginWallWithToken; // 已配令牌仍被拒（失效/权限不足）
+extern const QString kHttpStatus;       // 站点返回错误（%1=状态码）
+extern const QString kEmptyPage;        // 页面需浏览器渲染，拿不到正文
+extern const QString kEvidenceHead;     // 证据头（%1=url %2=抓取时间 %3=标题）
+extern const QString kTruncatedNote;    // 正文已截断提示
 }
 
 } // namespace Text
