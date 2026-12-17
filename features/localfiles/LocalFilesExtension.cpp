@@ -87,6 +87,7 @@ void LocalFilesExtension::registerTools()
     // ---- read_file：读取本地文本文件 ----
     CapabilityBus::ToolSpec readFile;
     readFile.name = QStringLiteral("read_file");
+readFile.category = QStringLiteral("files");
     readFile.title = QStringLiteral("读取文件");
     readFile.description = QStringLiteral("读取本地文本文件内容（最大256KB）。path 为绝对路径；不存在/二进制如实报错。");
     readFile.aliases = QStringList{QStringLiteral("读文件"), QStringLiteral("打开文件"), QStringLiteral("看文件")};
@@ -160,6 +161,7 @@ void LocalFilesExtension::registerTools()
     // ---- list_dir：列出目录内容 ----
     CapabilityBus::ToolSpec listDir;
     listDir.name = QStringLiteral("list_dir");
+listDir.category = QStringLiteral("files");
     listDir.title = QStringLiteral("列出目录");
     listDir.description = QStringLiteral("列出目录下的文件与子目录（最多200条）。path 为绝对路径；不存在如实报错。");
     listDir.aliases = QStringList{QStringLiteral("列目录"), QStringLiteral("看目录"), QStringLiteral("打开目录")};

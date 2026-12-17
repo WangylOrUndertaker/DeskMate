@@ -52,6 +52,8 @@ TRIGGERS = {
     42: ["integration/FeishuDateRange", "features/feishu/"],  # 考勤日期钳制（D-97）
     43: ["core/AppCore", "features/feishu/", "integration/Feishu"],  # 飞书工具如实反馈（D-97）
     44: ["core/AppCore", "core/CapabilityBus", "features/", "interfaces/TextCatalog"],  # 结果流向（D-98 B8）
+    45: ["core/CapabilityBus", "core/AppCore", "core/CommandChannel",
+         "features/manual/", "features/localfiles/", "ui/qml/pages/FeaturesPage.qml"],  # 功能页分类规则（D-100 B9）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

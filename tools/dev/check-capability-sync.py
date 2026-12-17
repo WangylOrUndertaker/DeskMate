@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""能力声明↔实现 对账门禁（T-950 / D-80，架构跨阶段建议② + 四版汇总 B1~B5）。
+"""能力声明↔实现 对账门禁（T-950 / D-80，架构跨阶段建议② + 四版汇总 B1~B5；D-100 增 B9）。
 
 防的是什么：check-doc-facts 只对账数字，「文字描述的能力」同样会漂移——
 P0-1（通知信号零订阅）、P0-2（飞书入口文档说没有代码已有）都是这类。
@@ -114,8 +114,21 @@ def check_b2_qrc_reachable(errors):
 
 
 def check_b3_icons(errors):
-    """B3：ICONS.md 落点声明必须与实际调用点一致。"""
+    """B3：ICONS.md 落点声明必须与实际调用点一致。
+
+    D-100：分类图标从「"cat-" + id 拼接」改为显式字面量映射（return "doc" 等），
+    故这里同时认两种形态：动态前缀（return "cat-" +）与字面量 return。
+    字面量只收 **ICONS 表里登记过的名字**——否则 MainWindow 的
+    `return "pages/ChatPage.qml"` 之类非图标串会被误计成调用点。
+    """
     qmls = qml_files()
+    ic = read("docs/dev/ICONS.md")
+    icon_names = set()
+    for line in ic.split("\n"):
+        mm = re.match(r"\|\s*`U\+[0-9A-F]+`\s*\|\s*`([a-z0-9-]+)`\s*\|", line)
+        if mm:
+            icon_names.add(mm.group(1))
+
     uses = set()
     dyn_prefix = set()
     for rel, t in qmls.items():
@@ -129,6 +142,10 @@ def check_b3_icons(errors):
         # 同样算"有落点"——否则把拼接挪进函数就误判成图标无调用。
         for m in re.finditer(r'return\s+"([a-z-]+)"\s*\+', t):
             dyn_prefix.add(m.group(1))
+        # D-100：显式字面量 return（仅 ICONS 表内名字才算图标调用）
+        for m in re.finditer(r'return\s+"([a-z0-9-]+)"', t):
+            if m.group(1) in icon_names:
+                uses.add(m.group(1))
     ib_map = {"minimize": "win-minimize", "close": "win-close",
               "clear": "action-clear", "plus": "action-plus"}
     for rel, t in qmls.items():
@@ -140,7 +157,6 @@ def check_b3_icons(errors):
     for m in re.finditer(r'icon:\s*"([a-z0-9-]+)"', qmls.get("MainWindow.qml", "")):
         uses.add(m.group(1))
 
-    ic = read("docs/dev/ICONS.md")
     drift = []
     for line in ic.split("\n"):
         m = re.match(r"\|\s*`U\+[0-9A-F]+`\s*\|\s*`([a-z0-9-]+)`\s*\|", line)
@@ -220,6 +236,54 @@ def check_b8_result_flow(errors):
 
     if not any(e.startswith("B8") for e in errors):
         print(f"  ✅ B8 结果流向正确（取数 {len(FETCH_TOOLS)} 交 AI / 动作 {len(ACTION_TOOLS)} 直呈）")
+
+
+def check_b9_tool_category(errors):
+    """B9（D-100 / G-CAT）：每个工具必须声明功能页分类，且属于统一分类集合。
+
+    为什么必须门禁（用户原话）：
+      「功能页面现在功能分类感觉像堆叠而成，缺乏清晰规则……确保后续新增功能能
+       按同一规则自动归入对应分类」。
+      功能页条目不再手写——FeatureManual 按 ToolSpec.category 把工具自动归入
+      对应分类；若新工具忘了声明 category（或写了个不存在的 id），它就会在
+      功能页上**静默消失**（用户不知道有这个能力）。
+      这与 B7「没注册 = 对用户不存在」是同一类失败模式，故机械拦住：
+        · 合法分类集合 = FeatureManual::categories() 的四个 id（todo/files/feishu/task），
+          与 QML 图标映射、DELIVERY 同一份口径；
+        · 每个注册工具（registerTool(var) 所在的同名声明）必须同文件有
+          `var.category = QStringLiteral("...")`，缺失或非法即红；
+        · 豁免：行内 `capability-allow B9: ≥6字理由`（当前无需豁免）。
+    """
+    VALID_CATEGORIES = {"todo", "files", "feishu", "task"}
+
+    specs = {}   # toolName -> (category值 or None, 文件, 变量名)
+    for d in ("core", "features"):
+        base = os.path.join(ROOT, d)
+        if not os.path.isdir(base):
+            continue
+        for dirpath, _, filenames in os.walk(base):
+            for fn in filenames:
+                if not fn.endswith(".cpp"):
+                    continue
+                path = os.path.join(dirpath, fn)
+                text = read(path)
+                rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+                for m in re.finditer(r'(\w+)\.name\s*=\s*QStringLiteral\("([a-z_]+)"\)', text):
+                    var, tool = m.group(1), m.group(2)
+                    cm = re.search(rf'\b{var}\.category\s*=\s*QStringLiteral\("([a-z-]+)"\)', text)
+                    specs[tool] = (cm.group(1) if cm else None, rel, var)
+
+    bad = []
+    for tool, (cat, rel, var) in sorted(specs.items()):
+        if cat is None:
+            bad.append(f"{rel} 工具 {tool} 未声明 category —— 功能页上会静默消失（B9 强制）")
+        elif cat not in VALID_CATEGORIES:
+            bad.append(f"{rel} 工具 {tool} 的 category=\"{cat}\" 不在统一分类集合 "
+                       f"{sorted(VALID_CATEGORIES)} 内")
+    if bad:
+        errors.append("B9 工具分类缺失/非法（功能页自动归位依赖它）：\n     " + "\n     ".join(bad))
+    else:
+        print(f"  ✅ B9 工具分类声明齐全（{len(specs)} 个工具 → {len(VALID_CATEGORIES)} 类统一归位）")
 
 
 def check_b7_tool_coverage(errors):
@@ -562,7 +626,7 @@ def main():
     bad = _cliargs.reject_unknown(sys.argv, script_name="check-capability-sync.py", max_positional=0)
     if bad:
         return bad
-    print("能力声明↔实现 对账门禁（B1~B5）\n")
+    print("能力声明↔实现 对账门禁（B1~B9）\n")
     errors = []
     check_b1_signals(errors)
     check_b2_qrc_reachable(errors)
@@ -571,6 +635,7 @@ def main():
     check_b6_intent_decl(errors)
     check_b7_tool_coverage(errors)
     check_b8_result_flow(errors)
+    check_b9_tool_category(errors)
     check_b5_writeback(errors)
     print()
     if errors:
@@ -578,7 +643,7 @@ def main():
         for e in errors:
             print(f"   - {e}")
         return 1
-    print("✅ 能力声明↔实现 对账通过（信号订阅/qrc可达/图标落点/索引收录/回写语境）")
+    print("✅ 能力声明↔实现 对账通过（信号订阅/qrc可达/图标落点/索引收录/回写语境/工具分类）")
     return 0
 
 

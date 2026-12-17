@@ -51,6 +51,8 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
                 o["title"] = t.title;
                 o["localCallable"] = t.localCallable;
                 o["directResult"] = t.directResult;
+                // D-100：功能页分类 id（与 FeatureManual 归位同一事实源；B9 门禁强制）
+                o["category"] = t.category;
                 arr.append(o);
             }
         }
@@ -244,16 +246,21 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         // 把分类与条目数一并返回：截图脚本与自测都要在不打开窗口的情况下
         // 核对"手册里到底有什么"，否则只能靠人眼看截图。
         if (m_core->m_manual) {
+            // D-100：分类与条目数必须走**实例**方法（categoriesForUi/totalEntryCount）——
+            // 静态版只有飞书是动态的，工具注册表派生的条目全漏，页签数字与页面实际
+            // 条数对不上。实例版与 QML 渲染同一份口径（entriesOf 同源）。
+            const QVariantList uiCats = m_core->m_manual->categoriesForUi();
             QJsonArray cats;
-            for (const FeatureManual::Category &c : FeatureManual::categories()) {
+            for (const QVariant &v : uiCats) {
+                const QVariantMap m = v.toMap();
                 QJsonObject o;
-                o["id"] = c.id;
-                o["title"] = c.title;
-                o["count"] = FeatureManual::entriesFor(c.id).size();
+                o["id"] = m.value(QStringLiteral("id")).toString();
+                o["title"] = m.value(QStringLiteral("title")).toString();
+                o["count"] = m.value(QStringLiteral("count")).toInt();
                 cats.append(o);
             }
             reply["categories"] = cats;
-            reply["totalEntries"] = FeatureManual::totalCount();
+            reply["totalEntries"] = m_core->m_manual->totalEntryCount();
             // T-288：arg（指定分类）在主窗形态下**没有实现**。
             //
             // 原先它走 `emit openFeaturesRequested(category)` → app/main.cpp 里

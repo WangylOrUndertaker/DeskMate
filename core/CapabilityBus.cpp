@@ -136,6 +136,8 @@ QVariantList CapabilityBus::localToolList() const
         item.insert(QStringLiteral("title"), t.title);
         item.insert(QStringLiteral("description"), t.description);
         item.insert(QStringLiteral("usage"), t.slashUsage);
+        // D-100：功能页分类 id（与功能页归位同一事实源）
+        item.insert(QStringLiteral("category"), t.category);
         // D-95 Ph3：参数占位提示（从 params 派生，菜单/chip 同源）。
         QString hint;
         for (const QJsonValue &pv : t.params) {
