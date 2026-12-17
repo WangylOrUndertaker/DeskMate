@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E43 断言。
+// 进程内行为自检（--selftest）：E1~E44 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -72,7 +72,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E43 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E44 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -424,6 +424,31 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         }
         check(43, e43Ok, "飞书工具：未授权给设置页引导，已授权返回真实数据（不编造）");
     } else skip(43, "飞书工具如实反馈");
+
+    // ---- D-98 结果流向（E44，B 档，T-981）----
+    // 用户两次纠正：读文件吐 JSON 壳、查考勤吐整张原始表。
+    // 取数类结果给 AI 当原料，动作回执类才直呈。门禁 B8 静态守，这里运行时守。
+    if (want(44)) {
+        const QStringList fetch = {
+            QStringLiteral("read_file"), QStringLiteral("list_dir"),
+            QStringLiteral("list_tasks"), QStringLiteral("list_todos"),
+            QStringLiteral("query_feishu"),
+        };
+        const QStringList action = {
+            QStringLiteral("create_todo"), QStringLiteral("complete_todo"),
+            QStringLiteral("remove_todo"),
+        };
+        bool e44Ok = true;
+        for (const QString &n : fetch) {
+            const CapabilityBus::ToolSpec *sp = core.bus()->findTool(n);
+            if (!sp || sp->directResult) { e44Ok = false; qWarning() << "[selftest] E44 取数类不应直呈:" << n; }
+        }
+        for (const QString &n : action) {
+            const CapabilityBus::ToolSpec *sp = core.bus()->findTool(n);
+            if (!sp || !sp->directResult) { e44Ok = false; qWarning() << "[selftest] E44 动作类应直呈:" << n; }
+        }
+        check(44, e44Ok, "结果流向：取数类交AI加工（不吐原始数据）/ 动作回执类直呈防编造");
+    } else skip(44, "结果流向");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {

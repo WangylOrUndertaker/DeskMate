@@ -562,7 +562,8 @@ Item {
                 anchors.margins: 12
                 anchors.leftMargin: cmdChip.visible ? 6 : 12
                 anchors.rightMargin: 96
-                placeholderText: page.chipCommand !== "" ? page.chipParamHint : qsTr("说点什么…")
+                placeholderText: page.chipCommand !== "" ? page.chipParamHint
+                                                         : qsTr("直接说需求就行…（输入 / 可浏览技能，非必需）")
                 font.pixelSize: theme.fontBody
                 color: theme.fieldText
                 wrapMode: TextArea.Wrap
@@ -933,6 +934,18 @@ Item {
             bottomPadding: 6
             leftPadding: 6
             rightPadding: 6
+
+            // D-98：说清菜单是**可选的浏览入口**，不是"必须先添加技能"。
+            // 用户实测疑问："我不添加也能用吧？" —— 是的，直接描述需求即可，
+            // 菜单只是帮你发现有哪些能力、看真实示例。
+            Text {
+                width: skillMenu.menuW - 12
+                text: qsTr("直接说需求就行，这里只是浏览")
+                font.pixelSize: theme.fontHint
+                color: theme.inkTertiary
+                leftPadding: 4
+                bottomPadding: 2
+            }
 
             Repeater {
                 model: page.skillList

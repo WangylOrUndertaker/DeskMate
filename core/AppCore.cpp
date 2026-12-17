@@ -206,6 +206,8 @@ void AppCore::setupExtensions()
         createTodo.paramsJson = params;
         createTodo.localCallable = true;
         createTodo.slashUsage = QStringLiteral("/设提醒");
+        // D-98：**动作回执**类保持直呈——做没做成是确定事实，
+        // 不经模型转述防编造（与取数类相反）。
         createTodo.directResult = true;   // 建没建成是确定事实，直呈防编造（D-80）
         createTodo.handler = [todo](const QJsonObject &args) -> QJsonObject {
             QJsonObject out;
@@ -282,7 +284,9 @@ void AppCore::setupExtensions()
         listTasks.paramsJson = params;
         listTasks.localCallable = true;
         listTasks.slashUsage = QStringLiteral("/查任务");
-        listTasks.directResult = true;   // 任务列表是确定事实，直呈防编造
+        // D-98：取数类→交 AI 加工（用户可能问「还有几个没做完/进度如何」，
+        // 需要结论而不是原始列表）。防编造靠系统提示约束。
+        listTasks.directResult = false;
         CapabilityBus *bus = m_bus;
         listTasks.handler = [bus](const QJsonObject &) -> QJsonObject {
             QJsonObject out;
@@ -320,7 +324,8 @@ void AppCore::setupExtensions()
         listTodos.name = QStringLiteral("list_todos");
         listTodos.title = QStringLiteral("查待办");
         listTodos.description = QStringLiteral("列出当前全部待办提醒（含时间）。程序直呈真实数据，不经模型转述。");
-        listTodos.directResult = true;
+        // D-98：取数类→交 AI 加工（可能跟着问「哪条快到点了」）。
+        listTodos.directResult = false;
         listTodos.localCallable = true;
         listTodos.slashUsage = QStringLiteral("/查待办");
         listTodos.aliases = QStringList{QStringLiteral("待办列表"), QStringLiteral("看提醒")};
@@ -357,6 +362,8 @@ void AppCore::setupExtensions()
         completeTodo.name = QStringLiteral("complete_todo");
         completeTodo.title = QStringLiteral("完成待办");
         completeTodo.description = QStringLiteral("把指定待办标记为已完成。需要待办 id（先用 list_todos 查）。");
+        // D-98：**动作回执**类保持直呈——做没做成是确定事实，
+        // 不经模型转述防编造（与取数类相反）。
         completeTodo.directResult = true;
         completeTodo.localCallable = true;
         completeTodo.slashUsage = QStringLiteral("/完成待办");
@@ -400,6 +407,8 @@ void AppCore::setupExtensions()
         removeTodo.name = QStringLiteral("remove_todo");
         removeTodo.title = QStringLiteral("删待办");
         removeTodo.description = QStringLiteral("删除指定待办（不是标记完成）。需要待办 id。");
+        // D-98：**动作回执**类保持直呈——做没做成是确定事实，
+        // 不经模型转述防编造（与取数类相反）。
         removeTodo.directResult = true;
         removeTodo.localCallable = true;
         removeTodo.slashUsage = QStringLiteral("/删待办");
@@ -449,7 +458,13 @@ void AppCore::setupExtensions()
         queryFeishu.description = QStringLiteral(
             "查询飞书真实数据：考勤打卡（工时需自行按规则计算）、待办、日程。"
             "必须先在设置页完成飞书授权；未授权时如实返回引导，不得编造数据。");
-        queryFeishu.directResult = true;   // 确定事实直呈，防模型转述时编数字（D-80）
+        // D-98：飞书是**取数类**工具，结果交 AI 加工，不直呈原始数据。
+        // 用户原话：「读取文件，或者获取飞书消息，不需要原样吐出来，只是需要传给 AI，
+        // 然后执行我们的任务就好了。」原先设 directResult=true 把整张打卡表
+        // 原样贴给用户，既噪音又没完成"算工时"这类真实诉求。
+        // 防编造靠**提示词约束**（只能依据给定数据、缺失区间必须说明），
+        // 而不是靠把原始数据糊到用户脸上。
+        queryFeishu.directResult = false;
         queryFeishu.localCallable = true;
         queryFeishu.slashUsage = QStringLiteral("/查飞书");
         queryFeishu.aliases = QStringList{QStringLiteral("飞书"), QStringLiteral("查考勤"),

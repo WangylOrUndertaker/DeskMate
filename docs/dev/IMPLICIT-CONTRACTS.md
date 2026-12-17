@@ -132,6 +132,8 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 | 用户面文档生成 | `功能介绍.html`/`需求路线图.html` 由 gen-html-docs.py 生成，**禁手改**；已下线能力（gone）整条不渲染；功能类任务卡须声明 feature_ids 且条目在 FEATURE_GROUPS | gen-html-docs.py | --check + check-doc-rules R2 |
 | 能力必须工具化（D-97 B7） | 面向用户的能力必须 `registerTool`；**能力存在≠模型能用**——buildToolsJson 只声明注册表，没注册=对用户不存在（飞书事故）。新增 features/ 模块须在 CAPABILITY_TOOL_MAP 登记（做工具 or 写 EXEMPT_REASON） | 全插件 | check-capability-sync B7 + E41 |
 | 考勤可查上界（D-97） | 飞书 attendance 接口只收 [2019-07-01, 昨天]；越界整单拒（1220001）。clampAttendanceRange 钳制并**把缺失区间写进 note 随数据交模型**，绝不静默少算 | FeishuExtension | E42 |
+| 结果流向（D-98 B8） | **取数类**（read_file/list_dir/list_tasks/list_todos/query_feishu）directResult=false，结果是给 AI 的原料，禁原样吐给用户；**动作回执类**（create/complete/remove_todo）=true 直呈防编造。tool 消息只传业务正文，不得序列化 {ok,result} 信封（模型会照念） | 全工具 | check-capability-sync B8 + E44 |
+| 技能菜单非必需（D-98） | / 菜单是**可选浏览入口**，不是使用前置步骤；纯自然语言即可触发全部能力（有AI走function calling，无AI走IntentResolver） | ChatPage / ConversationExtension | E35-E40 + 实测三例 |
 
 **免费通道已彻底删除**：仅付费 OpenAI 兼容接口；configured=customReady（地址+模型+密钥齐全）；未配置给引导，/技能仍可用。defaultBaseUrl/customEnabled/usingDefault/authOptional/conv-custom 不得复活。
 

@@ -44,6 +44,7 @@
 | T-978 | 意图匹配架构+富chip+扩展强制门禁 | 基建 | P1 | 流程 | 已交付 | **D-95 Ph1-Ph4全做**：IntentResolver意图层（normalize+同义词表+模糊命令编辑距离≤2+字符bigram相似度离线零依赖+否定询问否决权+ContextStore指代TTL5min+Arbiter置信仲裁≥0.8执行/0.5-0.8候选/<0.5澄清+候选兜底top1-3真实示例）；Ph2有AI复用function calling+否决（m_suppressTools本轮不声明工具）；Ph3富chip（CommandChip原子对象accentSoft底/accent字/✕整体删/Backspace空时删/参数占位/缺参warning）+菜单结构化卡片（命令+本地技能标签/说明/示例）；Ph4本地学习表（learn正映射/correct负样本降权/落盘用户目录不上传/export导出）。**扩展强制门禁**：B6新工具必须synonyms≥1+examples≥1（check-capability-sync）/R11禁纯文本填命令必须走CommandChip（check-ui-spec）/G-SRC示例从examples派生/G-CORE新插件核心零改动。**验收**：E35-E40全PASS（同义命中≥4/5+否定询问0误执行+相似异义区分+上下文承接+学习命中+纠正降权）；verify_intent_match/verify_chip_edit；selftest E1~E40全PASS；preflight全绿 | — | D-95 |
 | T-979 | 文档更新四规则门禁 | 文档 | P0 | 流程 | 已交付 | **D-96**：保留现有计数更新机制，新增 `check-doc-rules.py` 四规则机械门禁（挂 pre-commit + preflight）：R1 流程图 `--check` 恒跑 + 流程变更必联动重生成；R2 用户面三文档（功能介绍/需求路线图/README）**只写结果性与当前状态**（禁历史/变更过程词）+ 功能类任务必声明 feature_ids 且条目在 FEATURE_GROUPS；R3 任务卡「## 同步检查」四项逐项（「无需更新」须带原因）；R4 docs/todo 条目含问题+下一步。配套：gen-html-docs 结果性化（gone 整条不渲染、删「已经不做了」分组、result_only 渲染层剥离历史与任务号、补 J15~J23/G22 新能力条目）、README 能力表与状态重写、ROADMAP M0 描述结果性化、gen-flowchart STAGES 补文档门禁节点并重生成、PROCESS-CHECKLIST 三之三节四项检查表+任务卡模板。**验收**：四规则全绿；负向验证（缺声明/历史词/缺小节/无原因）必红；计数按 check-doc-facts 实算 91/77/2；selftest E1~E40 全 PASS；preflight 全绿 | — | D-96 |
 | T-980 | 飞书直连修复 + 能力工具化门禁 | 缺陷 | P0 | 集成 | 已交付 | **D-97**：排查结论——软件确能直连飞书（真调 attendance/v1/user_tasks/query），但飞书只走关键词桥**不在工具注册表**，buildToolsJson 只声明注册表→模型说「没有考勤工具」是实话。修：①注册 query_feishu（directResult 防编造 + localCallable 无AI可用）②clampAttendanceRange 钳制到接口上界（昨天）+如实告知缺失区间（成功路径也带，绝不静默少算）③待办补 list_todos/complete_todo/remove_todo（共 8 工具）④旧右键菜单文案改设置页 7 处。**门禁 B7（G-TOOL）**：能力→工具清单对账，新增模块未登记/能力缺工具即红，豁免须写理由。**验收**：E41-E43 全 PASS；B7 负向必红；tool-list 实测 8 工具；selftest E1~E43 全 PASS；preflight 全绿 | — | D-97 |
+| T-981 | 技能非必需入口 + 取数结果交AI加工 + 门禁B8 | 体验 | P0 | 表现 | 已交付 | **D-98**：实测确认用户判断正确——技能菜单非必需，三条纯自然语言全直接执行（飞书真拉到12月打卡）；输入框/菜单文案改为「直接说需求就行，/ 可浏览，非必需」。修两缺陷：①tool 消息只传业务正文（不再序列化{ok,result}信封，模型会照念）②取数类 query_feishu/list_tasks/list_todos 改 directResult=false 交AI加工，动作回执类保持直呈；系统提示禁贴原始数据/JSON。**门禁 B8（G-FLOW）**：取数/动作分界+新工具必表态+禁信封回传。**验收**：B8 负向 5/5；E44；实测读文件无JSON壳、查考勤给分析结论非原始表；selftest E1~E44 全PASS；preflight全绿 | — | D-98 |
 ### 集成层骨架（P0~P1，REQ-001）
 
 | ID | 标题 | 类型 | 优先级 | 层 | 状态 | 验收标准 | 依赖 | 来源 |
@@ -256,7 +257,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 187 |
+| 任务总数 | 188 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。

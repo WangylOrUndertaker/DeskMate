@@ -40,6 +40,7 @@
 | 意图匹配架构+富chip | D-95 | 关键词匹配漏/误/相似不认→IntentResolver 意图层（normalize+同义词表+模糊命令+字符bigram相似度+否定询问拦截+候选兜底+ContextStore指代）；规则兜底有否决权；有AI语义通道+置信仲裁（≥0.8执行/0.5-0.8候选/<0.5澄清）；/命令富chip原子对象（整体删/样式区分/参数占位/缺参warning）+菜单结构化卡片；ToolSpec增synonyms/examples，新插件声明即获匹配核心零改动。Ph1+Ph2+Ph3，离线轻量语义零依赖 |
 | 文档更新门禁（四规则） | D-96 | 保留现有计数更新机制。①流程变更必同步 `流程图/`（gen-flowchart --check 恒挂门禁）②功能新增必同步 功能介绍.html/需求路线图.html/README，**这三份只写结果性与当前状态，禁历史/变更过程内容**（禁「已删除/不再/尚未迁入」等）③不确定/待确认/需后续处理必记 docs/todo 并写问题+下一步 ④供 AI 读的文档按实际变更同步。**交付前必须逐项检查四项并给结果，无需更新也要写明「无需更新+原因」**，禁笼统说明。机械门禁 check-doc-rules.py 挂 pre-commit/preflight |
 | 飞书直连与能力工具化 | D-97 | 根因：飞书能力只走关键词桥不在 CapabilityBus，buildToolsJson 只声明注册表工具→模型说「我没有考勤工具」是实话（还先编了 1220001 假装取过数）。修：①飞书注册为 query_feishu 工具（directResult 防编造，无AI也可用）②考勤日期钳制到接口上界（昨天）并**如实告知缺失区间**绝不静默少算③待办补 list/complete/remove 三工具④旧右键菜单文案改设置页。**门禁 B7（G-TOOL）**：面向用户能力必须注册为工具，新增 features/ 模块必须在清单登记（做工具 or 写豁免理由），否则拒提交——能力存在≠模型能用，没注册=对用户不存在 |
+| 技能非必需 + 结果流向 | D-98 | 用户确认：**技能菜单不是必需入口**，描述清楚即可直接执行（实测三条纯自然语言全过）；菜单降为可选浏览（输入框/菜单文案说清）。**取数类工具结果是给 AI 的原料，不得原样吐给用户**：修 tool 消息只传业务正文（不再序列化 {ok,result} 信封）；query_feishu/list_tasks/list_todos 改 directResult=false；动作回执（建/完成/删）保持直呈防编造；系统提示禁贴原始数据/JSON。**门禁 B8（G-FLOW）**：取数/动作分界 + 新工具必须表态 + 禁信封回传，违反拒提交 |
 
 ---
 
@@ -838,6 +839,14 @@
 | 原始指令 | 「检查一下飞书连接，我们软件是否可以直接连接飞书，因为目前我让他查询工时，他会报错，其他场景你也需要排查下，后期支持更多功能后，也需要授权就可以使用」（附模型对话记录：先编造 1220001 错误码，后承认「我根本没有拉取飞书打卡数据的工具」）；追加「是其他功能都需要单独注册为工具吗，你先检查已有功能是否都成为工具，另外用门禁限制，我们新增功能需要记得添加」 |
 | 结论与约束 | **事实**：软件确实能直连飞书（FeishuOAuthBackend 真调 attendance/v1/user_tasks/query，user token + employee_no + user_ids:[]），但有四个真实缺陷：①**飞书不在工具注册表**（只走 m_feishuBridge 关键词桥），buildToolsJson 只声明注册表工具→模型看到的只有 4 个，它说「没有考勤工具」**是实话不是幻觉**；②考勤日期无上界钳制，查「本月/今天」to=今天超接口上界（昨天）→整单拒绝 1220001；③待办只有 create_todo 注册，查/完成/删除模型看不见；④错误文案指向已删的右键菜单（7 处）。**修复**：飞书注册 query_feishu（directResult=true 防模型转述编数字，localCallable=true 无AI可用）；clampAttendanceRange 纯函数钳制到 [2019-07-01, 昨天] 并把缺失区间写进 note，**成功路径也随数据交给模型**（否则它拿少了几天的数据当完整区间算工时）；补 list_todos/complete_todo/remove_todo；文案改设置页。**门禁 B7（G-TOOL）**：CAPABILITY_TOOL_MAP 能力→工具清单，新增 features/ 模块未登记即红，能力缺工具即红，豁免须写 EXEMPT_REASON（manual 只供 QML 手册、conversation 是宿主）。**后期新增飞书能力**：FeishuCapabilities 表加一条 + 后端实现，query_feishu 自动覆盖，授权一次即可用，不改对话管线。 |
 | 关联 | T-980、`integration/FeishuDateRange.*`（clampAttendanceRange）、`features/feishu/FeishuExtension.cpp`、`core/AppCore.cpp`（query_feishu + 待办三工具）、`tools/dev/check-capability-sync.py`（B7）、app/selftest.cpp（E41-E43）、D-92（插件化）、D-80（直呈防编造） |
+
+### D-98 技能非必需入口 + 取数结果交 AI 加工（2026-12-17）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「这些技能是不是，我不添加也能正常使用啊…只要我描述清院，如果是这样根本不需要添加了」；追加「我们需要读取文件，或者获取飞书消息，不需要原样吐出来，只是需要传给 ai，然后执行我们的任务就好了」；「这些后期都需要做成门禁」 |
+| 结论与约束 | **事实（实测）**：技能菜单**不是必需入口**——「我有哪些待办」「看看 <路径>」「查一下我这个月的打卡」三条纯自然语言均直接执行成功（飞书真拉到 12 月打卡）。菜单价值仅在：发现能力/看真实示例/无 AI 时的确定入口。已把输入框占位与菜单顶部文案改为「直接说需求就行，输入 / 可浏览技能，非必需」。**结果流向分界**：①tool 消息只传**业务正文**，不再整体序列化 `{ok,result}` 信封（模型会照着念）；②**取数类**（read_file/list_dir/list_tasks/list_todos/query_feishu）`directResult=false`，结果交 AI 加工后给结论；③**动作回执类**（create/complete/remove_todo）保持 `true` 直呈防编造；④系统提示明确「原始数据是素材，不要贴原始数据/JSON/内部字段，直接给结论」，仅用户明要原文时才呈现。**门禁 B8（G-FLOW）**：FETCH_TOOLS/ACTION_TOOLS 两张表强制分界，新工具未表态即红，禁止信封回传；负向 5/5 验证。实测修后：读文件无 JSON 壳、查考勤给分析结论而非原始表。 |
+| 关联 | T-981、`features/conversation/ConversationExtension.cpp`（tool 正文）、`core/AppCore.cpp`（取数/动作分界）、`interfaces/TextCatalog.cpp`（kSystemPrompt）、`ui/qml/pages/ChatPage.qml`（菜单非必需文案）、`tools/dev/check-capability-sync.py`（B8）、app/selftest.cpp（E44）、D-80（防编造）、D-95（意图匹配） |
 
 ---
 

@@ -1062,7 +1062,14 @@ void ConversationExtension::onToolCalls(int requestId, const QList<ToolCall> &ca
         ChatMessage toolMsg;
         toolMsg.role = QStringLiteral("tool");
         toolMsg.toolCallId = tc.id;
-        toolMsg.content = QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact));
+        // D-98：回传给模型的必须是**业务正文**，不是内部信封。
+        // 原先把整个 result 对象（{"ok":true,"result":"…"}）序列化回传，
+        // 模型会照着念出 `{"ok":true,"result":"probe …"}` 给用户看——
+        // 内部协议字段不该出现在对话里（用户实测：读文件回复带 JSON 壳）。
+        // ok=false 时给 error 正文，让模型知道失败原因而不是猜。
+        toolMsg.content = result.value(QStringLiteral("ok")).toBool()
+            ? result.value(QStringLiteral("result")).toString()
+            : Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString());
         m_toolContext.append(toolMsg);
 
         if (spec && spec->directResult) {

@@ -157,6 +157,71 @@ def check_b3_icons(errors):
         print("  ✅ B3 图标落点声明与实际调用一致")
 
 
+def check_b8_result_flow(errors):
+    """B8（D-98 / G-FLOW）：取数类工具结果交 AI 加工，动作回执类才直呈。
+
+    为什么必须门禁（用户实测两次纠正）：
+      ① 读文件回复里出现 `{"ok":true,"result":"probe …"}` —— 内部信封被当答复；
+      ② 查考勤把**整张原始打卡表**贴给用户，既噪音又没完成"算工时"的真实诉求。
+      用户原话：「读取文件，或者获取飞书消息，不需要原样吐出来，只是需要传给 AI，
+      然后执行我们的任务就好了。」
+      → 分界必须固定下来，否则下次加工具又会有人把取数类设成直呈。
+
+    判据（机械可判）：
+      · FETCH_TOOLS（取数类）必须 directResult=false —— 结果是给 AI 的原料；
+      · ACTION_TOOLS（动作回执类）必须 directResult=true —— 做没做成是确定事实，
+        不经模型转述防编造；
+      · 新工具必须在两张表之一登记，未登记即红（强制表态，不许默认漂过）；
+      · 回传给模型的 tool 消息必须是业务正文，不得整体序列化 result 信封。
+    """
+    FETCH_TOOLS = {"read_file", "list_dir", "list_tasks", "list_todos", "query_feishu"}
+    ACTION_TOOLS = {"create_todo", "complete_todo", "remove_todo"}
+
+    # 扫全仓 ToolSpec 的 name 与 directResult 赋值（按变量名关联）
+    specs = {}   # toolName -> (directResult值 or None, 文件, 变量名)
+    for d in ("core", "features"):
+        base = os.path.join(ROOT, d)
+        if not os.path.isdir(base):
+            continue
+        for dirpath, _, filenames in os.walk(base):
+            for fn in filenames:
+                if not fn.endswith(".cpp"):
+                    continue
+                path = os.path.join(dirpath, fn)
+                text = read(path)
+                rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+                for m in re.finditer(r'(\w+)\.name\s*=\s*QStringLiteral\("([a-z_]+)"\)', text):
+                    var, tool = m.group(1), m.group(2)
+                    dm = re.search(rf'\b{var}\.directResult\s*=\s*(true|false)', text)
+                    specs[tool] = (dm.group(1) if dm else None, rel, var)
+
+    bad = []
+    for tool, (val, rel, var) in sorted(specs.items()):
+        if tool in FETCH_TOOLS:
+            # 未显式赋值时默认 false（ToolSpec 默认值），取数类可接受
+            if val == "true":
+                bad.append(f"{rel} 工具 {tool} 是取数类却设 directResult=true "
+                           f"—— 原始数据会原样吐给用户，应交 AI 加工（D-98）")
+        elif tool in ACTION_TOOLS:
+            if val != "true":
+                bad.append(f"{rel} 工具 {tool} 是动作回执类却未设 directResult=true "
+                           f"—— 做没做成是确定事实，须直呈防模型编造（D-98）")
+        else:
+            bad.append(f"{rel} 新增工具 {tool} 未在 B8 清单登记 "
+                       f"—— 必须表态是取数类(FETCH_TOOLS)还是动作回执类(ACTION_TOOLS)")
+    if bad:
+        errors.append("B8 结果流向违规：\n     " + "\n     ".join(bad))
+
+    # 回传模型的消息不得是整体信封（否则模型照着念 JSON）
+    conv = read("features/conversation/ConversationExtension.cpp")
+    if re.search(r'toolMsg\.content\s*=\s*QString::fromUtf8\(\s*QJsonDocument\(\s*result\s*\)', conv):
+        errors.append("B8 tool 消息整体序列化 result 信封回传模型 —— "
+                      "模型会把 {\"ok\":…,\"result\":…} 原样念给用户；须只传业务正文（D-98）")
+
+    if not any(e.startswith("B8") for e in errors):
+        print(f"  ✅ B8 结果流向正确（取数 {len(FETCH_TOOLS)} 交 AI / 动作 {len(ACTION_TOOLS)} 直呈）")
+
+
 def check_b7_tool_coverage(errors):
     """B7（D-97 / G-TOOL）：面向用户的能力必须注册为工具，否则模型看不见它。
 
@@ -505,6 +570,7 @@ def main():
     check_b4_index(errors)
     check_b6_intent_decl(errors)
     check_b7_tool_coverage(errors)
+    check_b8_result_flow(errors)
     check_b5_writeback(errors)
     print()
     if errors:
