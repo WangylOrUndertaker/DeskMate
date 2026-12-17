@@ -4,6 +4,8 @@
 #include <QObject>
 #include <QJsonObject>
 #include <QPointF>
+#include <QStringList>
+#include <QVariantMap>
 
 namespace DeskMate {
 
@@ -69,6 +71,35 @@ public:
 
     QString llmModel() const;           // 如 glm-5.3-flash
     Q_INVOKABLE void setLlmModel(const QString &model);
+
+    // ---- 联网查询（D-101 / T-984）----
+    // 用户拍板：联网开关**默认关**（数据外发，反向于自研插件默认放行）；
+    // 白名单可配多条（host 或 host/path 前缀，如 confluence.xxx.com/wiki/）；
+    // 全网模式独立开关默认关，开启后白名单外可抓但受每日上限（白名单内不计量）。
+    bool webEnabled() const;
+    Q_INVOKABLE void setWebEnabled(bool on);
+
+    QStringList webAllowlist() const;
+    Q_INVOKABLE void setWebAllowlist(const QStringList &entries);
+
+    bool webOpenNet() const;
+    Q_INVOKABLE void setWebOpenNet(bool on);
+
+    int webDailyLimit() const;          // 默认 20
+    Q_INVOKABLE void setWebDailyLimit(int n);
+
+    // 今日全网已用次数（跨天自动归零；白名单内抓取不计数）
+    int webUsedToday() const;
+    void countWebUse();                 // 全网抓取成功后 +1（落盘）
+
+    // ---- 站点访问令牌（D-101 追加：GitLab/GitHub/Confluence 等配 token 即可读）----
+    // 令牌**本体只存 Windows 凭据管理器**（经 ICredentialStore，R7 不落明文）；
+    // 这里只存"哪个域名配了哪种鉴权方式"的元数据（host → scheme）。
+    // scheme 取值：bearer | private-token | basic | cookie | header:<Name>
+    QVariantMap webTokenHosts() const;              // host → scheme（供 QML 列表）
+    Q_INVOKABLE void setWebTokenHost(const QString &host, const QString &scheme);
+    Q_INVOKABLE void removeWebTokenHost(const QString &host);
+    QString webTokenScheme(const QString &host) const;   // 空=该域未配令牌
 
     // ---- 状态项 ----
     QPointF petPosition() const;        // 宠物窗口位置

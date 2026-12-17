@@ -21,6 +21,7 @@
 #include "features/feishu/FeishuExtension.h"
 #include "features/manual/FeatureManual.h"
 #include "features/localfiles/LocalFilesExtension.h"
+#include "features/webread/WebReadExtension.h"   // D-101 网页直读
 #include "interfaces/TextCatalog.h"
 #include "integration/FeishuConnector.h"
 #include "integration/ICredentialStore.h"
@@ -98,6 +99,15 @@ void AppCore::setupExtensions()
     // 新插件接入样板=本行 + 目录 + CMake 源清单 + 测试，核心逻辑零改动。
     m_extensions->registerExtension(
         std::make_unique<LocalFilesExtension>(m_bus));
+
+    // 网页直读插件（D-101 / T-984）：用户给 URL 直接抓正文，零搜索 API 成本。
+    // 安全闸门（开关/白名单/全网限额/站点令牌）全在插件内经过 WebPolicy，
+    // 核心不新增任何网络逻辑。未注入 http 时不注册（自测无网络环境可跑）。
+    if (m_http && m_settings && m_credentialStore) {
+        auto web = std::make_unique<WebReadExtension>(m_bus, m_settings, m_http, m_credentialStore);
+        m_webRead = web.get();
+        m_extensions->registerExtension(std::move(web));
+    }
 
     // 待办提醒（REQ-204）：构造注入 bus + 调度器 + 通知出口。
     // 先以裸指针引用再移入 unique_ptr：扩展由 ExtensionManager 独占生命周期，

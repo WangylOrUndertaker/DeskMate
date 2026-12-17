@@ -21,7 +21,7 @@
 | `petSettings` | SettingsStore | SettingsPage.qml（4 处：任务通知/开机自启开关） | E15（开关两态） | **pet 前缀刻意保留**（D-79/D-80）：改名风险=设置页静默失效，不为美观承担 |
 | `conversation` | ConversationExtension | ChatPage.qml（消息/发送/配置） | E7/E8（对话页加载）+ conv-send 真链路 | 必须在 engine.load() 前注入 |
 | `feishu` | FeishuExtension | FeishuSetupCard.qml + FeaturesPage.qml | feishu-status 命令 + E6 | T-923 挂回设置页（D-78 追认） |
-| `featureManualModel` | FeatureManual | FeaturesPage.qml（分类条目） | E6（功能页加载）+ E45（四类固定/工具按 category 归位） | 名字不用 featureManual（与 QML 根窗口 id 冲突，会读到自己）；订阅 `entriesChanged` 刷新（D-100） |
+| `featureManualModel` | FeatureManual | FeaturesPage.qml（分类条目） | E6（功能页加载）+ E45（五类固定/工具按 category 归位） | 名字不用 featureManual（与 QML 根窗口 id 冲突，会读到自己）；订阅 `entriesChanged` 刷新（D-100） |
 | `appShell` | AppShell | MainWindow.qml + 四页（导航/待办/提醒） | E1~E14/E16~E24 | 外壳唯一业务宿主 |
 
 ---
@@ -119,7 +119,7 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 | 契约 | 内容 | 消费方 | 守护 |
 |---|---|---|---|
 | 能力唯一事实源 | `CapabilityBus::registerTool(ToolSpec)`；ToolSpec={name,title,description,paramsJson,aliases,params,localCallable,slashUsage,directResult,category,handler}。插件 initialize() 注册、setEnabled(false)/shutdown() 注销 | AI 工具循环 + /技能菜单 + 功能页 | E32 + tool-list |
-| 工具分类（D-100） | 每个注册工具必须声明 `ToolSpec.category`（合法值恰为功能页四类 id：todo/files/feishu/task）；功能页按 category 过滤工具注册表自动派生条目（注册顺序即类内顺序），新增工具只声明一行即自动归位；飞书条目按 `feishuCapabilities()` 逐条生成、`query_feishu` 不单独成条 | FeatureManual + FeaturesPage | check-capability-sync B9 + E45 |
+| 工具分类（D-100） | 每个注册工具必须声明 `ToolSpec.category`（合法值恰为功能页五类 id：todo/files/feishu/task/web（D-101 扩））；功能页按 category 过滤工具注册表自动派生条目（注册顺序即类内顺序），新增工具只声明一行即自动归位；飞书条目按 `feishuCapabilities()` 逐条生成、`query_feishu` 不单独成条 | FeatureManual + FeaturesPage | check-capability-sync B9 + E45 |
 | 一份 handler 两条路 | AI 侧 buildToolsJson() 转 OpenAI tools；本地侧 runSlashCommand() 经 resolveCommand()+extractArgs() → invokeTool。**不得各写一份逻辑** | ConversationExtension | E32/E33 |
 | 通用智能匹配（D-93） | ①命令识别=/前缀+aliases 别名表（resolveCommand：title→name→aliases）；②参数提取=按 params[].kind（path 正则提取/nl 取剩余），**不整串吞**（extractArgs 返回 args+leftover）；③问句路由=leftover 有AI交模型/无AI附提示；④无/无AI=含完整别名才命中否则引导。菜单只填纯命令不填占位符 | ConversationExtension + CapabilityBus | verify_smart_match |
 | directResult 直呈 | create_todo/list_tasks 结果直呈用户不经模型转述（防编造，D-80）；取数工具（read_file）为 false | onToolCalls | E27/E32 |
@@ -135,7 +135,10 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 | 用户面文档生成 | `功能介绍.html`/`需求路线图.html` 由 gen-html-docs.py 生成，**禁手改**；已下线能力（gone）整条不渲染；功能类任务卡须声明 feature_ids 且条目在 FEATURE_GROUPS | gen-html-docs.py | --check + check-doc-rules R2 |
 | 能力必须工具化（D-97 B7） | 面向用户的能力必须 `registerTool`；**能力存在≠模型能用**——buildToolsJson 只声明注册表，没注册=对用户不存在（飞书事故）。新增 features/ 模块须在 CAPABILITY_TOOL_MAP 登记（做工具 or 写 EXEMPT_REASON） | 全插件 | check-capability-sync B7 + E41 |
 | 考勤可查上界（D-97） | 飞书 attendance 接口只收 [2019-07-01, 昨天]；越界整单拒（1220001）。clampAttendanceRange 钳制并**把缺失区间写进 note 随数据交模型**，绝不静默少算 | FeishuExtension | E42 |
-| 结果流向（D-98 B8） | **取数类**（read_file/list_dir/list_tasks/list_todos/query_feishu）directResult=false，结果是给 AI 的原料，禁原样吐给用户；**动作回执类**（create/complete/remove_todo）=true 直呈防编造。tool 消息只传业务正文，不得序列化 {ok,result} 信封（模型会照念） | 全工具 | check-capability-sync B8 + E44 |
+| 结果流向（D-98 B8） | **取数类**（read_file/list_dir/list_tasks/list_todos/query_feishu/fetch_url）directResult=false，结果是给 AI 的原料，禁原样吐给用户；**动作回执类**（create/complete/remove_todo）=true 直呈防编造。tool 消息只传业务正文，不得序列化 {ok,result} 信封（模型会照念） | 全工具 | check-capability-sync B8 + E44 |
+| 网络出口闸门（D-101 B10） | features/ 下用 HttpClient 的模块必须经 WebPolicy（开关/白名单/全网限额/私有IP拒绝）；豁免须行内 capability-allow B10 ≥6字。联网开关默认关；白名单 host/路径前缀/*.通配子域（子域不越权）；全网默认关+每日上限20（白名单内不计量） | features/webread + integration/WebPolicy | E46/E48 + B10 |
+| 站点令牌（D-101） | 令牌本体只存凭据管理器（键 web.token.<host>，R7）；元数据 host→scheme 存 SettingsStore；Confluence PAT 只对 REST API 生效（HTML 仍跳登录墙），配令牌的 confluence 域走 REST 取正文 | WebReadExtension | 实测 Software Team 页 |
+| 本地时间注入（D-101） | buildContext 注入当前本地时间+星期（kTimeCtx），相对时间以本机为准 | ConversationExtension | E49 |
 | 技能菜单非必需（D-98） | / 菜单是**可选浏览入口**，不是使用前置步骤；纯自然语言即可触发全部能力（有AI走function calling，无AI走IntentResolver） | ChatPage / ConversationExtension | E35-E40 + 实测三例 |
 
 **免费通道已彻底删除**：仅付费 OpenAI 兼容接口；configured=customReady（地址+模型+密钥齐全）；未配置给引导，/技能仍可用。defaultBaseUrl/customEnabled/usingDefault/authOptional/conv-custom 不得复活。

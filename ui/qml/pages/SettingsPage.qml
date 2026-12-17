@@ -329,6 +329,18 @@ Item {
                     }
                 }
             }
+
+            // ---- 联网查询（D-101 / T-984）----
+            // 开关默认关 + 域名白名单 + 全网限额 + 站点令牌。
+            // 组件复用 FeishuSetupCard 的 Loader 模式（implicitHeight 显式接上）。
+            Loader {
+                id: webCardLoader
+                Layout.fillWidth: true
+                Layout.maximumWidth: page.maxCardWidth
+                Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
+                Layout.preferredHeight: item ? item.implicitHeight : 0
+                source: "qrc:/qml/WebSetupCard.qml"
+            }
         }
     }
 }

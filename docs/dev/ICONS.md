@@ -41,7 +41,7 @@
 | `U+E90B` | `action-jump-bottom` | 回到最新消息 | 16 | `ChatPage.qml` 消息右键菜单「置底」（T-970 从页面浮层搬入） |
 | `U+E90C` | `hint-info` | 说明提示 | 14 | `HintIcon.qml`（设置页 9 处） |
 | `U+E90D` | `cat-reminder` | 时间提醒 | 11 | `FeaturesPage.qml`「待办提醒」分类页签（`catIconName` 字面量） |
-| `U+E90E` | `cat-web` | 网络查询 | 11 | **无落点**（D-100 起「网络查询」分类不展示：能力未实现不占位） |
+| `U+E90E` | `cat-web` | 网页读取 | 11 | FeaturesPage 分类图标（D-101 联网直读落地，web 分类启用） |
 | `U+E90F` | `cat-feishu` | 飞书办公 | 11 | `FeaturesPage.qml`「飞书办公」分类页签（`catIconName` 字面量） |
 | `U+E910` | `cat-ai` | 对话 AI | 11 | **无落点**（D-100 起「对话 AI」分类取消，功能页不展示） |
 | `U+E911` | `brand-mark` | 品牌标记 | 17 | `MainWindow.qml` 左上角方形 logo |
@@ -83,7 +83,7 @@ IconGlyph {
 
 ### 1. 无落点字形（T-935 删死 QML 后更新）
 
-`nav-quit`（退出键 T-954 已删）、`win-minimize`（原 ChatPanel 的 IconButton，死文件已删，主窗走原生标题栏）、`cat-web`、`cat-ai`（D-100 分类重构后无落点）当前都没有活调用点。`win-close` 已有活调用点（ChatPage 待发图片撤销按钮，T-941，见表内）。**`action-jump-bottom`、`action-clear` 已由 T-967/T-970 接上**：`action-jump-bottom` 是 ChatPage 消息右键菜单的「置底」（T-970 由页面浮层搬入，见 D-88），`action-clear` 是同一菜单的「清空对话」。
+`nav-quit`（退出键 T-954 已删）、`win-minimize`（原 ChatPanel 的 IconButton，死文件已删，主窗走原生标题栏）、`cat-ai`（D-100 分类重构后无落点）当前没有活调用点；`cat-web` 已由 D-101 接上（web 分类）。`win-close` 已有活调用点（ChatPage 待发图片撤销按钮，T-941，见表内）。**`action-jump-bottom`、`action-clear` 已由 T-967/T-970 接上**：`action-jump-bottom` 是 ChatPage 消息右键菜单的「置底」（T-970 由页面浮层搬入，见 D-88），`action-clear` 是同一菜单的「清空对话」。
 
 **`doc` 已接上**：D-100 起 `FeaturesPage.qml` 的「本地文件」分类页签用它（`catIconName` 字面量映射）。`calendar` 同批接上（「任务进度」分类页签）。
 

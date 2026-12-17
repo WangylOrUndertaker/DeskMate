@@ -107,6 +107,8 @@ set(DESKMATE_INTEGRATION_SOURCES
     integration/FeishuErrorText.cpp
     integration/FeishuOAuthBackend.cpp
     integration/FeishuConnector.cpp
+    integration/WebPolicy.cpp
+    integration/HtmlToText.cpp
 )
 set(DESKMATE_INTEGRATION_HEADERS
     integration/IConnector.h
@@ -125,6 +127,8 @@ set(DESKMATE_INTEGRATION_HEADERS
     integration/LlmErrorText.h
     integration/FeishuErrorText.h
     integration/FeishuOAuthBackend.h
+    integration/WebPolicy.h
+    integration/HtmlToText.h
     integration/FeishuConnector.h
 )
 set(DESKMATE_FEATURES_SOURCES
@@ -138,6 +142,7 @@ set(DESKMATE_FEATURES_SOURCES
     features/feishu/FeishuExtension.cpp
     features/manual/FeatureManual.cpp
     features/localfiles/LocalFilesExtension.cpp
+    features/webread/WebReadExtension.cpp
 )
 set(DESKMATE_FEATURES_HEADERS
     features/workbuddy/WorkBuddyLinkExtension.h
@@ -149,6 +154,7 @@ set(DESKMATE_FEATURES_HEADERS
     features/feishu/FeishuExtension.h
     features/manual/FeatureManual.h
     features/localfiles/LocalFilesExtension.h
+    features/webread/WebReadExtension.h
 )
 
 # 兼容旧名（tools 脚本/文档仍引用 PET_QML；源码清单已按层拆分）
@@ -234,6 +240,7 @@ set(PET_QML
     ui/qml/pages/FeaturesPage.qml
     ui/qml/pages/SettingsPage.qml
     ui/qml/FeishuSetupCard.qml
+    ui/qml/WebSetupCard.qml
     ui/qml/ThemeTokens.qml
     ui/qml/ReminderBubble.qml
     ui/qml/ToggleSwitch.qml

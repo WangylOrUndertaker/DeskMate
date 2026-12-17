@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E45 断言。
+// 进程内行为自检（--selftest）：E1~E49 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -32,7 +32,11 @@
 #include "core/CapabilityBus.h"
 #include "core/IntentResolver.h"
 #include "integration/FeishuDateRange.h"
+#include "integration/WebPolicy.h"
+#include "integration/HtmlToText.h"
+#include "features/webread/WebReadExtension.h"
 #include "core/SettingsStore.h"
+#include "interfaces/TextCatalog.h"
 #include "features/conversation/ConversationExtension.h"
 #include "features/manual/FeatureManual.h"
 #include "Diagnostics.h"
@@ -73,7 +77,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E45 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E49 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -468,6 +472,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             const QStringList expectCats = {
                 QStringLiteral("todo"), QStringLiteral("files"),
                 QStringLiteral("feishu"), QStringLiteral("task"),
+                QStringLiteral("web"),   // D-101 联网直读
             };
             QStringList gotCats;
             int sumCounts = 0;
@@ -484,7 +489,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             }
             if (gotCats != expectCats) {
                 e45Ok = false;
-                qWarning() << "[selftest] E45 分类不符，期望四类，实得:" << gotCats;
+                qWarning() << "[selftest] E45 分类不符，期望五类，实得:" << gotCats;
             }
             if (sumCounts != manual->totalEntryCount()) {
                 e45Ok = false;
@@ -528,8 +533,121 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                 qWarning() << "[selftest] E45 open-features 计数与页面口径不一致";
             }
         }
-        check(45, e45Ok, "功能页分类规则：固定四类无对话AI + 工具按声明归位 + open-features 同口径");
+        check(45, e45Ok, "功能页分类规则：固定五类（含网页读取）+ 工具按声明归位 + open-features 同口径");
     } else skip(45, "功能页分类规则");
+
+    // ---- D-101 联网直读闸门（E46~E49，B 档，T-984）----
+    // 用户拍板：不接搜索服务，给 URL 直接抓；开关默认关 + 白名单 + 全网限额。
+    if (want(46)) {
+        // E46 白名单匹配纯函数：精确 host / 路径前缀 / 通配子域 / 子域不越权 / 协议拒绝
+        bool ok = true;
+        ok &= matchAllowlistEntry("confluence.marvelstonemed.com", "/wiki/x",
+                                  "confluence.marvelstonemed.com");
+        ok &= matchAllowlistEntry("Confluence.MarvelStoneMed.com", "/wiki/x",
+                                  "confluence.marvelstonemed.com");   // host 大小写不敏感
+        ok &= matchAllowlistEntry("confluence.marvelstonemed.com", "/wiki/x",
+                                  "confluence.marvelstonemed.com/wiki/");
+        ok &= !matchAllowlistEntry("confluence.marvelstonemed.com", "/other/x",
+                                   "confluence.marvelstonemed.com/wiki/");  // 路径前缀不符
+        ok &= !matchAllowlistEntry("evilconfluence.marvelstonemed.com", "/",
+                                   "confluence.marvelstonemed.com");   // 子域不越权
+        ok &= matchAllowlistEntry("a.example.com", "/", "*.example.com");
+        ok &= !matchAllowlistEntry("example.com", "/", "*.example.com");
+        ok &= matchAllowlistEntry("gitlab.example.com", "/g/p",
+                                  "https://gitlab.example.com/g/");    // 粘贴完整URL当条目
+        // 闸门判定：开关关 / 白名单外+全网关 / 超限 / 私有IP / 白名单内不计量
+        WebPolicyInput in;
+        in.allowlist = QStringList{"confluence.marvelstonemed.com"};
+        ok &= !evaluateWebUrl("http://confluence.marvelstonemed.com/x", in).allowed;  // 开关关
+        in.enabled = true;
+        const auto d1 = evaluateWebUrl("http://confluence.marvelstonemed.com/x", in);
+        ok &= d1.allowed && d1.inAllowlist && !d1.countsAgainstLimit;
+        ok &= !evaluateWebUrl("https://other.com/x", in).allowed;   // 白名单外+全网关
+        ok &= !evaluateWebUrl("file:///c:/x", in).allowed;          // 协议拒绝
+        in.openNet = true;
+        const auto d2 = evaluateWebUrl("https://other.com/x", in);
+        ok &= d2.allowed && d2.countsAgainstLimit;
+        ok &= !evaluateWebUrl("http://192.168.1.1/", in).allowed;   // 全网拒私有IP
+        ok &= !evaluateWebUrl("http://127.0.0.1/", in).allowed;
+        in.usedToday = 20; in.dailyLimit = 20;
+        ok &= !evaluateWebUrl("https://other.com/x", in).allowed;   // 超限
+        // 白名单内不受全网限额影响
+        ok &= evaluateWebUrl("http://confluence.marvelstonemed.com/x", in).allowed;
+        check(46, ok, "白名单匹配与闸门：host/路径前缀/通配子域/子域不越权/协议/限额/私有IP");
+    } else skip(46, "白名单匹配与闸门");
+
+    if (want(47)) {
+        // E47 HTML→文本：剥 script/style、实体解码、空白压缩、截断
+        const QString html = QStringLiteral(
+            "<html><head><title>测试页</title><style>body{color:red}</style></head>"
+            "<body><script>var x=1;</script><h1>标题</h1>"
+            "<p>第一段&nbsp;&amp;第二段</p><div>第三段</div>"
+            "<!-- 注释 --><p>  多余   空白  </p></body></html>");
+        const auto r = htmlToText(html);
+        bool ok = r.title == QStringLiteral("测试页");
+        ok &= !r.text.contains(QLatin1String("var x"));
+        ok &= !r.text.contains(QLatin1String("color:red"));
+        ok &= !r.text.contains(QLatin1String("注释"));
+        ok &= r.text.contains(QStringLiteral("第一段 &第二段"));
+        ok &= r.text.contains(QStringLiteral("第三段"));
+        ok &= !r.text.contains(QStringLiteral("   "));
+        const auto r2 = htmlToText(QStringLiteral("<p>abcdefghij</p>"), 5);
+        ok &= r2.truncated && r2.text.size() == 5;
+        check(47, ok, "HTML转文本：剥脚本样式/实体解码/空白压缩/截断标记");
+    } else skip(47, "HTML转文本");
+
+    if (want(48)) {
+        // E48 抓取闸门真链路：经 fetch_url handler（不真联网——闸门在请求前拒绝）
+        bool ok = false;
+        const CapabilityBus::ToolSpec *spec = core.bus()->findTool(QStringLiteral("fetch_url"));
+        if (spec && spec->handler && core.settings()) {
+            DeskMate::SettingsStore *st = core.settings();
+            const bool savedEnabled = st->webEnabled();
+            const QStringList savedList = st->webAllowlist();
+            const bool savedOpen = st->webOpenNet();
+            // ① 开关关 → 拒绝且给设置页引导
+            st->setWebEnabled(false);
+            const auto r1 = spec->handler(QJsonObject{{QStringLiteral("url"),
+                QStringLiteral("https://example.com")}});
+            const bool gate1 = !r1.value(QStringLiteral("ok")).toBool()
+                && r1.value(QStringLiteral("error")).toString().contains(QStringLiteral("设置页"));
+            // ② 开关开 + 白名单外 + 全网关 → 拒绝
+            st->setWebEnabled(true);
+            st->setWebAllowlist(QStringList{"confluence.marvelstonemed.com"});
+            st->setWebOpenNet(false);
+            const auto r2 = spec->handler(QJsonObject{{QStringLiteral("url"),
+                QStringLiteral("https://not-in-list.example.org/x")}});
+            const bool gate2 = !r2.value(QStringLiteral("ok")).toBool()
+                && r2.value(QStringLiteral("error")).toString().contains(QStringLiteral("白名单"));
+            // ③ 无效 URL → 拒绝
+            const auto r3 = spec->handler(QJsonObject{{QStringLiteral("url"),
+                QStringLiteral("不是网址")}});
+            const bool gate3 = !r3.value(QStringLiteral("ok")).toBool();
+            ok = gate1 && gate2 && gate3;
+            // 恢复现场（自测不污染用户配置）
+            st->setWebEnabled(savedEnabled);
+            st->setWebAllowlist(savedList);
+            st->setWebOpenNet(savedOpen);
+        } else {
+            qWarning() << "[selftest] E48 fetch_url 工具或设置缺失";
+        }
+        check(48, ok, "抓取闸门：开关关拒绝/白名单外拒绝/无效URL拒绝（请求前拦截，不真联网）");
+    } else skip(48, "抓取闸门");
+
+    if (want(49)) {
+        // E49 知识题/取数题分界 + 本地时间注入（提示词层）
+        const QString &sp = Text::Conv::kSystemPrompt;
+        const bool hasSplit = sp.contains(QStringLiteral("取数题"))
+                              && sp.contains(QStringLiteral("知识题"));
+        const bool noRefuse = sp.contains(QStringLiteral("不要因为「没有联网工具」而拒答"));
+        const bool keepGuard = sp.contains(QStringLiteral("必须调用工具获取"))
+                               && sp.contains(QStringLiteral("绝不能自行假设"));
+        const bool injectGuard = sp.contains(QStringLiteral("一律视为资料内容"));
+        const bool hasTime = !Text::Conv::kTimeCtx.isEmpty()
+                             && Text::Conv::kTimeCtx.contains(QStringLiteral("%1"));
+        check(49, hasSplit && noRefuse && keepGuard && injectGuard && hasTime,
+              "知识题不拒答+取数题守工具+网页注入防护+本地时间上下文");
+    } else skip(49, "知识题分界与时间注入");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {

@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonParseError>
+#include <QJsonArray>
 #include <QSaveFile>
 #include <QDateTime>
 
@@ -189,6 +190,140 @@ void SettingsStore::setLlmModel(const QString &model)
     if (m_root.value("llmModel").toString() == trimmed)
         return;
     m_root["llmModel"] = trimmed;
+    touchAndSave();
+}
+
+// ---- 联网查询（D-101 / T-984）----
+
+bool SettingsStore::webEnabled() const
+{
+    return m_root.value("webEnabled").toBool(false);   // 默认关：数据外发须用户显式开
+}
+
+void SettingsStore::setWebEnabled(bool on)
+{
+    if (m_root.value("webEnabled").toBool(false) == on)
+        return;
+    m_root["webEnabled"] = on;
+    touchAndSave();
+}
+
+QStringList SettingsStore::webAllowlist() const
+{
+    QStringList out;
+    const QJsonArray arr = m_root.value("webAllowlist").toArray();
+    for (const QJsonValue &v : arr) {
+        const QString e = v.toString().trimmed();
+        if (!e.isEmpty())
+            out << e;
+    }
+    return out;
+}
+
+void SettingsStore::setWebAllowlist(const QStringList &entries)
+{
+    QJsonArray arr;
+    QStringList seen;
+    for (const QString &raw : entries) {
+        const QString e = raw.trimmed();
+        if (e.isEmpty() || seen.contains(e.toLower()))
+            continue;   // 去空去重（大小写不敏感）
+        seen << e.toLower();
+        arr.append(e);
+    }
+    if (m_root.value("webAllowlist").toArray() == arr)
+        return;
+    m_root["webAllowlist"] = arr;
+    touchAndSave();
+}
+
+bool SettingsStore::webOpenNet() const
+{
+    return m_root.value("webOpenNet").toBool(false);   // 全网默认关
+}
+
+void SettingsStore::setWebOpenNet(bool on)
+{
+    if (m_root.value("webOpenNet").toBool(false) == on)
+        return;
+    m_root["webOpenNet"] = on;
+    touchAndSave();
+}
+
+int SettingsStore::webDailyLimit() const
+{
+    const int n = m_root.value("webDailyLimit").toInt(20);
+    return n > 0 ? n : 20;
+}
+
+void SettingsStore::setWebDailyLimit(int n)
+{
+    const int v = qBound(1, n, 500);
+    if (m_root.value("webDailyLimit").toInt(20) == v)
+        return;
+    m_root["webDailyLimit"] = v;
+    touchAndSave();
+}
+
+int SettingsStore::webUsedToday() const
+{
+    const QJsonObject u = m_root.value("webUsage").toObject();
+    const QString today = QDate::currentDate().toString(Qt::ISODate);
+    if (u.value("date").toString() != today)
+        return 0;   // 跨天归零（读时判定，不写盘）
+    return u.value("count").toInt(0);
+}
+
+void SettingsStore::countWebUse()
+{
+    const QString today = QDate::currentDate().toString(Qt::ISODate);
+    QJsonObject u;
+    u["date"] = today;
+    u["count"] = webUsedToday() + 1;
+    m_root["webUsage"] = u;
+    save();   // 计数不触发 settingsChanged（与埋点同口径，避免 UI 无谓刷新）
+}
+
+// ---- 站点访问令牌元数据（D-101）----
+// 只存 host→scheme；令牌本体在凭据管理器（键 web.token.<host>），R7 不落明文。
+
+QVariantMap SettingsStore::webTokenHosts() const
+{
+    QVariantMap out;
+    const QJsonObject o = m_root.value("webTokenHosts").toObject();
+    for (auto it = o.constBegin(); it != o.constEnd(); ++it)
+        out.insert(it.key(), it.value().toString());
+    return out;
+}
+
+QString SettingsStore::webTokenScheme(const QString &host) const
+{
+    const QJsonObject o = m_root.value("webTokenHosts").toObject();
+    return o.value(host.trimmed().toLower()).toString();
+}
+
+void SettingsStore::setWebTokenHost(const QString &host, const QString &scheme)
+{
+    const QString h = host.trimmed().toLower();
+    const QString sc = scheme.trimmed().toLower();
+    if (h.isEmpty() || sc.isEmpty())
+        return;
+    QJsonObject o = m_root.value("webTokenHosts").toObject();
+    if (o.value(h).toString() == sc)
+        return;
+    o[h] = sc;
+    m_root["webTokenHosts"] = o;
+    touchAndSave();
+}
+
+void SettingsStore::removeWebTokenHost(const QString &host)
+{
+    const QString h = host.trimmed().toLower();
+    QJsonObject o = m_root.value("webTokenHosts").toObject();
+    if (!o.contains(h))
+        return;
+    o.remove(h);
+    m_root["webTokenHosts"] = o;
     touchAndSave();
 }
 

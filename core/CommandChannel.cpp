@@ -18,6 +18,7 @@
 
 #include "features/workbuddy/WorkBuddyLinkExtension.h"
 #include "features/todo/TodoExtension.h"
+#include "features/webread/WebReadExtension.h"   // D-101 令牌命令
 #include "features/todo/TodoIntent.h"
 #include "features/conversation/ConversationExtension.h"
 #include "features/feishu/FeishuExtension.h"
@@ -413,6 +414,90 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         } else {
             reply["present"] = false;
         }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // web-state：联网查询配置与用量诊断（D-101 / T-984，自动化验证用）
+    if (cmd == QStringLiteral("web-state")) {
+        QJsonObject reply;
+        reply["ok"] = true;
+        reply["cmd"] = cmd;
+        QJsonObject w;
+        if (m_core->m_settings) {
+            w["enabled"] = m_core->m_settings->webEnabled();
+            QJsonArray al;
+            for (const QString &e : m_core->m_settings->webAllowlist())
+                al.append(e);
+            w["allowlist"] = al;
+            w["openNet"] = m_core->m_settings->webOpenNet();
+            w["dailyLimit"] = m_core->m_settings->webDailyLimit();
+            w["usedToday"] = m_core->m_settings->webUsedToday();
+        }
+        reply["web"] = w;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // web-token-set <host>|<scheme>|<secret>：写站点令牌（自动化验证用；令牌只进凭据管理器）
+    if (cmd == QStringLiteral("web-token-set")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        const QStringList parts = arg.split(QLatin1Char('|'));
+        if (parts.size() < 3 || !m_core->m_webRead) {
+            reply["ok"] = false;
+            reply["error"] = QStringLiteral("格式：web-token-set <host>|<scheme>|<secret>（需 webRead 就绪）");
+            m_core->replyTo(reply, client);
+            return;
+        }
+        m_core->m_webRead->saveWebToken(parts[0], parts[1], parts.mid(2).join(QLatin1Char('|')));
+        reply["ok"] = true;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // web-token-remove <host>：移除站点令牌
+    if (cmd == QStringLiteral("web-token-remove")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_webRead) {
+            m_core->m_webRead->removeWebToken(arg.trimmed());
+            reply["ok"] = true;
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // web-config <enabled>|<allowlist逗号分隔>|<openNet>|<dailyLimit>：写联网配置（自动化验证用）
+    if (cmd == QStringLiteral("web-config")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (!m_core->m_settings) {
+            reply["ok"] = false;
+            reply["error"] = QStringLiteral("设置未就绪");
+            m_core->replyTo(reply, client);
+            return;
+        }
+        const QStringList parts = arg.split(QLatin1Char('|'));
+        if (parts.size() < 4) {
+            reply["ok"] = false;
+            reply["error"] = QStringLiteral("格式：web-config <0/1>|<域名逗号分隔>|<0/1>|<上限>");
+            m_core->replyTo(reply, client);
+            return;
+        }
+        m_core->m_settings->setWebEnabled(parts[0].trimmed() == QLatin1String("1"));
+        QStringList list;
+        for (const QString &e : parts[1].split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString t = e.trimmed();
+            if (!t.isEmpty())
+                list << t;
+        }
+        m_core->m_settings->setWebAllowlist(list);
+        m_core->m_settings->setWebOpenNet(parts[2].trimmed() == QLatin1String("1"));
+        m_core->m_settings->setWebDailyLimit(parts[3].trimmed().toInt());
+        reply["ok"] = true;
         m_core->replyTo(reply, client);
         return;
     }

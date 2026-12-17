@@ -53,7 +53,12 @@ TRIGGERS = {
     43: ["core/AppCore", "features/feishu/", "integration/Feishu"],  # 飞书工具如实反馈（D-97）
     44: ["core/AppCore", "core/CapabilityBus", "features/", "interfaces/TextCatalog"],  # 结果流向（D-98 B8）
     45: ["core/CapabilityBus", "core/AppCore", "core/CommandChannel",
-         "features/manual/", "features/localfiles/", "ui/qml/pages/FeaturesPage.qml"],  # 功能页分类规则（D-100 B9）
+         "features/manual/", "features/localfiles/", "features/webread/",
+         "ui/qml/pages/FeaturesPage.qml"],  # 功能页分类规则（D-100 B9 / D-101 五类）
+    46: ["integration/WebPolicy", "features/webread/"],  # 白名单匹配与闸门（D-101）
+    47: ["integration/HtmlToText"],  # HTML转文本（D-101）
+    48: ["features/webread/", "core/SettingsStore", "integration/WebPolicy"],  # 抓取闸门真链路（D-101）
+    49: ["interfaces/TextCatalog", "features/conversation/"],  # 知识题分界与时间注入（D-101）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----
