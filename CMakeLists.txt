@@ -246,6 +246,7 @@ set(PET_QML
     ui/qml/IconGlyph.qml
     ui/qml/ScrollArea.qml
     ui/qml/AppScrollBar.qml
+    ui/qml/ConfirmDialog.qml
     ui/qml/qmldir
 )
 

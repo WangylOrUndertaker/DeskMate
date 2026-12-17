@@ -41,6 +41,7 @@
 | 文档更新门禁（四规则） | D-96 | 保留现有计数更新机制。①流程变更必同步 `流程图/`（gen-flowchart --check 恒挂门禁）②功能新增必同步 功能介绍.html/需求路线图.html/README，**这三份只写结果性与当前状态，禁历史/变更过程内容**（禁「已删除/不再/尚未迁入」等）③不确定/待确认/需后续处理必记 docs/todo 并写问题+下一步 ④供 AI 读的文档按实际变更同步。**交付前必须逐项检查四项并给结果，无需更新也要写明「无需更新+原因」**，禁笼统说明。机械门禁 check-doc-rules.py 挂 pre-commit/preflight |
 | 飞书直连与能力工具化 | D-97 | 根因：飞书能力只走关键词桥不在 CapabilityBus，buildToolsJson 只声明注册表工具→模型说「我没有考勤工具」是实话（还先编了 1220001 假装取过数）。修：①飞书注册为 query_feishu 工具（directResult 防编造，无AI也可用）②考勤日期钳制到接口上界（昨天）并**如实告知缺失区间**绝不静默少算③待办补 list/complete/remove 三工具④旧右键菜单文案改设置页。**门禁 B7（G-TOOL）**：面向用户能力必须注册为工具，新增 features/ 模块必须在清单登记（做工具 or 写豁免理由），否则拒提交——能力存在≠模型能用，没注册=对用户不存在 |
 | 技能非必需 + 结果流向 | D-98 | 用户确认：**技能菜单不是必需入口**，描述清楚即可直接执行（实测三条纯自然语言全过）；菜单降为可选浏览（输入框/菜单文案说清）。**取数类工具结果是给 AI 的原料，不得原样吐给用户**：修 tool 消息只传业务正文（不再序列化 {ok,result} 信封）；query_feishu/list_tasks/list_todos 改 directResult=false；动作回执（建/完成/删）保持直呈防编造；系统提示禁贴原始数据/JSON。**门禁 B8（G-FLOW）**：取数/动作分界 + 新工具必须表态 + 禁信封回传，违反拒提交 |
+| 设置页紧凑布局 + 共享确认弹窗 | D-99 | 设置页控件过大→**只改 UI 不改处理逻辑**：三卡统一「标签内联+失焦自动保存」、去掉「保存凭证」按钮、凭证填完自动存；确认弹窗抽 `ConfirmDialog.qml` 共享（两处旧弹窗替换，危险确认按钮保持品牌橙）；修开关右侧被裁（ToggleSwitch 自带 implicitWidth）；第二轮：**设置界面=多个小卡片，一行按宽度展示几个**（响应式两列栅格，卡片最大宽 520，窄窗自动退单列，输入框/按钮不再拉满） |
 
 ---
 
@@ -847,6 +848,14 @@
 | 原始指令 | 「这些技能是不是，我不添加也能正常使用啊…只要我描述清院，如果是这样根本不需要添加了」；追加「我们需要读取文件，或者获取飞书消息，不需要原样吐出来，只是需要传给 ai，然后执行我们的任务就好了」；「这些后期都需要做成门禁」 |
 | 结论与约束 | **事实（实测）**：技能菜单**不是必需入口**——「我有哪些待办」「看看 <路径>」「查一下我这个月的打卡」三条纯自然语言均直接执行成功（飞书真拉到 12 月打卡）。菜单价值仅在：发现能力/看真实示例/无 AI 时的确定入口。已把输入框占位与菜单顶部文案改为「直接说需求就行，输入 / 可浏览技能，非必需」。**结果流向分界**：①tool 消息只传**业务正文**，不再整体序列化 `{ok,result}` 信封（模型会照着念）；②**取数类**（read_file/list_dir/list_tasks/list_todos/query_feishu）`directResult=false`，结果交 AI 加工后给结论；③**动作回执类**（create/complete/remove_todo）保持 `true` 直呈防编造；④系统提示明确「原始数据是素材，不要贴原始数据/JSON/内部字段，直接给结论」，仅用户明要原文时才呈现。**门禁 B8（G-FLOW）**：FETCH_TOOLS/ACTION_TOOLS 两张表强制分界，新工具未表态即红，禁止信封回传；负向 5/5 验证。实测修后：读文件无 JSON 壳、查考勤给分析结论而非原始表。 |
 | 关联 | T-981、`features/conversation/ConversationExtension.cpp`（tool 正文）、`core/AppCore.cpp`（取数/动作分界）、`interfaces/TextCatalog.cpp`（kSystemPrompt）、`ui/qml/pages/ChatPage.qml`（菜单非必需文案）、`tools/dev/check-capability-sync.py`（B8）、app/selftest.cpp（E44）、D-80（防编造）、D-95（意图匹配） |
+
+### D-99 设置页紧凑布局 + 共享确认弹窗 + 开关裁切修复（2026-12-17）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | （附三张截图）「首先优化UI，比如设置页面控件占用很大，其实可以优化下组合方式，我们处理逻辑不需要变，只改UI……另外比如说弹窗，布局和样式就很奇怪，你也需要调整下……另外还有按钮的遮挡」；确认方案时补充「危险操作确认按钮：还是保持现在的品牌橙？」「飞书卡片底部按钮行……保存凭证，这个功能我感觉是不需要点击连接自己保存就好了啊」「新增 ConfirmDialog.qml 共享组件……可行」；开工语「做嘛，还有连接连接ai和连接飞书那两个都需要改，规则一样」；追加（附截图）「编辑框和按钮目前过长，占用空间不必要。请将编辑框、按钮等控件调整为常规尺寸，避免全宽或过度拉伸……或者说设置界面都是多个小卡片，每个小卡片一个功能，一行可以根据宽度展示几个小卡片」。 |
+| 结论与约束 | **只改 UI 与交互呈现，不改任何处理逻辑/objectName 语义**（`setBaseUrl/setModel/setApiKey/setTaskNotification/setAutoStart/settingsScroll` 等全部保留）。**① 设置页三卡统一规则**：卡片「标题行内联 + 左标签 84px + 右输入框」一行、输入框失焦即保存、描述文案不变；飞书与 AI 两卡同一套规则。**② 凭证自动保存**：删除「保存凭证」按钮（`feishuSaveAppButton`），App ID / App Secret 离开输入框即调 `saveAppCredentials`（非空才写，空串不覆盖旧值），填完两项自动存。**③ 确认弹窗共享**：新增 `ConfirmDialog.qml`（Popup，居中 360 宽、标题 fontSectionSpec Medium + 正文 fontBodySpec、右对齐「取消(次) + 确认(主)」、Esc=取消、内边距 spaceXl、按钮间距 spaceSm、圆角 radiusCardSpec）；待办删除确认与聊天清空确认两处旧弹窗改用该组件（objectName `todoDeleteConfirm` / `chatClearConfirm`，确认/取消子按钮 `…Ok` / `…Cancel`）；**危险确认按钮保持品牌橙**（`danger` 仅语义标记）。**④ 开关裁切修复**：根因是实例把 `leftPadding/rightPadding/text` 清零致 CheckBox `implicitWidth` 退化为 0 而 indicator 仍从 x=0 画 42px → 超出被裁；修法为 `ToggleSwitch` 自己给 `implicitWidth/implicitHeight`（空文字时恒 ≥ `switchW`），调用方不再改 padding；关态轨道补 1px 内描边（规范 §9.2）。**⑤ 第二轮响应式小卡片栅格**：每功能一张卡（连接飞书 / AI 模型 / 任务通知 / 开机自启 共四张）；卡片最大宽 **520**，内容上限 **1056**（`520×2+16`），超过上限整体居中；`GridLayout` 列数 = 可用宽 ≥ **760** 时 2 列，否则 1 列（最小窗 820 → 单列；默认 1080 → 两列）；输入框只占卡片剩余宽（不再整页拉满）、按钮按文字常规宽度（不再 `fillWidth`）；长 URL 未聚焦时 `cursorPosition=0` 显示 `https://域名…`；卡片顶对齐、按自身内容定高。**不改的点**：品牌橙主按钮、FormField/ToggleSwitch/按钮四态与 R1~R11 规范全部不动；无新增 C++ 逻辑。 |
+| 关联 | T-982、`docs/dev/requirements/REQ-982-ui-compact-dialog.md`、`docs/dev/tasks/T-982.md`、`ui/qml/ConfirmDialog.qml`（新）、`ui/qml/pages/SettingsPage.qml`、`ui/qml/FeishuSetupCard.qml`、`ui/qml/ToggleSwitch.qml`、`ui/qml/pages/TodoPage.qml`、`ui/qml/pages/ChatPage.qml`、`ui/qml/qmldir` / `qml.qrc` / `CMakeLists.txt`（三处注册）、`docs/design/UI-DESIGN-SPEC.md`（确认弹窗节）、`docs/dev/IMPLICIT-CONTRACTS.md`（objectName 契约）、`docs/design/screenshots/T-286-shell-settings.png` |
 
 ---
 

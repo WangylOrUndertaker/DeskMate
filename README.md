@@ -57,7 +57,7 @@ F:\Qt\5.15.2\msvc2019_64\bin\windeployqt.exe build-ninja\bin\DeskMate.exe --qmld
 |---|---|
 | 版本 | v0.4.0（常驻主窗形态；AI 对话文字+贴图可用；意图匹配与本地技能可用；飞书查询可用、配置入口在设置页、缺日期先反问） |
 | 自动化验证 | `--selftest` 进程内断言 **E1~E44 全 PASS**，退出码 0 |
-| 交付项 | 97 项功能条目：83 项完全自动化通过；2 项 🤖 待沙箱外执行（见 [交付清单](docs/test/DELIVERY.md)） |
+| 交付项 | 98 项功能条目：84 项完全自动化通过；2 项 🤖 待沙箱外执行（见 [交付清单](docs/test/DELIVERY.md)） |
 | 安装包 | 约 13.96 MB，已验证完整安装→启动→自测→静默卸载闭环。`dist/` 不入库，默认是空的 |
 | 已知缺陷 | 见 [TASKS.md](docs/dev/TASKS.md) 缺陷节（`sp.py status` 可看分布）；安装包未做代码签名（SmartScreen 会提示"未知发布者"） |
 

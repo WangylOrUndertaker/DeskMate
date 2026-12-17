@@ -431,6 +431,39 @@ chip 外参数区是普通文本（R10 复制粘贴保持）+ `fieldPlaceholder`
 > 现在只剩 `ReminderBubble.qml` 一个气泡，且它挂在主窗顶部
 > （`MainWindow.qml:218`），不再是"贴宠物的小浮窗"。下表的令牌要求对它仍然有效。
 
+#### 9.3.1 设置页小卡片栅格（T-982 / D-99）
+
+用户定规则：**设置界面都是多个小卡片，每个小卡片一个功能，一行可以根据宽度展示几个小卡片**；
+输入框、按钮按常规尺寸，禁止全宽拉伸。
+
+| 属性 | 规范 |
+|---|---|
+| 单元 | 一个功能 = 一张卡片（开通飞书 / AI 模型 / 任务通知 / 开机自启） |
+| 卡片最大宽 | 520（`SettingsPage.maxCardWidth`）；内容总宽上限 1056（`520×2 + 16`），超上限水平居中 |
+| 列数 | 可用宽 ≥ 760 两列，否则单列（`GridLayout.columns` 按 `width` 切换；最小窗 820 → 单列，默认 1080 → 两列） |
+| 行/列间距 | 16（`gridGap`） |
+| 卡片对齐 | 顶对齐（`Qt.AlignTop`），高度按自身内容（`implicitHeight = 内容 + cardPadding×2`），不互相拉齐留空 |
+| 字段行 | 左标签固定 84px + 右侧 `FormField` 占卡片剩余宽；标签与输入框同行内联，不整页拉满 |
+| 按钮 | 按文字取常规宽度（`implicitWidth`，不写 `fillWidth`）；操作行贴左，右侧留白由卡片宽度承担 |
+| 长文本 | 设置值（如接口 URL）超过输入框可见宽时，未聚焦显示开头（`cursorPosition = 0`），聚焦后正常编辑滚动 |
+
+#### 9.3.2 确认弹窗（`ConfirmDialog`，T-982 / D-99）
+
+破坏性操作前的二次确认统一走共享组件 `ui/qml/ConfirmDialog.qml`（Popup 派生），
+**不得再手搓一份内联 Popup**。调用方只传标题/正文/按钮文案，并用 `open()/close()`
+驱动（不要把 `visible` 绑到外部状态：Esc 内部关闭会打断绑定）。
+
+| 属性 | 规范 |
+|---|---|
+| 宽度 | 360（`width`）；高度 = 内容 `implicitHeight` + 上下内边距（禁止 `背景高 + 内容 padding` 双重累加，底部不再多空一块） |
+| 内边距 / 间距 | `padding: spaceXl`；正文与按钮行间距 `spaceMd`（按钮行上方 `topMargin: spaceXs`） |
+| 标题 | `fontSectionSpec` + `Font.Medium` + `inkPrimary`，`wrapMode: Text.Wrap` |
+| 正文 | `fontBodySpec` + `inkSecondary` + `lineHeight: lineHeightBody` |
+| 按钮行 | 右对齐：`SecondaryButton`（取消，宽 88）+ `PrimaryButton`（确认，宽 88），间距 `spaceSm` |
+| 确认按钮配色 | **始终品牌橙**（`PrimaryButton` 默认色）；`danger: true` 只是语义标记，不另造红色按钮（D-99 用户拍板） |
+| 关闭语义 | `closePolicy: Popup.CloseOnEscape`；Esc / 外部关闭一律按「取消」处理（`onClosed` 统一回写标志） |
+| objectName | 根 `xxxConfirm`，子按钮自动派生化名 `xxxConfirmCancel` / `xxxConfirmOk`（如 `todoDeleteConfirm` / `chatClearConfirm`） |
+
 ### 9.4 气泡（现仅 ReminderBubble）
 
 `ReminderBubble.qml` 原先硬编码 `#FFFFFF` / `#E5E8EB` / `#F0C96B` 等，**必须全部改令牌**（已改完）。

@@ -75,6 +75,7 @@
 | REQ-979 | [文档更新四规则门禁](requirements/REQ-979-doc-gates.md) | P0 | 已交付（T-979，D-96） |
 | REQ-980 | [飞书直连修复 + 能力工具化门禁](requirements/REQ-980-feishu-direct.md) | P0 | 已交付（T-980，D-97） |
 | REQ-981 | [技能非必需 + 取数结果交AI加工 + 门禁B8](requirements/REQ-981-result-flow.md) | P0 | 已交付（T-981，D-98） |
+| REQ-982 | [设置页紧凑布局 + 共享确认弹窗 + 开关裁切修复](requirements/REQ-982-ui-compact-dialog.md) | P1 | 已交付（T-982，D-99） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）
