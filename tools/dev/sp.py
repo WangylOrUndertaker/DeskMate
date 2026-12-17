@@ -285,6 +285,8 @@ GATES = (
     # T-965/D-84：操作指引三锚点↔代码 对账（断言区/注入/组合根文件位置）
     ("操作指引锚点对账", [PY, "tools/dev/check-guide-anchors.py"]),
     ("HTML 文档最新", [PY, "tools/dev/gen-html-docs.py", "--check"]),
+    # T-979/D-96：文档更新四规则（流程图联动/用户面只写结果/任务卡逐项/todo下一步）
+    ("文档更新四规则", [PY, "tools/dev/check-doc-rules.py"]),
 )
 
 # ⚠ 上面每个参数都是逐个核实过的，**不是照着别的脚本抄的**。

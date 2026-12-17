@@ -38,6 +38,7 @@
 | 通用智能匹配策略 | D-93 | 匹配痛苦根因=命令/参数/问句混在整串解析+菜单填占位符污染。四层分离：①命令识别=/前缀+别名表（ToolSpec.aliases）②参数提取=按 params kind（path 正则提取/nl 取剩余），不整串吞③问句路由=剩余自然语言有AI交模型/无AI附结果④无/=有AI function calling/无AI别名命中或引导。菜单只填/命令不填占位符；描述全精炼；**R10 门禁：所有输入框必须 selectByMouse 支持复制粘贴** |
 | 对话稳定性反馈严谨化 | D-94 | 截图误报根因=onFinished/onToolCalls 正常路径不清 m_lastError，上一轮错误残留到正常回复。修：正常回复清错误+工具续问前清错误+撞上限直呈已得结果。完善反馈文案覆盖多维度（多轮一致/异常输入/来源校验/失败超时/边界错误/中途模型关闭），每条"发生了什么+怎么办"精炼可执行；中途关闭区分一般网络错误且已收部分正文不丢弃 |
 | 意图匹配架构+富chip | D-95 | 关键词匹配漏/误/相似不认→IntentResolver 意图层（normalize+同义词表+模糊命令+字符bigram相似度+否定询问拦截+候选兜底+ContextStore指代）；规则兜底有否决权；有AI语义通道+置信仲裁（≥0.8执行/0.5-0.8候选/<0.5澄清）；/命令富chip原子对象（整体删/样式区分/参数占位/缺参warning）+菜单结构化卡片；ToolSpec增synonyms/examples，新插件声明即获匹配核心零改动。Ph1+Ph2+Ph3，离线轻量语义零依赖 |
+| 文档更新门禁（四规则） | D-96 | 保留现有计数更新机制。①流程变更必同步 `流程图/`（gen-flowchart --check 恒挂门禁）②功能新增必同步 功能介绍.html/需求路线图.html/README，**这三份只写结果性与当前状态，禁历史/变更过程内容**（禁「已删除/不再/尚未迁入」等）③不确定/待确认/需后续处理必记 docs/todo 并写问题+下一步 ④供 AI 读的文档按实际变更同步。**交付前必须逐项检查四项并给结果，无需更新也要写明「无需更新+原因」**，禁笼统说明。机械门禁 check-doc-rules.py 挂 pre-commit/preflight |
 
 ---
 
@@ -820,6 +821,14 @@
 | 原始指令 | 「针对当前对话匹配依赖关键词/规则导致漏匹配、误匹配、相似表述无法被理解的问题，制定架构级可扩展匹配方案……另针对编辑器 /xxx 功能给出完整结构化信息展示方案」→ 评审拍板：①方向认可 ②Ph1+Ph2+Ph3 全做 ③离线轻量语义 ④富 chip。追加：「后期增加其他功能，是否有门禁让它一定按我们说的方法做」 |
 | 结论与约束 | **IntentResolver 意图层**（core/）：①Normalize（全角/空白/标点归一）②SlashChannel（/前缀模糊：编辑距离≤2/前缀/同义）③RuleChannel（同义词表+字符 bigram 相似度，离线零依赖）④否定/询问拦截（"不要/别/不想/是什么/什么意思"→降级澄清不执行，规则有否决权）⑤ContextStore（上轮 intent/args，TTL 5min，"再/又/换/它"指代，仅无新意图时承接）⑥Arbiter 置信仲裁（≥0.8 执行/0.5-0.8 候选/<0.5 澄清）⑦Fallback 候选（top1-3+真实示例）。**Ph2**：有 AI 复用 function calling + IntentResolver 否决/仲裁。**Ph3 富 chip**：命令词原子对象（accentSoft 底/accent 字/✕整体删/Backspace 空时删/光标不可入内），参数区普通文本（R10 保持）+占位提示+缺参 warning；菜单结构化卡片（图标/分类/参数/示例）。**扩展强制门禁（机械可判，pre-commit 物理拦）**：G-INTENT 新工具必须声明 synonyms≥1+examples≥1（check-capability-sync B6）；G-NEG 否定/询问否决统一在 IntentResolver 不可绕过；G-CHIP /命令必须走 CommandChip 禁纯文本填命令（check-ui-spec R11）；G-SRC 菜单/功能页示例必须从 examples 派生不得手写；G-CORE 新插件核心零改动（白名单+diff）。Ph4 反馈学习表本轮不做。 |
 | 关联 | T-978、[PLAN-D-95](dev/PLAN-D-95.md)、`core/IntentResolver.*`（新增）、`core/CapabilityBus.*`（ToolSpec.synonyms/examples）、`features/conversation/*`、`ui/qml/pages/ChatPage.qml`（富 chip+菜单卡片）、`ui/qml/CommandChip.qml`（新增）、`tools/dev/check-capability-sync.py`（B6）、`tools/dev/check-ui-spec.py`（R11）、app/selftest.cpp（E35-E38）、tools/test/intent_corpus.json、D-93/D-56/D-58 |
+
+### D-96 文档更新门禁：四规则逐项检查（2026-12-17）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「请在执行本项目任务时保留现有计数更新机制，并加入文档更新门禁：1. 凡涉及流程变更，必须同步更新 F:////桌面宠物////流程图 2. 凡涉及功能新增，必须同步更新 功能介绍.html、需求路线图.html 和 README，这些文档只保留结果性和当前状态描述，不写删除了什么功能等历史或变更过程内容 3. AI 交互中若出现不确定、待确认或需后续处理的问题，必须记录到 docs/todo，并说明问题和下一步。4. 所有供 AI 读取或作为上下文使用的项目文档，也必须按实际变更同步更新。每次任务完成前，必须逐项检查上述规则执行情况并给出检查结果；若某项无需更新，也要明确写明无需更新及原因。禁止只更新部分内容、遗漏未执行规则或用笼统说明代替逐项检查。」 |
+| 结论与约束 | **保留现有计数更新机制**（任务总数/已交付数/Markdown·C++·QML 文件数/交付项数，由 check-doc-facts 守）。四条规则全部做成**机械门禁** `tools/dev/check-doc-rules.py`（挂 pre-commit + preflight），不靠自觉：**R1 流程图**——`gen-flowchart.py --check` 恒挂（产物必须与 STAGES 定义一致）；改了流程相关文件（gen-flowchart.py / WORKFLOW / PROCESS-CHECKLIST / hooks）而流程图未重生成即红。**R2 用户面三文档**——新增功能（TASKS 新增已交付行 / FEATURE_GROUPS 变更）必须有对应功能条目；三份文档**禁历史与变更过程内容**（已删除/不再/尚未迁入/原来/曾经/T-xxx 变更叙述等词表），只写结果性与当前状态。**R3 todo**——任务卡必填「## 同步检查」四项逐项结论（含「无需更新 + 原因」）；有不确定/待确认项必须落 docs/todo 且含「下一步」。**R4 AI 文档**——由既有 check-doc-sync（孤儿/链接/断言/索引）+ check-doc-facts（计数/事实）守，本门禁复核任务卡逐项声明齐全。**交付前逐项汇报**：四项各给「已更新（文件）/无需更新（原因）」，禁笼统说明。 |
+| 关联 | T-979、`tools/dev/check-doc-rules.py`（新增）、`tools/dev/gen-flowchart.py`（STAGES 补文档门禁节点）、`tools/dev/gen-html-docs.py`（用户面文案结果性化 + 新能力条目）、README.md、`docs/todo/`、`docs/dev/PROCESS-CHECKLIST.md`（交付前四项检查）、`docs/dev/WORKFLOW.md`、D-16（HTML 同源生成）、D-91（流程图脚本化） |
 
 ---
 

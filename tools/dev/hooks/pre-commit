@@ -141,6 +141,17 @@ else
     fail=1
 fi
 
+# [4b] 文档更新四规则（D-96 / T-979）：流程图联动 / 用户面文档只写结果 /
+#      任务卡四项逐项检查 / todo 含下一步。用户明确要求"禁止只更新部分内容、
+#      遗漏未执行规则或用笼统说明代替逐项检查"——所以做成物理门禁，不靠自觉。
+if python tools/dev/check-doc-rules.py --staged >/tmp/deskmate-gate-docrules.log 2>&1; then
+    grep -E '✅' /tmp/deskmate-gate-docrules.log | tail -1 | sed 's/^ */  /'
+else
+    echo "  ❌ 文档更新四规则未过："
+    sed 's/^/     /' /tmp/deskmate-gate-docrules.log | head -20
+    fail=1
+fi
+
 # ---- [6][5] 环境检查（D-89 按日摊销，读 .envcheck-passed 秒级复核）----
 #
 # D-89 起环境结论独立落 build-ninja/.envcheck-passed（日期+环境相关代码指纹+console/single）。

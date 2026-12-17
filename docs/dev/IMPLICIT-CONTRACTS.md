@@ -128,6 +128,8 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 | 工具意图语料（G-INTENT/B6） | 新工具必须声明 synonyms≥1+examples≥1，注册即纳入匹配；菜单/兜底示例从 examples 派生（G-SRC 同源） | 全插件 | check-capability-sync B6 |
 | 富 chip（G-CHIP/R11） | /命令必须走 CommandChip 原子对象（整体删/样式区分），禁纯文本填命令；参数区普通文本 R10 保持 | ChatPage | check-ui-spec R11 |
 | 本地学习表（Ph4） | learn 正映射/correct 负样本降权，落盘 ~/.workbuddy/deskmate-intent-learn.json，**只存本地不上传** | IntentResolver | E39/E40 |
+| 文档四规则（D-96） | ①流程变更必重生成 `流程图/`；②功能新增必同步 功能介绍/需求路线图/README，**这三份只写结果性与当前状态**（历史留在 TASKS/DIRECTIVES，渲染层 result_only 剥离）；③不确定/待确认必记 docs/todo 含问题+下一步；④AI 文档按变更同步。**任务卡必写「## 同步检查」四项逐项**，「无需更新」须带原因 | 全仓文档 | check-doc-rules R1-R4 |
+| 用户面文档生成 | `功能介绍.html`/`需求路线图.html` 由 gen-html-docs.py 生成，**禁手改**；已下线能力（gone）整条不渲染；功能类任务卡须声明 feature_ids 且条目在 FEATURE_GROUPS | gen-html-docs.py | --check + check-doc-rules R2 |
 
 **免费通道已彻底删除**：仅付费 OpenAI 兼容接口；configured=customReady（地址+模型+密钥齐全）；未配置给引导，/技能仍可用。defaultBaseUrl/customEnabled/usingDefault/authOptional/conv-custom 不得复活。
 

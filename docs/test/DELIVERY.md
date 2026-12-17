@@ -155,6 +155,8 @@
 | G19 | 通用智能匹配+输入框复制粘贴规则 | 四层分离：命令识别（/前缀+aliases别名表）/参数提取（params kind：path正则/nl剩余，不整串吞）/问句路由（leftover有AI交模型/无AI附提示）/无/无AI别名命中或引导；菜单只填纯命令不填占位符；描述全精炼；R10门禁所有输入框selectByMouse | verify_smart_match.py 全过（截图场景混合输入路径提取不报错+别名/读文件命中+纯命令+菜单弹出）；R10负向/正向/豁免三态；selftest E1~E40全PASS；preflight全绿 | ✅ 通过（T-976/D-93） |
 | G20 | 对话稳定性反馈严谨化 | 正常回复清旧错误（修截图误报）+工具续问前清错误+撞上限直呈已得结果+中途关闭区分网络错误且部分正文不丢；反馈文案六维度"原因+下一步"精炼 | E34（注入错误→正常回复→lastError空）；verify_stable_feedback全过（正常回复后错误条空+未知技能提示精炼）；selftest E1~E40全PASS；preflight全绿 | ✅ 通过（T-977/D-94） |
 | G21 | 意图匹配架构+富chip+扩展强制门禁 | IntentResolver意图层（同义/模糊/bigram/否定询问否决/上下文/置信仲裁/候选兜底）+Ph2有AI否决+Ph3富chip原子对象+菜单卡片+Ph4本地学习表；门禁B6（synonyms/examples必填）/R11（禁纯文本填命令） | E35-E40全PASS（同义命中≥4/5+否定询问0误执行+相似异义区分+上下文承接+学习命中+纠正降权）；verify_intent_match/verify_chip_edit；B6/R11负向必红；selftest E1~E40全PASS；preflight全绿 | ✅ 通过（T-978/D-95） |
+| G22 | 新增能力有门禁（扩展不走样） | T-978 / T-979 | 新技能必须声明 synonyms≥1 + examples≥1（门禁 **B6**，check-capability-sync）；`/命令` 必须走 CommandChip（门禁 **R11**，check-ui-spec）；示例从 examples 派生同源；新插件核心零改动（任务卡白名单）。文档四规则门禁 check-doc-rules（D-96） | B6/R11 **负向验证**：缺声明→红、纯文本填命令→红、chip 状态→放行；check-doc-rules 四规则全过 | ✅ 通过（T-978/T-979） |
+| G23 | 文档更新四规则门禁 | T-979 | `tools/dev/check-doc-rules.py`：R1 流程图与定义一致 + 流程变更联动；R2 用户面三文档只含结果性描述 + 新功能必有功能条目；R3 任务卡「同步检查」四项逐项（无需更新须带原因）；R4 todo 条目含问题与下一步。挂 pre-commit + preflight | 首跑即命中真实违规（12+ 处历史内容、任务卡缺同步检查），修正后全过；负向：注入历史词/缺项必红 | ✅ 通过（T-979/D-96） |
 
 ### H. 性能（红线）
 
@@ -249,6 +251,15 @@
 | J12 | 免费通道下备用通道开关禁用 | T-223 | ~~免费通道下「启用备用通道」开关禁用且无法强开~~ | 备用通道整体已删（见 J6），本项随之不存在。全仓 `fallbackAvailable` 0 命中 | ❌ **已删除** |
 | J13 | 皮肤/尺寸切换按需测试 | T-224 | ~~`--skip-heavy` 跳过 E11 的皮肤/尺寸切换段~~ | 皮肤与尺寸已随 `PetModel` 删除；`selftest.ps1` 的 `-SkipHeavy` 参数**已移除**（头部注释写明"留着一个只能跳过不存在的东西的开关，比没有更容易误导"）。`sizeRepeater` / `cyclePetSize` 全仓 0 命中 | ❌ **已删除** |
 | J14 | 功能页（导航第 3 页） | T-277 / T-286 / T-923 | `ui/qml/pages/FeaturesPage.qml`（209 行）：左侧分类 + 右侧条目，数据来自 `features/manual/FeatureManual`（C++ 注入为 `featureManualModel`）。**四个固定分类**：时间提醒 / 网络查询 / 飞书办公 / 对话 AI。**飞书条目不写死，遍历 `feishuCapabilities()` 生成**，故手册教的词与程序认的词天然同源。`available` 与 `needsSetup` 是两个字段：网络查询 4 条 `available=false`，界面显示「开发中」而非「未开通」。<br>**飞书配置入口已可达（T-923/D-78）**：`FeishuSetupCard.qml` 由 `SettingsPage.qml` Loader 挂载，新用户可在设置页填 App ID/Secret 并授权（原 T-292 查出的「无入口」已修复） | 代码审查 `features/manual/FeatureManual.cpp`（四个分类 id）；`--selftest` **E6** + **E8**（导航/切页）；配置入口见 D5 | ✅ 通过（功能页结构 + 飞书配置入口已可达） |
+| J15 | 听得懂相似说法（意图匹配） | T-978 | `core/IntentResolver`：normalize（全角/空白归一）+ 同义词表 + 模糊命令（编辑距离≤2）+ 字符 bigram 相似度（离线零依赖）。「读一下/打开/看看/瞧一眼/查看」均命中 read_file | `--selftest` **E35**（同义表述 ≥4/5 命中且置信≥0.8）；`tools/test/intent_corpus.json` 正例集；`verify_intent_match.py` | ✅ 通过（T-978/D-95） |
+| J16 | 接上下文（指代承接） | T-978 | ContextStore 记上轮工具与参数，TTL 5 分钟；「再/又/重新」复用参数，「换/另一个」复用工具待补参数；仅当前句无新意图时承接 | `--selftest` **E38**（remember 后「再读一遍」→ source=context）；多轮语料 | ✅ 通过（T-978/D-95） |
+| J17 | 越用越准（本地学习表） | T-978 | learn 正映射（weight+1 封顶 3）/ correct 负样本降权（≤-2 移除），落盘用户目录 `deskmate-intent-learn.json`，**只存本地不上传**；exportLearned 可导出供并入 synonyms | `--selftest` **E39**（learn 后 source=learned）+ **E40**（correct 后不再命中） | ✅ 通过（T-978/D-95） |
+| J18 | 不确定给候选（兜底不瞎执行） | T-978 | Arbiter 置信仲裁：≥0.8 执行 / 0.5-0.8 候选 / <0.5 澄清；否定/询问（不想/别/是什么/怎么用）有**否决权**，降级澄清不执行；候选 top1-3 带真实示例 | `--selftest` **E36**（否定询问 0 误执行）+ **E37**（相似异义区分）；`verify_intent_match.py` 有 AI 否定句实测模型只问答不调工具 | ✅ 通过（T-978/D-95） |
+| J19 | 读取本地文件（无需 AI） | T-975 | `features/localfiles`：read_file 读文本（≤256KB，NUL 判二进制拒绝），绝对路径校验；不存在/相对路径/超限如实报错不编造 | `--selftest` **E33**（三种边界均 ok=false）；`verify_plugin_tools.py` 15 项 | ✅ 通过（T-975/D-92） |
+| J20 | 列出目录（无需 AI） | T-975 | list_dir 列目录下文件与子目录（≤200 条），绝对路径校验，不存在如实报错 | `verify_plugin_tools.py`；`tool-list` 四工具就位（**E32**） | ✅ 通过（T-975/D-92） |
+| J21 | 设提醒（自然语言建待办） | T-975 | create_todo：`/设提醒` 走 parseTodoIntent（与待办页同一解析器）；AI 路径由模型提槽，缺时间必须追问不假设 | `--selftest` **E32**（自然语言建成 + 缺时间反问不猜） | ✅ 通过（T-975/D-92） |
+| J22 | 查任务（程序直呈不经模型） | T-975 | list_tasks：directResult=true 直呈真实任务与进度，不经模型转述（防编造，D-80） | `--selftest` **E27**（经注册表执行返回真实状态） | ✅ 通过（T-975/D-92） |
+| J23 | /命令是独立标签（富 chip） | T-978 | `ui/qml/CommandChip.qml` 原子对象：accentSoft 底 / accent 字 / ✕ 整体删 / Backspace 参数空时整体删 / 缺参 warning 描边 / 与首行同线；菜单结构化卡片（命令 + 分类标签 + 说明 + 真实示例，示例从 ToolSpec.examples 派生） | `verify_chip_edit.py`（chip 插入 / 可见 / 命令词不在纯文本里 / 参数区可输入）；截图 `T-978-chip.png`、`T-978-menu.png` 逐张核对；门禁 **R11** 禁纯文本填命令 | ✅ 通过（T-978/D-95） |
 
 ---
 

@@ -195,10 +195,11 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `gen-flowchart.py` | 研发流程可视化（D-91）：流程定义唯一事实源在脚本内，手写 SVG 零依赖，生成总览+7阶段子图+HTML索引到根目录 `流程图/`；改流程重跑即最新 | `python tools\dev\gen-flowchart.py [--check]` |
 | `check-no-console.py` | 验证不弹控制台：PE 头 `Subsystem` 静态判据 + `conhost.exe` 子进程判据 | `python tools\dev\check-no-console.py` |
 | `check-single-instance.py` | 验证单实例：启两个实例，断言第二个 8s 内退出、首实例存活 | `python tools\dev\check-single-instance.py` |
-| `hooks/pre-commit` | **提交门禁**（铁律 18）：check-deps + check-doc-sync + **check-ui-spec** + HTML 一致性 + 禁止入库文件 + 两项环境检查（读自测标记，**按内容指纹校验**）+ 暂存区文档校验 / 自测证据 | 自动；启用 `git config core.hooksPath tools/dev/hooks` |
+| `hooks/pre-commit` | **提交门禁**（铁律 18）：check-deps + check-doc-sync + **check-ui-spec** + HTML 一致性 + **check-doc-rules 四规则**（D-96）+ 禁止入库文件 + 两项环境检查（读自测标记，**按内容指纹校验**）+ 暂存区文档校验 / 自测证据 | 自动；启用 `git config core.hooksPath tools/dev/hooks` |
 | `hooks/commit-msg` | **分支约束门禁**：禁止在 main 直提（`MERGE_HEAD` 时放行合并）。**必须独立成钩子**——pre-commit 运行时提交信息尚未生成，无法识别 `[direct-main]` 豁免标记 | 自动 |
 | `check-gate.py` | 流程门禁强限制：`branch` 拦 main 直提、`staged-docs` 校验暂存区内容、`selftest` 要求改产品代码时**自测覆盖的正是这份代码**（按内容指纹比对，不再按 HEAD/时效）、`digest` 输出当前工作区产品代码指纹 | `python tools\dev\check-gate.py {branch\|staged-docs\|selftest\|digest\|all}` |
 | `check-command-table.py` | **命令协议表↔代码 对账**（T-961/D-83）：CommandChannel.cpp 命令集与 TESTING 协议表双向比对，漏登/多余即红 | `python tools\dev\check-command-table.py` |
+| `check-doc-rules.py` | **文档更新四规则门禁**（T-979/D-96）：R1 流程图与定义一致 + 流程变更必联动重生成；R2 用户面三文档（功能介绍/需求路线图/README）只含结果性与当前状态（禁历史/变更过程词）+ 新功能必有功能条目；R3 任务卡「## 同步检查」四项逐项结论（「无需更新」须带原因）；R4 docs/todo 条目含问题与下一步 | `python tools\dev\check-doc-rules.py [--staged]` |
 | `check-guide-anchors.py` | **操作指引三锚点↔代码 对账**（T-965/D-84）：断言区/注入/组合根文件位置，指引写错即红 | `python tools\dev\check-guide-anchors.py` |
 | `check-ui-spec.py` | **UI 设计规范 R1~R8**（T-256）：色值/字号/圆角字面量、原生 Button、缺光标、禁用模块、QML 网络 IO。零例外硬判（豁免只能写在代码行内 `// ui-spec-allow R<n>: 理由`） | `python tools\dev\check-ui-spec.py` |
 | `check-scripts.py` | **脚本语法可解析**（T-260）：`tools/` 与 `installer/` 下全部 `.py`（`ast.parse`）/ `.ps1`（PowerShell `Parser::ParseFile`）/ `.sh`（`bash -n`）。只解析、不执行。为什么要它：`sync-github.ps1` 只在推 GitHub 时才跑，它语法坏了要等推的时候才知道——本轮真实踩过（PowerShell 双引号字符串里 `\"` 会提前结束字符串，后续 `<` 变成重定向符 → ParseException → 推送直接失败，而 12 项门禁全绿） | `python tools\dev\check-scripts.py` |

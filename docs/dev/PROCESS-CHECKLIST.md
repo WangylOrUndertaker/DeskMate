@@ -65,6 +65,32 @@
 9. **推送后**：`git rev-parse HEAD` = `origin/main`（D-71 自动推，失败需人工补推）。〔sync-github 推送前门禁 ✓〕
 10. **e2e 报告**：用户跑完 e2e 后，核对 report 的 generatedAt+head 指纹与当前代码（T-950 B6 已加），回写 🤖 条目并销待您处理项。〔e2e 指纹 ✓；回写靠自觉〕
 
+### 三之三、交付前四项文档规则逐项检查（D-96 / T-979，**必须逐项汇报**）
+
+> 用户原话：「每次任务完成前，必须逐项检查上述规则执行情况并给出检查结果；若某项无需更新，
+> 也要明确写明"无需更新"及原因。**禁止只更新部分内容、遗漏未执行规则或用笼统说明代替逐项检查**。」
+>
+> 落地方式：① 机械判据在 `check-doc-rules.py`（挂 pre-commit + preflight）；
+> ② 任务卡必须写「## 同步检查」小节，四项各一行结论；③ 交付回复里逐项复述这四项。
+> **保留现有计数更新机制**（任务数/已交付数/文件数/交付项数，由 check-doc-facts 守），本规则不替代它。
+
+| # | 规则 | 触发条件 | 必须做什么 | 门禁 |
+|---|---|---|---|---|
+| 1 | **流程图** | 流程变更（改 gen-flowchart.py / WORKFLOW / PROCESS-CHECKLIST / hooks） | 跑 `gen-flowchart.py` 重生成 `流程图/`，产物随本次改动一起提交 | check-doc-rules R1（`--check` 恒跑 + 联动判据）✓ |
+| 2 | **用户面三文档** | 功能新增 | 同步 `功能介绍.html`（FEATURE_GROUPS 加条目 + DELIVERY 对应行）、`需求路线图.html`、`README`；**只写结果性与当前状态**，不写"删除了什么/尚未迁入/原来是怎样" | check-doc-rules R2（禁词 + 新功能条目）✓ + gen-html-docs `--check` ✓ |
+| 3 | **docs/todo** | 出现不确定 / 待确认 / 需后续处理 | 记入 `docs/todo`，写明**问题**与**下一步**（谁做、做什么） | check-doc-rules R4（条目含下一步）✓ |
+| 4 | **AI 上下文文档** | 任何实际变更 | 按变更同步 DIRECTIVES / TASKS / ARCHITECTURE / IMPLICIT-CONTRACTS / TESTING / GUIDE 等；计数按现有机制更新 | check-doc-sync + check-doc-facts ✓ |
+
+**任务卡模板**（四项缺一不可，"无需更新"必须给原因）：
+
+```markdown
+## 同步检查
+- 流程图：已更新（流程图/，STAGES 补文档门禁节点）／无需更新（本轮未改流程定义与流程文档）
+- 用户面文档：已更新（功能介绍.html + 需求路线图.html + README）／无需更新（本轮无功能新增，仅内部重构）
+- todo：已记录（docs/todo/xxx.md，含问题与下一步）／无需更新（本轮无不确定项，全部已验证闭环）
+- AI 文档：已更新（DIRECTIVES D-xx / TASKS / …）／无需更新（本轮无契约与状态变化）
+```
+
 ---
 
 ## 四、AI 接手后的标准动作（每次会话开始）

@@ -42,6 +42,7 @@
 | T-976 | 通用智能匹配策略+输入框复制粘贴规则 | 体验 | P1 | 表现 | 已交付 | **D-93**：根因=菜单填占位符污染参数+整串当参数+命令/参数/问句三层混合（截图：/读取文件 <文件绝对路径> 路径 问句→报错）。**四层分离通用策略**：①命令识别=/前缀+ToolSpec.aliases别名表（resolveCommand：title→name→aliases）；②参数提取=ToolSpec.params按kind（path正则提取路径token支持含空格/引号、nl取剩余），extractArgs返回args+leftover不整串吞；③问句路由=leftover有AI交模型续答/无AI附提示；④无/无AI=含完整别名才命中执行否则友好引导不瞎猜。菜单只填纯命令不填占位符；描述全精炼（slashUsage/description/报错一句话）；**R10门禁**所有输入框selectByMouse:true（补齐Chat/Todo/Settings5处），负向/正向/豁免三态验证。**验收**：verify_smart_match全过（截图场景混合输入路径提取不报错+别名/读文件命中+纯命令+菜单弹出）；R10三态；selftest+preflight全绿；用户本地修改（/设提醒纯命令/placeholder简化）一起提交 | — | D-93 |
 | T-977 | 对话稳定性反馈严谨化 | 体验 | P1 | 表现 | 已交付 | **D-94**：截图误报根因=onFinished/onToolCalls 正常路径不清 m_lastError，上一轮撞工具上限/空回复的红条残留到正常回复。修：①正常回复清旧错误②工具续问前清错误③撞上限直呈已得工具结果不浪费④中途模型关闭区分一般网络错误（RemoteHostClosed等）且已收部分正文不丢弃（附kPartialReply）。反馈文案严谨化覆盖六维度（多轮一致/异常输入/来源校验/失败超时/边界错误/中途关闭），每条"发生了什么+怎么办"精炼可执行。**验收**：E34（注入错误→正常回复→lastError空）；verify_stable_feedback全过（正常回复后错误条空+未知技能提示精炼）；selftest E1~E34全PASS；preflight全绿 | — | D-94 |
 | T-978 | 意图匹配架构+富chip+扩展强制门禁 | 基建 | P1 | 流程 | 已交付 | **D-95 Ph1-Ph4全做**：IntentResolver意图层（normalize+同义词表+模糊命令编辑距离≤2+字符bigram相似度离线零依赖+否定询问否决权+ContextStore指代TTL5min+Arbiter置信仲裁≥0.8执行/0.5-0.8候选/<0.5澄清+候选兜底top1-3真实示例）；Ph2有AI复用function calling+否决（m_suppressTools本轮不声明工具）；Ph3富chip（CommandChip原子对象accentSoft底/accent字/✕整体删/Backspace空时删/参数占位/缺参warning）+菜单结构化卡片（命令+本地技能标签/说明/示例）；Ph4本地学习表（learn正映射/correct负样本降权/落盘用户目录不上传/export导出）。**扩展强制门禁**：B6新工具必须synonyms≥1+examples≥1（check-capability-sync）/R11禁纯文本填命令必须走CommandChip（check-ui-spec）/G-SRC示例从examples派生/G-CORE新插件核心零改动。**验收**：E35-E40全PASS（同义命中≥4/5+否定询问0误执行+相似异义区分+上下文承接+学习命中+纠正降权）；verify_intent_match/verify_chip_edit；selftest E1~E40全PASS；preflight全绿 | — | D-95 |
+| T-979 | 文档更新四规则门禁 | 文档 | P0 | 流程 | 已交付 | **D-96**：保留现有计数更新机制，新增 `check-doc-rules.py` 四规则机械门禁（挂 pre-commit + preflight）：R1 流程图 `--check` 恒跑 + 流程变更必联动重生成；R2 用户面三文档（功能介绍/需求路线图/README）**只写结果性与当前状态**（禁历史/变更过程词）+ 功能类任务必声明 feature_ids 且条目在 FEATURE_GROUPS；R3 任务卡「## 同步检查」四项逐项（「无需更新」须带原因）；R4 docs/todo 条目含问题+下一步。配套：gen-html-docs 结果性化（gone 整条不渲染、删「已经不做了」分组、result_only 渲染层剥离历史与任务号、补 J15~J23/G22 新能力条目）、README 能力表与状态重写、ROADMAP M0 描述结果性化、gen-flowchart STAGES 补文档门禁节点并重生成、PROCESS-CHECKLIST 三之三节四项检查表+任务卡模板。**验收**：四规则全绿；负向验证（缺声明/历史词/缺小节/无原因）必红；计数按 check-doc-facts 实算 91/77/2；selftest E1~E40 全 PASS；preflight 全绿 | — | D-96 |
 ### 集成层骨架（P0~P1，REQ-001）
 
 | ID | 标题 | 类型 | 优先级 | 层 | 状态 | 验收标准 | 依赖 | 来源 |
@@ -254,7 +255,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 185 |
+| 任务总数 | 186 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。
