@@ -48,6 +48,9 @@ TRIGGERS = {
     38: ["core/IntentResolver"],  # 上下文承接（D-95）
     39: ["core/IntentResolver", "features/conversation/"],  # 学习表命中（D-95 Ph4）
     40: ["core/IntentResolver", "features/conversation/"],  # 纠正降权（D-95 Ph4）
+    41: ["core/AppCore", "core/CapabilityBus", "features/"],  # 能力→工具覆盖（D-97 B7）
+    42: ["integration/FeishuDateRange", "features/feishu/"],  # 考勤日期钳制（D-97）
+    43: ["core/AppCore", "features/feishu/", "integration/Feishu"],  # 飞书工具如实反馈（D-97）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

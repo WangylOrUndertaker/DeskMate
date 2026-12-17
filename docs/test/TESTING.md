@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E40） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E43） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -100,9 +100,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 |---|---|---|
 | （本轮无退役） | C 档候选 E3/E16/E24 仅登记于注册表 CANDIDATES，未退役 | T-972 待确认 |
 
-**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E40：
+**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E43：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E40）：
+[DeskMate][selftest] 主窗行为断言（E1~E43）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -118,13 +118,13 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E40 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E43 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E40 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E43 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31，现 E1~E40）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31，现 E1~E43）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -171,6 +171,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E38 上下文承接 | D-95 / T-978 | remember(read_file,{path}) 后 resolve("再读一遍")→toolName=read_file 且 source=context。守「多轮指代消解」（治 P5） |
 | E39 学习表命中 | D-95 Ph4 / T-978 | learn("帮我看下那个文档",read_file) 后同表述 resolve→source=learned 高置信。守「越用越准」（正反馈） |
 | E40 纠正降权 | D-95 Ph4 / T-978 | learn 后 correct 同表述→不再 learned 命中。守「显式纠正生效」（负反馈） |
+| E41 能力→工具覆盖 | D-97 / T-980 | `findTool` 逐个验 8 个能力全注册：read_file/list_dir/create_todo/list_tasks/list_todos/complete_todo/remove_todo/**query_feishu**。守「能力存在≠模型能用，没注册=对用户不存在」——用户实测模型说"我没有飞书考勤工具"是实话（飞书当时只走关键词桥不在注册表），门禁 B7 同步拦 |
+| E42 考勤日期钳制 | D-97 / T-980 | 固定 today=2026-12-21，"本月"区间 to=12-21 → 钳到 12-20 且 note 含缺失日与"不含"；合法区间（12-01~12-10）不改动且 note 空。守「不撞接口上界 1220001，且绝不静默少算」 |
+| E43 飞书工具如实反馈 | D-97 / T-980 | query_feishu handler：未授权→ok=false 且 error 含设置页/授权引导；已授权→ok=true 且 result 非空。守「不编数据、不假装取过数」（用户记录里模型曾编造 1220001 错误码） |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -610,7 +613,7 @@ python tools\test\verify_t970_ipc.py
 ```
 测试人/AL：
 测试日期：
-自动化测试：编译[ ] 自检(E1~E40)[ ] 截图核对[ ] 数据链路[ ]
+自动化测试：编译[ ] 自检(E1~E43)[ ] 截图核对[ ] 数据链路[ ]
 人工测试：M1[ ] M2[ ] M3[ ] M4[ ] T5[ ] T6[ ] T6b[ ] T8[ ]
 发现问题：（描述+复现步骤）
 结论：通过 / 有条件通过（列条件）/ 不通过（列阻塞项）

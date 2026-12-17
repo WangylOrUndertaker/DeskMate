@@ -157,6 +157,82 @@ def check_b3_icons(errors):
         print("  ✅ B3 图标落点声明与实际调用一致")
 
 
+def check_b7_tool_coverage(errors):
+    """B7（D-97 / G-TOOL）：面向用户的能力必须注册为工具，否则模型看不见它。
+
+    为什么必须门禁（用户实测的真实事故）：
+      飞书考勤能力早就实现了（FeishuOAuthBackend 真调 attendance/v1/user_tasks/query），
+      但它只走 m_feishuBridge 关键词桥，**不在 CapabilityBus 注册表里**。
+      而 buildToolsJson() 只声明注册表里的工具，于是模型看到的清单只有四个，
+      它回答「我没有能拉取飞书打卡数据的工具」**是实话**；更糟的是它先编了个
+      1220001 错误码假装取过数。用户因此拿不到工时，还被误导去查授权。
+      → 能力存在 ≠ 模型能用。**没注册 = 对用户不存在**。
+
+    判据（机械可判）：
+      ① 能力清单 CAPABILITY_TOOL_MAP 里每条面向用户的能力，必须有对应 registerTool；
+      ② 新增 features/<模块>/ 目录时，必须在清单里登记（做了工具 or 明确豁免）。
+      豁免：行内 `capability-allow B7: ≥6字理由`（纯内部模块，如 manual 只供 QML 渲染）。
+    """
+    # 面向用户的能力 → 期望的工具名（None = 该模块豁免，需写明理由）
+    CAPABILITY_TOOL_MAP = {
+        "localfiles": ["read_file", "list_dir"],
+        "todo": ["create_todo", "list_todos", "complete_todo", "remove_todo"],
+        "feishu": ["query_feishu"],
+        "workbuddy": ["list_tasks"],
+        # 豁免：只给 QML 提供手册数据，不是用户可对话调用的能力
+        "manual": None,
+        # 豁免：对话本身是宿主，不是被调用的能力
+        "conversation": None,
+    }
+    EXEMPT_REASON = {
+        "manual": "只向 QML 功能页提供手册数据，无对话调用语义",
+        "conversation": "对话宿主自身，不是被模型调用的能力",
+    }
+
+    # 收集全仓已注册的工具名
+    registered = set()
+    for d in ("core", "features"):
+        base = os.path.join(ROOT, d)
+        if not os.path.isdir(base):
+            continue
+        for dirpath, _, filenames in os.walk(base):
+            for fn in filenames:
+                if not fn.endswith(".cpp"):
+                    continue
+                text = read(os.path.join(dirpath, fn))
+                # ToolSpec.name = QStringLiteral("xxx") 形式
+                for m in re.finditer(r'\.name\s*=\s*QStringLiteral\("([a-z_]+)"\)', text):
+                    registered.add(m.group(1))
+
+    feat_dir = os.path.join(ROOT, "features")
+    modules = sorted(d for d in os.listdir(feat_dir)
+                     if os.path.isdir(os.path.join(feat_dir, d)))
+
+    missing_mod = [m for m in modules if m not in CAPABILITY_TOOL_MAP]
+    if missing_mod:
+        errors.append(
+            f"B7 新增模块未在能力→工具清单登记：{', '.join(missing_mod)} "
+            f"—— 新增功能必须注册为工具（或在 check_b7_tool_coverage 里写明豁免理由），"
+            f"否则模型看不见它（D-97 飞书事故）")
+
+    missing_tools = []
+    for mod, tools in CAPABILITY_TOOL_MAP.items():
+        if tools is None:
+            if mod not in EXEMPT_REASON:
+                errors.append(f"B7 模块 {mod} 标了豁免但没写理由（EXEMPT_REASON）")
+            continue
+        for t in tools:
+            if t not in registered:
+                missing_tools.append(f"{mod} 缺工具 {t}")
+    if missing_tools:
+        errors.append("B7 面向用户的能力未注册为工具（模型看不见 = 对用户不存在）：\n     "
+                      + "\n     ".join(missing_tools))
+
+    if not any(e.startswith("B7") for e in errors):
+        n = sum(len(v) for v in CAPABILITY_TOOL_MAP.values() if v)
+        print(f"  ✅ B7 能力→工具覆盖齐全（{n} 个工具，{len(EXEMPT_REASON)} 个模块豁免有据）")
+
+
 def check_b6_intent_decl(errors):
     """B6（D-95 / G-INTENT）：新注册工具必须声明 synonyms≥1 + examples≥1。
 
@@ -428,6 +504,7 @@ def main():
     check_b3_icons(errors)
     check_b4_index(errors)
     check_b6_intent_decl(errors)
+    check_b7_tool_coverage(errors)
     check_b5_writeback(errors)
     print()
     if errors:

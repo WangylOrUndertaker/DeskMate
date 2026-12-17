@@ -440,14 +440,14 @@ QString FeishuExtension::describeStatus()
     // "我本身不支持接入飞书，请打开飞书 App 去打卡"——用户照做了，问题还在。
     if (!appCredentialsReady())
         return QStringLiteral(
-            "飞书还没配置。请到右键菜单「查看功能」→「飞书办公」填 App ID 和 App Secret，"
+            "飞书还没配置。请到设置页「飞书连接」填 App ID 和 App Secret，"
             "然后点「连接飞书」按提示同意一次。");
 
     auto *b = backend();
     const bool hasTok = b && b->hasToken();
     if (!hasTok)
         return QStringLiteral(
-            "App 凭证已填好，但还没完成授权。请到右键菜单「查看功能」→「飞书办公」点「连接飞书」，"
+            "App 凭证已填好，但还没完成授权。请到设置页「飞书连接」点「连接飞书」，"
             "在弹出的浏览器里同意授权。");
 
     if (isConnected()) {
@@ -492,11 +492,11 @@ bool FeishuExtension::runIntent(const QString &capabilityId,
             // 分清两种"没连上"：没填凭证 vs 填了但没授权
             if (!appCredentialsReady()) {
                 *errorOut = QStringLiteral(
-                    "还没连接飞书。请到右键菜单「查看功能」→「飞书办公」，填入飞书应用的 App ID 和 App Secret，"
+                    "还没连接飞书。请到设置页「飞书连接」，填入飞书应用的 App ID 和 App Secret，"
                     "然后点「连接飞书」按提示授权一次。");
             } else {
                 *errorOut = QStringLiteral(
-                    "飞书还没授权。请到右键菜单「查看功能」→「飞书办公」点「连接飞书」，"
+                    "飞书还没授权。请到设置页「飞书连接」点「连接飞书」，"
                     "在弹出的浏览器里同意授权。");
             }
         }
@@ -526,6 +526,18 @@ bool FeishuExtension::runIntent(const QString &capabilityId,
 
     QJsonValue data;
     QString err;
+    // D-97：考勤接口只接受 [2019-07-01, 昨天]。查"本月/今天"会整单被拒
+    // （1220001 dateFrom … is not in […]），用户一个数字都拿不到。
+    // 这里把区间钳进可查窗口，并**把被截掉的区间如实告知**（绝不静默少算）。
+    QString clampNote;
+    if (capabilityId == QLatin1String("attendance")) {
+        QString from = params.value(QStringLiteral("from")).toString();
+        QString to   = params.value(QStringLiteral("to")).toString();
+        if (clampAttendanceRange(QDate::currentDate(), &from, &to, &clampNote)) {
+            params.insert(QStringLiteral("from"), from);
+            params.insert(QStringLiteral("to"), to);
+        }
+    }
     if (!m_connector->query(capabilityId, params, &data, &err)) {
         if (errorOut) {
             *errorOut = err;
@@ -535,6 +547,9 @@ bool FeishuExtension::runIntent(const QString &capabilityId,
                 if (!hint.isEmpty())
                     *errorOut = err + QStringLiteral("\n") + hint;
             }
+            // 钳制说明也要带上：即使失败，用户也该知道实际请求的是哪一段
+            if (!clampNote.isEmpty())
+                *errorOut += QStringLiteral("\n") + clampNote;
         }
         return false;
     }
@@ -548,6 +563,10 @@ bool FeishuExtension::runIntent(const QString &capabilityId,
                 QJsonDocument(data.toArray()).toJson(QJsonDocument::Compact));
         else
             *dataTextOut = data.toVariant().toString();
+        // D-97：钳制说明必须随数据一起交给模型，否则它会拿"少了几天"的数据
+        // 当成完整区间去算工时/周均/差额——那正是用户最不能接受的静默少算。
+        if (!clampNote.isEmpty())
+            *dataTextOut += QStringLiteral("\n\n【查询区间说明（必须原样告知用户）】\n") + clampNote;
     }
     return true;
 }

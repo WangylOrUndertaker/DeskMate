@@ -311,6 +311,200 @@ void AppCore::setupExtensions()
             return out;
         };
         m_bus->registerTool(listTasks);
+
+        // ---- D-97 / B7 门禁：待办的"查/完成/删除"也必须是工具 ----
+        // 之前只有 create_todo 注册，用户说「我有哪些待办」「把喝水那条标完成」
+        // 模型都看不到对应工具（与飞书同一类缺陷：能力存在但没注册 = 对用户不存在）。
+        TodoExtension *todoExt = m_todo;
+        CapabilityBus::ToolSpec listTodos;
+        listTodos.name = QStringLiteral("list_todos");
+        listTodos.title = QStringLiteral("查待办");
+        listTodos.description = QStringLiteral("列出当前全部待办提醒（含时间）。程序直呈真实数据，不经模型转述。");
+        listTodos.directResult = true;
+        listTodos.localCallable = true;
+        listTodos.slashUsage = QStringLiteral("/查待办");
+        listTodos.aliases = QStringList{QStringLiteral("待办列表"), QStringLiteral("看提醒")};
+        listTodos.synonyms = QStringList{QStringLiteral("待办"), QStringLiteral("提醒"),
+                                         QStringLiteral("有什么提醒"), QStringLiteral("待办有哪些")};
+        listTodos.examples = QStringList{QStringLiteral("/查待办"), QStringLiteral("我有哪些待办")};
+        QJsonObject ltParams;
+        ltParams.insert(QStringLiteral("type"), QStringLiteral("object"));
+        ltParams.insert(QStringLiteral("properties"), QJsonObject());
+        listTodos.paramsJson = ltParams;
+        listTodos.handler = [todoExt](const QJsonObject &) -> QJsonObject {
+            QJsonObject out;
+            const QJsonArray arr = todoExt->listJson();
+            if (arr.isEmpty()) {
+                out.insert(QStringLiteral("ok"), true);
+                out.insert(QStringLiteral("result"), QStringLiteral("当前没有待办提醒。"));
+                return out;
+            }
+            QString list;
+            for (const QJsonValue &v : arr) {
+                const QJsonObject o = v.toObject();
+                list += QStringLiteral("· %1（%2）id=%3\n")
+                            .arg(o.value(QStringLiteral("title")).toString(),
+                                 o.value(QStringLiteral("dueAt")).toString(),
+                                 o.value(QStringLiteral("id")).toString());
+            }
+            out.insert(QStringLiteral("ok"), true);
+            out.insert(QStringLiteral("result"), list.trimmed());
+            return out;
+        };
+        m_bus->registerTool(listTodos);
+
+        CapabilityBus::ToolSpec completeTodo;
+        completeTodo.name = QStringLiteral("complete_todo");
+        completeTodo.title = QStringLiteral("完成待办");
+        completeTodo.description = QStringLiteral("把指定待办标记为已完成。需要待办 id（先用 list_todos 查）。");
+        completeTodo.directResult = true;
+        completeTodo.localCallable = true;
+        completeTodo.slashUsage = QStringLiteral("/完成待办");
+        completeTodo.aliases = QStringList{QStringLiteral("做完待办"), QStringLiteral("待办完成")};
+        completeTodo.synonyms = QStringList{QStringLiteral("做完了"), QStringLiteral("完成了"),
+                                            QStringLiteral("标记完成")};
+        completeTodo.examples = QStringList{QStringLiteral("/完成待办 3")};
+        QJsonObject ctParam;
+        ctParam.insert(QStringLiteral("name"), QStringLiteral("nl"));
+        ctParam.insert(QStringLiteral("kind"), QStringLiteral("nl"));
+        completeTodo.params = QJsonArray{ctParam};
+        QJsonObject ctParams;
+        ctParams.insert(QStringLiteral("type"), QStringLiteral("object"));
+        QJsonObject ctProps;
+        QJsonObject idProp;
+        idProp.insert(QStringLiteral("type"), QStringLiteral("string"));
+        idProp.insert(QStringLiteral("description"), QStringLiteral("待办 id（数字），可先用 list_todos 查"));
+        ctProps.insert(QStringLiteral("id"), idProp);
+        ctParams.insert(QStringLiteral("properties"), ctProps);
+        ctParams.insert(QStringLiteral("required"), QJsonArray{QStringLiteral("id")});
+        completeTodo.paramsJson = ctParams;
+        completeTodo.handler = [todoExt](const QJsonObject &args) -> QJsonObject {
+            QJsonObject out;
+            const QString id = args.value(QStringLiteral("id")).toString().trimmed();
+            if (id.isEmpty()) {
+                out.insert(QStringLiteral("ok"), false);
+                out.insert(QStringLiteral("error"), QStringLiteral("要完成哪一条？请先用 /查待办 看 id。"));
+                return out;
+            }
+            const bool done = todoExt->complete(id);
+            out.insert(QStringLiteral("ok"), done);
+            if (done)
+                out.insert(QStringLiteral("result"), QStringLiteral("待办 %1 已标记完成。").arg(id));
+            else
+                out.insert(QStringLiteral("error"), QStringLiteral("没有 id=%1 的待办。").arg(id));
+            return out;
+        };
+        m_bus->registerTool(completeTodo);
+
+        CapabilityBus::ToolSpec removeTodo;
+        removeTodo.name = QStringLiteral("remove_todo");
+        removeTodo.title = QStringLiteral("删待办");
+        removeTodo.description = QStringLiteral("删除指定待办（不是标记完成）。需要待办 id。");
+        removeTodo.directResult = true;
+        removeTodo.localCallable = true;
+        removeTodo.slashUsage = QStringLiteral("/删待办");
+        removeTodo.aliases = QStringList{QStringLiteral("删除待办"), QStringLiteral("移除提醒")};
+        removeTodo.synonyms = QStringList{QStringLiteral("删掉"), QStringLiteral("删除"),
+                                          QStringLiteral("不要这条")};
+        removeTodo.examples = QStringList{QStringLiteral("/删待办 3")};
+        removeTodo.params = QJsonArray{ctParam};
+        removeTodo.paramsJson = ctParams;
+        removeTodo.handler = [todoExt](const QJsonObject &args) -> QJsonObject {
+            QJsonObject out;
+            const QString id = args.value(QStringLiteral("id")).toString().trimmed();
+            if (id.isEmpty()) {
+                out.insert(QStringLiteral("ok"), false);
+                out.insert(QStringLiteral("error"), QStringLiteral("要删哪一条？请先用 /查待办 看 id。"));
+                return out;
+            }
+            const bool ok = todoExt->remove(id);
+            out.insert(QStringLiteral("ok"), ok);
+            if (ok)
+                out.insert(QStringLiteral("result"), QStringLiteral("待办 %1 已删除。").arg(id));
+            else
+                out.insert(QStringLiteral("error"), QStringLiteral("没有 id=%1 的待办。").arg(id));
+            return out;
+        };
+        m_bus->registerTool(removeTodo);
+    }
+
+    // ---- D-97：飞书查询注册为工具（根治"模型说我没有考勤工具"）----
+    //
+    // 为什么必须注册（用户实测的真实缺陷）：
+    //   飞书能力此前只走 m_feishuBridge 关键词桥，**不在 CapabilityBus 里**。
+    //   而 buildToolsJson() 只声明注册表里的工具，于是模型看到的工具清单只有
+    //   read_file / list_dir / create_todo / list_tasks 四个——它回答
+    //   "我没有能拉取飞书打卡数据的工具"**是实话**，不是模型幻觉。
+    //   更糟的是它先编了一个 1220001 报错来假装取过数（用户记录里已承认）。
+    //   注册之后：① 模型知道有飞书能力，不会再否认；② /技能菜单可见；
+    //   ③ 无 AI 时也能经 IntentResolver 本地执行——授权一次即可用。
+    //
+    // 后期新增飞书能力（更多接口）：在 FeishuCapabilities 表里加一条 + 后端实现，
+    // 本工具的 capability 枚举随之扩展，**不改对话管线**（与 D-92 插件化一致）。
+    if (m_feishu && m_bus) {
+        FeishuExtension *f = m_feishu;
+        CapabilityBus::ToolSpec queryFeishu;
+        queryFeishu.name = QStringLiteral("query_feishu");
+        queryFeishu.title = QStringLiteral("查飞书");
+        queryFeishu.description = QStringLiteral(
+            "查询飞书真实数据：考勤打卡（工时需自行按规则计算）、待办、日程。"
+            "必须先在设置页完成飞书授权；未授权时如实返回引导，不得编造数据。");
+        queryFeishu.directResult = true;   // 确定事实直呈，防模型转述时编数字（D-80）
+        queryFeishu.localCallable = true;
+        queryFeishu.slashUsage = QStringLiteral("/查飞书");
+        queryFeishu.aliases = QStringList{QStringLiteral("飞书"), QStringLiteral("查考勤"),
+                                          QStringLiteral("查打卡")};
+        queryFeishu.synonyms = QStringList{QStringLiteral("考勤"), QStringLiteral("打卡"),
+                                           QStringLiteral("工时"), QStringLiteral("上下班"),
+                                           QStringLiteral("出勤"), QStringLiteral("加班"),
+                                           QStringLiteral("飞书待办"), QStringLiteral("日程")};
+        queryFeishu.examples = QStringList{QStringLiteral("/查飞书 本月考勤"),
+                                           QStringLiteral("查一下我这个月的打卡")};
+        QJsonObject fparam;
+        fparam.insert(QStringLiteral("name"), QStringLiteral("text"));
+        fparam.insert(QStringLiteral("kind"), QStringLiteral("nl"));
+        queryFeishu.params = QJsonArray{fparam};
+        QJsonObject fparams;
+        fparams.insert(QStringLiteral("type"), QStringLiteral("object"));
+        QJsonObject fprops;
+        QJsonObject qProp;
+        qProp.insert(QStringLiteral("type"), QStringLiteral("string"));
+        qProp.insert(QStringLiteral("description"),
+                     QStringLiteral("要查什么，含日期说法，如「本月考勤」「上周打卡」「待办」「日程」"));
+        fprops.insert(QStringLiteral("text"), qProp);
+        fparams.insert(QStringLiteral("properties"), fprops);
+        fparams.insert(QStringLiteral("required"), QJsonArray{QStringLiteral("text")});
+        queryFeishu.paramsJson = fparams;
+        queryFeishu.handler = [f](const QJsonObject &args) -> QJsonObject {
+            QJsonObject out;
+            const QString text = args.value(QStringLiteral("text")).toString();
+            QString dataText, err;
+            // 状态询问优先（"飞书连上了吗"不含能力词）
+            QString cap;
+            if (FeishuExtension::isStatusQuery(text)) {
+                cap = QStringLiteral("status");
+                dataText = f->describeStatus();
+            } else {
+                cap = FeishuExtension::matchIntent(text);
+                if (cap.isEmpty()) {
+                    out.insert(QStringLiteral("ok"), false);
+                    out.insert(QStringLiteral("error"),
+                               QStringLiteral("没说清查哪一类。可以查：考勤打卡 / 待办 / 日程，"
+                                              "带上日期说法（如「本月考勤」）。"));
+                    return out;
+                }
+                f->runIntent(cap, text, &dataText, &err);
+            }
+            if (!err.isEmpty()) {
+                out.insert(QStringLiteral("ok"), false);
+                out.insert(QStringLiteral("error"), err);
+                return out;
+            }
+            out.insert(QStringLiteral("ok"), true);
+            out.insert(QStringLiteral("result"), dataText);
+            return out;
+        };
+        m_bus->registerTool(queryFeishu);
     }
 
 

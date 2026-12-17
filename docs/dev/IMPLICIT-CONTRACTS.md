@@ -130,6 +130,8 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 | 本地学习表（Ph4） | learn 正映射/correct 负样本降权，落盘 ~/.workbuddy/deskmate-intent-learn.json，**只存本地不上传** | IntentResolver | E39/E40 |
 | 文档四规则（D-96） | ①流程变更必重生成 `流程图/`；②功能新增必同步 功能介绍/需求路线图/README，**这三份只写结果性与当前状态**（历史留在 TASKS/DIRECTIVES，渲染层 result_only 剥离）；③不确定/待确认必记 docs/todo 含问题+下一步；④AI 文档按变更同步。**任务卡必写「## 同步检查」四项逐项**，「无需更新」须带原因 | 全仓文档 | check-doc-rules R1-R4 |
 | 用户面文档生成 | `功能介绍.html`/`需求路线图.html` 由 gen-html-docs.py 生成，**禁手改**；已下线能力（gone）整条不渲染；功能类任务卡须声明 feature_ids 且条目在 FEATURE_GROUPS | gen-html-docs.py | --check + check-doc-rules R2 |
+| 能力必须工具化（D-97 B7） | 面向用户的能力必须 `registerTool`；**能力存在≠模型能用**——buildToolsJson 只声明注册表，没注册=对用户不存在（飞书事故）。新增 features/ 模块须在 CAPABILITY_TOOL_MAP 登记（做工具 or 写 EXEMPT_REASON） | 全插件 | check-capability-sync B7 + E41 |
+| 考勤可查上界（D-97） | 飞书 attendance 接口只收 [2019-07-01, 昨天]；越界整单拒（1220001）。clampAttendanceRange 钳制并**把缺失区间写进 note 随数据交模型**，绝不静默少算 | FeishuExtension | E42 |
 
 **免费通道已彻底删除**：仅付费 OpenAI 兼容接口；configured=customReady（地址+模型+密钥齐全）；未配置给引导，/技能仍可用。defaultBaseUrl/customEnabled/usingDefault/authOptional/conv-custom 不得复活。
 

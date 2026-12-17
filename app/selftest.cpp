@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E40 断言。
+// 进程内行为自检（--selftest）：E1~E43 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -31,6 +31,7 @@
 #include "core/AppShell.h"
 #include "core/CapabilityBus.h"
 #include "core/IntentResolver.h"
+#include "integration/FeishuDateRange.h"
 #include "core/SettingsStore.h"
 #include "features/conversation/ConversationExtension.h"
 #include "Diagnostics.h"
@@ -71,7 +72,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E40 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E43 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -368,6 +369,61 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         skip(35, "同义表述命中"); skip(36, "否定询问否决"); skip(37, "相似异义区分");
         skip(38, "上下文承接"); skip(39, "学习表命中"); skip(40, "纠正降权");
     }
+
+    // ---- D-97 飞书直连与能力→工具覆盖（E41~E43，B 档，T-980）----
+    // 用户实测：模型说"我没有飞书考勤工具"——那是实话，因为飞书当时不在注册表里。
+    if (want(41)) {
+        // E41：八个面向用户的能力全部注册（模型看得见 = 对用户存在）
+        const QStringList expect = {
+            QStringLiteral("read_file"), QStringLiteral("list_dir"),
+            QStringLiteral("create_todo"), QStringLiteral("list_tasks"),
+            QStringLiteral("list_todos"), QStringLiteral("complete_todo"),
+            QStringLiteral("remove_todo"), QStringLiteral("query_feishu"),
+        };
+        bool allThere = true;
+        for (const QString &n : expect) {
+            if (!core.bus()->findTool(n)) {
+                allThere = false;
+                qWarning() << "[selftest] E41 缺工具:" << n;
+            }
+        }
+        check(41, allThere, "能力→工具覆盖：8 个能力全注册（含飞书/待办查完成删）");
+    } else skip(41, "能力→工具覆盖");
+
+    if (want(42)) {
+        // E42：考勤日期钳制——查"本月"时 to=今天会撞接口上界（1220001），
+        // 必须钳到昨天并**如实说明缺失区间**（绝不静默少算）。
+        const QDate today(2026, 12, 21);
+        QString from = QStringLiteral("2026-12-01");
+        QString to   = QStringLiteral("2026-12-21");
+        QString note;
+        const bool clamped = clampAttendanceRange(today, &from, &to, &note);
+        const bool okTo = (to == QLatin1String("2026-12-20"));
+        const bool okNote = note.contains(QStringLiteral("2026-12-21"))
+                            && note.contains(QStringLiteral("不含"));
+        // 合法区间不该被改动，也不该产生说明
+        QString f2 = QStringLiteral("2026-12-01"), t2 = QStringLiteral("2026-12-10"), n2;
+        const bool noClamp = !clampAttendanceRange(today, &f2, &t2, &n2) && n2.isEmpty();
+        check(42, clamped && okTo && okNote && noClamp,
+              "考勤日期钳制：本月→钳到昨天+说明缺失区间；合法区间不动");
+    } else skip(42, "考勤日期钳制");
+
+    if (want(43)) {
+        // E43：飞书工具未授权时如实给引导（不编数据、不假装取过数）
+        const CapabilityBus::ToolSpec *spec = core.bus()->findTool(QStringLiteral("query_feishu"));
+        bool e43Ok = false;
+        if (spec && spec->handler) {
+            const QJsonObject r = spec->handler(QJsonObject{{QStringLiteral("text"),
+                                                            QStringLiteral("查本月考勤")}});
+            // 未连接：ok=false 且 error 含可操作引导（设置页）；已连接则应 ok=true
+            const bool ok = r.value(QStringLiteral("ok")).toBool();
+            const QString err = r.value(QStringLiteral("error")).toString();
+            e43Ok = ok ? !r.value(QStringLiteral("result")).toString().isEmpty()
+                       : (err.contains(QStringLiteral("设置页")) || err.contains(QStringLiteral("授权"))
+                          || err.contains(QStringLiteral("连接")));
+        }
+        check(43, e43Ok, "飞书工具：未授权给设置页引导，已授权返回真实数据（不编造）");
+    } else skip(43, "飞书工具如实反馈");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {

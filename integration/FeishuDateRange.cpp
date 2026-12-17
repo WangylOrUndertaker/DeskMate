@@ -204,4 +204,57 @@ QString feishuDateClarification()
         "「最近7天」这样的说法。");
 }
 
+bool clampAttendanceRange(const QDate &today, QString *fromIso, QString *toIso,
+                          QString *note)
+{
+    if (note)
+        note->clear();
+    if (!fromIso || !toIso)
+        return false;
+
+    const QDate kFloor(2019, 7, 1);          // 接口硬下界
+    const QDate ceiling = today.addDays(-1);  // 上界=昨天（当天数据未同步完）
+
+    QDate from = QDate::fromString(*fromIso, Qt::ISODate);
+    QDate to   = QDate::fromString(*toIso, Qt::ISODate);
+    if (!from.isValid() || !to.isValid())
+        return false;
+
+    const QDate origFrom = from, origTo = to;
+    if (to > ceiling)
+        to = ceiling;
+    if (from < kFloor)
+        from = kFloor;
+    if (from > to)
+        from = to;   // 整段都在未来：退化为可查的最后一天，下面 note 会说明
+
+    if (from == origFrom && to == origTo)
+        return false;   // 原区间合法，无需钳制
+
+    *fromIso = from.toString(Qt::ISODate);
+    *toIso   = to.toString(Qt::ISODate);
+
+    if (note) {
+        QStringList parts;
+        if (origTo > ceiling) {
+            // 关键：如实说明取不到哪几天，绝不静默少算（用户明确要求过）
+            const QDate missFrom = origFrom > ceiling ? origFrom : ceiling.addDays(1);
+            parts << QStringLiteral("飞书考勤接口目前只能查到 %1（当天数据尚未同步）。"
+                                    "%2 至 %3 这段取不到，本次结果**不含**这几天，"
+                                    "按天/按周汇总时请把它们当缺失区间，不要当成 0 工时。")
+                         .arg(ceiling.toString(Qt::ISODate),
+                              missFrom.toString(Qt::ISODate),
+                              origTo.toString(Qt::ISODate));
+        }
+        if (origFrom < kFloor) {
+            parts << QStringLiteral("接口最早只能查 %1，更早的取不到。")
+                         .arg(kFloor.toString(Qt::ISODate));
+        }
+        parts << QStringLiteral("本次实际查询区间：%1 至 %2。")
+                     .arg(*fromIso, *toIso);
+        *note = parts.join(QStringLiteral("\n"));
+    }
+    return true;
+}
+
 } // namespace DeskMate

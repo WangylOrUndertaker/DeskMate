@@ -39,6 +39,7 @@
 | 对话稳定性反馈严谨化 | D-94 | 截图误报根因=onFinished/onToolCalls 正常路径不清 m_lastError，上一轮错误残留到正常回复。修：正常回复清错误+工具续问前清错误+撞上限直呈已得结果。完善反馈文案覆盖多维度（多轮一致/异常输入/来源校验/失败超时/边界错误/中途模型关闭），每条"发生了什么+怎么办"精炼可执行；中途关闭区分一般网络错误且已收部分正文不丢弃 |
 | 意图匹配架构+富chip | D-95 | 关键词匹配漏/误/相似不认→IntentResolver 意图层（normalize+同义词表+模糊命令+字符bigram相似度+否定询问拦截+候选兜底+ContextStore指代）；规则兜底有否决权；有AI语义通道+置信仲裁（≥0.8执行/0.5-0.8候选/<0.5澄清）；/命令富chip原子对象（整体删/样式区分/参数占位/缺参warning）+菜单结构化卡片；ToolSpec增synonyms/examples，新插件声明即获匹配核心零改动。Ph1+Ph2+Ph3，离线轻量语义零依赖 |
 | 文档更新门禁（四规则） | D-96 | 保留现有计数更新机制。①流程变更必同步 `流程图/`（gen-flowchart --check 恒挂门禁）②功能新增必同步 功能介绍.html/需求路线图.html/README，**这三份只写结果性与当前状态，禁历史/变更过程内容**（禁「已删除/不再/尚未迁入」等）③不确定/待确认/需后续处理必记 docs/todo 并写问题+下一步 ④供 AI 读的文档按实际变更同步。**交付前必须逐项检查四项并给结果，无需更新也要写明「无需更新+原因」**，禁笼统说明。机械门禁 check-doc-rules.py 挂 pre-commit/preflight |
+| 飞书直连与能力工具化 | D-97 | 根因：飞书能力只走关键词桥不在 CapabilityBus，buildToolsJson 只声明注册表工具→模型说「我没有考勤工具」是实话（还先编了 1220001 假装取过数）。修：①飞书注册为 query_feishu 工具（directResult 防编造，无AI也可用）②考勤日期钳制到接口上界（昨天）并**如实告知缺失区间**绝不静默少算③待办补 list/complete/remove 三工具④旧右键菜单文案改设置页。**门禁 B7（G-TOOL）**：面向用户能力必须注册为工具，新增 features/ 模块必须在清单登记（做工具 or 写豁免理由），否则拒提交——能力存在≠模型能用，没注册=对用户不存在 |
 
 ---
 
@@ -829,6 +830,14 @@
 | 原始指令 | 「请在执行本项目任务时保留现有计数更新机制，并加入文档更新门禁：1. 凡涉及流程变更，必须同步更新 F:////桌面宠物////流程图 2. 凡涉及功能新增，必须同步更新 功能介绍.html、需求路线图.html 和 README，这些文档只保留结果性和当前状态描述，不写删除了什么功能等历史或变更过程内容 3. AI 交互中若出现不确定、待确认或需后续处理的问题，必须记录到 docs/todo，并说明问题和下一步。4. 所有供 AI 读取或作为上下文使用的项目文档，也必须按实际变更同步更新。每次任务完成前，必须逐项检查上述规则执行情况并给出检查结果；若某项无需更新，也要明确写明无需更新及原因。禁止只更新部分内容、遗漏未执行规则或用笼统说明代替逐项检查。」 |
 | 结论与约束 | **保留现有计数更新机制**（任务总数/已交付数/Markdown·C++·QML 文件数/交付项数，由 check-doc-facts 守）。四条规则全部做成**机械门禁** `tools/dev/check-doc-rules.py`（挂 pre-commit + preflight），不靠自觉：**R1 流程图**——`gen-flowchart.py --check` 恒挂（产物必须与 STAGES 定义一致）；改了流程相关文件（gen-flowchart.py / WORKFLOW / PROCESS-CHECKLIST / hooks）而流程图未重生成即红。**R2 用户面三文档**——新增功能（TASKS 新增已交付行 / FEATURE_GROUPS 变更）必须有对应功能条目；三份文档**禁历史与变更过程内容**（已删除/不再/尚未迁入/原来/曾经/T-xxx 变更叙述等词表），只写结果性与当前状态。**R3 todo**——任务卡必填「## 同步检查」四项逐项结论（含「无需更新 + 原因」）；有不确定/待确认项必须落 docs/todo 且含「下一步」。**R4 AI 文档**——由既有 check-doc-sync（孤儿/链接/断言/索引）+ check-doc-facts（计数/事实）守，本门禁复核任务卡逐项声明齐全。**交付前逐项汇报**：四项各给「已更新（文件）/无需更新（原因）」，禁笼统说明。 |
 | 关联 | T-979、`tools/dev/check-doc-rules.py`（新增）、`tools/dev/gen-flowchart.py`（STAGES 补文档门禁节点）、`tools/dev/gen-html-docs.py`（用户面文案结果性化 + 新能力条目）、README.md、`docs/todo/`、`docs/dev/PROCESS-CHECKLIST.md`（交付前四项检查）、`docs/dev/WORKFLOW.md`、D-16（HTML 同源生成）、D-91（流程图脚本化） |
+
+### D-97 飞书直连修复 + 能力工具化门禁（2026-12-17）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「检查一下飞书连接，我们软件是否可以直接连接飞书，因为目前我让他查询工时，他会报错，其他场景你也需要排查下，后期支持更多功能后，也需要授权就可以使用」（附模型对话记录：先编造 1220001 错误码，后承认「我根本没有拉取飞书打卡数据的工具」）；追加「是其他功能都需要单独注册为工具吗，你先检查已有功能是否都成为工具，另外用门禁限制，我们新增功能需要记得添加」 |
+| 结论与约束 | **事实**：软件确实能直连飞书（FeishuOAuthBackend 真调 attendance/v1/user_tasks/query，user token + employee_no + user_ids:[]），但有四个真实缺陷：①**飞书不在工具注册表**（只走 m_feishuBridge 关键词桥），buildToolsJson 只声明注册表工具→模型看到的只有 4 个，它说「没有考勤工具」**是实话不是幻觉**；②考勤日期无上界钳制，查「本月/今天」to=今天超接口上界（昨天）→整单拒绝 1220001；③待办只有 create_todo 注册，查/完成/删除模型看不见；④错误文案指向已删的右键菜单（7 处）。**修复**：飞书注册 query_feishu（directResult=true 防模型转述编数字，localCallable=true 无AI可用）；clampAttendanceRange 纯函数钳制到 [2019-07-01, 昨天] 并把缺失区间写进 note，**成功路径也随数据交给模型**（否则它拿少了几天的数据当完整区间算工时）；补 list_todos/complete_todo/remove_todo；文案改设置页。**门禁 B7（G-TOOL）**：CAPABILITY_TOOL_MAP 能力→工具清单，新增 features/ 模块未登记即红，能力缺工具即红，豁免须写 EXEMPT_REASON（manual 只供 QML 手册、conversation 是宿主）。**后期新增飞书能力**：FeishuCapabilities 表加一条 + 后端实现，query_feishu 自动覆盖，授权一次即可用，不改对话管线。 |
+| 关联 | T-980、`integration/FeishuDateRange.*`（clampAttendanceRange）、`features/feishu/FeishuExtension.cpp`、`core/AppCore.cpp`（query_feishu + 待办三工具）、`tools/dev/check-capability-sync.py`（B7）、app/selftest.cpp（E41-E43）、D-92（插件化）、D-80（直呈防编造） |
 
 ---
 

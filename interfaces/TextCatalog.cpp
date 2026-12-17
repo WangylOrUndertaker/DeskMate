@@ -129,10 +129,10 @@ const QString kStateError = QStringLiteral("连接失败");
 const QString kConnTime = QStringLiteral("（连接时间 %1）");
 const QString kConnectedDesc = QStringLiteral("飞书已连接，可以正常查询考勤、待办和日历%1。");
 const QString kConnectedWho = QStringLiteral("飞书已连接，当前授权用户是 %1%2，可以直接问我考勤、待办或日程。");
-const QString kConnFailDesc = QStringLiteral("飞书现在连不上：%1\n请到右键菜单「查看功能」→「飞书办公」重新连接。");
+const QString kConnFailDesc = QStringLiteral("飞书现在连不上：%1\n请到设置页「飞书连接」重新连接。");
 const QString kTokenStale = QStringLiteral(
     "飞书授权信息在，但现在连不上（可能是网络或授权已失效）。"
-    "请到右键菜单「查看功能」→「飞书办公」点「连接飞书」重新授权一次。");
+    "请到设置页「飞书连接」点「连接飞书」重新授权一次。");
 const QString kBackendNotInit = QStringLiteral("飞书后端未初始化");
 const QString kConnFailUnknown2 = QStringLiteral("连接飞书失败，原因未知");
 const QString kUnsupportedCap = QStringLiteral("不支持的能力：%1");

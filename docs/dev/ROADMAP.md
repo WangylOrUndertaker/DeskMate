@@ -73,6 +73,7 @@
 | REQ-977 | [对话稳定性反馈严谨化](requirements/REQ-977-stable-feedback.md) | P1 | 已交付（T-977，D-94） |
 | REQ-978 | [意图匹配架构 + 富 chip + 扩展强制门禁](requirements/REQ-978-intent-chip.md) | P1 | 已交付（T-978，D-95） |
 | REQ-979 | [文档更新四规则门禁](requirements/REQ-979-doc-gates.md) | P0 | 已交付（T-979，D-96） |
+| REQ-980 | [飞书直连修复 + 能力工具化门禁](requirements/REQ-980-feishu-direct.md) | P0 | 已交付（T-980，D-97） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）

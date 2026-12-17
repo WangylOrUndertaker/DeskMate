@@ -80,7 +80,7 @@ STAGES = [
     {
         "id": "dev", "name": "开发", "role": "AI",
         "input": "Plan + 分支", "output": "代码 + 文档同步",
-        "steps": ["建 feature 分支", "编码", "同步关联文档", "四项文档规则同步"],
+        "steps": ["建 feature 分支", "编码", "能力注册为工具", "同步关联文档", "四项文档规则同步"],
         "gate": "编译 + 分层依赖？",
         "gate_detail": "build.ps1 + check-deps",
         "exit": "编译通过 + 依赖合规 + 文档四项已查",
@@ -102,7 +102,7 @@ STAGES = [
         "input": "暂存区改动", "output": "门禁全绿",
         "steps": ["pre-commit 门禁", "文档四规则门禁", "CI 静态门禁", "推送前门禁"],
         "gate": "全部门禁通过？",
-        "gate_detail": "依赖·文档·UI·能力·命令表·四规则",
+        "gate_detail": "依赖·文档·UI·能力·工具覆盖·命令表·四规则",
         "exit": "任务卡+证据指纹一致+四项逐项已报",
         "return_to": "补齐文档/证据",
         "block": "门禁红→拒绝提交",

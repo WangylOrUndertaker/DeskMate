@@ -18,7 +18,7 @@
 >
 > 本次校正了四类问题：
 > ① **断言编号复用**：E/F/G/H/I 各节引用的 E6/E7/E8/E9/E13/E14/E16/E18/E19~E2x
->    都是**宠物时代**的编号，而现在 E1~E40 描述的是主窗/托盘/导航/待办/提醒/通知/可观测性/任务查询。
+>    都是**宠物时代**的编号，而现在 E1~E43 描述的是主窗/托盘/导航/待办/提醒/通知/可观测性/任务查询。
 >    照旧引用等于指向**完全不同的东西**——这比"没写验证方法"更危险，
 >    因为它看起来有据可查。
 > ② **已删除的控件仍被写成可用**：配置文件拖放框、备用通道开关、
@@ -149,14 +149,15 @@
 | G13 | 多AI协作规范制度化 | 共享文件串行区/新功能四问/显式契约先冻结/交叉评审制度化 | WORKFLOW §六 + 需求单模板四问节 + PROCESS-CHECKLIST 检查项 | ✅ 通过（T-957） |
 | G14 | 状态一致性根治门禁 | 断言范围全量finditer/任务状态对账B5c/命令表对账/任务卡强制 | check-doc-sync[1]+check-capability-sync B5c+check-command-table+check-task-card（四道负向验证全拦截） | ✅ 通过（T-959~963/D-83） |
 | G15 | 操作指引三锚点对账门禁 | 断言区/注入/组合根文件位置，指引所述vs代码签名对账 | check-guide-anchors.py（三向负向验证全拦截）+ GUIDE三处误指订正 | ✅ 通过（T-965/D-84） |
-| G16 | 测试分层与提速（固定流程·强制约束） | 三档分层（A核心18恒跑/B触发13/C候选登记）+真定向（--only真跳过）+环境按日摊销（.envcheck-passed当日+环境指纹）+证据口径（指纹+必跑集⊆通过集）+稳定编号退役登记（注册表唯一事实源，连续性解除）；串行区改动自动升级全量 | assertion_registry.py + selftest.ps1 -Full/-Only + check-gate selftest/envcheck + check-doc-sync[1]注册表驱动；负向G1/G2/G4/G5/G6全红；完整E1~E40全PASS退出码0 | ✅ 通过（T-971/D-89） |
-| G17 | 页面滚动规则统一（共享组件+门禁强制） | 四页可滚动容器全走共享 ScrollArea（Flickable+Column）+AppScrollBar（规范§9.5）；删聊天页 WheelHandler/定时器/自动跟随；保留发送/进页/回复结束置底+读历史不打扰；R9 门禁强制新页面走 ScrollArea；设置页卡片断绑定环 | verify_scroll_unify.py（四页可达+注入30条精确贴底+静置零漂移）+ verify_scroll_reply.py（**用户真实流程**：发送→回复完成自动置底 atBottom=True→滚到中间内容增高不被抢→切页往返正常；负向注入旧自动跟随必红）；四页截图零 WARN；E1~E40 全 PASS | ✅ 通过（T-973/D-90） |
-| G18 | 插件化收敛（工具注册表+function calling+/技能菜单+文案静态化） | CapabilityBus 工具注册表为能力唯一事实源（AI function calling 与 /技能菜单共用 handler）；OpenAiLlmClient tools/tool_calls 流式累积+工具循环≤5轮；免费通道彻底删除（仅付费接口+未配置引导）；待办选项①（对话=function calling，本地解析留待办页+/提醒）；首个插件 localfiles（read_file/list_dir）；功能页"本地技能"分类自动派生；TextCatalog 全仓话术静态化；新插件核心零改动 | verify_plugin_tools.py 15项全过（注册表四工具+/菜单弹出收起+read_file边界+create_todo自然语言/缺时间反问+list_tasks直呈+未知工具拒绝+/读取文件经对话入口）；E27改写+E32/E33新增；selftest E1~E40全PASS；preflight全绿 | ✅ 通过（T-975/D-92） |
-| G19 | 通用智能匹配+输入框复制粘贴规则 | 四层分离：命令识别（/前缀+aliases别名表）/参数提取（params kind：path正则/nl剩余，不整串吞）/问句路由（leftover有AI交模型/无AI附提示）/无/无AI别名命中或引导；菜单只填纯命令不填占位符；描述全精炼；R10门禁所有输入框selectByMouse | verify_smart_match.py 全过（截图场景混合输入路径提取不报错+别名/读文件命中+纯命令+菜单弹出）；R10负向/正向/豁免三态；selftest E1~E40全PASS；preflight全绿 | ✅ 通过（T-976/D-93） |
-| G20 | 对话稳定性反馈严谨化 | 正常回复清旧错误（修截图误报）+工具续问前清错误+撞上限直呈已得结果+中途关闭区分网络错误且部分正文不丢；反馈文案六维度"原因+下一步"精炼 | E34（注入错误→正常回复→lastError空）；verify_stable_feedback全过（正常回复后错误条空+未知技能提示精炼）；selftest E1~E40全PASS；preflight全绿 | ✅ 通过（T-977/D-94） |
-| G21 | 意图匹配架构+富chip+扩展强制门禁 | IntentResolver意图层（同义/模糊/bigram/否定询问否决/上下文/置信仲裁/候选兜底）+Ph2有AI否决+Ph3富chip原子对象+菜单卡片+Ph4本地学习表；门禁B6（synonyms/examples必填）/R11（禁纯文本填命令） | E35-E40全PASS（同义命中≥4/5+否定询问0误执行+相似异义区分+上下文承接+学习命中+纠正降权）；verify_intent_match/verify_chip_edit；B6/R11负向必红；selftest E1~E40全PASS；preflight全绿 | ✅ 通过（T-978/D-95） |
+| G16 | 测试分层与提速（固定流程·强制约束） | 三档分层（A核心18恒跑/B触发13/C候选登记）+真定向（--only真跳过）+环境按日摊销（.envcheck-passed当日+环境指纹）+证据口径（指纹+必跑集⊆通过集）+稳定编号退役登记（注册表唯一事实源，连续性解除）；串行区改动自动升级全量 | assertion_registry.py + selftest.ps1 -Full/-Only + check-gate selftest/envcheck + check-doc-sync[1]注册表驱动；负向G1/G2/G4/G5/G6全红；完整E1~E43全PASS退出码0 | ✅ 通过（T-971/D-89） |
+| G17 | 页面滚动规则统一（共享组件+门禁强制） | 四页可滚动容器全走共享 ScrollArea（Flickable+Column）+AppScrollBar（规范§9.5）；删聊天页 WheelHandler/定时器/自动跟随；保留发送/进页/回复结束置底+读历史不打扰；R9 门禁强制新页面走 ScrollArea；设置页卡片断绑定环 | verify_scroll_unify.py（四页可达+注入30条精确贴底+静置零漂移）+ verify_scroll_reply.py（**用户真实流程**：发送→回复完成自动置底 atBottom=True→滚到中间内容增高不被抢→切页往返正常；负向注入旧自动跟随必红）；四页截图零 WARN；E1~E43 全 PASS | ✅ 通过（T-973/D-90） |
+| G18 | 插件化收敛（工具注册表+function calling+/技能菜单+文案静态化） | CapabilityBus 工具注册表为能力唯一事实源（AI function calling 与 /技能菜单共用 handler）；OpenAiLlmClient tools/tool_calls 流式累积+工具循环≤5轮；免费通道彻底删除（仅付费接口+未配置引导）；待办选项①（对话=function calling，本地解析留待办页+/提醒）；首个插件 localfiles（read_file/list_dir）；功能页"本地技能"分类自动派生；TextCatalog 全仓话术静态化；新插件核心零改动 | verify_plugin_tools.py 15项全过（注册表四工具+/菜单弹出收起+read_file边界+create_todo自然语言/缺时间反问+list_tasks直呈+未知工具拒绝+/读取文件经对话入口）；E27改写+E32/E33新增；selftest E1~E43全PASS；preflight全绿 | ✅ 通过（T-975/D-92） |
+| G19 | 通用智能匹配+输入框复制粘贴规则 | 四层分离：命令识别（/前缀+aliases别名表）/参数提取（params kind：path正则/nl剩余，不整串吞）/问句路由（leftover有AI交模型/无AI附提示）/无/无AI别名命中或引导；菜单只填纯命令不填占位符；描述全精炼；R10门禁所有输入框selectByMouse | verify_smart_match.py 全过（截图场景混合输入路径提取不报错+别名/读文件命中+纯命令+菜单弹出）；R10负向/正向/豁免三态；selftest E1~E43全PASS；preflight全绿 | ✅ 通过（T-976/D-93） |
+| G20 | 对话稳定性反馈严谨化 | 正常回复清旧错误（修截图误报）+工具续问前清错误+撞上限直呈已得结果+中途关闭区分网络错误且部分正文不丢；反馈文案六维度"原因+下一步"精炼 | E34（注入错误→正常回复→lastError空）；verify_stable_feedback全过（正常回复后错误条空+未知技能提示精炼）；selftest E1~E43全PASS；preflight全绿 | ✅ 通过（T-977/D-94） |
+| G21 | 意图匹配架构+富chip+扩展强制门禁 | IntentResolver意图层（同义/模糊/bigram/否定询问否决/上下文/置信仲裁/候选兜底）+Ph2有AI否决+Ph3富chip原子对象+菜单卡片+Ph4本地学习表；门禁B6（synonyms/examples必填）/R11（禁纯文本填命令） | E35-E40全PASS（同义命中≥4/5+否定询问0误执行+相似异义区分+上下文承接+学习命中+纠正降权）；verify_intent_match/verify_chip_edit；B6/R11负向必红；selftest E1~E43全PASS；preflight全绿 | ✅ 通过（T-978/D-95） |
 | G22 | 新增能力有门禁（扩展不走样） | T-978 / T-979 | 新技能必须声明 synonyms≥1 + examples≥1（门禁 **B6**，check-capability-sync）；`/命令` 必须走 CommandChip（门禁 **R11**，check-ui-spec）；示例从 examples 派生同源；新插件核心零改动（任务卡白名单）。文档四规则门禁 check-doc-rules（D-96） | B6/R11 **负向验证**：缺声明→红、纯文本填命令→红、chip 状态→放行；check-doc-rules 四规则全过 | ✅ 通过（T-978/T-979） |
 | G23 | 文档更新四规则门禁 | T-979 | `tools/dev/check-doc-rules.py`：R1 流程图与定义一致 + 流程变更联动；R2 用户面三文档只含结果性描述 + 新功能必有功能条目；R3 任务卡「同步检查」四项逐项（无需更新须带原因）；R4 todo 条目含问题与下一步。挂 pre-commit + preflight | 首跑即命中真实违规（12+ 处历史内容、任务卡缺同步检查），修正后全过；负向：注入历史词/缺项必红 | ✅ 通过（T-979/D-96） |
+| G24 | 能力工具化门禁（新增功能必须注册） | T-980 | 门禁 **B7（G-TOOL）**：`CAPABILITY_TOOL_MAP` 能力→工具清单对账——新增 `features/<模块>/` 未登记即红；面向用户的能力缺 `registerTool` 即红；豁免须在 `EXEMPT_REASON` 写理由（manual 只供 QML 手册、conversation 是宿主）。判据来源：飞书事故证明「能力存在≠模型能用，没注册=对用户不存在」 | **负向验证**：新增未登记模块→红、能力缺工具→红、真实仓库 8 工具→放行；`--selftest` **E41** | ✅ 通过（T-980/D-97） |
 
 ### H. 性能（红线）
 
@@ -246,7 +247,7 @@
 | J7 | 内置免费通道（开箱即用） | T-209 / T-210 / T-211 | 安装包与代码只自带内置免费通道（Pollinations，无需密钥），装好即可直接聊天，这也是默认通道。设置页如实告知当前通道，并可一键"恢复内置免费通道"。**权衡（已在界面告知）**：内置通道是第三方公共服务，对话内容会发送到外部服务器，不保证稳定性和速度 | 零配置启动 → `conv-status` 返回 `usingDefault=true`；`conv-send <文本>` → 收到回复。⚠ 原文此处写"把配置文件拖进虚线框"已不成立，见 J2 | ✅ 通过（命令通道实测） |
 | J8 | 托盘菜单与窗口控件 | T-213 / T-214 | 主窗**保留系统标题栏**（`AppShell.cpp:67`：`FramelessWindowHint=false`），最小化/关闭/拖动都由 Windows 原生处理。托盘右键菜单（`AppShell::showTrayMenu()`）三项：**打开 DeskMate / 隐藏到托盘 / 退出**。<br>⚠ 「对话窗口三个常驻按钮」随旧 ChatPanel.qml 删除（T-935），主窗走原生标题栏 | 代码审查 `AppShell::showTrayMenu()` 的 `AppendMenuW` 三行；`--selftest` **E5**（收进托盘再唤回）+ **E2**（托盘已创建）。**E14 是「删除待办」，与本项无关** | ✅ 通过（托盘菜单 + E2/E5） |
 | J9 | 单实例（重复启动不产生第二个窗口） | T-220 | 已有实例在跑时，再次启动**不会出现第二个主窗**：新进程发激活消息给旧实例后自行退出（退出码 0），旧实例窗口被提到前面 | `python tools/dev/check-single-instance.py`：起两个实例 → 第二个 8s 内自行退出、首实例存活、可见窗口数不变。负向验证：`tryLock()` 改回「先 `removeServer` 再 `listen`」→ 8s 仍未退出，精确 FAIL | ✅ 通过（正负向双验） |
-| J10 | 测试分级（按改动选择验证范围） | T-221 | 按改动选验证范围：`selftest.ps1 -Quick` 只跑行为断言（约 5s）；完整模式覆盖 **E1~E40** + 两项环境检查（无控制台/单实例；原第三项兜底还原已随 T-288 删除）；`plan-tests.py` 按 git 改动推导；`-Quick -Only E9,E11` 只跑指定编号。**`-SkipHeavy` 已删除** | `selftest.ps1 -Quick` 通过；完整模式全绿；`plan-tests.py` 输出与改动相符 | ✅ 通过 |
+| J10 | 测试分级（按改动选择验证范围） | T-221 | 按改动选验证范围：`selftest.ps1 -Quick` 只跑行为断言（约 5s）；完整模式覆盖 **E1~E43** + 两项环境检查（无控制台/单实例；原第三项兜底还原已随 T-288 删除）；`plan-tests.py` 按 git 改动推导；`-Quick -Only E9,E11` 只跑指定编号。**`-SkipHeavy` 已删除** | `selftest.ps1 -Quick` 通过；完整模式全绿；`plan-tests.py` 输出与改动相符 | ✅ 通过 |
 | J11 | 窗口拖动 | T-222 | ⚠ **本项已不成立**：主窗保留系统标题栏，拖动由 Windows 原生完成。`platform/WindowDragHelper` 仍存在但 **`windowDrag` 从未注册到 QML 上下文**（无 `setContextProperty`），是**死代码**；原引用它的三个旧窗口已删（T-935） | 代码审查：`grep -rn '"windowDrag"' --include=*.cpp` → **0 命中**；`AppShell.cpp:67` 的 `FramelessWindowHint=false`。**E18 现为「到点待办弹出提醒」，与本项无关** | ❌ **不再适用**（原生标题栏） |
 | J12 | 免费通道下备用通道开关禁用 | T-223 | ~~免费通道下「启用备用通道」开关禁用且无法强开~~ | 备用通道整体已删（见 J6），本项随之不存在。全仓 `fallbackAvailable` 0 命中 | ❌ **已删除** |
 | J13 | 皮肤/尺寸切换按需测试 | T-224 | ~~`--skip-heavy` 跳过 E11 的皮肤/尺寸切换段~~ | 皮肤与尺寸已随 `PetModel` 删除；`selftest.ps1` 的 `-SkipHeavy` 参数**已移除**（头部注释写明"留着一个只能跳过不存在的东西的开关，比没有更容易误导"）。`sizeRepeater` / `cyclePetSize` 全仓 0 命中 | ❌ **已删除** |
@@ -260,6 +261,9 @@
 | J21 | 设提醒（自然语言建待办） | T-975 | create_todo：`/设提醒` 走 parseTodoIntent（与待办页同一解析器）；AI 路径由模型提槽，缺时间必须追问不假设 | `--selftest` **E32**（自然语言建成 + 缺时间反问不猜） | ✅ 通过（T-975/D-92） |
 | J22 | 查任务（程序直呈不经模型） | T-975 | list_tasks：directResult=true 直呈真实任务与进度，不经模型转述（防编造，D-80） | `--selftest` **E27**（经注册表执行返回真实状态） | ✅ 通过（T-975/D-92） |
 | J23 | /命令是独立标签（富 chip） | T-978 | `ui/qml/CommandChip.qml` 原子对象：accentSoft 底 / accent 字 / ✕ 整体删 / Backspace 参数空时整体删 / 缺参 warning 描边 / 与首行同线；菜单结构化卡片（命令 + 分类标签 + 说明 + 真实示例，示例从 ToolSpec.examples 派生） | `verify_chip_edit.py`（chip 插入 / 可见 / 命令词不在纯文本里 / 参数区可输入）；截图 `T-978-chip.png`、`T-978-menu.png` 逐张核对；门禁 **R11** 禁纯文本填命令 | ✅ 通过（T-978/D-95） |
+| J24 | 飞书数据直查（授权即用） | T-980 | `query_feishu` 注册为工具：考勤打卡/待办/日程经注册表供 AI function calling 与 `/查飞书` 共用同一 handler；`directResult=true` 程序直呈防模型编数字；未授权返回设置页引导。**根治**：此前飞书只走关键词桥不在注册表，模型看到的工具清单没有它，故如实回答「我没有考勤工具」 | `--selftest` **E41**（8 工具全注册含 query_feishu）+ **E43**（未授权给引导/已授权返真实数据）；`verify_feishu_tools.py`；`tool-list` 实测 8 条 | ✅ 通过（T-980/D-97） |
+| J25 | 待办全操作可对话调用 | T-980 | 补齐 `list_todos`/`complete_todo`/`remove_todo` 三工具（此前只有 create_todo）：查待办、标记完成、删除均可经对话或 `/命令` 调用，同一 handler 一份事实源 | `--selftest` **E41**；`tool-list` 实测含三条；E10-E14 待办真链路仍全过 | ✅ 通过（T-980/D-97） |
+| J26 | 缺失区间如实说明（不静默少算） | T-980 | `clampAttendanceRange` 纯函数把考勤区间钳进接口可查窗口 [2019-07-01, 昨天]，note 写清「实际查了哪段/哪段取不到/请当缺失区间不要当 0 工时」，**成功路径也随数据交给模型**。根治查「本月」撞 1220001 整单被拒 | `--selftest` **E42**（固定 today=2026-12-21，本月→钳到 12-20 且 note 含缺失日与「不含」；合法区间不动且 note 空） | ✅ 通过（T-980/D-97） |
 
 ---
 
