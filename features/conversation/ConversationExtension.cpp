@@ -914,6 +914,13 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
     m_pendingReplyImages.clear();
     m_toolContext.clear();   // D-92：本轮结束，清工具循环状态
     m_toolRound = 0;
+    // D-94：**正常回复必须清除旧错误**。否则上一轮撞工具上限/空回复设的红条
+    // 会残留到这一轮——模型明明正常答了，界面还挂着"工具调用次数过多"（用户截图误报）。
+    // 错误条只应反映"当前这次交互"的状态，不该跨轮累积。
+    if (!m_lastError.isEmpty()) {
+        m_lastError.clear();
+        emit errorChanged();
+    }
     save();
     emit busyChanged();
     emit streamingChanged();
@@ -930,11 +937,31 @@ void ConversationExtension::onToolCalls(int requestId, const QList<ToolCall> &ca
     emit streamingChanged();
 
     if (m_toolRound >= kMaxToolRounds) {
+        // D-94：撞上限不等于"全失败"——把本轮已取得的工具结果直呈给用户，
+        // 不浪费已读到的内容；提示精炼说明"已达上限+可换个更具体的说法"。
+        QString partial;
+        for (const ChatMessage &m : m_toolContext) {
+            if (m.role == QLatin1String("tool")) {
+                const QJsonObject r = QJsonDocument::fromJson(m.content.toUtf8()).object();
+                if (r.value(QStringLiteral("ok")).toBool()) {
+                    const QString t = r.value(QStringLiteral("result")).toString();
+                    if (!t.isEmpty())
+                        partial += t + QLatin1Char('\n');
+                }
+            }
+        }
         m_busy = false;
         m_toolContext.clear();
+        m_toolRound = 0;
+        if (!partial.isEmpty())
+            appendMessage(QStringLiteral("assistant"), partial.trimmed());
         m_lastError = Text::Conv::kToolLoopLimit;
         emit busyChanged();
         emit errorChanged();
+        if (!partial.isEmpty()) {
+            save();
+            emit messagesChanged();
+        }
         return;
     }
     ++m_toolRound;
@@ -982,6 +1009,11 @@ void ConversationExtension::onToolCalls(int requestId, const QList<ToolCall> &ca
     }
 
     // 有取数工具：把结果回传模型续答（read_file 等）。
+    // D-94：续问前清旧错误——工具循环跨多轮，上一轮的 error 不该残留到续问。
+    if (!m_lastError.isEmpty()) {
+        m_lastError.clear();
+        emit errorChanged();
+    }
     m_activeRequest = m_llm->chat(m_toolContext, buildToolsJson());
     if (m_activeRequest == 0) {
         m_busy = false;
@@ -1031,6 +1063,21 @@ void ConversationExtension::truncateHistoryForTest(int length)
         m_history.removeAt(m_history.size() - 1);
     save();
     emit messagesChanged();
+}
+
+void ConversationExtension::injectErrorForTest(const QString &msg)
+{
+    m_lastError = msg;
+    emit errorChanged();
+}
+
+void ConversationExtension::simulateFinishedForTest(const QString &fullText)
+{
+    // 走真实 onFinished 路径：设一个活跃请求 id，再调 onFinished。
+    // 验"正常回复清除旧错误"（D-94 误报修复）这条真实链路，不是复制品。
+    m_activeRequest = 999999;
+    m_busy = true;
+    onFinished(999999, fullText);
 }
 
 QString ConversationExtension::renderMessageBody(const QString &raw) const

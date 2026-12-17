@@ -168,6 +168,8 @@ extern const QString kNoContent;        // "模型没有返回任何内容，请
 extern const QString kBadToolCall;      // "模型请求调用工具，但没有给出有效的工具名"
 extern const QString kConnectTimeout;   // "连接模型服务超时，请检查网络或接口地址"
 extern const QString kNetworkError;     // "网络错误"
+extern const QString kConnClosed;       // 中途连接被关闭（模型/服务端断开）
+extern const QString kPartialReply;     // 收到部分回复后中断
 }
 
 // ---- 飞书错误文案（integration/FeishuErrorText）----

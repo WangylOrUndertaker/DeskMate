@@ -470,6 +470,24 @@ void OpenAiLlmClient::onFinished()
     m_activeId = 0;
 
     if (err != QNetworkReply::NoError) {
+        // D-94：中途连接关闭（模型/服务端断开）与一般网络错误区分开，
+        // 且**已收到部分正文时不丢弃**——把已收内容随错误一起呈现，
+        // 用户至少看得到半截回复，而不是"发了消息对面不回"。
+        const bool closed = (err == QNetworkReply::RemoteHostClosedError
+                             || err == QNetworkReply::TemporaryNetworkFailureError
+                             || raw.contains(QLatin1String("connection closed"), Qt::CaseInsensitive)
+                             || raw.contains(QLatin1String("Remote host closed"), Qt::CaseInsensitive));
+        if (!m_fullText.trimmed().isEmpty()) {
+            // 已有部分正文：把已收内容发出，并在末尾附中断说明（一条消息，
+            // 不另发 failed——finished 会清 m_activeRequest，再发 failed 会因
+            // requestId 失配被上层跳过，提示反而丢）。
+            emit finished(id, m_fullText + QStringLiteral("\n\n") + Text::Llm::kPartialReply);
+            return;
+        }
+        if (closed) {
+            emit failed(id, Text::Llm::kConnClosed);
+            return;
+        }
         emit failed(id, friendlyError(raw.isEmpty() ? Text::Llm::kNetworkError : raw, httpCode));
         return;
     }

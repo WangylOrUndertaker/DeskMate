@@ -41,6 +41,7 @@ TRIGGERS = {
     32: ["core/CapabilityBus", "core/AppCore", "core/CommandChannel",
          "features/localfiles/", "features/conversation/"],  # 工具注册表+/技能（D-92）
     33: ["features/localfiles/", "core/CapabilityBus"],  # read_file 边界（D-92）
+    34: ["features/conversation/", "integration/OpenAiLlmClient", "integration/LlmErrorText"],  # 错误反馈不跨轮残留（D-94）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

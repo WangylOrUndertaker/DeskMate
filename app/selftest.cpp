@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E33 断言。
+// 进程内行为自检（--selftest）：E1~E34 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -70,7 +70,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E33 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E34 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -273,6 +273,24 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                 && !unknown.value(QStringLiteral("ok")).toBool();
         check(33, e33Ok, "read_file 边界：不存在/相对路径/未知工具均如实拒绝");
     } else skip(33, "read_file 边界");
+
+    // ---- 错误反馈不跨轮残留（E34，B 档，D-94 / T-977）----
+    // 用户截图误报：模型正常回复了，界面还挂着上一轮"工具调用次数过多"红条。
+    // 根因=onFinished 正常路径不清 m_lastError。验：注入错误→正常回复→错误必须清空。
+    if (want(34)) {
+        ConversationExtension *conv = core.conversation();
+        bool e34Ok = false;
+        if (conv) {
+            conv->injectErrorForTest(QStringLiteral("工具调用已达上限（5 轮），先停下。"));
+            const bool hadError = !conv->lastError().isEmpty();
+            conv->simulateFinishedForTest(QStringLiteral("这是一条正常回复，模型其实没问题。"));
+            const bool cleared = conv->lastError().isEmpty();
+            e34Ok = hadError && cleared;
+            // 清理探针消息，避免污染后续断言
+            conv->clearHistory();
+        }
+        check(34, e34Ok, "错误反馈不跨轮残留：正常回复清除上一轮错误（修截图误报）");
+    } else skip(34, "错误反馈不跨轮残留");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {

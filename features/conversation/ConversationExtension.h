@@ -179,6 +179,10 @@ public:
     Q_INVOKABLE int injectMessageForTest(const QString &role, const QString &content);
     // 测试钩子：把历史截断到指定长度（配合 injectMessageForTest 恢复现场）
     Q_INVOKABLE void truncateHistoryForTest(int length);
+    // D-94 测试钩子：注入一条错误（模拟撞工具上限/空回复设的红条），
+    // 再模拟一次正常回复（走真实 onFinished 路径），验"正常回复清除旧错误"。
+    Q_INVOKABLE void injectErrorForTest(const QString &msg);
+    Q_INVOKABLE void simulateFinishedForTest(const QString &fullText);
 
     // T-254：把消息正文转成"链接可点、其余照旧"的安全富文本（供 QML 的 StyledText 用）。
     //

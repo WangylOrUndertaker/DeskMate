@@ -32,7 +32,7 @@ const QString kPercent = QStringLiteral("，%1%");
 
 namespace Conv {
 const QString kManifestName = QStringLiteral("AI 对话");
-const QString kNoSkill = QStringLiteral("没有这个技能：%1。输入 / 查看可用技能。");
+const QString kNoSkill = QStringLiteral("没有「%1」这个技能。输入 / 查看可用技能。");
 const QString kExecFailed = QStringLiteral("执行失败：%1");
 const QString kChecking = QStringLiteral("正在检查…");
 const QString kLastFailWithOk = QStringLiteral("上次失败：%1（此前成功过：%2）");
@@ -49,11 +49,11 @@ const QString kImgSaveFail = QStringLiteral("粘贴的图片保存失败：%1");
 const QString kImgPasteTooLarge = QStringLiteral("粘贴的图片太大（%1 MB），请使用 %2 MB 以内的图片");
 const QString kImgMissing = QStringLiteral("图片不存在或无法读取：%1");
 const QString kImgPlaceholder = QStringLiteral("看看这张图片");
-const QString kSendNotSent = QStringLiteral("请求未能发出，请检查接口配置");
-const QString kConnEmptyReply = QStringLiteral("接口能连通，但模型没有返回内容");
-const QString kEmptyReply = QStringLiteral("模型没有返回内容，请稍后重试或换个模型");
-const QString kToolLoopLimit = QStringLiteral("工具调用次数过多，已停止。请换个说法重试。");
-const QString kToolRelayFail = QStringLiteral("工具结果回传失败，请检查接口配置");
+const QString kSendNotSent = QStringLiteral("请求没发出去。请检查设置页的接口地址与密钥。");
+const QString kConnEmptyReply = QStringLiteral("接口能连通，但模型没返回内容。可能被限流或拒答，稍后重试。");
+const QString kEmptyReply = QStringLiteral("模型这次没返回内容。稍后重试，或在设置页换个模型。");
+const QString kToolLoopLimit = QStringLiteral("工具调用已达上限（5 轮），先停下。已读到的内容见上方；把问题说得更具体可减少调用。");
+const QString kToolRelayFail = QStringLiteral("工具结果没能回传给模型。请检查接口配置后重试。");
 const QString kNotConfigured = QStringLiteral(
     "尚未配置 AI 接口：请在设置页填写接口地址、模型名与密钥。"
     "没配置时输入 / 可使用本地技能（读取文件、设提醒等）。");
@@ -167,6 +167,8 @@ const QString kNoContent = QStringLiteral("模型没有返回任何内容，请�
 const QString kBadToolCall = QStringLiteral("模型请求调用工具，但没有给出有效的工具名");
 const QString kConnectTimeout = QStringLiteral("连接模型服务超时，请检查网络或接口地址");
 const QString kNetworkError = QStringLiteral("网络错误");
+const QString kConnClosed = QStringLiteral("模型中途断开了连接。可能是服务端超时或负载过高，稍后重试。");
+const QString kPartialReply = QStringLiteral("回复中途中断，已收到的部分见上方。可重新发送获取完整回复。");
 }
 
 namespace FeishuErr {

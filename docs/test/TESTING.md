@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E33） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E34） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -100,9 +100,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 |---|---|---|
 | （本轮无退役） | C 档候选 E3/E16/E24 仅登记于注册表 CANDIDATES，未退役 | T-972 待确认 |
 
-**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E33：
+**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E34：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E33）：
+[DeskMate][selftest] 主窗行为断言（E1~E34）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -118,13 +118,13 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E33 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E34 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E33 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E34 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31，现 E1~E33）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31，现 E1~E34）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -164,6 +164,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E31 清空列表彻底清空 | T-967 | `clearHistory()` 后 `messages()` 与 `messagesJson()` 同时为空。判据必须是两者都空——只清界面不清上下文，模型仍"记得"前面说的话，与用户拍板的「彻底清空含历史」不符 |
 | E32 工具注册表 + /技能执行真链路 | D-92 / T-975 | `tool-list` 含 read_file/list_dir/create_todo/list_tasks 四工具；`tool-run create_todo\|{"text":"明天九点 …"}` ok=true 且 result 含"已设好"（显式意图无动作词也抽槽）；缺时间 `{"text":"提醒我 …"}` ok=false 且 error 含"什么时候"（不猜时间，D-56）。跑完清理探针待办。守的是「新增插件经注册表接入，AI 与 /菜单共用同一 handler」 |
 | E33 read_file 边界 | D-92 / T-975 | 不存在文件 / 相对路径 / 未知工具三种 `tool-run` 均 ok=false（如实拒绝，不静默降级）。守的是「本地文件插件的安全边界」——路径校验与错误告知是插件可信的前提 |
+| E34 错误反馈不跨轮残留 | D-94 / T-977 | `injectErrorForTest` 注入红条 → `simulateFinishedForTest` 走真实 onFinished 正常回复 → `lastError()` 必须为空。守的是「模型正常回复时界面不该挂上一轮错误」（用户截图误报：模型正常答了还弹"工具调用次数过多"）。判据 hadError && cleared 两段都验 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -580,7 +581,7 @@ python tools\test\verify_t970_ipc.py
 ```
 测试人/AL：
 测试日期：
-自动化测试：编译[ ] 自检(E1~E33)[ ] 截图核对[ ] 数据链路[ ]
+自动化测试：编译[ ] 自检(E1~E34)[ ] 截图核对[ ] 数据链路[ ]
 人工测试：M1[ ] M2[ ] M3[ ] M4[ ] T5[ ] T6[ ] T6b[ ] T8[ ]
 发现问题：（描述+复现步骤）
 结论：通过 / 有条件通过（列条件）/ 不通过（列阻塞项）
