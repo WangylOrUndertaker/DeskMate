@@ -87,7 +87,7 @@ void AppCore::setupExtensions()
     //
     // 它不实现 IFeature：没有启停语义、没有定时器、没有外部依赖，
     // 只是把一张表暴露给界面。硬套 IFeature 会多出四个空方法。
-    // D-92：注入总线——"本地技能"分类条目从工具注册表自动派生。
+    // D-100：注入总线——功能页条目从工具注册表按 category 自动派生（分类规则见 FeatureManual.h）。
     m_manual = new FeatureManual(m_bus, this);
 
     // WorkBuddy 联动只是众多扩展之一；删除本行，其余功能照常运行
@@ -173,6 +173,7 @@ void AppCore::setupExtensions()
         TodoExtension *todo = m_todo;
         CapabilityBus::ToolSpec createTodo;
         createTodo.name = QStringLiteral("create_todo");
+createTodo.category = QStringLiteral("todo");
         createTodo.title = QStringLiteral("设提醒");
         createTodo.description = QStringLiteral("创建待办提醒。事由+时间齐全才建；缺时间必须追问，不得假设。");
         createTodo.aliases = QStringList{QStringLiteral("提醒"), QStringLiteral("设待办"), QStringLiteral("加提醒")};
@@ -271,6 +272,7 @@ void AppCore::setupExtensions()
     if (m_bus) {
         CapabilityBus::ToolSpec listTasks;
         listTasks.name = QStringLiteral("list_tasks");
+listTasks.category = QStringLiteral("task");
         listTasks.title = QStringLiteral("查任务");
         listTasks.description = QStringLiteral("列出当前跟踪的任务及进度。");
         listTasks.aliases = QStringList{QStringLiteral("看任务"), QStringLiteral("任务列表")};
@@ -322,6 +324,7 @@ void AppCore::setupExtensions()
         TodoExtension *todoExt = m_todo;
         CapabilityBus::ToolSpec listTodos;
         listTodos.name = QStringLiteral("list_todos");
+listTodos.category = QStringLiteral("todo");
         listTodos.title = QStringLiteral("查待办");
         listTodos.description = QStringLiteral("列出当前全部待办提醒（含时间）。程序直呈真实数据，不经模型转述。");
         // D-98：取数类→交 AI 加工（可能跟着问「哪条快到点了」）。
@@ -360,6 +363,7 @@ void AppCore::setupExtensions()
 
         CapabilityBus::ToolSpec completeTodo;
         completeTodo.name = QStringLiteral("complete_todo");
+completeTodo.category = QStringLiteral("todo");
         completeTodo.title = QStringLiteral("完成待办");
         completeTodo.description = QStringLiteral("把指定待办标记为已完成。需要待办 id（先用 list_todos 查）。");
         // D-98：**动作回执**类保持直呈——做没做成是确定事实，
@@ -405,6 +409,7 @@ void AppCore::setupExtensions()
 
         CapabilityBus::ToolSpec removeTodo;
         removeTodo.name = QStringLiteral("remove_todo");
+removeTodo.category = QStringLiteral("todo");
         removeTodo.title = QStringLiteral("删待办");
         removeTodo.description = QStringLiteral("删除指定待办（不是标记完成）。需要待办 id。");
         // D-98：**动作回执**类保持直呈——做没做成是确定事实，
@@ -454,6 +459,7 @@ void AppCore::setupExtensions()
         FeishuExtension *f = m_feishu;
         CapabilityBus::ToolSpec queryFeishu;
         queryFeishu.name = QStringLiteral("query_feishu");
+queryFeishu.category = QStringLiteral("feishu");
         queryFeishu.title = QStringLiteral("查飞书");
         queryFeishu.description = QStringLiteral(
             "查询飞书真实数据：考勤打卡（工时需自行按规则计算）、待办、日程。"

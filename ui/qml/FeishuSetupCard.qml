@@ -282,7 +282,7 @@ Rectangle {
 
         // T-277：原「可查询的内容」纯文本清单已删除。
         // 理由：它现在由手册页的分类表格承担，而且是**动态生成**
-        //（FeatureManual::entriesFor("feishu") 直接读 feishuCapabilities()）。
+        //（FeatureManual::feishuEntries() 直接读 feishuCapabilities()）。
         // 留在这里就是第二份事实源，改一处漏一处的老问题会立刻复发。
     }
 }

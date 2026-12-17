@@ -21,7 +21,7 @@
 | `petSettings` | SettingsStore | SettingsPage.qml（4 处：任务通知/开机自启开关） | E15（开关两态） | **pet 前缀刻意保留**（D-79/D-80）：改名风险=设置页静默失效，不为美观承担 |
 | `conversation` | ConversationExtension | ChatPage.qml（消息/发送/配置） | E7/E8（对话页加载）+ conv-send 真链路 | 必须在 engine.load() 前注入 |
 | `feishu` | FeishuExtension | FeishuSetupCard.qml + FeaturesPage.qml | feishu-status 命令 + E6 | T-923 挂回设置页（D-78 追认） |
-| `featureManualModel` | FeatureManual | FeaturesPage.qml（分类条目） | E6（功能页加载） | 名字不用 featureManual（与 QML 根窗口 id 冲突，会读到自己） |
+| `featureManualModel` | FeatureManual | FeaturesPage.qml（分类条目） | E6（功能页加载）+ E45（四类固定/工具按 category 归位） | 名字不用 featureManual（与 QML 根窗口 id 冲突，会读到自己）；订阅 `entriesChanged` 刷新（D-100） |
 | `appShell` | AppShell | MainWindow.qml + 四页（导航/待办/提醒） | E1~E14/E16~E24 | 外壳唯一业务宿主 |
 
 ---
@@ -118,7 +118,8 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 
 | 契约 | 内容 | 消费方 | 守护 |
 |---|---|---|---|
-| 能力唯一事实源 | `CapabilityBus::registerTool(ToolSpec)`；ToolSpec={name,title,description,paramsJson,aliases,params,localCallable,slashUsage,directResult,handler}。插件 initialize() 注册、setEnabled(false)/shutdown() 注销 | AI 工具循环 + /技能菜单 + 功能页 | E32 + tool-list |
+| 能力唯一事实源 | `CapabilityBus::registerTool(ToolSpec)`；ToolSpec={name,title,description,paramsJson,aliases,params,localCallable,slashUsage,directResult,category,handler}。插件 initialize() 注册、setEnabled(false)/shutdown() 注销 | AI 工具循环 + /技能菜单 + 功能页 | E32 + tool-list |
+| 工具分类（D-100） | 每个注册工具必须声明 `ToolSpec.category`（合法值恰为功能页四类 id：todo/files/feishu/task）；功能页按 category 过滤工具注册表自动派生条目（注册顺序即类内顺序），新增工具只声明一行即自动归位；飞书条目按 `feishuCapabilities()` 逐条生成、`query_feishu` 不单独成条 | FeatureManual + FeaturesPage | check-capability-sync B9 + E45 |
 | 一份 handler 两条路 | AI 侧 buildToolsJson() 转 OpenAI tools；本地侧 runSlashCommand() 经 resolveCommand()+extractArgs() → invokeTool。**不得各写一份逻辑** | ConversationExtension | E32/E33 |
 | 通用智能匹配（D-93） | ①命令识别=/前缀+aliases 别名表（resolveCommand：title→name→aliases）；②参数提取=按 params[].kind（path 正则提取/nl 取剩余），**不整串吞**（extractArgs 返回 args+leftover）；③问句路由=leftover 有AI交模型/无AI附提示；④无/无AI=含完整别名才命中否则引导。菜单只填纯命令不填占位符 | ConversationExtension + CapabilityBus | verify_smart_match |
 | directResult 直呈 | create_todo/list_tasks 结果直呈用户不经模型转述（防编造，D-80）；取数工具（read_file）为 false | onToolCalls | E27/E32 |

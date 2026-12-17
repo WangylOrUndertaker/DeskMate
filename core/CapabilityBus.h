@@ -34,6 +34,11 @@ public:
         QString title;         // 中文显示名，如 "读取文件"（/菜单与功能页用）
         QString description;   // 给模型看的能力说明（何时该调、参数语义），精炼一句话
         QJsonObject paramsJson; // JSON-Schema 参数声明（OpenAI tools 格式，模型侧）
+        // ---- D-100：功能页分类（G-CAT）----
+        // 必须取自 FeatureManual::categories() 的 id 之一（todo/files/task/feishu）。
+        // 功能页条目不再手写：工具声明 category 即自动归入对应分类（B9 门禁强制，
+        // 空值或非法 id 直接拒提交；新增工具 = 声明 category 一行，页面自动多一条）。
+        QString category;
         // ---- D-93：本地智能匹配声明（人侧，与 paramsJson 同源一次写清）----
         QStringList aliases;   // 命令别名，如 read_file:[读文件,打开文件]；/命令识别用
         // ---- D-95：意图匹配语料（IntentResolver 消费，新插件声明即获匹配）----

@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E44 断言。
+// 进程内行为自检（--selftest）：E1~E45 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -34,6 +34,7 @@
 #include "integration/FeishuDateRange.h"
 #include "core/SettingsStore.h"
 #include "features/conversation/ConversationExtension.h"
+#include "features/manual/FeatureManual.h"
 #include "Diagnostics.h"
 
 namespace DeskMate {
@@ -72,7 +73,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E44 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E45 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -449,6 +450,86 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         }
         check(44, e44Ok, "结果流向：取数类交AI加工（不吐原始数据）/ 动作回执类直呈防编造");
     } else skip(44, "结果流向");
+
+    // ---- D-100 功能页分类规则（E45，B 档，T-983）----
+    // 用户反馈功能分类"像堆叠而成，缺乏清晰规则"：改为固定四类，条目按工具声明的
+    // category 自动归位（飞书按能力表逐条派生）。守三件事：
+    //   ① 分类恰为 todo/files/feishu/task 四类，无「对话 AI」/旧占位分类；
+    //   ② 每个 localCallable 工具都声明合法 category 且能在功能页找到
+    //      （query_feishu 由飞书能力表逐条代表，不重复成条）；
+    //   ③ open-features 命令的计数与页面同一实例口径（不再漏工具派生条目）。
+    if (want(45)) {
+        bool e45Ok = true;
+        FeatureManual *manual = core.manual();
+        if (!manual) {
+            e45Ok = false;
+            qWarning() << "[selftest] E45 功能手册对象缺失";
+        } else {
+            const QStringList expectCats = {
+                QStringLiteral("todo"), QStringLiteral("files"),
+                QStringLiteral("feishu"), QStringLiteral("task"),
+            };
+            QStringList gotCats;
+            int sumCounts = 0;
+            for (const QVariant &v : manual->categoriesForUi()) {
+                const QVariantMap m = v.toMap();
+                const QString id = m.value(QStringLiteral("id")).toString();
+                gotCats << id;
+                const int cnt = m.value(QStringLiteral("count")).toInt();
+                sumCounts += cnt;
+                if (cnt <= 0) {
+                    e45Ok = false;
+                    qWarning() << "[selftest] E45 分类为空:" << id;
+                }
+            }
+            if (gotCats != expectCats) {
+                e45Ok = false;
+                qWarning() << "[selftest] E45 分类不符，期望四类，实得:" << gotCats;
+            }
+            if (sumCounts != manual->totalEntryCount()) {
+                e45Ok = false;
+                qWarning() << "[selftest] E45 分类计数之和" << sumCounts
+                           << "≠ totalEntryCount" << manual->totalEntryCount();
+            }
+            QSet<QString> listed;
+            for (const QString &cid : gotCats) {
+                for (const QVariant &v : manual->entriesOf(cid)) {
+                    const QVariantMap m = v.toMap();
+                    listed.insert(m.value(QStringLiteral("id")).toString());
+                    // 未实现的能力不得出现在功能页（available=false 也不占位展示）
+                    if (!m.value(QStringLiteral("available")).toBool()) {
+                        e45Ok = false;
+                        qWarning() << "[selftest] E45 出现不可用条目:" << m.value(QStringLiteral("id")).toString();
+                    }
+                }
+            }
+            const QJsonObject tl = core.handleCommandForTest(QStringLiteral("tool-list"), QString());
+            for (const QJsonValue &v : tl.value(QStringLiteral("tools")).toArray()) {
+                const QJsonObject o = v.toObject();
+                const QString name = o.value(QStringLiteral("name")).toString();
+                const QString cat = o.value(QStringLiteral("category")).toString();
+                if (cat.isEmpty() || !expectCats.contains(cat)) {
+                    e45Ok = false;
+                    qWarning() << "[selftest] E45 工具缺合法分类:" << name << cat;
+                }
+                // query_feishu 是飞书三类能力的统一入口，功能页由能力表逐条代表（不重复成条）
+                if (name == QLatin1String("query_feishu"))
+                    continue;
+                if (!listed.contains(name)) {
+                    e45Ok = false;
+                    qWarning() << "[selftest] E45 工具未在功能页归位:" << name;
+                }
+            }
+            const QJsonObject of = core.handleCommandForTest(QStringLiteral("open-features"), QString());
+            if (!of.value(QStringLiteral("ok")).toBool()
+                || of.value(QStringLiteral("totalEntries")).toInt() != manual->totalEntryCount()
+                || of.value(QStringLiteral("categories")).toArray().size() != expectCats.size()) {
+                e45Ok = false;
+                qWarning() << "[selftest] E45 open-features 计数与页面口径不一致";
+            }
+        }
+        check(45, e45Ok, "功能页分类规则：固定四类无对话AI + 工具按声明归位 + open-features 同口径");
+    } else skip(45, "功能页分类规则");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {
