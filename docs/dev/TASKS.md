@@ -41,6 +41,7 @@
 | T-975 | 插件化收敛：工具注册表+function calling+/技能菜单+本地文件插件+文案静态化 | 基建 | P1 | 流程 | 已交付 | **D-92 方案A（自研静态编译）**：①CapabilityBus 工具注册表为能力唯一事实源（ToolSpec：name/title/description/paramsJson/localCallable/slashUsage/directResult+handler），AI function calling 与 /技能菜单共用；②OpenAiLlmClient 支持 tools/tool_calls（流式按 index 累积），ConversationExtension 工具循环≤5轮、directResult 直呈防编造；③**免费通道彻底删除**（defaultBaseUrl/customEnabled/usingDefault/authOptional/conv-custom 全删），仅付费接口、未配置给引导；④待办选项①（对话=function calling，本地解析留待办页+/提醒，parseTodoIntent 加 explicitIntent），删 AppCore 反问状态机+todo-say/tasks-say；⑤首个插件 features/localfiles（read_file≤256KB文本/list_dir≤200条，绝对路径校验）；⑥FeatureManual 增"本地技能"分类从注册表派生；⑦ChatPage /菜单（输入/弹出、上下键选、Enter填用法）；⑧**TextCatalog 文案静态化**（interfaces/TextCatalog，全仓~150处用户话术抽为具名常量，解析词表保留）；⑨新插件最小变更=目录+登记表一行+CMake+测试，核心零改动。**验收**：verify_plugin_tools 15项全过（注册表四工具+/菜单弹出收起+read_file边界+create_todo自然语言/缺时间反问+list_tasks直呈+未知工具拒绝+/读取文件经对话入口）；E27改写+E32/E33新增；selftest E1~E33全PASS；preflight全绿 | — | D-92 |
 | T-976 | 通用智能匹配策略+输入框复制粘贴规则 | 体验 | P1 | 表现 | 已交付 | **D-93**：根因=菜单填占位符污染参数+整串当参数+命令/参数/问句三层混合（截图：/读取文件 <文件绝对路径> 路径 问句→报错）。**四层分离通用策略**：①命令识别=/前缀+ToolSpec.aliases别名表（resolveCommand：title→name→aliases）；②参数提取=ToolSpec.params按kind（path正则提取路径token支持含空格/引号、nl取剩余），extractArgs返回args+leftover不整串吞；③问句路由=leftover有AI交模型续答/无AI附提示；④无/无AI=含完整别名才命中执行否则友好引导不瞎猜。菜单只填纯命令不填占位符；描述全精炼（slashUsage/description/报错一句话）；**R10门禁**所有输入框selectByMouse:true（补齐Chat/Todo/Settings5处），负向/正向/豁免三态验证。**验收**：verify_smart_match全过（截图场景混合输入路径提取不报错+别名/读文件命中+纯命令+菜单弹出）；R10三态；selftest+preflight全绿；用户本地修改（/设提醒纯命令/placeholder简化）一起提交 | — | D-93 |
 | T-977 | 对话稳定性反馈严谨化 | 体验 | P1 | 表现 | 已交付 | **D-94**：截图误报根因=onFinished/onToolCalls 正常路径不清 m_lastError，上一轮撞工具上限/空回复的红条残留到正常回复。修：①正常回复清旧错误②工具续问前清错误③撞上限直呈已得工具结果不浪费④中途模型关闭区分一般网络错误（RemoteHostClosed等）且已收部分正文不丢弃（附kPartialReply）。反馈文案严谨化覆盖六维度（多轮一致/异常输入/来源校验/失败超时/边界错误/中途关闭），每条"发生了什么+怎么办"精炼可执行。**验收**：E34（注入错误→正常回复→lastError空）；verify_stable_feedback全过（正常回复后错误条空+未知技能提示精炼）；selftest E1~E34全PASS；preflight全绿 | — | D-94 |
+| T-978 | 意图匹配架构+富chip+扩展强制门禁 | 基建 | P1 | 流程 | 已交付 | **D-95 Ph1-Ph4全做**：IntentResolver意图层（normalize+同义词表+模糊命令编辑距离≤2+字符bigram相似度离线零依赖+否定询问否决权+ContextStore指代TTL5min+Arbiter置信仲裁≥0.8执行/0.5-0.8候选/<0.5澄清+候选兜底top1-3真实示例）；Ph2有AI复用function calling+否决（m_suppressTools本轮不声明工具）；Ph3富chip（CommandChip原子对象accentSoft底/accent字/✕整体删/Backspace空时删/参数占位/缺参warning）+菜单结构化卡片（命令+本地技能标签/说明/示例）；Ph4本地学习表（learn正映射/correct负样本降权/落盘用户目录不上传/export导出）。**扩展强制门禁**：B6新工具必须synonyms≥1+examples≥1（check-capability-sync）/R11禁纯文本填命令必须走CommandChip（check-ui-spec）/G-SRC示例从examples派生/G-CORE新插件核心零改动。**验收**：E35-E40全PASS（同义命中≥4/5+否定询问0误执行+相似异义区分+上下文承接+学习命中+纠正降权）；verify_intent_match/verify_chip_edit；selftest E1~E40全PASS；preflight全绿 | — | D-95 |
 ### 集成层骨架（P0~P1，REQ-001）
 
 | ID | 标题 | 类型 | 优先级 | 层 | 状态 | 验收标准 | 依赖 | 来源 |
@@ -253,7 +254,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 184 |
+| 任务总数 | 185 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。

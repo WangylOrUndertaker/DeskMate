@@ -402,6 +402,13 @@ Window {
 必须 `selectByMouse: true`，支持拖选复制与 Ctrl+V 粘贴。`TextInput` 默认 false，须显式写明；
 新增输入框自动遵循（check-ui-spec R10 拦截缺失）。豁免须行内 `ui-spec-allow R10: ≥6字理由`。
 
+**/命令富 chip 规则（D-95 / R11 门禁强制）**：/命令词是**原子对象**（`CommandChip.qml`），
+不是普通文本。样式：`accentSoft` 底 + `accent` 字 + `radiusSmall` 圆角 + ✕ 整体删除；
+缺必填参数时描边变 `warning`。光标不可进入 chip 内部；Backspace 在参数空时整体删 chip。
+chip 外参数区是普通文本（R10 复制粘贴保持）+ `fieldPlaceholder` 占位提示。
+菜单为结构化卡片（命令名 + 分类标签 + 一句话说明 + 真实示例，示例从 ToolSpec.examples 派生）。
+禁止把命令用法当纯文本填输入框（check-ui-spec R11 拦截）。新命令=新 ToolSpec，chip/菜单自动派生。
+
 ### 9.2 开关（`ToggleSwitch`）
 
 现有实现已经不错（140ms OutCubic 滑动）。需补：

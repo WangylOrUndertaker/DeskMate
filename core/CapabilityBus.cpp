@@ -136,6 +136,21 @@ QVariantList CapabilityBus::localToolList() const
         item.insert(QStringLiteral("title"), t.title);
         item.insert(QStringLiteral("description"), t.description);
         item.insert(QStringLiteral("usage"), t.slashUsage);
+        // D-95 Ph3：参数占位提示（从 params 派生，菜单/chip 同源）。
+        QString hint;
+        for (const QJsonValue &pv : t.params) {
+            const QJsonObject p = pv.toObject();
+            const QString kind = p.value(QStringLiteral("kind")).toString();
+            if (kind == QLatin1String("path"))
+                hint = QStringLiteral("粘贴或输入文件/目录路径");
+            else if (kind == QLatin1String("nl"))
+                hint = QStringLiteral("输入内容，如「明天九点 交周报」");
+            if (!hint.isEmpty())
+                break;
+        }
+        item.insert(QStringLiteral("paramHint"), hint);
+        // D-95：示例话术（examples 派生，菜单卡片用，G-SRC 同源）。
+        item.insert(QStringLiteral("example"), t.examples.isEmpty() ? QString() : t.examples.first());
         list.append(item);
     }
     return list;

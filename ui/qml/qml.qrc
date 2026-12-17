@@ -29,5 +29,7 @@
         <!-- D-90 统一滚动容器与滚动条（所有可滚动页面唯一入口，R9 门禁强制） -->
         <file>ScrollArea.qml</file>
         <file>AppScrollBar.qml</file>
+        <!-- D-95 Ph3：/命令富 chip（命令词原子对象，R11 门禁强制） -->
+        <file>CommandChip.qml</file>
     </qresource>
 </RCC>

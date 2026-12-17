@@ -96,6 +96,12 @@ Item {
     property var skillList: []
     property int skillIndex: 0
 
+    // ---- D-95 Ph3：富 chip 状态（命令词=原子对象，与普通文本分离）----
+    property string chipCommand: ""      // 当前 chip 命令显示名（空=无 chip）
+    property string chipToolName: ""     // chip 对应工具稳定名
+    property string chipParamHint: ""    // 参数占位提示（如"粘贴或输入文件路径"）
+    property bool chipMissing: false     // 缺必填参数 → warning
+
     function openSkillMenu() {
         if (!conversation) return
         skillList = conversation.localSkills()
@@ -105,13 +111,22 @@ Item {
     function closeSkillMenu() { skillMenuOpen = false }
     function pickSkill(idx) {
         if (idx < 0 || idx >= skillList.length) return
-        // D-93：usage 现在是纯命令（"/读取文件"），**不填占位符模板**——
-        // 旧版填 "<文件绝对路径>" 污染参数导致混合输入必炸。用户自行补路径/问句，
-        // 解析器按 kind 提取（path 正则/nl 剩余），不整串吞。
-        inputArea.text = skillList[idx].usage + " "
-        inputArea.cursorPosition = inputArea.text.length
+        // D-95 Ph3：选中菜单项 → 插入命令 chip（原子对象），**不再填纯文本**。
+        // 命令词进 chip，参数区清空待用户补；占位提示告诉用户补什么。
+        var sk = skillList[idx]
+        page.chipCommand = sk.title
+        page.chipToolName = sk.name
+        page.chipParamHint = sk.paramHint || qsTr("输入参数后发送")
+        page.chipMissing = false
+        inputArea.text = ""
         closeSkillMenu()
         inputArea.forceActiveFocus()
+    }
+    function clearChip() {
+        page.chipCommand = ""
+        page.chipToolName = ""
+        page.chipParamHint = ""
+        page.chipMissing = false
     }
 
     ColumnLayout {
@@ -518,18 +533,36 @@ Item {
                 visible: page.pasteHint.length > 0 && page.pendingImages.length === 0
             }
 
+            // D-95 Ph3：命令 chip（原子对象）显示在输入区左侧。
+            // 有 chip 时输入框左移让位；chip 外参数区是普通文本（R10 保持）。
+            CommandChip {
+                id: cmdChip
+                objectName: "commandChip"
+                anchors.left: parent.left
+                // D-95 Ph3：chip 与参数首行文字同线（顶对齐），多行输入时不脱节。
+                anchors.top: inputArea.top
+                anchors.leftMargin: 12
+                visible: page.chipCommand !== ""
+                commandTitle: page.chipCommand
+                commandName: page.chipToolName
+                missing: page.chipMissing
+                onRemoveRequested: {
+                    page.clearChip()
+                    inputArea.forceActiveFocus()
+                }
+            }
+
             TextArea {
                 id: inputArea
                 objectName: "chatInput"
-                anchors.left: parent.left
+                anchors.left: cmdChip.visible ? cmdChip.right : parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.top: page.pendingImages.length > 0 ? pendingStrip.bottom : parent.top
                 anchors.margins: 12
+                anchors.leftMargin: cmdChip.visible ? 6 : 12
                 anchors.rightMargin: 96
-                // T-967：原文案只写"Ctrl+V 贴图"，而实际行为是"有图贴图、无图粘文字"，
-                // 用户看到提示会以为贴文字不生效。改成两种都说清楚。
-                placeholderText: qsTr("说点什么…")
+                placeholderText: page.chipCommand !== "" ? page.chipParamHint : qsTr("说点什么…")
                 font.pixelSize: theme.fontBody
                 color: theme.fieldText
                 wrapMode: TextArea.Wrap
@@ -551,12 +584,22 @@ Item {
                         page.openSkillMenu()
                     else if (page.skillMenuOpen && !text.startsWith("/"))
                         page.closeSkillMenu()
+                    // D-95 Ph3：开始输入参数 → 清除缺参 warning。
+                    if (page.chipMissing && text.trim() !== "")
+                        page.chipMissing = false
                 }
 
                 // Enter 发送、Shift+Enter 换行、Ctrl+V 贴图或贴文字（T-941 / T-967）。
                 // 用 Keys 而不是 onAccepted：TextArea 的 accepted 只在单行模式下触发。
                 // D-92：/技能菜单打开时，上下键选择、Enter 选中、Esc 关闭。
                 Keys.onPressed: function(ev) {
+                    // D-95 Ph3：Backspace 在参数空时 → 整体删 chip（原子对象）。
+                    if (ev.key === Qt.Key_Backspace && page.chipCommand !== ""
+                        && inputArea.text === "") {
+                        ev.accepted = true
+                        page.clearChip()
+                        return
+                    }
                     if (page.skillMenuOpen) {
                         if (ev.key === Qt.Key_Down) {
                             ev.accepted = true
@@ -658,18 +701,26 @@ Item {
         if (!conversation) return
         const text = inputArea.text.trim()
         const imgs = page.pendingImages
-        if ((text === "" && imgs.length === 0) || conversation.busy) return
-        // T-941：有待发图走 sendMessageWithImages，纯文字走 sendMessage。
+        // D-95 Ph3：有 chip 时，组合 "/命令 参数" 发送（结构化→文本，
+        // 后端 runSlashCommand 按命令词识别+extractArgs 提取参数）。
+        var fullText = text
+        if (page.chipCommand !== "") {
+            // 缺必填参数（参数区空且该命令需要参数）→ warning，不发送。
+            if (text === "" && page.chipParamHint !== "") {
+                page.chipMissing = true
+                return
+            }
+            fullText = "/" + page.chipCommand + (text !== "" ? " " + text : "")
+        }
+        if ((fullText === "" && imgs.length === 0) || conversation.busy) return
         const ok = imgs.length > 0
-                   ? conversation.sendMessageWithImages(text, imgs)
-                   : conversation.sendMessage(text)
+                   ? conversation.sendMessageWithImages(fullText, imgs)
+                   : conversation.sendMessage(fullText)
         if (ok) {
             inputArea.text = ""
+            page.clearChip()
             page.pendingImages = []
             page.pasteHint = ""
-            // T-967：发出后无条件回到"贴底跟随"。
-            // 用户主动发了消息，语义上就是"我要看最新"，此时即使他刚才在上翻，
-            // 也应回到最新（微信/Telegram 同样是这个行为）。
             page.jumpToBottom()
         }
     }
@@ -854,7 +905,7 @@ Item {
         parent: Overlay.overlay
 
         readonly property int menuW: 300
-        readonly property int rowH: 44
+        readonly property int rowH: 64   // D-95 Ph3：三行卡片（命令+标签/说明/示例）
         width: menuW
         height: Math.max(1, page.skillList.length) * rowH + 12
 
@@ -903,18 +954,46 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 2
 
-                        Text {
-                            text: modelData.title
-                            font.pixelSize: theme.fontBody
-                            color: theme.textPrimary
+                        // D-95 Ph3：结构化卡片——命令名 + 分类标签。
+                        Row {
+                            spacing: 6
+                            Text {
+                                text: "/" + modelData.title
+                                font.pixelSize: theme.fontBody
+                                font.bold: true
+                                color: theme.textPrimary
+                            }
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: tagText.implicitWidth + 8
+                                height: 16
+                                radius: theme.radiusSmall
+                                color: theme.accentSoft
+                                Text {
+                                    id: tagText
+                                    anchors.centerIn: parent
+                                    text: qsTr("本地技能")
+                                    font.pixelSize: theme.fontHint
+                                    color: theme.accent
+                                }
+                            }
                         }
-                        // D-93：副标题显示精炼说明（description），不再显示用法模板。
+                        // 一句话说明（description，精炼）。
                         Text {
                             width: parent.width
                             text: modelData.description
                             font.pixelSize: theme.fontHint
                             color: theme.inkTertiary
                             elide: Text.ElideRight
+                        }
+                        // D-95：真实示例（examples 派生，G-SRC 同源）。
+                        Text {
+                            width: parent.width
+                            text: modelData.example ? qsTr("例：") + modelData.example : ""
+                            font.pixelSize: theme.fontHint
+                            color: theme.fieldPlaceholder
+                            elide: Text.ElideRight
+                            visible: (modelData.example || "") !== ""
                         }
                     }
 

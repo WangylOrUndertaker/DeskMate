@@ -124,6 +124,10 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 | 新插件最小变更 | 目录 + AppCore 登记表一行 + CMake + 测试；声明 aliases+params 即获智能匹配，核心零改动 | features/localfiles 样板 | diff 核验 |
 | 话术静态化 | 用户可见文案在 interfaces/TextCatalog（具名常量）；解析词表/匹配关键词留原处 | 全仓 | grep 零散落花束 |
 | 输入框复制粘贴（R10） | 所有 TextInput/TextArea/TextEdit 必须 selectByMouse:true（用户规则）；新输入框自动遵循 | 全 QML | check-ui-spec R10 |
+| 意图匹配层（D-95） | IntentResolver：normalize→SlashChannel(模糊命令)→RuleChannel(同义词表+bigram)→否定询问否决→ContextStore(TTL5min)→Arbiter(≥0.8执行/0.5-0.8候选/<0.5澄清)→Fallback候选。规则有否决权 | ConversationExtension | E35-E40 |
+| 工具意图语料（G-INTENT/B6） | 新工具必须声明 synonyms≥1+examples≥1，注册即纳入匹配；菜单/兜底示例从 examples 派生（G-SRC 同源） | 全插件 | check-capability-sync B6 |
+| 富 chip（G-CHIP/R11） | /命令必须走 CommandChip 原子对象（整体删/样式区分），禁纯文本填命令；参数区普通文本 R10 保持 | ChatPage | check-ui-spec R11 |
+| 本地学习表（Ph4） | learn 正映射/correct 负样本降权，落盘 ~/.workbuddy/deskmate-intent-learn.json，**只存本地不上传** | IntentResolver | E39/E40 |
 
 **免费通道已彻底删除**：仅付费 OpenAI 兼容接口；configured=customReady（地址+模型+密钥齐全）；未配置给引导，/技能仍可用。defaultBaseUrl/customEnabled/usingDefault/authOptional/conv-custom 不得复活。
 

@@ -42,6 +42,12 @@ TRIGGERS = {
          "features/localfiles/", "features/conversation/"],  # 工具注册表+/技能（D-92）
     33: ["features/localfiles/", "core/CapabilityBus"],  # read_file 边界（D-92）
     34: ["features/conversation/", "integration/OpenAiLlmClient", "integration/LlmErrorText"],  # 错误反馈不跨轮残留（D-94）
+    35: ["core/IntentResolver", "core/CapabilityBus", "features/localfiles/"],  # 同义表述命中（D-95）
+    36: ["core/IntentResolver"],  # 否定询问否决（D-95）
+    37: ["core/IntentResolver", "core/CapabilityBus"],  # 相似异义区分（D-95）
+    38: ["core/IntentResolver"],  # 上下文承接（D-95）
+    39: ["core/IntentResolver", "features/conversation/"],  # 学习表命中（D-95 Ph4）
+    40: ["core/IntentResolver", "features/conversation/"],  # 纠正降权（D-95 Ph4）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

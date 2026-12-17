@@ -71,6 +71,7 @@
 | REQ-975 | [插件化收敛：工具注册表 + function calling + /技能菜单 + 本地文件插件](requirements/REQ-975-plugin-tools.md) | P1 | 已交付（T-975，D-92） |
 | REQ-976 | [通用智能匹配策略 + 输入框复制粘贴规则](requirements/REQ-976-smart-match.md) | P1 | 已交付（T-976，D-93） |
 | REQ-977 | [对话稳定性反馈严谨化](requirements/REQ-977-stable-feedback.md) | P1 | 已交付（T-977，D-94） |
+| REQ-978 | [意图匹配架构 + 富 chip + 扩展强制门禁](requirements/REQ-978-intent-chip.md) | P1 | 已交付（T-978，D-95） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）

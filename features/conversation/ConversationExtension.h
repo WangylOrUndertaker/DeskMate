@@ -9,6 +9,7 @@
 #include "interfaces/IFeature.h"
 #include "integration/ILlmClient.h"
 #include "core/CapabilityBus.h"
+#include "core/IntentResolver.h"
 
 namespace DeskMate {
 
@@ -92,6 +93,10 @@ public:
     // 提取参数本地执行；不命中→友好引导（列出可用 /命令），不瞎猜不瞎执行。
     // 返回 true=已处理（执行或引导）；false=不接管（交上层）。
     bool tryLocalNaturalLanguage(const QString &text);
+    // D-95：候选兜底回复 / 可用命令列表 / 学习表落盘。
+    QString buildCandidateReply(const IntentResolver::IntentResult &r) const;
+    QStringList availableCommands() const;
+    void saveLearned();
 
     // ---- QML 可调用 ----
     // 发送一条用户消息并请求回复；返回 false 表示未配置/正在忙/内容为空
@@ -235,6 +240,10 @@ private:
     ILlmClient *m_llm = nullptr;
     ICredentialStore *m_creds = nullptr;
     CapabilityBus *m_bus = nullptr;   // 工具注册表（D-92；shutdown 置空，铁律 12）
+    IntentResolver *m_intent = nullptr;   // D-95：意图匹配编排器（Ph1-Ph4）
+    QString m_lastLocalTool;          // D-95 Ph4：上轮本地执行的工具（供纠正）
+    QString m_lastLocalUtterance;     // D-95 Ph4：上轮本地表述
+    bool m_suppressTools = false;     // D-95 Ph2：本轮否定/询问→不声明工具
     FeishuBridge m_feishuBridge;   // 飞书查询桥（D-92 登记例外保留；未注入时飞书意图不生效）
 
     // ---- D-92：工具循环状态 ----

@@ -157,6 +157,48 @@ def check_b3_icons(errors):
         print("  ✅ B3 图标落点声明与实际调用一致")
 
 
+def check_b6_intent_decl(errors):
+    """B6（D-95 / G-INTENT）：新注册工具必须声明 synonyms≥1 + examples≥1。
+
+    为什么门禁：意图匹配层（IntentResolver）靠 synonyms/examples 纳入新工具。
+    若新插件注册工具却不声明，匹配层无法理解它 → 漏匹配。机械可判：
+    扫 registerTool(var) 调用，检查同文件内 var.synonyms / var.examples 是否有赋值。
+    豁免：行内 capability-allow B6 + ≥6字理由（如纯内部工具不面向用户）。
+    """
+    src_dirs = ["core", "features"]
+    pat_call = re.compile(r"registerTool\(\s*(\w+)\s*\)")
+    found_any = False
+    for d in src_dirs:
+        base = os.path.join(ROOT, d)
+        if not os.path.isdir(base):
+            continue
+        for dirpath, _, filenames in os.walk(base):
+            for fn in filenames:
+                if not fn.endswith(".cpp"):
+                    continue
+                path = os.path.join(dirpath, fn)
+                text = read(path)
+                lines = text.split("\n")
+                for i, line in enumerate(lines):
+                    m = pat_call.search(line)
+                    if not m:
+                        continue
+                    var = m.group(1)
+                    # 豁免
+                    if "capability-allow B6" in line or (i > 0 and "capability-allow B6" in lines[i - 1]):
+                        continue
+                    found_any = True
+                    has_syn = re.search(rf"\b{var}\.synonyms\s*=", text)
+                    has_ex = re.search(rf"\b{var}\.examples\s*=", text)
+                    rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+                    if not has_syn:
+                        errors.append(f"B6 {rel}:{i+1} 工具 {var} 缺 synonyms 声明（G-INTENT：意图匹配需同义语料）")
+                    if not has_ex:
+                        errors.append(f"B6 {rel}:{i+1} 工具 {var} 缺 examples 声明（G-INTENT：菜单/兜底需真实示例）")
+    if found_any and not any(e.startswith("B6") for e in errors):
+        print("  ✅ B6 工具意图语料声明齐全（synonyms/examples，G-INTENT）")
+
+
 def check_b4_index(errors):
     """B4：DIRECTIVES 索引最大号=正文最大号；REQ 必须被 ROADMAP 索引收录。"""
     d = read("docs/DIRECTIVES.md")
@@ -385,6 +427,7 @@ def main():
     check_b2_qrc_reachable(errors)
     check_b3_icons(errors)
     check_b4_index(errors)
+    check_b6_intent_decl(errors)
     check_b5_writeback(errors)
     print()
     if errors:

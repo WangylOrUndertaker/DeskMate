@@ -55,12 +55,19 @@ ConversationExtension::ConversationExtension(ILlmClient *llm, ICredentialStore *
     , m_creds(creds)
     , m_bus(bus)
 {
+    // D-95：意图匹配编排器（Ph1-Ph4）。bus 为空时不建（测试替身场景）。
+    if (m_bus) {
+        m_intent = new IntentResolver(m_bus);
+        m_intent->loadLearned(QDir::homePath() + QStringLiteral("/.workbuddy/deskmate-intent-learn.json"));
+    }
 }
 
 ConversationExtension::~ConversationExtension()
 {
     // shutdown() 已由 ExtensionManager 在内核对象销毁前调用；此处指针已为空，安全
     setEnabled(false);
+    delete m_intent;   // D-95：IntentResolver 自有对象（非内核），随扩展销毁
+    m_intent = nullptr;
 }
 
 QString ConversationExtension::storagePath()
@@ -191,60 +198,113 @@ bool ConversationExtension::runSlashCommand(const QString &text)
     return true;
 }
 
-// D-93 ④：无 / 自然语言 + 无 AI 的本地别名路由。
-// 仅当输入**包含某工具完整 title/alias** 才命中（D-56 准入：不单独常用词触发）。
-// 命中→提取参数执行；不命中→友好引导列出可用 /命令，不瞎猜。
+// D-95：无 / 自然语言 + 无 AI 的意图路由（IntentResolver，Ph1+Ph4）。
+// 替代 D-93 的 contains(别名)：同义/模糊/bigram 理解相似表述，否定/询问否决，
+// 上下文承接，候选兜底，学习表越用越准。
 bool ConversationExtension::tryLocalNaturalLanguage(const QString &text)
 {
-    if (!m_bus)
+    if (!m_bus || !m_intent)
         return false;
     const QString trimmed = text.trimmed();
 
-    // 找输入里包含的完整 title/alias（最长优先，避免"读文件"误中"读取文件"的子串）。
-    const CapabilityBus::ToolSpec *hit = nullptr;
-    QString hitWord;
-    for (const CapabilityBus::ToolSpec &t : m_bus->tools()) {
-        if (!t.localCallable)
-            continue;
-        QStringList words = t.aliases;
-        words.prepend(t.title);
-        for (const QString &w : words) {
-            if (w.size() >= 2 && trimmed.contains(w) && w.size() > hitWord.size()) {
-                hit = &t;
-                hitWord = w;
-            }
+    // Ph4 显式纠正："不对/不是这个/错了"→ 撤销上轮学习，不执行。
+    static const QStringList correctWords = {
+        QStringLiteral("不对"), QStringLiteral("不是这个"), QStringLiteral("错了"),
+        QStringLiteral("不是我要的"), QStringLiteral("搞错了"),
+    };
+    for (const QString &w : correctWords) {
+        if (trimmed.contains(w)) {
+            // 纠正上一轮意图（若有）
+            const QJsonObject last = m_intent->exportLearned();   // 仅用于触发，实际纠正用 remember 的上轮
+            m_intent->correct(trimmed, m_lastLocalTool);
+            saveLearned();
+            appendMessage(QStringLiteral("user"), trimmed);
+            appendMessage(QStringLiteral("assistant"), Text::Conv::kCorrected);
+            save();
+            emit messagesChanged();
+            return true;
         }
     }
 
-    if (hit) {
-        // 去掉命中的命令词，剩余作参数串提取（path/nl）。
-        QString argStr = trimmed;
-        argStr.remove(hitWord);
-        argStr = argStr.trimmed();
-        const QJsonObject ex = m_bus->extractArgs(*hit, argStr);
-        const QJsonObject args = ex.value(QStringLiteral("args")).toObject();
-        const QJsonObject result = m_bus->invokeTool(hit->name, args);
+    const IntentResolver::IntentResult r = m_intent->resolve(trimmed, /*hasAi=*/false);
+
+    // 被否定/询问否决 → 澄清，不执行（治 P2 误匹配）。
+    if (r.blocked) {
         appendMessage(QStringLiteral("user"), trimmed);
-        if (result.value(QStringLiteral("ok")).toBool())
-            appendMessage(QStringLiteral("assistant"), result.value(QStringLiteral("result")).toString());
-        else
-            appendMessage(QStringLiteral("assistant"),
-                          Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString()));
+        appendMessage(QStringLiteral("assistant"),
+                      Text::Conv::kBlocked.arg(r.blockReason));
         save();
         emit messagesChanged();
         return true;
     }
 
-    // 不命中：友好引导（列出可用 /命令），不瞎执行。
-    QStringList cmds;
-    for (const CapabilityBus::ToolSpec &t : m_bus->tools())
-        if (t.localCallable)
-            cmds << QStringLiteral("/") + t.title;
+    // 高置信命中 → 执行 + 记忆（上下文+学习）。
+    if (!r.toolName.isEmpty() && r.confidence >= 0.8) {
+        const QJsonObject result = m_bus->invokeTool(r.toolName, r.args);
+        appendMessage(QStringLiteral("user"), trimmed);
+        if (result.value(QStringLiteral("ok")).toBool()) {
+            appendMessage(QStringLiteral("assistant"), result.value(QStringLiteral("result")).toString());
+            m_intent->remember(r.toolName, r.args);
+            m_lastLocalTool = r.toolName;
+            m_lastLocalUtterance = trimmed;
+            // 学习：自然语言（非 learned 来源）命中即记正映射，下次同表述直接命中。
+            if (r.source != QLatin1String("learned")) {
+                m_intent->learn(trimmed, r.toolName);
+                saveLearned();
+            }
+        } else {
+            appendMessage(QStringLiteral("assistant"),
+                          Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString()));
+        }
+        save();
+        emit messagesChanged();
+        return true;
+    }
+
+    // 中/低置信或未命中 → 候选推荐（top1-3 + 真实示例），不瞎执行。
     appendMessage(QStringLiteral("user"), trimmed);
-    appendMessage(QStringLiteral("assistant"), Text::Conv::kLocalGuide.arg(cmds.join(QStringLiteral("、"))));
+    appendMessage(QStringLiteral("assistant"), buildCandidateReply(r));
     save();
     emit messagesChanged();
     return true;
+}
+
+// D-95：候选兜底回复——给最接近的技能 + 真实示例，让用户知道"该怎么说"。
+QString ConversationExtension::buildCandidateReply(const IntentResolver::IntentResult &r) const
+{
+    if (r.candidates.isEmpty())
+        return Text::Conv::kLocalGuide.arg(availableCommands().join(QStringLiteral("、")));
+
+    QString reply = Text::Conv::kCandidateHead;
+    int n = 0;
+    for (const IntentResolver::Candidate &c : r.candidates) {
+        const CapabilityBus::ToolSpec *spec = m_bus->findTool(c.toolName);
+        if (!spec)
+            continue;
+        reply += QStringLiteral("\n· /") + spec->title;
+        if (!spec->examples.isEmpty())
+            reply += QStringLiteral("（例：") + spec->examples.first() + QStringLiteral("）");
+        if (++n >= 3)
+            break;
+    }
+    reply += QStringLiteral("\n") + Text::Conv::kCandidateTail;
+    return reply;
+}
+
+QStringList ConversationExtension::availableCommands() const
+{
+    QStringList cmds;
+    if (m_bus)
+        for (const CapabilityBus::ToolSpec &t : m_bus->tools())
+            if (t.localCallable)
+                cmds << QStringLiteral("/") + t.title;
+    return cmds;
+}
+
+void ConversationExtension::saveLearned()
+{
+    if (m_intent)
+        m_intent->saveLearned(QDir::homePath() + QStringLiteral("/.workbuddy/deskmate-intent-learn.json"));
 }
 
 // ---- 配置 ----
@@ -680,12 +740,29 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
     if (trimmed.startsWith(QLatin1Char('/')) && runSlashCommand(trimmed))
         return true;
 
-    // D-93 ④ 无 / 自然语言 + 无 AI：别名命中→本地执行；不命中→友好引导（不瞎猜）。
+    // D-93 ④ 无 / 自然语言 + 无 AI：意图命中→本地执行；不命中→候选兜底（不瞎猜）。
     // 有 AI 时不走这里（交 function calling 语义理解，最智能）。
     if (!trimmed.isEmpty() && imagePaths.isEmpty() && m_bus
         && (!m_llm || !m_llm->isConfigured())) {
         if (tryLocalNaturalLanguage(trimmed))
             return true;
+    }
+
+    // D-95 Ph2：有 AI 时，纯文本自然语言先过 IntentResolver 否决权——
+    // 否定/询问句（"我不想读文件""读文件是什么意思"）不送模型去执行工具，
+    // 避免模型误判调用。规则否决先于语义，治 P2 误匹配。
+    // 注意：只否决"明确否定/询问"，其余仍交模型语义理解（不拦截正常请求）。
+    if (!trimmed.isEmpty() && imagePaths.isEmpty() && m_intent
+        && m_llm && m_llm->isConfigured()) {
+        QString blockReason;
+        if (IntentResolver::isNegationOrQuery(trimmed, &blockReason)) {
+            // 否决：作为普通对话交模型回答（不触发工具），而非本地执行。
+            // 这里不拦截发送——模型会把它当问答处理；但移除工具声明本轮，
+            // 防止模型对否定句仍调工具。用 m_suppressTools 标记本轮。
+            m_suppressTools = true;
+        } else {
+            m_suppressTools = false;
+        }
     }
 
     // 只保留真实存在且体积合理的图片，避免发出一堆读不到/超大的路径
@@ -788,6 +865,9 @@ QJsonArray ConversationExtension::buildToolsJson() const
 {
     QJsonArray tools;
     if (!m_bus)
+        return tools;
+    // D-95 Ph2：本轮被否决（否定/询问）→ 不声明工具，模型只问答不执行。
+    if (m_suppressTools)
         return tools;
     for (const CapabilityBus::ToolSpec &t : m_bus->tools()) {
         QJsonObject fn;

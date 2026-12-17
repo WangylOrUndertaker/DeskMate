@@ -166,6 +166,10 @@ public:
     // 测试用：往对话页输入框（objectName=chatInput）写文本，触发 onTextChanged
     // （输入 "/" 会弹技能菜单）。仅供 verify_plugin_tools.py 复现真实输入路径。
     bool setChatInputForTest(const QString &text);
+    // D-95 Ph3：测试用，调对话页 pickSkill(idx) 插入命令 chip。
+    bool pickSkillForTest(int idx);
+    // D-95 Ph3：读对话页 chip 状态（chipCommand/chipMissing/输入框文本）。
+    QJsonObject chipStateJson() const;
     // 读对话页 /技能菜单状态（skillMenuOpen/skillList 长度/输入框文本），
     // 供断言"输入 / 真的弹出了菜单"。规则仍在 QML，这里只读结果。
     QJsonObject skillMenuStateJson() const;

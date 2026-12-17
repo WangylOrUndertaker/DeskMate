@@ -59,6 +59,10 @@ const QString kNotConfigured = QStringLiteral(
     "没配置时输入 / 可使用本地技能（读取文件、设提醒等）。");
 const QString kLeftoverHint = QStringLiteral("「%1」需配置 AI 后才能进一步分析。");
 const QString kLocalGuide = QStringLiteral("没听懂这句话。可用本地技能：%1。输入 / 查看用法。");
+const QString kBlocked = QStringLiteral("这是%1，我先不执行。如果确实要做，请明确说一句（如「读取文件 C:\\note.txt」）。");
+const QString kCandidateHead = QStringLiteral("你是想用这些技能吗？");
+const QString kCandidateTail = QStringLiteral("输入 / 查看全部，或照着示例说。");
+const QString kCorrected = QStringLiteral("好，已记下这次纠正，下次不会认错。");
 const QString kSystemPrompt = QStringLiteral(
     "你是 DeskMate，一个常驻用户桌面的办公助手。回答简洁、友好，用中文。"
     "你可以通过工具完成本地操作（读取文件、列出目录、创建待办、查询任务等）。"

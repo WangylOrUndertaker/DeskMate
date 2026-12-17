@@ -90,6 +90,11 @@ void LocalFilesExtension::registerTools()
     readFile.title = QStringLiteral("读取文件");
     readFile.description = QStringLiteral("读取本地文本文件内容（最大256KB）。path 为绝对路径；不存在/二进制如实报错。");
     readFile.aliases = QStringList{QStringLiteral("读文件"), QStringLiteral("打开文件"), QStringLiteral("看文件")};
+    readFile.synonyms = QStringList{QStringLiteral("读"), QStringLiteral("打开"), QStringLiteral("查看"),
+                                    QStringLiteral("瞧"), QStringLiteral("看"), QStringLiteral("读一下"),
+                                    QStringLiteral("看看"), QStringLiteral("读读"), QStringLiteral("查阅")};
+    readFile.examples = QStringList{QStringLiteral("/读取文件 C:\\note.txt"),
+                                    QStringLiteral("看看 C:\\note.txt 这个文件")};
     QJsonObject rparam;
     rparam.insert(QStringLiteral("name"), QStringLiteral("path"));
     rparam.insert(QStringLiteral("kind"), QStringLiteral("path"));
@@ -158,6 +163,10 @@ void LocalFilesExtension::registerTools()
     listDir.title = QStringLiteral("列出目录");
     listDir.description = QStringLiteral("列出目录下的文件与子目录（最多200条）。path 为绝对路径；不存在如实报错。");
     listDir.aliases = QStringList{QStringLiteral("列目录"), QStringLiteral("看目录"), QStringLiteral("打开目录")};
+    listDir.synonyms = QStringList{QStringLiteral("列出"), QStringLiteral("列"), QStringLiteral("目录里有什么"),
+                                   QStringLiteral("文件夹"), QStringLiteral("看看目录"), QStringLiteral("有哪些文件")};
+    listDir.examples = QStringList{QStringLiteral("/列出目录 C:\\Users"),
+                                   QStringLiteral("看看 C:\\Users 里有什么")};
     QJsonObject lparam;
     lparam.insert(QStringLiteral("name"), QStringLiteral("path"));
     lparam.insert(QStringLiteral("kind"), QStringLiteral("path"));

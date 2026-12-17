@@ -63,6 +63,7 @@ set(DESKMATE_CORE_SOURCES
     core/SettingsStore.cpp
     core/CapabilityBus.cpp
     core/ExtensionManager.cpp
+    core/IntentResolver.cpp
 )
 set(DESKMATE_CORE_HEADERS
     core/AppCore.h
@@ -71,6 +72,7 @@ set(DESKMATE_CORE_HEADERS
     core/SettingsStore.h
     core/CapabilityBus.h
     core/ExtensionManager.h
+    core/IntentResolver.h
 )
 set(DESKMATE_PLATFORM_SOURCES
     platform/SystemIntegrationWin.cpp

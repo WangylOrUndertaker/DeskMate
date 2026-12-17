@@ -164,6 +164,30 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
+    // pick-skill <idx>（D-95 Ph3 / T-978）：测试用，调对话页 pickSkill 插入命令 chip。
+    if (cmd == QStringLiteral("pick-skill")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        reply["ok"] = m_core->m_shell ? m_core->m_shell->pickSkillForTest(arg.toInt()) : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // chip-state（D-95 Ph3 / T-978）：读命令 chip 状态（命令名/缺参/可见性/输入框文本）。
+    if (cmd == QStringLiteral("chip-state")) {
+        QJsonObject reply;
+        reply["ok"] = true;
+        reply["cmd"] = cmd;
+        if (m_core->m_shell)
+            reply["chip"] = m_core->m_shell->chipStateJson();
+        else {
+            reply["ok"] = false;
+            reply["error"] = Text::Cmd::kShellNotReady;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
     // ---- 以下四条命令随宠物窗一起消失（T-288）--------------------------
     // set-clickthrough / snapshot / open-menu / 以及 status 里的 bubble/skin/petSize：
     // 它们操作的对象是**宠物窗**——点击穿透、窗口截图、右键菜单、气泡窗几何。

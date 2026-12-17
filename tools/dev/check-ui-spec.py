@@ -301,6 +301,27 @@ def check_r10_input_copy(path, lines, errors):
                 f" —— 所有输入框必须支持复制粘贴（D-93 用户规则）")
 
 
+def check_r11_command_chip(path, lines, errors):
+    """R11（D-95 / G-CHIP）：/命令必须走富 chip，不得把命令当普通文本填输入框。
+
+    为什么门禁：旧版 pickSkill 把 "/读取文件 " 当普通文本填进 TextArea，
+    命令词可被误删半个字、无样式区分。富 chip 把命令词封装为原子对象。
+    判据机械可判：pages/ 下禁止 `inputArea.text = ...usage...` 式纯文本填命令
+    （必须经 pickSkill 设 chip 状态）。豁免行内 ui-spec-allow R11 + ≥6字理由。
+    """
+    rel = path.replace("\\", "/")
+    if "/pages/" not in rel:
+        return
+    # 纯文本填命令的特征：把 usage（含 /命令）直接赋给输入框 text。
+    pat = re.compile(r"\.text\s*=\s*[^=\n]*\.usage")
+    for i, line in enumerate(lines):
+        body = strip_qml_comment(line)
+        if pat.search(body) and not has_allow(lines, i, "R11"):
+            errors.append(
+                f"{path}:{i+1} R11 把命令用法当纯文本填输入框 —— 必须走 CommandChip"
+                f"（pickSkill 设 chip 状态，命令词原子对象，D-95）")
+
+
 def check_button_states(path, lines, errors):
     """R5（结构部分）：按钮封装必须具备四态 + 聚焦环的结构。
 
@@ -357,7 +378,7 @@ def main():
 
     errors = []
     theme_file = "ThemeTokens.qml"
-    print("[UI 规范] R1~R10 静态检查（docs/design/UI-DESIGN-SPEC.md）")
+    print("[UI 规范] R1~R11 静态检查（docs/design/UI-DESIGN-SPEC.md）")
 
     for rel, path, fn in files:
         rel = f"ui/{rel}"
@@ -374,6 +395,7 @@ def main():
         check_r8_no_io(rel, lines, errors)
         check_r9_scroll(rel, lines, errors)
         check_r10_input_copy(rel, lines, errors)
+        check_r11_command_chip(rel, lines, errors)
         check_button_states(rel, lines, errors)
 
     # 令牌文件自身的一致性：字阶/圆角令牌值必须与规范表一致
@@ -397,7 +419,7 @@ def main():
         print("      让豁免在代码里可见可审计，而不是给脚本加白名单。")
         return 1
 
-    print(f"  ✅ {len(files)} 个 QML 文件通过 R1/R2/R3/R4/R6/R7/R8/R9/R10 静态检查")
+    print(f"  ✅ {len(files)} 个 QML 文件通过 R1/R2/R3/R4/R6/R7/R8/R9/R10/R11 静态检查")
     print(f"  ✅ 令牌一致性：{len(FONT_TOKENS_SPEC)} 级字阶 + {len(RADIUS_TOKENS)} 个圆角令牌与规范一致")
     print("  ℹ  R5 只判结构（四态 + 聚焦环是否存在）；"
           "「看起来对不对」必须看截图（规范 §10.4）")

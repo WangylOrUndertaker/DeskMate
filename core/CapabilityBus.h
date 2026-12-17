@@ -36,6 +36,9 @@ public:
         QJsonObject paramsJson; // JSON-Schema 参数声明（OpenAI tools 格式，模型侧）
         // ---- D-93：本地智能匹配声明（人侧，与 paramsJson 同源一次写清）----
         QStringList aliases;   // 命令别名，如 read_file:[读文件,打开文件]；/命令识别用
+        // ---- D-95：意图匹配语料（IntentResolver 消费，新插件声明即获匹配）----
+        QStringList synonyms;  // 同义/近义表述（读/打开/查看/瞧/看…），离线匹配用
+        QStringList examples;  // 真实可执行示例话术（菜单/功能页/兜底候选同源派生）
         // params：每项 {name, kind, description}。kind=path（正则提取路径 token）
         // 或 nl（取剩余自然语言）。本地参数提取按 kind 抓取，**不整串吞**。
         QJsonArray params;

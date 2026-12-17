@@ -37,6 +37,7 @@
 | 插件化收敛+工具注册表 | D-92 | 方案A（自研静态编译）：CapabilityBus 工具注册表为唯一能力事实源（AI function calling 与 /技能菜单共用）；**免费通道彻底删除**（仅付费 OpenAI 兼容接口，未配置给引导）；待办走选项①（对话=function calling，本地解析留待办页+/提醒）；删聊天反问状态机；首个插件=本地文件读取；新插件=新目录+登记表一行，核心零改动 |
 | 通用智能匹配策略 | D-93 | 匹配痛苦根因=命令/参数/问句混在整串解析+菜单填占位符污染。四层分离：①命令识别=/前缀+别名表（ToolSpec.aliases）②参数提取=按 params kind（path 正则提取/nl 取剩余），不整串吞③问句路由=剩余自然语言有AI交模型/无AI附结果④无/=有AI function calling/无AI别名命中或引导。菜单只填/命令不填占位符；描述全精炼；**R10 门禁：所有输入框必须 selectByMouse 支持复制粘贴** |
 | 对话稳定性反馈严谨化 | D-94 | 截图误报根因=onFinished/onToolCalls 正常路径不清 m_lastError，上一轮错误残留到正常回复。修：正常回复清错误+工具续问前清错误+撞上限直呈已得结果。完善反馈文案覆盖多维度（多轮一致/异常输入/来源校验/失败超时/边界错误/中途模型关闭），每条"发生了什么+怎么办"精炼可执行；中途关闭区分一般网络错误且已收部分正文不丢弃 |
+| 意图匹配架构+富chip | D-95 | 关键词匹配漏/误/相似不认→IntentResolver 意图层（normalize+同义词表+模糊命令+字符bigram相似度+否定询问拦截+候选兜底+ContextStore指代）；规则兜底有否决权；有AI语义通道+置信仲裁（≥0.8执行/0.5-0.8候选/<0.5澄清）；/命令富chip原子对象（整体删/样式区分/参数占位/缺参warning）+菜单结构化卡片；ToolSpec增synonyms/examples，新插件声明即获匹配核心零改动。Ph1+Ph2+Ph3，离线轻量语义零依赖 |
 
 ---
 
@@ -811,6 +812,14 @@
 | 原始指令 | 「请完善当前用于多角度评估 AI 对话稳定性，重点加强校验机制，使提示词更完整、严谨、可执行。请明确评估维度（如多轮一致性、异常输入处理、信息来源与网络结果校验、请求失败或超时应对、边界条件与错误反馈，中途模型关闭）、输出结构及判断标准，保留原有目标，避免空泛、重复和无关要求」（附截图：模型正常回复了，界面却弹"工具调用次数过多，已停止"红条=误报；经澄清"提示词"指**界面给用户的提示文案**） |
 | 结论与约束 | **误报根因**：onFinished 正常路径与 onToolCalls 续问不清 m_lastError，上一轮撞工具上限/空回复设的红条残留到后续正常回复。**修复**：①onFinished 正常回复清 m_lastError；②工具续问前清旧错误；③撞上限不丢弃已得工具结果（直呈）+精炼提示。**反馈文案严谨化**（TextCatalog，每条"发生了什么+怎么办"）：覆盖多轮一致（错误不跨轮残留）/异常输入（未知技能/参数缺失如实告知）/来源校验（工具结果直呈防编造 D-80）/失败超时（kConnectTimeout/kTimeout/kUnavailable 分级）/边界错误（空回复不入库 T-924）/中途模型关闭（kConnClosed 区分一般网络错误，已收部分正文不丢弃 kPartialReply 附末尾）。**判断标准**：错误条只反映当前交互状态，不跨轮累积；正常回复必清旧错误（E34 守）。 |
 | 关联 | T-977、[PLAN-D-94](dev/PLAN-D-94.md)、`features/conversation/*`（清错误+测试钩子）、`integration/OpenAiLlmClient.*`（中途关闭区分+部分回复）、`interfaces/TextCatalog.*`（反馈文案）、app/selftest.cpp（E34）、D-80（直呈防编造）、D-92（工具循环） |
+
+### D-95 意图匹配架构 + 富 chip 结构化编辑 + 扩展强制门禁（2026-12-17）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「针对当前对话匹配依赖关键词/规则导致漏匹配、误匹配、相似表述无法被理解的问题，制定架构级可扩展匹配方案……另针对编辑器 /xxx 功能给出完整结构化信息展示方案」→ 评审拍板：①方向认可 ②Ph1+Ph2+Ph3 全做 ③离线轻量语义 ④富 chip。追加：「后期增加其他功能，是否有门禁让它一定按我们说的方法做」 |
+| 结论与约束 | **IntentResolver 意图层**（core/）：①Normalize（全角/空白/标点归一）②SlashChannel（/前缀模糊：编辑距离≤2/前缀/同义）③RuleChannel（同义词表+字符 bigram 相似度，离线零依赖）④否定/询问拦截（"不要/别/不想/是什么/什么意思"→降级澄清不执行，规则有否决权）⑤ContextStore（上轮 intent/args，TTL 5min，"再/又/换/它"指代，仅无新意图时承接）⑥Arbiter 置信仲裁（≥0.8 执行/0.5-0.8 候选/<0.5 澄清）⑦Fallback 候选（top1-3+真实示例）。**Ph2**：有 AI 复用 function calling + IntentResolver 否决/仲裁。**Ph3 富 chip**：命令词原子对象（accentSoft 底/accent 字/✕整体删/Backspace 空时删/光标不可入内），参数区普通文本（R10 保持）+占位提示+缺参 warning；菜单结构化卡片（图标/分类/参数/示例）。**扩展强制门禁（机械可判，pre-commit 物理拦）**：G-INTENT 新工具必须声明 synonyms≥1+examples≥1（check-capability-sync B6）；G-NEG 否定/询问否决统一在 IntentResolver 不可绕过；G-CHIP /命令必须走 CommandChip 禁纯文本填命令（check-ui-spec R11）；G-SRC 菜单/功能页示例必须从 examples 派生不得手写；G-CORE 新插件核心零改动（白名单+diff）。Ph4 反馈学习表本轮不做。 |
+| 关联 | T-978、[PLAN-D-95](dev/PLAN-D-95.md)、`core/IntentResolver.*`（新增）、`core/CapabilityBus.*`（ToolSpec.synonyms/examples）、`features/conversation/*`、`ui/qml/pages/ChatPage.qml`（富 chip+菜单卡片）、`ui/qml/CommandChip.qml`（新增）、`tools/dev/check-capability-sync.py`（B6）、`tools/dev/check-ui-spec.py`（R11）、app/selftest.cpp（E35-E38）、tools/test/intent_corpus.json、D-93/D-56/D-58 |
 
 ---
 

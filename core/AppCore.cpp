@@ -176,6 +176,10 @@ void AppCore::setupExtensions()
         createTodo.title = QStringLiteral("设提醒");
         createTodo.description = QStringLiteral("创建待办提醒。事由+时间齐全才建；缺时间必须追问，不得假设。");
         createTodo.aliases = QStringList{QStringLiteral("提醒"), QStringLiteral("设待办"), QStringLiteral("加提醒")};
+        createTodo.synonyms = QStringList{QStringLiteral("提醒我"), QStringLiteral("记得"), QStringLiteral("别忘"),
+                                          QStringLiteral("待办"), QStringLiteral("记一下"), QStringLiteral("到时候叫我")};
+        createTodo.examples = QStringList{QStringLiteral("/设提醒 明天九点 交周报"),
+                                          QStringLiteral("明天九点提醒我交周报")};
         QJsonObject tparam;
         tparam.insert(QStringLiteral("name"), QStringLiteral("text"));
         tparam.insert(QStringLiteral("kind"), QStringLiteral("nl"));
@@ -268,6 +272,9 @@ void AppCore::setupExtensions()
         listTasks.title = QStringLiteral("查任务");
         listTasks.description = QStringLiteral("列出当前跟踪的任务及进度。");
         listTasks.aliases = QStringList{QStringLiteral("看任务"), QStringLiteral("任务列表")};
+        listTasks.synonyms = QStringList{QStringLiteral("任务"), QStringLiteral("进度"), QStringLiteral("在做什么"),
+                                         QStringLiteral("有哪些任务")};
+        listTasks.examples = QStringList{QStringLiteral("/查任务"), QStringLiteral("我有什么任务")};
         listTasks.params = QJsonArray();   // 无参数
         QJsonObject params;
         params.insert(QStringLiteral("type"), QStringLiteral("object"));

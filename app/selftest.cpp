@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E34 断言。
+// 进程内行为自检（--selftest）：E1~E40 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -30,6 +30,7 @@
 #include "core/AppCore.h"
 #include "core/AppShell.h"
 #include "core/CapabilityBus.h"
+#include "core/IntentResolver.h"
 #include "core/SettingsStore.h"
 #include "features/conversation/ConversationExtension.h"
 #include "Diagnostics.h"
@@ -70,7 +71,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E34 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E40 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -291,6 +292,82 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         }
         check(34, e34Ok, "错误反馈不跨轮残留：正常回复清除上一轮错误（修截图误报）");
     } else skip(34, "错误反馈不跨轮残留");
+
+    // ---- D-95 意图匹配（E35~E40，B 档，T-978）----
+    // 直接验 IntentResolver 算法（最硬判据，不依赖网络/模型）。
+    if (want(35) || want(36) || want(37) || want(38) || want(39) || want(40)) {
+        IntentResolver resolver(core.bus());
+
+        // E35 同义表述命中：读一下/打开/看看/瞧一眼 → read_file
+        if (want(35)) {
+            int hit = 0, total = 0;
+            const QStringList syn = {
+                QStringLiteral("读一下 C:\\note.txt"), QStringLiteral("打开 C:\\note.txt 这个文件"),
+                QStringLiteral("看看 C:\\note.txt"), QStringLiteral("瞧一眼 C:\\note.txt"),
+                QStringLiteral("查看 C:\\note.txt 内容"),
+            };
+            for (const QString &t : syn) {
+                ++total;
+                const auto r = resolver.resolve(t, false);
+                if (r.toolName == QLatin1String("read_file") && r.confidence >= 0.8)
+                    ++hit;
+            }
+            check(35, hit >= 4, "同义表述命中：读一下/打开/看看/瞧一眼 ≥4/5 命中 read_file");
+        } else skip(35, "同义表述命中");
+
+        // E36 否定/询问不执行
+        if (want(36)) {
+            const QStringList neg = {
+                QStringLiteral("我不想读文件"), QStringLiteral("别打开文件"),
+                QStringLiteral("读取文件是什么意思"), QStringLiteral("列目录怎么用"),
+            };
+            bool allBlocked = true;
+            for (const QString &t : neg) {
+                const auto r = resolver.resolve(t, false);
+                if (!r.blocked || !r.toolName.isEmpty())
+                    allBlocked = false;
+            }
+            check(36, allBlocked, "否定/询问否决：不想/别/是什么/怎么用 均不执行");
+        } else skip(36, "否定询问否决");
+
+        // E37 相似异义区分：读文件→read_file 不误中 list_dir
+        if (want(37)) {
+            const auto r1 = resolver.resolve(QStringLiteral("读文件 C:\\a.txt"), false);
+            const auto r2 = resolver.resolve(QStringLiteral("列目录 C:\\a"), false);
+            check(37, r1.toolName == QLatin1String("read_file")
+                      && r2.toolName == QLatin1String("list_dir"),
+                  "相似异义区分：读文件→read_file，列目录→list_dir");
+        } else skip(37, "相似异义区分");
+
+        // E38 上下文承接：先读文件，再"再读一遍"承接 read_file
+        if (want(38)) {
+            resolver.remember(QStringLiteral("read_file"),
+                              QJsonObject{{QStringLiteral("path"), QStringLiteral("C:\\a.txt")}});
+            const auto r = resolver.resolve(QStringLiteral("再读一遍"), false);
+            check(38, r.toolName == QLatin1String("read_file") && r.source == QLatin1String("context"),
+                  "上下文承接：再读一遍 复用上轮 read_file");
+        } else skip(38, "上下文承接");
+
+        // E39 学习表：learn 后同表述直接高置信命中
+        if (want(39)) {
+            resolver.learn(QStringLiteral("帮我看下那个文档"), QStringLiteral("read_file"));
+            const auto r = resolver.resolve(QStringLiteral("帮我看下那个文档"), false);
+            check(39, r.toolName == QLatin1String("read_file") && r.source == QLatin1String("learned"),
+                  "学习表命中：learn 后同表述直接命中（learned 来源）");
+        } else skip(39, "学习表命中");
+
+        // E40 纠正降权：correct 后该表述不再命中
+        if (want(40)) {
+            resolver.learn(QStringLiteral("随便看看"), QStringLiteral("read_file"));
+            resolver.correct(QStringLiteral("随便看看"), QStringLiteral("read_file"));
+            const auto r = resolver.resolve(QStringLiteral("随便看看"), false);
+            check(40, r.source != QLatin1String("learned"),
+                  "纠正降权：correct 后该表述不再 learned 命中");
+        } else skip(40, "纠正降权");
+    } else {
+        skip(35, "同义表述命中"); skip(36, "否定询问否决"); skip(37, "相似异义区分");
+        skip(38, "上下文承接"); skip(39, "学习表命中"); skip(40, "纠正降权");
+    }
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {

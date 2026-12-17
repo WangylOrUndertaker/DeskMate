@@ -78,6 +78,10 @@ extern const QString kToolRelayFail;    // "工具结果回传失败，请检查
 extern const QString kNotConfigured;    // 未配置引导（含 / 技能提示）
 extern const QString kLeftoverHint;     // "（%1）需配置 AI 后才能进一步分析。"
 extern const QString kLocalGuide;       // 无AI不命中引导："没听懂。可用本地技能：%1（输入 / 查看）。"
+extern const QString kBlocked;          // 否定/询问否决："这是%1，我先不执行。如需…请明确说。"
+extern const QString kCandidateHead;    // 候选兜底开头："你是想用这些技能吗？"
+extern const QString kCandidateTail;    // 候选兜底结尾："输入 / 查看全部，或照着示例说。"
+extern const QString kCorrected;        // 显式纠正："好，已记下这次纠正，下次不会认错。"
 extern const QString kSystemPrompt;     // 系统提示词主体
 extern const QString kFeishuPrompt;     // 飞书能力补充提示
 extern const QString kFeishuStatusCtx;  // 飞书连接状态上下文（%1=状态）

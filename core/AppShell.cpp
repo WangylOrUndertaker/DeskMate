@@ -899,4 +899,57 @@ QJsonObject AppShell::skillMenuStateJson() const
     return out;
 }
 
+bool AppShell::pickSkillForTest(int idx)
+{
+    // D-95 Ph3：测试用，调对话页 pickSkill(idx)（插入命令 chip）。
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    const QList<QQuickItem *> hits = quickWin->findChildren<QQuickItem *>();
+    for (QQuickItem *it : hits) {
+        const QVariant open = it->property("skillMenuOpen");
+        if (open.isValid()) {
+            QMetaObject::invokeMethod(it, "pickSkill", Q_ARG(QVariant, idx));
+            return true;
+        }
+    }
+    return false;
+}
+
+QJsonObject AppShell::chipStateJson() const
+{
+    // D-95 Ph3：读对话页 chip 状态。规则仍在 QML，这里只读结果。
+    QJsonObject out;
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) {
+        out[QStringLiteral("available")] = false;
+        return out;
+    }
+    out[QStringLiteral("available")] = true;
+    const QList<QQuickItem *> hits = quickWin->findChildren<QQuickItem *>();
+    for (QQuickItem *it : hits) {
+        const QVariant cmd = it->property("chipCommand");
+        if (cmd.isValid()) {
+            out[QStringLiteral("chipCommand")] = cmd.toString();
+            out[QStringLiteral("chipToolName")] = it->property("chipToolName").toString();
+            out[QStringLiteral("chipMissing")] = it->property("chipMissing").toBool();
+            out[QStringLiteral("chipVisible")] = !cmd.toString().isEmpty();
+            break;
+        }
+    }
+    for (QQuickItem *it : hits) {
+        if (it->objectName() == QStringLiteral("chatInput")) {
+            out[QStringLiteral("inputText")] = it->property("text").toString();
+            break;
+        }
+    }
+    // chip 原子对象可见性（objectName=commandChip）
+    for (QQuickItem *it : hits) {
+        if (it->objectName() == QStringLiteral("commandChip")) {
+            out[QStringLiteral("chipItemVisible")] = it->property("visible").toBool();
+            break;
+        }
+    }
+    return out;
+}
+
 } // namespace DeskMate
