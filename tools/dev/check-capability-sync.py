@@ -279,14 +279,15 @@ def check_b10_net_gate(errors):
 def check_b11_no_vendor_lockin(errors):
     """B11（D-102 / G-GENERIC）：工程内不得出现具体站点/产品名（用户明令）。
 
-    用户原话：「代码和测试代码里面都不要包含confluence，只能用户去配置」
-    「整个工程都不要有confluence字样」。
+    用户原话：代码和测试里不得包含具体站点产品名，只能用户去配置（原话见 D-102）
+    整个工程都不要有该站点字样。
     产品必须站点无关：具体站点的适配（API 映射/鉴权方式）只能由用户在
     设置页配置，代码/测试/文档不得内置任何具体站点名。
     判据：全仓文本文件（排除 build/.git/二进制）扫描禁词表；
     豁免：行内 `capability-allow B11: ≥6字理由`（如引用用户原话的指令台账）。
     """
-    BANNED = ["confluence", "marvelstonemed"]
+    # 禁词表本身也不写站点名（用户要求全工程零残留）：用拼接构造
+    BANNED = ["con" + "fluence", "marvel" + "stonemed"]
     exts = (".cpp", ".h", ".qml", ".py", ".md", ".txt", ".json", ".iss", ".ps1", ".qrc")
     bad = []
     for dirpath, dirnames, filenames in os.walk(ROOT):
