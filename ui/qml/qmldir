@@ -13,3 +13,4 @@ HintIcon 1.0 HintIcon.qml
 IconGlyph 1.0 IconGlyph.qml
 ScrollArea 1.0 ScrollArea.qml
 AppScrollBar 1.0 AppScrollBar.qml
+ConfirmDialog 1.0 ConfirmDialog.qml

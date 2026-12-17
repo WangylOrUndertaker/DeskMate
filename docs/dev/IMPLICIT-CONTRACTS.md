@@ -37,8 +37,10 @@
 | `todoInput` / `todoInputHint` / `todoList` | TodoPage.qml | 待办输入/提示/列表 |
 | `navPane` / `contentArea` / `reminderBanner` | MainWindow.qml | 导航/内容区/提醒横幅 |
 | `featureEntryList` | FeaturesPage.qml | 功能条目列表 |
-| `setBaseUrl` / `setModel` / `setApiKey` / `setAutoStart` / `setTaskNotification` | SettingsPage.qml | 设置项控件 |
-| `feishuAppIdField` / `feishuAppSecretField` / `feishuConnectButton` / `feishuSaveAppButton` / `feishuDisconnectButton` / `feishuStateText` / `feishuLastOk` / `feishuErrorText` / `feishuRedirectHint` / `feishuAppReadyText` / `hintFeishu*` | FeishuSetupCard.qml | 飞书配置卡片控件（E2E 与真机验证已过，原名保留） |
+| `setBaseUrl` / `setModel` / `setApiKey` / `setAutoStart` / `setTaskNotification` / `setTestConnButton` | SettingsPage.qml | 设置项控件（T-982 保持原名；`setTestConnButton` 测试连接主按钮） |
+| `feishuAppIdField` / `feishuAppSecretField` / `feishuConnectButton` / `feishuDisconnectButton` / `feishuStateText` / `feishuLastOk` / `feishuErrorText` / `feishuRedirectHint` / `feishuAppReadyText` / `hintFeishu*` | FeishuSetupCard.qml | 飞书配置卡片控件（E2E 与真机验证已过，原名保留；T-982 删除 `feishuSaveAppButton`，凭证失焦自动保存） |
+| `todoDeleteConfirm` / `todoDeleteConfirmOk` / `todoDeleteConfirmCancel` | TodoPage.qml（ConfirmDialog） | 待办删除确认弹窗与确认/取消子按钮（T-982 改共享组件） |
+| `chatClearConfirm` / `chatClearConfirmOk` / `chatClearConfirmCancel` | ChatPage.qml（ConfirmDialog） | 聊天清空确认弹窗与确认/取消子按钮（T-982 改共享组件） |
 
 ---
 

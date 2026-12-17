@@ -51,7 +51,10 @@ Item {
         reload()
     }
 
-    Component.onCompleted: reload()
+    Component.onCompleted: {
+        reload()
+        if (page.confirmDeleteSelected) delSelDialog.open()
+    }
     Connections {
         target: appShell
         function onTodosChanged() { page.reload() }
@@ -489,89 +492,24 @@ Item {
         }
     }
 
-    // ---- T-970：批量删除确认 ----
+    // ---- T-970：批量删除确认；T-982（D-99）：改用共享 ConfirmDialog ----
     // 为什么必须二次确认：这是一次性删掉多条，且 TodoExtension 没有撤销栈。
     // 与 ChatPage 的清空确认同一设计原则（破坏性 + 不可撤销 → 先问）。
-    Popup {
+    ConfirmDialog {
         id: delSelDialog
         objectName: "todoDeleteConfirm"
-        visible: page.confirmDeleteSelected
-        modal: true
-        padding: 0
-        closePolicy: Popup.CloseOnEscape
-        parent: Overlay.overlay
-        anchors.centerIn: Overlay.overlay
+        title: qsTr("删除所选待办？")
+        message: qsTr("将删除 %1 项待办，无法恢复。").arg(page.selectedIds.length)
+        confirmText: qsTr("删除")
+        cancelText: qsTr("取消")
+        danger: true
+        onConfirmed: page.deleteSelected()
+        onCancelled: page.confirmDeleteSelected = false
+    }
 
-        background: Rectangle {
-            implicitWidth: 320
-            implicitHeight: delSelCol.implicitHeight + 40
-            radius: theme.radiusMedium
-            color: theme.cardBg
-            border.width: 1
-            border.color: theme.cardBorder
-        }
-
-        contentItem: Column {
-            id: delSelCol
-            spacing: 12
-            padding: 20
-
-            Text {
-                text: qsTr("删除所选待办？")
-                font.pixelSize: theme.fontBodySpec
-                font.weight: Font.Medium
-                color: theme.textPrimary
-            }
-            Text {
-                width: 280
-                text: qsTr("将删除 %1 项待办，无法恢复。").arg(page.selectedIds.length)
-                font.pixelSize: theme.fontHint
-                color: theme.inkTertiary
-                wrapMode: Text.Wrap
-                lineHeight: 1.4
-            }
-            Row {
-                anchors.right: parent.right
-                spacing: 8
-
-                Rectangle {
-                    width: 64; height: 30
-                    radius: theme.radiusSmall
-                    color: cancelDelHover.hovered ? theme.btnSecondaryHover : theme.btnSecondaryBg
-                    border.width: 1
-                    border.color: theme.borderControl
-                    HoverHandler { id: cancelDelHover; cursorShape: Qt.PointingHandCursor }
-                    Text {
-                        anchors.centerIn: parent
-                        text: qsTr("取消")
-                        font.pixelSize: theme.fontOption
-                        color: theme.btnSecondaryText
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: page.confirmDeleteSelected = false
-                    }
-                }
-
-                Rectangle {
-                    width: 64; height: 30
-                    radius: theme.radiusSmall
-                    color: okDelHover.hovered ? theme.accentHover : theme.accent
-                    HoverHandler { id: okDelHover; cursorShape: Qt.PointingHandCursor }
-                    Text {
-                        anchors.centerIn: parent
-                        text: qsTr("删除")
-                        font.pixelSize: theme.fontOption
-                        color: theme.textOnAccent
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: page.deleteSelected()
-                    }
-                }
-            }
-        }
+    // 弹窗打开/关闭由外部状态驱动（Esc 关闭也统一回写状态标志）。
+    onConfirmDeleteSelectedChanged: {
+        if (page.confirmDeleteSelected) delSelDialog.open()
+        else delSelDialog.close()
     }
 }

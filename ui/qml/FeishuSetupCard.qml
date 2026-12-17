@@ -21,7 +21,16 @@ import QtQuick.Layouts 1.15
 //
 // objectName 保留原名（feishuAppIdField / feishuConnectButton …）：
 //   这些名字被 docs/test/DELIVERY.md 与截图脚本引用，改名会让文档失效。
-//   它们现在住在手册页里，不在设置页——这一点由 REQ-277 验收 5 的 grep 保证。
+//
+// ── T-982（D-99）：紧凑布局 + 凭证自动保存 ──────────────────────────
+// 用户原话：「设置页面控件占用很大，其实可以优化下组合方式，处理逻辑不需要变」，
+// 且「保存凭证这个功能不需要点击，自己保存就好了」。
+// 改动：
+//   ① 标题、状态点、状态文字、提示图标合并为一行；「上次连接成功」只在有值时占一行；
+//   ② 凭证两栏改成「左标签 + 右输入框」内联行（与 AI 模型卡片同一套规则）；
+//   ③ 删除「保存凭证」按钮：输入框失焦即自动保存（非空才写，空串不覆盖旧值）；
+//   ④ 重定向 URL 提示压成单行（标签 + 可复制地址 + 提示图标）；
+//   ⑤ 底部一行：主按钮（连接/重新检查连接）+ 次按钮（断开）。
 Rectangle {
     id: setupCard
 
@@ -43,18 +52,35 @@ Rectangle {
         anchors.margins: theme.cardPadding
         spacing: theme.spaceSm
 
+        // 首行：标题 + 状态灯 + 状态文字 + 提示图标
         RowLayout {
             Layout.fillWidth: true
-            spacing: 5
+            spacing: 6
+
             Text {
-                Layout.fillWidth: true
                 text: "开通飞书"
                 font.pixelSize: theme.fontSectionSpec
-                font.bold: true
+                font.weight: Font.Medium
                 color: theme.inkPrimary
             }
+            Rectangle {
+                width: 8; height: 8; radius: width / 2
+                Layout.alignment: Qt.AlignVCenter
+                color: feishu === null ? theme.inkTertiary
+                       : (feishu.connected ? theme.accent
+                          : (feishu.connecting ? theme.hintWarnText
+                                               : theme.inkTertiary))
+            }
+            Text {
+                objectName: "feishuStateText"
+                text: feishu !== null ? feishu.stateText : "不可用"
+                font.pixelSize: theme.fontBodySpec
+                color: theme.inkPrimary
+            }
+            Item { Layout.fillWidth: true }
             HintIcon {
                 objectName: "hintFeishu"
+                Layout.alignment: Qt.AlignVCenter
                 host: setupCard.host
                 // 这段话原来是一行常驻正文（"当前方式：xxx"），但它解释的是
                 // "这个连接是干什么用的"，属于说明类，不是状态。
@@ -66,29 +92,9 @@ Rectangle {
             }
         }
 
-        // 状态灯 + 状态文字
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: theme.spaceSm
-            Rectangle {
-                width: 8; height: 8; radius: width / 2
-                color: feishu === null ? theme.inkTertiary
-                       : (feishu.connected ? theme.accent
-                          : (feishu.connecting ? theme.hintWarnText
-                                               : theme.inkTertiary))
-            }
-            Text {
-                objectName: "feishuStateText"
-                Layout.fillWidth: true
-                text: feishu !== null ? feishu.stateText : "不可用"
-                font.pixelSize: theme.fontBodySpec
-                color: theme.inkPrimary
-            }
-        }
-
         // T-243：上次成功连接的时间。用户要的是"我上次连成功过没有"，
         // 这与"此刻通不通"是两件事——只有此刻的状态，用户没法判断
-        // 是从来没配好还是临时断网。
+        // 是从来没配好还是临时断网。有值才占行，没值不占高度。
         Text {
             objectName: "feishuLastOk"
             Layout.fillWidth: true
@@ -101,78 +107,107 @@ Rectangle {
             wrapMode: Text.WordWrap
         }
 
-        // 应用凭证（D-33）：DeskMate自己发起 OAuth，用户填一次即可长期有效。
+        // 应用凭证（D-33）：DeskMate 自己发起 OAuth，用户填一次即可长期有效。
         // 凭证存进 Windows 凭据管理器，不进代码、不进配置文件。
-        // 注意 FormField 就是 TextField，属性名是 placeholderText（没有 label/placeholder）
+        // T-982：左标签 + 右输入框内联；失焦即自动保存（无需「保存凭证」按钮）。
         RowLayout {
             Layout.fillWidth: true
-            spacing: 5
-            Text {
+            spacing: theme.spaceSm
+
+            RowLayout {
+                Layout.preferredWidth: 84
+                spacing: 4
+                Text {
+                    text: "App ID"
+                    font.pixelSize: theme.fontOption
+                    color: theme.inkSecondary
+                }
+                HintIcon {
+                    objectName: "hintFeishuCred"
+                    host: setupCard.host
+                    hint: "在飞书开放平台 → 你的企业自建应用 → 「凭证与基础信息」里可以拿到。\n"
+                          + "填一次即可长期有效，凭证存进本机 Windows 凭据管理器。"
+                }
+            }
+
+            FormField {
+                id: feishuAppIdField
+                objectName: "feishuAppIdField"
                 Layout.fillWidth: true
-                text: "应用凭证"
-                font.pixelSize: theme.fontCaptionSpec
+                placeholderText: "cli_ 开头"
+                text: feishu !== null ? feishu.appId : ""
+                // 失焦即保存：App Secret 框为空时只更新 App ID（后端空串不覆盖旧 secret）
+                onEditingFinished: if (feishu !== null && feishuAppIdField.text.length > 0) {
+                    feishu.saveAppCredentials(feishuAppIdField.text, feishuAppSecretField.text)
+                    feishuAppSecretField.text = ""
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: theme.spaceSm
+
+            Text {
+                Layout.preferredWidth: 84
+                text: "App Secret"
+                font.pixelSize: theme.fontOption
                 color: theme.inkSecondary
-                wrapMode: Text.WordWrap
             }
-            HintIcon {
-                objectName: "hintFeishuCred"
-                host: setupCard.host
-                hint: "在飞书开放平台 → 你的企业自建应用 → 「凭证与基础信息」里可以拿到。\n"
-                      + "填一次即可长期有效，凭证存进本机 Windows 凭据管理器。"
+
+            FormField {
+                id: feishuAppSecretField
+                objectName: "feishuAppSecretField"
+                Layout.fillWidth: true
+                echoMode: TextInput.Password
+                placeholderText: "只存本机凭据管理器"
+                // 失焦即保存：App ID 与 Secret 都非空才写入，保存后清空输入框
+                onEditingFinished: if (feishu !== null && feishuAppSecretField.text.length > 0
+                                       && feishuAppIdField.text.length > 0) {
+                    feishu.saveAppCredentials(feishuAppIdField.text, feishuAppSecretField.text)
+                    feishuAppSecretField.text = ""
+                }
             }
         }
-        FormField {
-            id: feishuAppIdField
-            objectName: "feishuAppIdField"
+
+        Text {
+            objectName: "feishuAppReadyText"
             Layout.fillWidth: true
-            placeholderText: "App ID（cli_ 开头）"
-            text: feishu !== null ? feishu.appId : ""
+            visible: feishu !== null && !feishu.appCredentialsReady
+            text: "还没保存凭证：填完两项、离开输入框即自动保存"
+            font.pixelSize: theme.fontCaptionSpec
+            color: theme.hintWarnText
+            wrapMode: Text.WordWrap
         }
-        FormField {
-            id: feishuAppSecretField
-            objectName: "feishuAppSecretField"
-            Layout.fillWidth: true
-            echoMode: TextInput.Password
-            placeholderText: "App Secret（只会存进本机凭据管理器）"
-        }
+
         // 这一步必须让用户看见：飞书要求回调地址事先登记，否则授权页直接报
         // 20029 redirect_uri 请求不合法。地址端口固定，所以可以提前展示。
         //
         // T-257 的判断依据：**要复制的文本永远不进 hover**。
-        // 所以这里保留：结论一句 + 地址单独一行（可选中复制）+ 路径进 hover。
+        // T-982：标签 + 地址压成同一行（地址仍可选中复制），路径进 hover。
         Rectangle {
             Layout.fillWidth: true
             visible: feishu !== null
-            implicitHeight: redirectCol.implicitHeight + 12
+            implicitHeight: redirectRow.implicitHeight + 12
             radius: theme.radiusControlSpec
             color: theme.hintWarnBg
             border.width: theme.borderWidthCard
             border.color: theme.hintWarnBorder
 
-            ColumnLayout {
-                id: redirectCol
+            RowLayout {
+                id: redirectRow
                 anchors.fill: parent
-                anchors.margins: 6
-                spacing: 3
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 5
-                    Text {
-                        objectName: "feishuRedirectHint"
-                        Layout.fillWidth: true
-                        text: "授权前需登记重定向 URL"
-                        font.pixelSize: theme.fontCaptionSpec
-                        color: theme.hintWarnText
-                        wrapMode: Text.WordWrap
-                    }
-                    HintIcon {
-                        objectName: "hintFeishuRedirect"
-                        host: setupCard.host
-                        hint: "在飞书开放平台 → 你的应用 → 安全设置 → 重定向 URL 里添加下面那条地址。\n"
-                              + "不登记的话，点「连接飞书」后授权页会直接报 20029（redirect_uri 请求不合法）。"
-                    }
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                spacing: 6
+
+                Text {
+                    objectName: "feishuRedirectHint"
+                    text: "授权前登记重定向 URL"
+                    font.pixelSize: theme.fontCaptionSpec
+                    color: theme.hintWarnText
                 }
-                // 地址单独一行：可选中复制。
+                // 地址可选中复制。
                 //
                 // ⚠ T-257 踩坑（这条注释必须留着，否则下一轮会再踩）：
                 // TextEdit 是**基础类型**（QtQuick），没有 `background` / `padding` 属性
@@ -186,44 +221,36 @@ Rectangle {
                     text: feishu !== null ? feishu.redirectUriHint : ""
                     font.pixelSize: theme.fontCaptionSpec
                     color: theme.inkPrimary
-                    wrapMode: TextEdit.WrapAnywhere
+                    wrapMode: TextEdit.NoWrap
                     selectByKeyboard: true
                     activeFocusOnPress: false
+                }
+                HintIcon {
+                    objectName: "hintFeishuRedirect"
+                    Layout.alignment: Qt.AlignVCenter
+                    host: setupCard.host
+                    hint: "在飞书开放平台 → 你的应用 → 安全设置 → 重定向 URL 里添加左边那条地址。\n"
+                          + "不登记的话，点「连接飞书」后授权页会直接报 20029（redirect_uri 请求不合法）。"
                 }
             }
         }
 
-        SecondaryButton {
-            objectName: "feishuSaveAppButton"
-            Layout.fillWidth: true
-            text: "保存凭证"
-            enabled: feishu !== null && feishuAppIdField.text.length > 0
-                     && feishuAppSecretField.text.length > 0
-            onClicked: if (feishu !== null) {
-                feishu.saveAppCredentials(feishuAppIdField.text, feishuAppSecretField.text)
-                feishuAppSecretField.text = ""
-            }
-        }
-        Text {
-            objectName: "feishuAppReadyText"
-            Layout.fillWidth: true
-            visible: feishu !== null && !feishu.appCredentialsReady
-            text: "还没保存凭证"
-            font.pixelSize: theme.fontCaptionSpec
-            color: theme.hintWarnText
-            wrapMode: Text.WordWrap
-        }
-
+        // 底部一行：主按钮（连接 / 重新检查连接）+ 次按钮（断开）
+        // T-982 第二轮：主按钮按文字取常规宽度（不再 fillWidth 拉满整卡）；
+        // 按钮都贴左，右侧留白由卡片宽度承担。
         RowLayout {
             Layout.fillWidth: true
-            spacing: theme.spaceMd
+            spacing: theme.spaceSm
+
             PrimaryButton {
                 objectName: "feishuConnectButton"
                 // 未授权 → 发起授权（开浏览器）；已授权 → 重新探测连接
                 text: feishu !== null && feishu.connected ? "重新检查连接"
                       : (feishu !== null && feishu.appCredentialsReady ? "连接飞书（去授权）"
                                                                      : "连接飞书")
-                Layout.fillWidth: true
+                // 常规宽度：随文字自适应（PrimaryButton implicitWidth = max(88, 文字+32)），
+                // 但不超过卡片内宽，避免加载中态文字变短时宽度跳变。
+                Layout.preferredWidth: Math.min(implicitWidth, setupCard.width - theme.cardPadding * 2)
                 enabled: feishu !== null && !feishu.connecting && !feishu.authorizing
                          && feishu.appCredentialsReady
                 onClicked: if (feishu !== null) {
@@ -234,10 +261,11 @@ Rectangle {
             SecondaryButton {
                 objectName: "feishuDisconnectButton"
                 text: "断开"
-                Layout.fillWidth: true
+                Layout.preferredWidth: 88
                 enabled: feishu !== null && (feishu.connected || feishu.connecting)
                 onClicked: if (feishu !== null) feishu.disconnectFeishu()
             }
+            Item { Layout.fillWidth: true }
         }
 
         // 失败原因：必须可见。飞书这边最常见的失败就是"缺权限"，
@@ -253,7 +281,7 @@ Rectangle {
         }
 
         // T-277：原「可查询的内容」纯文本清单已删除。
-        // 理由：它现在由手册页的分类表格承担，而且是**动态生成**的
+        // 理由：它现在由手册页的分类表格承担，而且是**动态生成**
         //（FeatureManual::entriesFor("feishu") 直接读 feishuCapabilities()）。
         // 留在这里就是第二份事实源，改一处漏一处的老问题会立刻复发。
     }

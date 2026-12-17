@@ -206,7 +206,7 @@ def main():
         # 收尾 = 恢复到运行前的状态，不是清空。
         # 2026-12-12 踩过：无条件清空把用户真实的 App ID 一起删了。
         # 所以先看运行前有没有凭证：
-        #   · 有 → 原样写回（secret 读不回来，只能提示用户重填或在设置页点一下保存）
+        #   · 有 → 原样写回（secret 读不回来，只能提示用户重填；T-982 起填完离开输入框即自动保存）
         #   · 没有 → 才清空
         try:
             ipc("feishu-clear-app")   # 先清掉假凭证，避免残留
@@ -216,7 +216,7 @@ def main():
                 ipc("feishu-set-app %s|" % orig_app_id)
                 print("\n（已清掉测试用假凭证，并把原 App ID %s 写回）" % orig_app_id)
                 print("  ⚠ App Secret 无法由脚本恢复（凭据管理器不提供明文回读），")
-                print("    请到设置页「飞书接入」重新粘贴一次 App Secret 并点「保存凭证」。")
+                print("    请到设置页「开通飞书」重新粘贴一次 App Secret，离开输入框即自动保存。")
             else:
                 print("\n（已清除测试用假凭证，appCredentialsReady=%s）"
                       % ipc("feishu-status").get("appCredentialsReady"))

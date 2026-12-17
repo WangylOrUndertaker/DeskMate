@@ -1020,87 +1020,26 @@ Item {
         }
     }
 
-    // ---- T-967：清空确认 ----
+    // ---- T-967：清空确认；T-982（D-99）：改用共享 ConfirmDialog ----
     // 彻底清空不可撤销（用户拍板含模型历史），必须先问一次。
-    Popup {
+    ConfirmDialog {
         id: confirmDialog
-        visible: page.confirmClear
-        modal: true
-        padding: 0
-        closePolicy: Popup.CloseOnEscape
-        parent: Overlay.overlay
-        anchors.centerIn: Overlay.overlay
+        objectName: "chatClearConfirm"
+        title: qsTr("清空聊天列表？")
+        message: qsTr("所有消息和对话上下文都会被删除，无法恢复。")
+        confirmText: qsTr("清空")
+        cancelText: qsTr("取消")
+        danger: true
+        onConfirmed: page.doClear()
+        onCancelled: page.confirmClear = false
+    }
 
-        background: Rectangle {
-            implicitWidth: 320
-            implicitHeight: confirmCol.implicitHeight + 40
-            radius: theme.radiusMedium
-            color: theme.cardBg
-            border.width: 1
-            border.color: theme.cardBorder
-        }
-
-        contentItem: Column {
-            id: confirmCol
-            spacing: 12
-            padding: 20
-
-            Text {
-                text: qsTr("清空聊天列表？")
-                font.pixelSize: theme.fontBodySpec
-                font.weight: Font.Medium
-                color: theme.textPrimary
-            }
-            Text {
-                width: 280
-                text: qsTr("所有消息和对话上下文都会被删除，无法恢复。")
-                font.pixelSize: theme.fontHint
-                color: theme.inkTertiary
-                wrapMode: Text.Wrap
-                lineHeight: 1.4
-            }
-            Row {
-                anchors.right: parent.right
-                spacing: 8
-
-                Rectangle {
-                    width: 64; height: 30
-                    radius: theme.radiusSmall
-                    color: cancelHover.hovered ? theme.btnSecondaryHover : theme.btnSecondaryBg
-                    border.width: 1
-                    border.color: theme.borderControl
-                    HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
-                    Text {
-                        anchors.centerIn: parent
-                        text: qsTr("取消")
-                        font.pixelSize: theme.fontOption
-                        color: theme.btnSecondaryText
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: page.confirmClear = false
-                    }
-                }
-
-                Rectangle {
-                    width: 64; height: 30
-                    radius: theme.radiusSmall
-                    color: clearHover.hovered ? theme.accentHover : theme.accent
-                    HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
-                    Text {
-                        anchors.centerIn: parent
-                        text: qsTr("清空")
-                        font.pixelSize: theme.fontOption
-                        color: theme.textOnAccent
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: page.doClear()
-                    }
-                }
-            }
-        }
+    // 弹窗打开/关闭由外部状态驱动（Esc 关闭也统一回写状态标志）。
+    onConfirmClearChanged: {
+        if (page.confirmClear) confirmDialog.open()
+        else confirmDialog.close()
+    }
+    Component.onCompleted: {
+        if (page.confirmClear) confirmDialog.open()
     }
 }

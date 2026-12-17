@@ -31,5 +31,7 @@
         <file>AppScrollBar.qml</file>
         <!-- D-95 Ph3：/命令富 chip（命令词原子对象，R11 门禁强制） -->
         <file>CommandChip.qml</file>
+        <!-- T-982/D-99：共享确认弹窗（破坏性操作二次确认的唯一入口） -->
+        <file>ConfirmDialog.qml</file>
     </qresource>
 </RCC>
