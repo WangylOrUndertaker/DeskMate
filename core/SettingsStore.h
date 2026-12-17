@@ -74,7 +74,7 @@ public:
 
     // ---- 联网查询（D-101 / T-984）----
     // 用户拍板：联网开关**默认关**（数据外发，反向于自研插件默认放行）；
-    // 白名单可配多条（host 或 host/path 前缀，如 confluence.xxx.com/wiki/）；
+    // 白名单可配多条（host 或 host/path 前缀，如 wiki.xxx.com/wiki/）；
     // 全网模式独立开关默认关，开启后白名单外可抓但受每日上限（白名单内不计量）。
     bool webEnabled() const;
     Q_INVOKABLE void setWebEnabled(bool on);
@@ -92,7 +92,7 @@ public:
     int webUsedToday() const;
     void countWebUse();                 // 全网抓取成功后 +1（落盘）
 
-    // ---- 站点访问令牌（D-101 追加：GitLab/GitHub/Confluence 等配 token 即可读）----
+    // ---- 站点访问令牌（D-101 追加：需登录站点配 token 即可读，站点无关）----
     // 令牌**本体只存 Windows 凭据管理器**（经 ICredentialStore，R7 不落明文）；
     // 这里只存"哪个域名配了哪种鉴权方式"的元数据（host → scheme）。
     // scheme 取值：bearer | private-token | basic | cookie | header:<Name>
@@ -100,6 +100,16 @@ public:
     Q_INVOKABLE void setWebTokenHost(const QString &host, const QString &scheme);
     Q_INVOKABLE void removeWebTokenHost(const QString &host);
     QString webTokenScheme(const QString &host) const;   // 空=该域未配令牌
+
+    // 令牌用途（D-102）：read=只读（默认，抓取用）/ write=只写（预留，当前抓取只用 read）
+    // 同一域名可分别配 read 与 write 两个令牌；抓取只取 read。
+    QString webTokenAccess(const QString &host) const;   // "read"|"write"，默认 read
+    Q_INVOKABLE void setWebTokenAccess(const QString &host, const QString &access);
+
+    // 站点 API URL 模板（D-102）：某些站点令牌只对 API 生效，用户自配映射模板。
+    // 占位符 {scheme}/{host}/{path}/{query}/{seg:N}/{title}；空=按普通网页抓取。
+    QString webApiTemplate(const QString &host) const;
+    Q_INVOKABLE void setWebApiTemplate(const QString &host, const QString &tpl);
 
     // ---- 状态项 ----
     QPointF petPosition() const;        // 宠物窗口位置

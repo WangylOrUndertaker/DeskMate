@@ -30,8 +30,8 @@ QString extractUrl(const QString &text)
     return m.hasMatch() ? m.captured(0) : QString();
 }
 
-// 登录墙识别：Confluence 等内网站常见。如实报，绝不编造内容。
-// 注意：Confluence 未登录时是 **302 → login.action（200）**，不是 401/403，
+// 登录墙识别：内网站常见。如实报，绝不编造内容。
+// 注意：某些站点未登录时是 **302 → 登录页（200）**，不是 401/403，
 // 且登录页正文剥完脚本后很短——必须先判登录墙再判"空壳需渲染"，
 // 否则会把"要登录"误报成"要浏览器渲染"（用户实测踩到）。
 bool looksLikeLoginWall(const QString &body, int httpStatus, const QString &finalUrl)
@@ -50,9 +50,31 @@ bool looksLikeLoginWall(const QString &body, int httpStatus, const QString &fina
         || head.contains(QLatin1String("sso"));
 }
 
-// 按域名取站点令牌并加鉴权头（D-101 追加：GitLab/GitHub/Confluence）。
+// 按域名取站点令牌并加鉴权头（D-101；站点无关，方式由用户配置）。
 // 令牌本体只从凭据管理器读（R7）；scheme 元数据在 SettingsStore。
 // 返回 true 表示加了鉴权头（调用方据此在登录墙时给出更准的提示）。
+// 按鉴权方式加头（纯函数，供网页抓取与站点 API 模式共用）
+void applyAuthHeader(const QString &scheme, const QString &v,
+                     QMap<QString, QString> &headers)
+{
+    if (scheme == QLatin1String("bearer")) {
+        headers.insert(QStringLiteral("Authorization"), QStringLiteral("Bearer %1").arg(v));
+    } else if (scheme == QLatin1String("private-token")) {
+        headers.insert(QStringLiteral("PRIVATE-TOKEN"), v);          // 私有令牌头方式
+    } else if (scheme == QLatin1String("token")) {
+        headers.insert(QStringLiteral("Authorization"), QStringLiteral("token %1").arg(v)); // token 前缀方式
+    } else if (scheme == QLatin1String("basic")) {
+        // Basic：用户填 user:token 原文（自动 base64）或已编码的 base64
+        const QString b64 = v.contains(QLatin1Char(':'))
+            ? QString::fromLatin1(v.toUtf8().toBase64()) : v;
+        headers.insert(QStringLiteral("Authorization"), QStringLiteral("Basic %1").arg(b64));
+    } else if (scheme == QLatin1String("cookie")) {
+        headers.insert(QStringLiteral("Cookie"), v);
+    } else if (scheme.startsWith(QLatin1String("header:"))) {
+        headers.insert(scheme.mid(7), v);                            // 自定义头
+    }
+}
+
 bool applySiteAuth(const QString &host, SettingsStore *settings,
                    ICredentialStore *creds, QMap<QString, QString> &headers)
 {
@@ -61,107 +83,111 @@ bool applySiteAuth(const QString &host, SettingsStore *settings,
     const QString scheme = settings->webTokenScheme(host);
     if (scheme.isEmpty())
         return false;
-    const auto secret = creds->get(QStringLiteral("web.token.%1").arg(host.toLower()));
+    auto secret = creds->get(QStringLiteral("web.token.%1.read").arg(host.toLower()));
+    // 旧键回退（D-102 前配的令牌无 .read 后缀）：读到即迁移到新键
+    if (!secret.has_value() || secret->isEmpty()) {
+        secret = creds->get(QStringLiteral("web.token.%1").arg(host.toLower()));
+        if (secret.has_value() && !secret->isEmpty()) {
+            creds->set(QStringLiteral("web.token.%1.read").arg(host.toLower()), *secret);
+            creds->remove(QStringLiteral("web.token.%1").arg(host.toLower()));
+        }
+    }
     if (!secret.has_value() || secret->isEmpty())
         return false;
-    const QString v = *secret;
-    if (scheme == QLatin1String("bearer")) {
-        headers.insert(QStringLiteral("Authorization"), QStringLiteral("Bearer %1").arg(v));
-    } else if (scheme == QLatin1String("private-token")) {
-        headers.insert(QStringLiteral("PRIVATE-TOKEN"), v);          // GitLab
-    } else if (scheme == QLatin1String("token")) {
-        headers.insert(QStringLiteral("Authorization"), QStringLiteral("token %1").arg(v)); // GitHub PAT
-    } else if (scheme == QLatin1String("basic")) {
-        // Confluence PAT 常用 Basic（user:token 或 :token），用户填完整 base64 或原文
-        const QString b64 = v.contains(QLatin1Char(':'))
-            ? QString::fromLatin1(v.toUtf8().toBase64()) : v;
-        headers.insert(QStringLiteral("Authorization"), QStringLiteral("Basic %1").arg(b64));
-    } else if (scheme == QLatin1String("cookie")) {
-        headers.insert(QStringLiteral("Cookie"), v);
-    } else if (scheme.startsWith(QLatin1String("header:"))) {
-        headers.insert(scheme.mid(7), v);                            // 自定义头
-    } else {
-        return false;
-    }
+    applyAuthHeader(scheme, *secret, headers);
     return true;
 }
 
-// Confluence 专用取数（D-101）：PAT 只对 REST API 生效，HTML 页面仍跳登录墙
-// （实测：/display/… 带 Bearer 仍 302→login.action，而 /rest/api/content 正常）。
-// 故配了令牌的 Confluence 域走 REST：
-//   /display/SPACE/Page+Title → /rest/api/content?spaceKey=SPACE&title=Page Title
-//   /pages/viewpage.action?pageId=N → /rest/api/content/N
-//   其它路径 → /rest/api/content/search?cql=siteSearch~"关键词"（取前几条）
-// 返回正文 HTML（storage 格式）+ 标题；失败返回空并给原因。
-struct ConfluenceResult {
+// 通用站点 API 取数（D-102）：某些站点的令牌只对 REST API 生效，HTML 页面仍跳
+// 登录墙。代码**不内置任何具体站点的适配**——由用户在设置页为该域名配置
+// 「API URL 模板」，模板里用 {path}/{query}/{host}/{scheme} 占位符描述映射。
+// 例（用户自填，代码不含站点名）：
+//   {scheme}://{host}/rest/api/content?spaceKey=…&title=…
+// 模板缺省时不走 API 模式，按普通网页抓取。
+// 返回正文（HTML 或纯文本）+ 标题；失败返回空并给原因。
+struct SiteApiResult {
     QString title;
     QString html;
     QString error;
 };
-ConfluenceResult fetchConfluence(const QUrl &pageUrl, const QString &token,
-                                 IHttpClient *http)
+SiteApiResult fetchSiteApi(const QUrl &pageUrl, const QString &token,
+                           const QString &scheme, const QString &apiTemplate,
+                           IHttpClient *http)
 {
-    ConfluenceResult out;
-    const QString base = pageUrl.scheme() + QLatin1String("://") + pageUrl.host()
-        + (pageUrl.port() > 0 ? QStringLiteral(":%1").arg(pageUrl.port()) : QString());
+    SiteApiResult out;
     QMap<QString, QString> headers;
-    headers.insert(QStringLiteral("Authorization"), QStringLiteral("Bearer %1").arg(token));
-    headers.insert(QStringLiteral("Accept"), QStringLiteral("application/json"));
+    applyAuthHeader(scheme, token, headers);
+    headers.insert(QStringLiteral("Accept"), QStringLiteral("application/json, text/html, */*"));
     headers.insert(QStringLiteral("User-Agent"), QStringLiteral("DeskMate/0.4"));
 
-    // 构造 REST 查询 URL
-    QString api;
-    const QString path = pageUrl.path();
-    const QUrlQuery q(pageUrl.query());
-    if (path.startsWith(QLatin1String("/display/"))) {
-        const QStringList seg = path.mid(9).split(QLatin1Char('/'), Qt::SkipEmptyParts);
-        if (seg.size() >= 2) {
-            const QString space = seg.at(0);
-            const QString title = QUrl::fromPercentEncoding(
-                seg.mid(1).join(QLatin1Char('/')).replace(QLatin1Char('+'), QLatin1Char(' ')).toUtf8());
-            api = base + QStringLiteral("/rest/api/content?spaceKey=%1&title=%2&expand=body.storage")
-                      .arg(QString::fromUtf8(QUrl::toPercentEncoding(space)),
-                           QString::fromUtf8(QUrl::toPercentEncoding(title)));
-        }
-    } else if (q.hasQueryItem(QStringLiteral("pageId"))) {
-        api = base + QStringLiteral("/rest/api/content/%1?expand=body.storage")
-                  .arg(q.queryItemValue(QStringLiteral("pageId")));
+    // 展开模板占位符（纯字符串替换，不执行任何模板逻辑）
+    QString api = apiTemplate;
+    api.replace(QLatin1String("{scheme}"), pageUrl.scheme());
+    api.replace(QLatin1String("{host}"), pageUrl.host()
+        + (pageUrl.port() > 0 ? QStringLiteral(":%1").arg(pageUrl.port()) : QString()));
+    api.replace(QLatin1String("{path}"), QString::fromUtf8(
+        QUrl::toPercentEncoding(pageUrl.path(), "/")));
+    api.replace(QLatin1String("{query}"), pageUrl.query());
+    // {seg:N} = 路径第 N 段（0 起）；{title} = 末段去扩展名、+转空格、解码
+    const QStringList seg = pageUrl.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    static const QRegularExpression reSeg(QStringLiteral("\\{seg:(\\d+)\\}"));
+    QString expanded;
+    int last = 0;
+    auto it = reSeg.globalMatch(api);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        expanded += api.mid(last, m.capturedStart() - last);
+        const int idx = m.captured(1).toInt();
+        expanded += idx < seg.size() ? seg.at(idx) : QString();
+        last = m.capturedEnd();
     }
-    if (api.isEmpty()) {
-        // 兜底：站内搜索（把路径末段当关键词）
-        const QString kw = path.split(QLatin1Char('/'), Qt::SkipEmptyParts).value(0);
-        if (kw.isEmpty()) {
-            out.error = QStringLiteral("无法从该链接定位 Confluence 页面，请给具体页面链接（/display/空间/页面名 或含 pageId 的链接）。");
-            return out;
-        }
-        api = base + QStringLiteral("/rest/api/content/search?cql=siteSearch~\"%1\"&limit=3&expand=body.storage")
-                  .arg(QString::fromUtf8(QUrl::toPercentEncoding(kw)));
+    expanded += api.mid(last);
+    api = expanded;
+    if (!seg.isEmpty()) {
+        QString lastSeg = seg.last();
+        lastSeg.replace(QLatin1Char('+'), QLatin1Char(' '));
+        QString title = QUrl::fromPercentEncoding(lastSeg.toUtf8());
+        const int dot = title.lastIndexOf(QLatin1Char('.'));
+        if (dot > 0)
+            title = title.left(dot);
+        api.replace(QLatin1String("{title}"), QString::fromUtf8(QUrl::toPercentEncoding(title)));
+    }
+    if (api.contains(QLatin1Char('{'))) {
+        out.error = QStringLiteral("API URL 模板有未识别的占位符，请到设置页检查该域名的模板配置。");
+        return out;
     }
 
     const auto resp = http->get(api, headers, kFetchTimeoutMs);
     if (!resp.has_value()) {
-        out.error = QStringLiteral("Confluence API 请求失败：%1").arg(http->lastError());
+        out.error = QStringLiteral("站点 API 请求失败：%1").arg(http->lastError());
         return out;
     }
-    const QJsonObject o = QJsonDocument::fromJson(*resp).object();
-    // 单页对象 or 搜索结果数组
-    QJsonObject page;
-    if (o.contains(QStringLiteral("body"))) {
-        page = o;
-    } else {
-        const QJsonArray results = o.value(QStringLiteral("results")).toArray();
-        if (results.isEmpty()) {
-            out.error = QStringLiteral("Confluence 里没找到对应页面（令牌有效但无匹配内容）。请确认链接或换个关键词。");
-            return out;
+    const QByteArray body = *resp;
+    const QJsonObject o = QJsonDocument::fromJson(body).object();
+    if (!o.isEmpty()) {
+        // JSON 响应：常见形态 单对象{title,body.storage.value} 或 {results:[…]}
+        QJsonObject page;
+        if (o.contains(QStringLiteral("body"))) {
+            page = o;
+        } else {
+            const QJsonArray results = o.value(QStringLiteral("results")).toArray();
+            if (results.isEmpty()) {
+                out.error = QStringLiteral("站点 API 返回空结果（令牌有效但无匹配内容）。请确认链接或模板。");
+                return out;
+            }
+            page = results.at(0).toObject();
         }
-        page = results.at(0).toObject();
+        out.title = page.value(QStringLiteral("title")).toString();
+        out.html = page.value(QStringLiteral("body")).toObject()
+                       .value(QStringLiteral("storage")).toObject()
+                       .value(QStringLiteral("value")).toString();
+        if (out.html.isEmpty())
+            out.html = QString::fromUtf8(body);   // 无 body 字段：整段 JSON 当文本交模型
+    } else {
+        out.html = QString::fromUtf8(body);       // 非 JSON：按 HTML/文本处理
     }
-    out.title = page.value(QStringLiteral("title")).toString();
-    out.html = page.value(QStringLiteral("body")).toObject()
-                   .value(QStringLiteral("storage")).toObject()
-                   .value(QStringLiteral("value")).toString();
     if (out.html.isEmpty())
-        out.error = QStringLiteral("页面存在但正文为空（可能是权限不足或空页面）。");
+        out.error = QStringLiteral("站点返回空内容（可能是权限不足或空页面）。");
     return out;
 }
 } // namespace
@@ -225,17 +251,20 @@ void WebReadExtension::unregisterTools()
 }
 
 void WebReadExtension::saveWebToken(const QString &host, const QString &scheme,
-                                    const QString &secret)
+                                    const QString &secret, const QString &access)
 {
     const QString h = host.trimmed().toLower();
     const QString sc = scheme.trimmed().toLower();
     const QString v = secret.trimmed();
+    const QString ac = (access.trimmed().toLower() == QLatin1String("write"))
+                           ? QStringLiteral("write") : QStringLiteral("read");
     if (h.isEmpty() || sc.isEmpty() || v.isEmpty() || !m_settings || !m_creds)
         return;
     // 先写凭据再写元数据：元数据在而凭据不在时，抓取侧会按"未配令牌"处理，
     // 不会出现"列表显示已配、实际拿不到"的假象。
-    m_creds->set(QStringLiteral("web.token.%1").arg(h), v);
+    m_creds->set(QStringLiteral("web.token.%1.%2").arg(h, ac), v);
     m_settings->setWebTokenHost(h, sc);
+    m_settings->setWebTokenAccess(h, ac);
 }
 
 void WebReadExtension::removeWebToken(const QString &host)
@@ -243,7 +272,8 @@ void WebReadExtension::removeWebToken(const QString &host)
     const QString h = host.trimmed().toLower();
     if (h.isEmpty() || !m_settings || !m_creds)
         return;
-    m_creds->remove(QStringLiteral("web.token.%1").arg(h));
+    m_creds->remove(QStringLiteral("web.token.%1.read").arg(h));
+    m_creds->remove(QStringLiteral("web.token.%1.write").arg(h));
     m_settings->removeWebTokenHost(h);
 }
 
@@ -318,25 +348,29 @@ void WebReadExtension::registerTools()
                        QStringLiteral("DeskMate/0.4 (desktop assistant; +local)"));
         headers.insert(QStringLiteral("Accept"),
                        QStringLiteral("text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5"));
-        // D-101：站点令牌（GitLab PRIVATE-TOKEN / GitHub token / Confluence Basic/Cookie）
+        // D-101：站点令牌（PRIVATE-TOKEN / token / Bearer / Basic / Cookie，方式由用户配置）
         const QUrl pageUrl(d.normalizedUrl);
         const QString host = pageUrl.host();
         const bool hasAuth = applySiteAuth(host, settings, creds, headers);
 
-        // Confluence 特判：PAT 只对 REST API 生效，HTML 页面仍跳登录墙（实测）。
-        // 配了令牌的 confluence 域直接走 REST 取正文，不抓 HTML。
-        if (hasAuth && host.contains(QLatin1String("confluence"), Qt::CaseInsensitive)) {
-            const auto secret = creds->get(QStringLiteral("web.token.%1").arg(host.toLower()));
-            const ConfluenceResult cf = fetchConfluence(pageUrl, secret.value_or(QString()), http);
-            if (!cf.error.isEmpty())
-                return fail(cf.error);
-            const HtmlTextResult t = htmlToText(cf.html);
+        // 站点 API 模式（D-102）：用户为该域名配置了 API URL 模板时走模板取数，
+        // 不抓 HTML（某些站点令牌只对 API 生效）。代码不内置任何具体站点适配。
+        const QString apiTemplate = settings->webApiTemplate(host);
+        if (hasAuth && !apiTemplate.isEmpty()) {
+            auto secret = creds->get(QStringLiteral("web.token.%1.read").arg(host.toLower()));
+            if (!secret.has_value() || secret->isEmpty())
+                secret = creds->get(QStringLiteral("web.token.%1").arg(host.toLower()));
+            const SiteApiResult sr = fetchSiteApi(pageUrl, secret.value_or(QString()),
+                                                  settings->webTokenScheme(host), apiTemplate, http);
+            if (!sr.error.isEmpty())
+                return fail(sr.error);
+            const HtmlTextResult t = htmlToText(sr.html);
             if (d.countsAgainstLimit)
                 settings->countWebUse();
             QString result = Text::Web::kEvidenceHead
                 .arg(d.normalizedUrl,
                      QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd hh:mm")),
-                     cf.title.isEmpty() ? QStringLiteral("(无标题)") : cf.title);
+                     sr.title.isEmpty() ? QStringLiteral("(无标题)") : sr.title);
             if (t.truncated)
                 result += Text::Web::kTruncatedNote;
             result += QLatin1Char('\n') + t.text;

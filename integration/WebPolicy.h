@@ -15,7 +15,7 @@ namespace DeskMate {
 //
 // 用户拍板（D-101）：
 //   · 联网开关默认关（数据外发，反向于自研插件的默认放行）；
-//   · 白名单可配多条，支持 host 或 host+路径前缀（Confluence 子目录）；
+//   · 白名单可配多条，支持 host 或 host+路径前缀（内网知识库 子目录）；
 //   · 全网模式独立开关默认关，开启后白名单外可抓但受每日上限；
 //   · 白名单内不计量（用户自己的站，随便查）。
 struct WebPolicyInput {
@@ -43,7 +43,7 @@ WebDecision evaluateWebUrl(const QString &rawUrl, const WebPolicyInput &in);
 bool matchAllowlistEntry(const QString &host, const QString &path, const QString &entry);
 
 // 全网模式下拒绝私有网段 IP 直连（SSRF 防护）：127/10/172.16-31/192.168/169.254/::1。
-// 白名单内不受此限（用户自配内网域名是预期用途，如公司 Confluence）。
+// 白名单内不受此限（用户自配内网域名是预期用途，如公司 内网知识库）。
 bool isPrivateAddress(const QString &host);
 
 } // namespace DeskMate

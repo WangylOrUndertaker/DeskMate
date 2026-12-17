@@ -172,6 +172,7 @@
 
 | T-983 | 功能页分类规则重构（按用途统一归类 + 新增自动归入） | 功能 | P1 | 能力 | 已交付 | **D-100**：功能页建立统一分类规则 = 按「用户要做什么」（用途/使用场景）固定四类且顺序固定：待办提醒 / 本地文件 / 飞书办公 / 任务进度；删除「对话 AI」分类与 ai-chat 条目、网络查询 4 条未实现占位、静态 todo-create/todo-converse 重复条目；取消「本地技能」分类，条目全部由单一事实源派生——工具声明 `ToolSpec.category` 即自动归位（8 工具→4 类），飞书按 `feishuCapabilities()` 逐条生成（`query_feishu` 是其统一入口不单独成条）；门禁 B9（G-CAT）强制每个工具声明合法 category，B3 扩展识别分类图标显式映射；FeaturesPage 订阅 `entriesChanged` + currentCat 校验回退 + 不可用条目置灰标「未实现」；`open-features` 改实例口径、`tool-list` 输出 category。**验收**：selftest E1~E45 全 PASS（新增 E45：四类恰为 todo/files/feishu/task、各工具均归位且无不可用条目、open-features 与页面同口径）；B9 通过（8 工具→4 类）、B3 通过；功能页截图四分类无对话 AI；preflight 全绿 | — | D-100 |
 | T-984 | 直读网页+域名白名单+分流闸门 | 功能 | P0 | 集成 | 已交付 | **D-101**：用户拍板不接搜索服务——给URL直接抓正文（零API成本）。features/webread 插件 fetch_url（取数类B8）；WebPolicy纯函数闸门（开关默认关/白名单host+路径前缀/通配子域/全网开关默认关+每日上限20/私有IP拒绝）；HtmlToText剥脚本样式+截断12000字符；站点令牌按域名配（bearer/token/private-token/basic/cookie，只存凭据管理器R7）；设置页WebSetupCard（开关+白名单多行+全网限额+令牌管理）；功能页第五类web（cat-web接上）；P1分流：知识题不拒答+取数题守工具+网页注入防护+本地时间注入buildContext。**验收**：E46-E49；B10网络出口闸门负向必红；verify_web_read真抓example.com；selftest E1~E49全PASS；preflight全绿 | — | D-101 |
+| T-985 | 站点无关化+令牌读写分离 | 改进 | P0 | 集成 | 已交付 | **D-102**：用户明令全工程不得含具体站点名。删内置 wiki 产品适配→通用站点 API 模板（用户配置占位符映射）；全仓清站点名与公司域名（示例统一 wiki.example.com）；令牌区分只读/只写（凭据键加 .access 后缀，抓取只用 read，旧键自动迁移）；设置页加读写选择+API模板编辑；门禁 B11 全仓禁站点名；E50 守配置面。**验收**：B11 全绿；E50 PASS；用户站点经通用模板真读到页面；selftest E1~E50 全 PASS；preflight 全绿 | — | D-102 |
 
 ### 缺陷（AI 内部处理，不单独向用户汇报）
 
@@ -262,7 +263,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 191 |
+| 任务总数 | 192 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。

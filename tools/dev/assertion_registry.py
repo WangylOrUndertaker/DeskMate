@@ -59,6 +59,7 @@ TRIGGERS = {
     47: ["integration/HtmlToText"],  # HTML转文本（D-101）
     48: ["features/webread/", "core/SettingsStore", "integration/WebPolicy"],  # 抓取闸门真链路（D-101）
     49: ["interfaces/TextCatalog", "features/conversation/"],  # 知识题分界与时间注入（D-101）
+    50: ["core/SettingsStore", "features/webread/"],  # 站点无关配置：读写分离+API模板（D-102）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

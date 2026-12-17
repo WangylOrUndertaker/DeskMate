@@ -235,7 +235,7 @@ const QString kRedirect = QStringLiteral(
     "请把跳转后的最终网址发给我，或确认该域名已加入白名单。");
 const QString kLoginWall = QStringLiteral(
     "这个页面需要登录才能查看，当前拿不到正文。"
-    "可在设置页为该域名配置访问令牌（如 GitLab/GitHub/Confluence 的 token），"
+    "可在设置页为该域名配置访问令牌（站点提供的个人访问令牌），"
     "或把页面内容导出后发给我。我不会编造页面内容。");
 const QString kLoginWallWithToken = QStringLiteral(
     "已为该域名配置令牌，但站点仍要求登录——令牌可能已失效或权限不足。"
