@@ -138,16 +138,9 @@ private:
     IScheduler *m_scheduler = nullptr;
     TodoExtension *m_todo = nullptr;
 
-    // ---- 待办桥的跨轮状态（T-276）----
-    // 反问之后要记住"在等哪个槽"，所以状态必须挂在组合根上而不是 lambda 里
-    // （lambda 每轮调用结束就丢了）。用 shared_ptr 是因为命令通道
-    // （todo-say 的"取消"）也要能清空它。
-    //
-    // 为什么用 QString 而不是 enum class 成员：这两个类型要在 .cpp 里
-    // 被 lambda 与命令分发共用，暴露 enum 到 header 会让"待办解析"这件事
-    // 从 features/todo 泄漏到 core。这里只存字符串，含义由 TodoIntent 定义。
-    std::shared_ptr<QString> m_todoAwaiting;
-    std::shared_ptr<QString> m_todoPendingTitle;
+    // D-92：待办跨轮反问状态机（m_todoAwaiting/m_todoPendingTitle）已删除。
+    // 对话里待办改走 function calling（create_todo 工具，模型提槽、缺了自然追问）；
+    // 本地关键词解析保留给待办页输入框与 /提醒（parseTodoIntent 不动）。
     ConversationExtension *m_conversation = nullptr;
     // 飞书（REQ-232）：连接器由组合根创建并注入，扩展只持有引用。
     // 连接器单独保存，是因为命令通道要直接查连接器状态（哪些能力真能调）。

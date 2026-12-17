@@ -1,4 +1,5 @@
 #include "integration/OpenAiLlmClient.h"
+#include "interfaces/TextCatalog.h"
 #include "integration/LlmErrorText.h"
 
 #include <QJsonDocument>
@@ -129,7 +130,7 @@ OpenAiLlmClient::OpenAiLlmClient(QObject *parent)
     connect(m_connectTimer, &QTimer::timeout, this, [this]() {
         const int id = m_activeId;
         cancel();
-        emit failed(id, QStringLiteral("连接模型服务超时，请检查网络或接口地址"));
+        emit failed(id, Text::Llm::kConnectTimeout);
     });
     // 收到 401/407 时 Qt 会先发 authenticationRequired 并挂起等待凭据；
     // 我们的凭据只能来自配置，立即 abort 以让 reply 马上以错误结束（否则请求会一直挂着）。
@@ -158,6 +159,8 @@ void OpenAiLlmClient::resetRequestState()
     m_sawDone = false;
     m_sawReasoningOnly = false;   // T-924：每轮重置，否则上一轮的判定会污染这一轮
     m_replyImages.clear();   // T-255：每次请求重置，避免上一轮的图串到这一轮
+    m_pendingToolCalls.clear();   // D-92：每轮重置工具调用累积
+    m_sawToolCalls = false;
 }
 
 void OpenAiLlmClient::setEndpointOverride(const QString &url)
@@ -179,7 +182,7 @@ QString OpenAiLlmClient::endpoint() const
     return base + QStringLiteral("/chat/completions");
 }
 
-int OpenAiLlmClient::chat(const QList<ChatMessage> &messages)
+int OpenAiLlmClient::chat(const QList<ChatMessage> &messages, const QJsonArray &tools)
 {
     if (!m_config.isComplete() && m_endpointOverride.isEmpty())
         return 0;
@@ -189,7 +192,7 @@ int OpenAiLlmClient::chat(const QList<ChatMessage> &messages)
 
     QNetworkRequest request(endpoint());
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-    // 免密钥端点（内置默认通道）不带 Authorization 头：部分公共服务对空的 Bearer 令牌返回 401
+    // D-92：免费通道已删除，密钥必有（isComplete 要求）；空密钥仅测试 override 场景
     if (!m_config.apiKey.isEmpty())
         request.setRawHeader("Authorization", QStringLiteral("Bearer %1").arg(m_config.apiKey).toUtf8());
     request.setRawHeader("Accept", QStringLiteral("text/event-stream").toUtf8());
@@ -200,6 +203,34 @@ int OpenAiLlmClient::chat(const QList<ChatMessage> &messages)
     for (const ChatMessage &m : messages) {
         QJsonObject o;
         o.insert(QStringLiteral("role"), m.role);
+
+        // ---- D-92：工具循环的两种特殊消息 ----
+        if (!m.toolCalls.isEmpty()) {
+            // assistant 发起工具调用：content 可为空（模型"只调工具不说话"是正常形态）
+            o.insert(QStringLiteral("content"), m.content);
+            QJsonArray calls;
+            for (const ToolCall &tc : m.toolCalls) {
+                QJsonObject fn;
+                fn.insert(QStringLiteral("name"), tc.name);
+                fn.insert(QStringLiteral("arguments"), tc.arguments.isEmpty()
+                          ? QStringLiteral("{}") : tc.arguments);
+                QJsonObject c;
+                c.insert(QStringLiteral("id"), tc.id);
+                c.insert(QStringLiteral("type"), QStringLiteral("function"));
+                c.insert(QStringLiteral("function"), fn);
+                calls.append(c);
+            }
+            o.insert(QStringLiteral("tool_calls"), calls);
+            msgs.append(o);
+            continue;
+        }
+        if (m.role == QLatin1String("tool")) {
+            // 工具执行结果回传：必须带 tool_call_id 与调用对应
+            o.insert(QStringLiteral("tool_call_id"), m.toolCallId);
+            o.insert(QStringLiteral("content"), m.content);
+            msgs.append(o);
+            continue;
+        }
 
         if (m.hasImages()) {
             // T-240：OpenAI 多模态格式——content 从字符串变成数组，
@@ -243,6 +274,11 @@ int OpenAiLlmClient::chat(const QList<ChatMessage> &messages)
     }
     body.insert(QStringLiteral("messages"), msgs);
     body.insert(QStringLiteral("stream"), true);
+    // D-92：工具声明非空时随请求发出（OpenAI function calling 事实标准）
+    if (!tools.isEmpty()) {
+        body.insert(QStringLiteral("tools"), tools);
+        body.insert(QStringLiteral("tool_choice"), QStringLiteral("auto"));
+    }
 
     ++m_requestId;
     m_activeId = m_requestId;
@@ -370,12 +406,30 @@ void OpenAiLlmClient::onReadyRead()
             continue;
         // T-255：content 可能是字符串，也可能是多模态数组。
         // 这里不再直接 .toString()——那会让数组形式静默变成空串（详见 consumeContent）。
-        const QJsonObject deltaObj = doc.object()
+        const QJsonObject choiceObj = doc.object()
                                          .value(QStringLiteral("choices")).toArray()
-                                         .at(0).toObject()
-                                         .value(QStringLiteral("delta")).toObject();
-        // T-255：content 可能是字符串，也可能是多模态数组。
-        // 这里不再直接 .toString()——那会让数组形式静默变成空串（详见 consumeContent）。
+                                         .at(0).toObject();
+        const QJsonObject deltaObj = choiceObj.value(QStringLiteral("delta")).toObject();
+
+        // ---- D-92：流式 tool_calls 累积（按 index 拼 arguments）----
+        const QJsonArray tcArr = deltaObj.value(QStringLiteral("tool_calls")).toArray();
+        for (const QJsonValue &tv : tcArr) {
+            const QJsonObject tc = tv.toObject();
+            const int idx = tc.value(QStringLiteral("index")).toInt(0);
+            PendingToolCall &p = m_pendingToolCalls[idx];
+            const QString id = tc.value(QStringLiteral("id")).toString();
+            if (!id.isEmpty())
+                p.id = id;
+            const QJsonObject fn = tc.value(QStringLiteral("function")).toObject();
+            const QString name = fn.value(QStringLiteral("name")).toString();
+            if (!name.isEmpty())
+                p.name = name;
+            p.arguments += fn.value(QStringLiteral("arguments")).toString();
+        }
+        if (choiceObj.value(QStringLiteral("finish_reason")).toString()
+                == QLatin1String("tool_calls"))
+            m_sawToolCalls = true;
+
         const QString delta = consumeContent(deltaObj.value(QStringLiteral("content")), m_activeId);
         if (!delta.isEmpty()) {
             m_fullText += delta;
@@ -416,7 +470,7 @@ void OpenAiLlmClient::onFinished()
     m_activeId = 0;
 
     if (err != QNetworkReply::NoError) {
-        emit failed(id, friendlyError(raw.isEmpty() ? QStringLiteral("网络错误") : raw, httpCode));
+        emit failed(id, friendlyError(raw.isEmpty() ? Text::Llm::kNetworkError : raw, httpCode));
         return;
     }
     if (httpCode != 200 && httpCode != 0) {
@@ -426,6 +480,28 @@ void OpenAiLlmClient::onFinished()
     if (!m_sawDone)
         qWarning() << "[Llm] stream ended without [DONE]; fullText length =" << m_fullText.size();
 
+    // ---- D-92：本轮是工具调用（finish_reason=tool_calls）----
+    // 正文为空是**正常形态**（模型"只调工具不说话"），不能走下面的空回复失败。
+    // 有些服务端不给 finish_reason 只给 tool_calls 分片，故以"累积到调用"为准。
+    if (m_sawToolCalls || !m_pendingToolCalls.isEmpty()) {
+        QList<ToolCall> calls;
+        for (auto it = m_pendingToolCalls.constBegin(); it != m_pendingToolCalls.constEnd(); ++it) {
+            ToolCall tc;
+            tc.id = it.value().id;
+            tc.name = it.value().name;
+            tc.arguments = it.value().arguments;
+            if (!tc.name.isEmpty())
+                calls.append(tc);
+        }
+        if (!calls.isEmpty()) {
+            emit toolCallsReceived(id, calls);
+            return;
+        }
+        // 有 finish_reason=tool_calls 却没拼出任何合法调用：如实报错，不静默当空回复
+        emit failed(id, Text::Llm::kBadToolCall);
+        return;
+    }
+
     // T-924：HTTP 200 但**正文一个字都没有**——这是最隐蔽的失败形态。
     //   历史行为：直接 emit finished(id, "")，上层 onFinished 会无条件 appendMessage，
     //   于是一条 content 为空串的 assistant 消息进了历史 → 界面上是个空气泡。
@@ -433,8 +509,8 @@ void OpenAiLlmClient::onFinished()
     //   现在改成显式失败，把真实原因说清，不制造"看起来成功了"的假象。
     if (m_fullText.trimmed().isEmpty()) {
         const QString why = m_sawReasoningOnly
-            ? QStringLiteral("这条通道的模型只返回了思考过程、没有返回正文，请换个模型后重试")
-            : QStringLiteral("模型没有返回任何内容，请稍后重试或换个模型");
+            ? Text::Llm::kReasoningOnly
+            : Text::Llm::kNoContent;
         emit failed(id, why);
         return;
     }

@@ -1,0 +1,189 @@
+#include "interfaces/TextCatalog.h"
+
+namespace DeskMate {
+namespace Text {
+
+namespace Todo {
+const QString kCreated = QStringLiteral("好，已设好：%1 —— %2");
+const QString kCreatedNoDue = QStringLiteral("好，已记下：%1（无期限）");
+const QString kAskTime = QStringLiteral("记下了「%1」。什么时候提醒你？");
+const QString kAskTitle = QStringLiteral("提醒你做什么？");
+const QString kNotUnderstood = QStringLiteral("没看懂这句话。可以说「明天九点 交周报」这样的说法。");
+const QString kEmptyTitle = QStringLiteral("请先说要做什么");
+const QString kSaveFailed = QStringLiteral("保存失败，请重试");
+const QString kInputEmpty = QStringLiteral("请先输入要做什么");
+const QString kNotWired = QStringLiteral("待办功能未接好，请重启应用");
+const QString kParseFallback = QStringLiteral("没看懂这句话，换个说法试试");
+const QString kReminderTitle = QStringLiteral("待办提醒");
+const QString kDoneTitle = QStringLiteral("任务完成");
+const QString kManifestName = QStringLiteral("待办提醒");
+}
+
+namespace Task {
+const QString kEmpty = QStringLiteral("当前没有正在跟踪的任务。WorkBuddy 联动开启后，它会把任务进度同步到这里。");
+const QString kListHeader = QStringLiteral("当前有 %1 个任务：\n");
+const QString kItem = QStringLiteral("· %1（%2%3）\n");
+const QString kRunning = QStringLiteral("进行中");
+const QString kCompleted = QStringLiteral("已完成");
+const QString kError = QStringLiteral("出错");
+const QString kWaiting = QStringLiteral("等待");
+const QString kPercent = QStringLiteral("，%1%");
+}
+
+namespace Conv {
+const QString kManifestName = QStringLiteral("AI 对话");
+const QString kNoSkill = QStringLiteral("没有这个技能：%1。输入 / 查看可用技能。");
+const QString kExecFailed = QStringLiteral("执行失败：%1");
+const QString kChecking = QStringLiteral("正在检查…");
+const QString kLastFailWithOk = QStringLiteral("上次失败：%1（此前成功过：%2）");
+const QString kLastFail = QStringLiteral("上次失败：%1");
+const QString kLastOk = QStringLiteral("上次连接成功：%1");
+const QString kNeverChecked = QStringLiteral("还没检查过");
+const QString kProbeSys = QStringLiteral("这是一次连通性检查，请只回复一个字：好");
+const QString kProbeUser = QStringLiteral("在吗");
+const QString kProbeNotSent = QStringLiteral("请求未能发出，请检查接口地址");
+const QString kImgTooLarge = QStringLiteral("图片太大（%1 MB），请选择 %2 MB 以内的图片");
+const QString kImgTooLargeUse = QStringLiteral("图片太大（%1 MB），请使用 %2 MB 以内的图片");
+const QString kImgTmpDirFail = QStringLiteral("无法创建临时目录，粘贴图片失败");
+const QString kImgSaveFail = QStringLiteral("粘贴的图片保存失败：%1");
+const QString kImgPasteTooLarge = QStringLiteral("粘贴的图片太大（%1 MB），请使用 %2 MB 以内的图片");
+const QString kImgMissing = QStringLiteral("图片不存在或无法读取：%1");
+const QString kImgPlaceholder = QStringLiteral("看看这张图片");
+const QString kSendNotSent = QStringLiteral("请求未能发出，请检查接口配置");
+const QString kConnEmptyReply = QStringLiteral("接口能连通，但模型没有返回内容");
+const QString kEmptyReply = QStringLiteral("模型没有返回内容，请稍后重试或换个模型");
+const QString kToolLoopLimit = QStringLiteral("工具调用次数过多，已停止。请换个说法重试。");
+const QString kToolRelayFail = QStringLiteral("工具结果回传失败，请检查接口配置");
+const QString kNotConfigured = QStringLiteral(
+    "尚未配置 AI 接口：请在设置页填写接口地址、模型名与密钥。"
+    "没配置时输入 / 可使用本地技能（读取文件、设提醒等）。");
+const QString kSystemPrompt = QStringLiteral(
+    "你是 DeskMate，一个常驻用户桌面的办公助手。回答简洁、友好，用中文。"
+    "你可以通过工具完成本地操作（读取文件、列出目录、创建待办、查询任务等）。"
+    "需要事实数据时必须调用工具获取，不要编造。"
+    "创建待办时若用户没说明时间，必须先追问，绝不能自行假设一个时间。");
+const QString kFeishuPrompt = QStringLiteral(
+    "你已接入飞书（可查考勤打卡、待办、日历），"
+    "相关数据或状态会作为上下文提供给你。"
+    "不要声称自己不能接入飞书或让用户去别的 App 操作。");
+const QString kFeishuStatusCtx = QStringLiteral(
+    "用户在问飞书连接状态。以下是程序刚查到的**真实状态**，"
+    "请照实转述给用户，不要加入你自己的推测，"
+    "也不要说自己\"没有接入飞书的能力\"——DeskMate确实有飞书能力，"
+    "状态如下：\n%1");
+const QString kFeishuDataCtx = QStringLiteral(
+    "以下是刚从飞书取回的真实数据（能力：%1），请据此回答用户。\n"
+    "注意：数据只有原始打卡/记录，不含任何计算结果。\n"
+    "如果用户问工时、加班时长这类需要计算的指标，而用户没有说明计算规则"
+    "（例如午休扣多久、周均怎么算），你必须先问清规则再算，"
+    "绝不能自行假设一套规则并给出看起来很确定的数字。\n"
+    "数据：%2");
+const QString kFeishuErrCtx = QStringLiteral(
+    "用户想查询飞书数据（能力：%1），但取数失败，原因如下：\n%2\n"
+    "请如实告诉用户这个原因，并给出其中的修复方式（连接或授权），"
+    "不要编造数据，也不要说\"没有数据\"。");
+const QString kJustNow = QStringLiteral("刚刚");
+const QString kMinutesAgo = QStringLiteral("%1 分钟前");
+const QString kHoursAgo = QStringLiteral("%1 小时前");
+const QString kDaysAgo = QStringLiteral("%1 天前");
+}
+
+namespace Local {
+const QString kManifestName = QStringLiteral("本地文件");
+const QString kReadNeedPath = QStringLiteral("请给出文件路径，如 /读取文件 C:\\note.txt");
+const QString kNeedAbsolute = QStringLiteral("需要绝对路径（以盘符开头），收到：%1");
+const QString kFileMissing = QStringLiteral("文件不存在：%1");
+const QString kFileTooLarge = QStringLiteral("文件太大（%1 KB），超过 %2 KB 上限");
+const QString kFileOpenFail = QStringLiteral("无法打开文件：%1");
+const QString kFileBinary = QStringLiteral("这是二进制文件，暂不支持读取：%1");
+const QString kDirNeedPath = QStringLiteral("请给出目录路径，如 /列出目录 C:\\Users");
+const QString kDirMissing = QStringLiteral("目录不存在：%1");
+const QString kDirHeader = QStringLiteral("%1 下共 %2 项：\n");
+const QString kDirMore = QStringLiteral("…（其余 %1 项未列出）");
+const QString kDirTag = QStringLiteral("[目录]");
+const QString kFileTag = QStringLiteral("[文件]");
+const QString kDirItem = QStringLiteral("%1 %2\n");
+}
+
+namespace Feishu {
+const QString kManifestName = QStringLiteral("飞书连接");
+const QString kNotReady = QStringLiteral("飞书扩展未就绪");
+const QString kNoAppId = QStringLiteral("还没填 App ID / App Secret");
+const QString kNoAuth = QStringLiteral("还没授权。点「连接飞书」按提示同意一次即可");
+const QString kConnOk = QStringLiteral("连接正常");
+const QString kConnOkWho = QStringLiteral("连接正常（%1）");
+const QString kConnFailUnknown = QStringLiteral("连接失败，原因未知");
+const QString kBackendNotReady = QStringLiteral("飞书后端未就绪");
+const QString kAuthStartFail = QStringLiteral("发起授权失败");
+const QString kStateNotReady = QStringLiteral("未就绪");
+const QString kStateDisconnected = QStringLiteral("未连接");
+const QString kStateConnecting = QStringLiteral("连接中…");
+const QString kStateConnected = QStringLiteral("已连接");
+const QString kStateError = QStringLiteral("连接失败");
+const QString kConnTime = QStringLiteral("（连接时间 %1）");
+const QString kConnectedDesc = QStringLiteral("飞书已连接，可以正常查询考勤、待办和日历%1。");
+const QString kConnectedWho = QStringLiteral("飞书已连接，当前授权用户是 %1%2，可以直接问我考勤、待办或日程。");
+const QString kConnFailDesc = QStringLiteral("飞书现在连不上：%1\n请到右键菜单「查看功能」→「飞书办公」重新连接。");
+const QString kTokenStale = QStringLiteral(
+    "飞书授权信息在，但现在连不上（可能是网络或授权已失效）。"
+    "请到右键菜单「查看功能」→「飞书办公」点「连接飞书」重新授权一次。");
+const QString kBackendNotInit = QStringLiteral("飞书后端未初始化");
+const QString kConnFailUnknown2 = QStringLiteral("连接飞书失败，原因未知");
+const QString kUnsupportedCap = QStringLiteral("不支持的能力：%1");
+const QString kQueryFail = QStringLiteral("飞书查询失败");
+}
+
+namespace Shell {
+const QString kDoneTitle = QStringLiteral("任务完成");
+}
+
+namespace Cmd {
+const QString kBusNotReady = QStringLiteral("能力总线未就绪");
+const QString kShellNotReady = QStringLiteral("外壳未就绪");
+const QString kTodoFmt = QStringLiteral("格式：todo-add <标题> | <+ms 或 ISO时间>");
+const QString kTodoDisabled = QStringLiteral("待办扩展未启用");
+const QString kTodoInvalid = QStringLiteral("时间无效或标题为空");
+const QString kUnknownCmd = QStringLiteral("未知命令");
+const QString kUnknownTool = QStringLiteral("未知工具：%1");
+}
+
+namespace Llm {
+const QString kWaitSec = QStringLiteral("请等 %1 秒");
+const QString kWaitMinute = QStringLiteral("请约一分钟后");
+const QString kRateLimit = QStringLiteral(
+    "接口有频率限制（每 45 秒 1 条消息），%1再发。"
+    "如需连续对话，请在设置里填入自己的 API Key。");
+const QString kBadKey = QStringLiteral("密钥无效或已过期，请在设置里更新 API Key");
+const QString kBadUrl = QStringLiteral("接口地址不正确（404），请检查 Base URL");
+const QString kTooFrequent = QStringLiteral("请求过于频繁或额度已用尽，请稍后再试");
+const QString kQuota = QStringLiteral("账户额度已用尽，请检查该 API Key 的可用额度");
+const QString kTimeout = QStringLiteral("模型响应超时，请稍后重试");
+const QString kUnavailable = QStringLiteral("模型服务暂时不可用（%1），请稍后重试");
+const QString kConnFail = QStringLiteral("连接模型服务失败：%1");
+const QString kReasoningOnly = QStringLiteral("这条通道的模型只返回了思考过程、没有返回正文，请换个模型后重试");
+const QString kNoContent = QStringLiteral("模型没有返回任何内容，请稍后重试或换个模型");
+const QString kBadToolCall = QStringLiteral("模型请求调用工具，但没有给出有效的工具名");
+const QString kConnectTimeout = QStringLiteral("连接模型服务超时，请检查网络或接口地址");
+const QString kNetworkError = QStringLiteral("网络错误");
+}
+
+namespace FeishuErr {
+const QString kAuthExpired = QStringLiteral("飞书授权已失效，请到设置页重新连接飞书");
+const QString kScopeMissing = QStringLiteral("飞书应用缺少所需权限（%1）。请让应用管理员在飞书开放平台为该应用开通权限并发布版本");
+const QString kScopeDefault = QStringLiteral("scope 未开通");
+const QString kNoPermission = QStringLiteral("你没有这个飞书应用的使用权限，请联系应用管理员添加");
+const QString kCodeExpired = QStringLiteral("授权码已失效或被重复使用，请重新点「连接飞书」授权一次");
+const QString kBadSecret = QStringLiteral("App Secret 不正确，请到设置页重新填写飞书应用的 App Secret");
+const QString kAppNotFound = QStringLiteral("飞书应用不存在，请检查 App ID 是否填错");
+const QString kAppDisabled = QStringLiteral("飞书应用未安装或未启用，请联系应用管理员");
+const QString kRedirectRejected = QStringLiteral("飞书拒绝了回调地址。请到飞书开放平台 → 应用 → 安全设置 → 重定向 URL，添加：%1");
+const QString kAuthConflict = QStringLiteral("飞书鉴权方式冲突，请检查 App Secret 是否填错");
+const QString kBadField = QStringLiteral("飞书说这次请求的字段不合法（%1）。这是DeskMate的接口参数写错了，请把这个提示反馈给开发者。");
+const QString kBadFieldDefault = QStringLiteral("飞书说这次请求的字段不合法（错误码 99992402）。通常是接口参数与服务端要求不一致，请反馈给开发者。");
+const QString kFieldDetail = QStringLiteral("%1：%2；");
+const QString kGenericErr = QStringLiteral("飞书返回错误：%1（错误码 %2）");
+const QString kUnrecognized = QStringLiteral("飞书返回了无法识别的内容，请稍后重试");
+}
+
+} // namespace Text
+} // namespace DeskMate

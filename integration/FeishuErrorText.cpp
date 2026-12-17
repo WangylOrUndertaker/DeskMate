@@ -1,4 +1,5 @@
 #include "integration/FeishuErrorText.h"
+#include "interfaces/TextCatalog.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -25,29 +26,28 @@ QString feishuDescribeApiError(const QByteArray &body, const QString &redirectUr
     case 99991668:
     case 20005:
     case 20014:
-        return QStringLiteral("飞书授权已失效，请到设置页重新连接飞书");
+        return Text::FeishuErr::kAuthExpired;
     case 99991672:
     case 99991679:
-        return QStringLiteral("飞书应用缺少所需权限（%1）。请让应用管理员在飞书开放平台为该应用开通权限并发布版本")
-            .arg(msg.isEmpty() ? QStringLiteral("scope 未开通") : msg);
+        return Text::FeishuErr::kScopeMissing
+            .arg(msg.isEmpty() ? Text::FeishuErr::kScopeDefault : msg);
     case 20010:
-        return QStringLiteral("你没有这个飞书应用的使用权限，请联系应用管理员添加");
+        return Text::FeishuErr::kNoPermission;
     case 20003:
     case 20004:
     case 20065:
-        return QStringLiteral("授权码已失效或被重复使用，请重新点「连接飞书」授权一次");
+        return Text::FeishuErr::kCodeExpired;
     case 20002:
-        return QStringLiteral("App Secret 不正确，请到设置页重新填写飞书应用的 App Secret");
+        return Text::FeishuErr::kBadSecret;
     case 20048:
-        return QStringLiteral("飞书应用不存在，请检查 App ID 是否填错");
+        return Text::FeishuErr::kAppNotFound;
     case 20009:
     case 20069:
-        return QStringLiteral("飞书应用未安装或未启用，请联系应用管理员");
+        return Text::FeishuErr::kAppDisabled;
     case 20029:
-        return QStringLiteral("飞书拒绝了回调地址。请到飞书开放平台 → 应用 → 安全设置 → 重定向 URL，"
-                              "添加：%1").arg(redirectUri);
+        return Text::FeishuErr::kRedirectRejected.arg(redirectUri);
     case 20070:
-        return QStringLiteral("飞书鉴权方式冲突，请检查 App Secret 是否填错");
+        return Text::FeishuErr::kAuthConflict;
     case 99992402: {
         // field validation failed：飞书把"哪个字段错了、合法值有哪些"放在
         // error.field_violations 里，把可操作的信息挖出来给用户，
@@ -60,23 +60,21 @@ QString feishuDescribeApiError(const QByteArray &body, const QString &redirectUr
             const QString field = f.value(QStringLiteral("field")).toString();
             const QString desc  = f.value(QStringLiteral("description")).toString();
             if (!field.isEmpty())
-                detail += QStringLiteral("%1：%2；").arg(field, desc);
+                detail += Text::FeishuErr::kFieldDetail.arg(field, desc);
         }
         if (!detail.isEmpty()) {
             detail.chop(1);   // 去掉末尾分号
-            return QStringLiteral("飞书说这次请求的字段不合法（%1）。"
-                                  "这是DeskMate的接口参数写错了，请把这个提示反馈给开发者。")
+            return Text::FeishuErr::kBadField
                     .arg(detail);
         }
-        return QStringLiteral("飞书说这次请求的字段不合法（错误码 99992402）。"
-                              "通常是接口参数与服务端要求不一致，请反馈给开发者。");
+        return Text::FeishuErr::kBadFieldDefault;
     }
     default:
         break;
     }
     if (!msg.isEmpty())
-        return QStringLiteral("飞书返回错误：%1（错误码 %2）").arg(msg, QString::number(code));
-    return QStringLiteral("飞书返回了无法识别的内容，请稍后重试");
+        return Text::FeishuErr::kGenericErr.arg(msg, QString::number(code));
+    return Text::FeishuErr::kUnrecognized;
 }
 
 } // namespace DeskMate

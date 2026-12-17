@@ -8,10 +8,10 @@
 
 #include "interfaces/IFeature.h"
 #include "integration/ILlmClient.h"
+#include "core/CapabilityBus.h"
 
 namespace DeskMate {
 
-class CapabilityBus;
 class ICredentialStore;
 
 // AI 对话扩展（D-19 / T-205 + T-206）。
@@ -40,10 +40,9 @@ class ConversationExtension : public QObject, public IFeature
     Q_PROPERTY(QString apiBaseUrl READ apiBaseUrl NOTIFY configChanged)
     Q_PROPERTY(QString apiModel READ apiModel NOTIFY configChanged)
     Q_PROPERTY(bool apiKeySet READ apiKeySet NOTIFY configChanged)
-    Q_PROPERTY(bool usingDefault READ usingDefault NOTIFY configChanged)   // 当前是否走内置默认（免费）通道
-    Q_PROPERTY(QString defaultModel READ defaultModel CONSTANT)            // 内置默认通道的模型名（设置页展示用）
-    Q_PROPERTY(bool customEnabled READ customEnabled NOTIFY configChanged)  // 用户是否已在设置里开启自定义接口
-    Q_PROPERTY(bool customReady READ customReady NOTIFY configChanged)     // 自定义配置是否完整（地址+模型+密钥）
+    // D-92：免费通道已删除。usingDefault/defaultModel/customEnabled 随之删除；
+    // configured = 地址+模型+密钥齐全（customReady 语义），未配置时界面给引导。
+    Q_PROPERTY(bool customReady READ customReady NOTIFY configChanged)     // 配置是否完整（地址+模型+密钥）
     // T-243：设置页要能"直观看到模型通不通、上次什么时候通过"。
     // 用户原话："可以在设置页面，直观的知道是否连接成功模型，比如上一次连接成功模型，
     // 下一次打开软件还是需要保持连接"。
@@ -55,51 +54,21 @@ class ConversationExtension : public QObject, public IFeature
     // 只剩手动输入（输入即保存，"待保存"这个中间态不再存在）。
 
 public:
-    // 内置默认通道（T-209）：免密钥的公共 AI 服务，开箱即用。
-    // 默认始终走它；只有用户在设置里主动打开"使用自定义接口"开关、且自定义配置完整时才改用自定义接口。
-    // 注意：公共端点无服务保障、对话内容会发往第三方——设置页必须如实告知，由用户决定是否改用自己的接口。
-    static QString defaultBaseUrl() { return QStringLiteral("https://text.pollinations.ai/openai"); }
-    static QString defaultModel() { return QStringLiteral("openai"); }
-    // 自定义接口开关的持久化键（存放在对话扩展私有状态文件里）
-    static QString customEnabledKey() { return QStringLiteral("customEnabled"); }
-    // 备用通道开关的持久化键（T-212）
-    // 情绪触发回调（组合根用 PetEngine::simulateClickInteraction / triggerConfused 等填充）
-    using MoodTrigger = std::function<void(const QString &mood)>;
+    // D-92：内置免费通道已彻底删除（用户拍板"本次可以去掉"）。
+    // 只有用户配置的付费 OpenAI 兼容接口；未配置时对话给引导，/技能菜单仍可用。
 
     // 飞书查询桥（REQ-232）：组合根注入，把"查飞书数据"这件事委托出去。
     // 参数：用户原话 → 成功则写 dataOut（原始数据 JSON 文本）；失败写 errorOut。
     // 返回命中的能力 id；空字符串表示这句话不是在问飞书（正常走普通聊天）。
     // 用 std::function 而不是直接持有 FeishuExtension：两个扩展之间不硬绑定，
     // 删掉飞书扩展时对话功能照常工作（只是不再识别飞书意图）。
+    // D-92 登记例外：飞书桥本期保留旧形态，后续再迁工具注册表。
     using FeishuBridge = std::function<QString(const QString &userText,
                                                QString *dataOut,
                                                QString *errorOut)>;
 
-    // 待办桥（T-276 / D-56）：组合根注入，把"解析并创建待办"委托出去。
-    //
-    // 与飞书桥的**本质差别**：飞书桥只取数（回答给模型组织），
-    // 待办桥要**真的执行动作**（建一条待办）。所以它的返回不是数据，
-    // 而是一个动作结果——由对话层直接把处理结果转述给用户，
-    // **不交给模型去组织**。理由：这是"做了什么"，不是"知道什么"，
-    // 让模型转述就有编造空间（用户最痛的失败就是"它说已经设好了"）。
-    //
-    // 返回结构：
-    //   handled=false → 这句话与待办无关，正常走模型对话
-    //   handled=true  → 已处理，reply 是要直接显示给用户的话
-    struct TodoBridgeResult {
-        bool handled = false;
-        QString reply;        // 直接呈现给用户的话（建成告知 / 反问 / 错误）
-        bool created = false; // 是否真的建成了（供断言与测试区分"建了"和"问了"）
-    };
-    using TodoBridge = std::function<TodoBridgeResult(const QString &userText)>;
-
-    // 任务查询桥（T-946 / D-80）：「我有什么任务」→ 程序直接列出真实任务。
-    // 与待办桥同模式：handled=true 时 reply 直接呈现给用户，**不经模型转述**
-    //（任务列表是确定事实，让模型转述就有编造空间）。
-    // 返回结构复用 TodoBridgeResult 的 handled/reply 语义（created 恒 false）。
-    using TaskQueryBridge = std::function<TodoBridgeResult(const QString &userText)>;
-
-    ConversationExtension(ILlmClient *llm, ICredentialStore *creds, QObject *parent = nullptr);
+    ConversationExtension(ILlmClient *llm, ICredentialStore *creds,
+                          CapabilityBus *bus, QObject *parent = nullptr);
     ~ConversationExtension() override;
 
     // ---- IFeature ----
@@ -107,31 +76,18 @@ public:
     void initialize() override;
     void setEnabled(bool enabled) override;
     bool isEnabled() const override { return m_enabled; }
-    void shutdown() override;   // 持有 llm/creds 指针，必须解除（铁律 12）
+    void shutdown() override;   // 持有 llm/creds/bus 指针，必须解除（铁律 12）
 
-    // 注入情绪触发器（组合根调用；PetEngine 不可直接被扩展依赖）
-    void setMoodTrigger(MoodTrigger trigger);
-
-    // 注入飞书查询桥（组合根调用；REQ-232）
+    // 注入飞书查询桥（组合根调用；REQ-232；D-92 登记例外保留）
     void setFeishuBridge(FeishuBridge bridge) { m_feishuBridge = std::move(bridge); }
 
-    // 注入待办桥（组合根调用；T-276 / D-56）
-    void setTodoBridge(TodoBridge bridge) { m_todoBridge = std::move(bridge); }
-
-    // 注入任务查询桥（组合根调用；T-946 / D-80）
-    void setTaskQueryBridge(TaskQueryBridge bridge) { m_taskQueryBridge = std::move(bridge); }
-
-    // 供进程内断言驱动待办桥（命令通道 todo-say 用）。
-    //
-    // 为什么放在这里而不是组合根：桥的**持有者**是本类（m_todoBridge）。
-    // 组合根若另存一份去调用，验的就是复制品；从本类转发才保证
-    // "断言走的桥"与"用户说话时走的桥"是同一个对象。
-    // 返回 handled 与 reply 的扁平结构，不暴露 TodoBridgeResult 之外的细节。
-    Q_INVOKABLE QString invokeTodoBridgeForTest(const QString &text, bool *handledOut);
-
-    // 供进程内断言/命令通道驱动任务查询桥（T-946）。与待办桥同理：
-    // 走对话里同一份 m_taskQueryBridge 对象，验的才是真实链路。
-    Q_INVOKABLE QString invokeTaskQueryBridgeForTest(const QString &text, bool *handledOut);
+    // ---- /技能菜单支撑（D-92）----
+    // 可本地执行的工具列表（QML 直接渲染；无 AI 配置也能用）。
+    Q_INVOKABLE QVariantList localSkills() const;
+    // 执行一条 /技能命令（如 "/读取文件 C:\\a.txt"）。
+    // 返回 true=已处理（结果以 assistant 消息直呈）；false=不是技能命令/未知技能。
+    // 与 AI 路径共用 CapabilityBus::invokeTool 同一 handler——一份事实源两条路。
+    Q_INVOKABLE bool runSlashCommand(const QString &text);
 
     // ---- QML 可调用 ----
     // 发送一条用户消息并请求回复；返回 false 表示未配置/正在忙/内容为空
@@ -166,8 +122,7 @@ public:
 
     // 配置保存（设置面板调用）：apiKey 非空时才写入凭据管理器（空 = 保持原值）
     Q_INVOKABLE void saveApiConfig(const QString &baseUrl, const QString &model, const QString &apiKey);
-    // 自定义接口开关（T-210）：默认关闭 = 始终走内置免费通道；打开后若自定义配置完整则改走自定义接口
-    Q_INVOKABLE void setCustomEnabled(bool enabled);
+    // D-92：setCustomEnabled 已删除——免费通道没了，配置齐全即生效，无需开关。
     // T-237：importCustomConfig() 已删除（用户："拖入密钥这个功能砍掉，只需要手动输入就行"）。
     // 清除已保存的密钥
     Q_INVOKABLE void clearApiKey();
@@ -182,8 +137,6 @@ public:
     QString apiBaseUrl() const;
     QString apiModel() const;
     bool apiKeySet() const;
-    bool usingDefault() const { return m_usingDefault; }
-    bool customEnabled() const { return m_customEnabled; }
     bool customReady() const { return !m_baseUrlCache.isEmpty() && !m_modelCache.isEmpty() && m_apiKeySet; }
 
     // ---- 模型连通性自检（T-243）----
@@ -202,9 +155,8 @@ public:
     //
     // 与 checkModelConnection() 的区别只在**调用时机与失败处理**：
     //   · checkModelConnection() 是用户主动点的，失败原因必须如实显示；
-    //   · 本方法在启动时静默调用，**走内置免费通道时直接返回**——免费通道是内置的、
-    //     不是用户配的，它通不通不该在开机时替用户判断，更不能因此落一条红字。
-    //     （判据必须用 `m_usingDefault`，不能用 `isConfigured()`：后者对免费通道恒真。）
+    //   · 本方法在启动时静默调用，**未配置完整时直接返回**（D-92：免费通道已删，
+    //     判据改为 customReady()——地址+模型+密钥齐全才算"用户配过"）。
     void restoreModelConnectionOnStartup();
 
     QString lastModelOkAt() const { return m_lastModelOkAt; }
@@ -257,24 +209,30 @@ private slots:
     void onDelta(int requestId, const QString &text);
     void onFinished(int requestId, const QString &fullText);
     void onFailed(int requestId, const QString &message);
+    // D-92：模型本轮调用工具 → 执行 → 结果回传续问（循环上限 kMaxToolRounds）
+    void onToolCalls(int requestId, const QList<ToolCall> &calls);
 
 private:
     void load();
     void save();
     void applyConfigToClient();
-    void setCustomEnabledRaw(bool enabled);   // 只改状态并持久化，不触碰界面相关标志
     void refreshApiKeyFlag();                 // 从凭据管理器刷新 m_apiKeySet
     void appendMessage(const QString &role, const QString &content);
     // 带图片的消息（图片只存路径，base64 只在真正发请求时才生成）
     void appendMessage(const QString &role, const QString &content, const QStringList &imagePaths);
-    QString detectMood(const QString &reply) const;
+    // D-92：把注册表工具声明转成 OpenAI tools 数组；组装 system+历史上下文
+    QJsonArray buildToolsJson() const;
+    QList<ChatMessage> buildContext() const;
 
     ILlmClient *m_llm = nullptr;
     ICredentialStore *m_creds = nullptr;
-    MoodTrigger m_moodTrigger;
-    FeishuBridge m_feishuBridge;   // 飞书查询桥（未注入时飞书意图识别不生效）
-    TodoBridge m_todoBridge;       // 待办桥（未注入时"提醒我…"这类话不会被识别）
-    TaskQueryBridge m_taskQueryBridge;   // 任务查询桥（T-946；未注入时"我有什么任务"漏给模型）
+    CapabilityBus *m_bus = nullptr;   // 工具注册表（D-92；shutdown 置空，铁律 12）
+    FeishuBridge m_feishuBridge;   // 飞书查询桥（D-92 登记例外保留；未注入时飞书意图不生效）
+
+    // ---- D-92：工具循环状态 ----
+    QList<ChatMessage> m_toolContext;   // 本轮工具循环的完整上下文（含 tool 结果）
+    int m_toolRound = 0;                // 已执行的工具轮数（防无限循环）
+    static constexpr int kMaxToolRounds = 5;
 
     QJsonArray m_history;         // [{role, content, images?}]，只保留最近 kMaxMessages 条
     QString m_baseUrlCache;       // 本扩展私有的接口配置（随对话历史一起持久化）
@@ -291,8 +249,6 @@ private:
     bool m_enabled = false;
     bool m_initialized = false;
     bool m_apiKeySet = false;
-    bool m_usingDefault = false;     // 当前是否走内置默认（免费）通道
-    bool m_customEnabled = false;    // 用户是否主动开启了自定义接口（默认 false = 走免费通道）
     QList<ChatMessage> m_lastContext;   // 最近一次发送的上下文（调试/诊断用）
 
     // ---- 连通性自检（T-243）----

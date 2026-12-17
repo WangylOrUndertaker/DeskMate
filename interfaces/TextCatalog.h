@@ -1,0 +1,193 @@
+#ifndef TEXTCATALOG_H
+#define TEXTCATALOG_H
+
+#include <QString>
+
+namespace DeskMate {
+
+// 用户可见话术的唯一事实源（D-92 / T-975，用户要求"文案静态化，别让 cpp 膨胀"）。
+//
+// 为什么放 interfaces/：本层是所有层都能引用的最底层（integration 只能依赖
+// interfaces，core 只能依赖 interfaces/platform）。话术是纯数据、零依赖，
+// 放这里让 core/features/integration 都能引用，不破坏六层单向依赖。
+//
+// 约定：
+//   · 只收**用户可见的展示文案**（回复/报错/引导/状态/通知标题）。
+//   · **解析词表与匹配关键词不收**（TodoIntent 动作词、FeishuCapabilities.keywords
+//     是逻辑数据，留在原处——它们决定"程序认什么"，不是"给用户看什么"）。
+//   · 带 %1/%2 占位符的，调用方用 .arg() 填充；常量本身不含运行时值。
+//   · 改文案只改本文件，不动逻辑代码、不需理解上下文。
+//
+// 命名：Text::<域>::<语义>，域按功能划分（Todo/Task/Conv/Feishu/Local/Shell/Cmd/Llm）。
+namespace Text {
+
+// ---- 待办（create_todo 工具 / 待办页 / 提醒通知）----
+namespace Todo {
+extern const QString kCreated;          // "好，已设好：%1 —— %2"（时间, 标题）
+extern const QString kCreatedNoDue;     // "好，已记下：%1（无期限）"
+extern const QString kAskTime;          // "记下了「%1」。什么时候提醒你？"
+extern const QString kAskTitle;         // "提醒你做什么？"
+extern const QString kNotUnderstood;    // "没看懂这句话。可以说「明天九点 交周报」这样的说法。"
+extern const QString kEmptyTitle;       // "请先说要做什么"
+extern const QString kSaveFailed;       // "保存失败，请重试"
+extern const QString kInputEmpty;       // "请先输入要做什么"（待办页输入框）
+extern const QString kNotWired;         // "待办功能未接好，请重启应用"
+extern const QString kParseFallback;    // "没看懂这句话，换个说法试试"
+extern const QString kReminderTitle;    // "待办提醒"（通知/提醒标题）
+extern const QString kDoneTitle;        // "任务完成"（完成通知标题）
+extern const QString kManifestName;     // "待办提醒"（扩展名）
+}
+
+// ---- 任务查询（list_tasks 工具）----
+namespace Task {
+extern const QString kEmpty;            // "当前没有正在跟踪的任务。WorkBuddy 联动开启后，它会把任务进度同步到这里。"
+extern const QString kListHeader;       // "当前有 %1 个任务：\n"
+extern const QString kItem;             // "· %1（%2%3）\n"
+extern const QString kRunning;          // "进行中"
+extern const QString kCompleted;        // "已完成"
+extern const QString kError;            // "出错"
+extern const QString kWaiting;          // "等待"
+extern const QString kPercent;          // "，%1%"
+}
+
+// ---- 对话（ConversationExtension）----
+namespace Conv {
+extern const QString kManifestName;     // "AI 对话"
+extern const QString kNoSkill;          // "没有这个技能：%1。输入 / 查看可用技能。"
+extern const QString kExecFailed;       // "执行失败：%1"
+extern const QString kChecking;         // "正在检查…"
+extern const QString kLastFailWithOk;   // "上次失败：%1（此前成功过：%2）"
+extern const QString kLastFail;         // "上次失败：%1"
+extern const QString kLastOk;           // "上次连接成功：%1"
+extern const QString kNeverChecked;     // "还没检查过"
+extern const QString kProbeSys;         // "这是一次连通性检查，请只回复一个字：好"
+extern const QString kProbeUser;        // "在吗"
+extern const QString kProbeNotSent;     // "请求未能发出，请检查接口地址"
+extern const QString kImgTooLarge;      // "图片太大（%1 MB），请选择 %2 MB 以内的图片"
+extern const QString kImgTooLargeUse;   // "图片太大（%1 MB），请使用 %2 MB 以内的图片"
+extern const QString kImgTmpDirFail;    // "无法创建临时目录，粘贴图片失败"
+extern const QString kImgSaveFail;      // "粘贴的图片保存失败：%1"
+extern const QString kImgPasteTooLarge; // "粘贴的图片太大（%1 MB），请使用 %2 MB 以内的图片"
+extern const QString kImgMissing;       // "图片不存在或无法读取：%1"
+extern const QString kImgPlaceholder;   // "看看这张图片"
+extern const QString kSendNotSent;      // "请求未能发出，请检查接口配置"
+extern const QString kConnEmptyReply;   // "接口能连通，但模型没有返回内容"
+extern const QString kEmptyReply;       // "模型没有返回内容，请稍后重试或换个模型"
+extern const QString kToolLoopLimit;    // "工具调用次数过多，已停止。请换个说法重试。"
+extern const QString kToolRelayFail;    // "工具结果回传失败，请检查接口配置"
+extern const QString kNotConfigured;    // 未配置引导（含 / 技能提示）
+extern const QString kSystemPrompt;     // 系统提示词主体
+extern const QString kFeishuPrompt;     // 飞书能力补充提示
+extern const QString kFeishuStatusCtx;  // 飞书连接状态上下文（%1=状态）
+extern const QString kFeishuDataCtx;    // 飞书真实数据上下文（%1=能力,%2=数据）
+extern const QString kFeishuErrCtx;     // 飞书取数失败上下文（%1=能力,%2=原因）
+// 相对时间
+extern const QString kJustNow;          // "刚刚"
+extern const QString kMinutesAgo;       // "%1 分钟前"
+extern const QString kHoursAgo;         // "%1 小时前"
+extern const QString kDaysAgo;          // "%1 天前"
+}
+
+// ---- 本地文件插件（LocalFilesExtension）----
+namespace Local {
+extern const QString kManifestName;     // "本地文件"
+extern const QString kReadNeedPath;     // "请给出文件路径，如 /读取文件 C:\note.txt"
+extern const QString kNeedAbsolute;     // "需要绝对路径（以盘符开头），收到：%1"
+extern const QString kFileMissing;      // "文件不存在：%1"
+extern const QString kFileTooLarge;     // "文件太大（%1 KB），超过 %2 KB 上限"
+extern const QString kFileOpenFail;     // "无法打开文件：%1"
+extern const QString kFileBinary;       // "这是二进制文件，暂不支持读取：%1"
+extern const QString kDirNeedPath;      // "请给出目录路径，如 /列出目录 C:\Users"
+extern const QString kDirMissing;       // "目录不存在：%1"
+extern const QString kDirHeader;        // "%1 下共 %2 项：\n"
+extern const QString kDirMore;          // "…（其余 %1 项未列出）"
+extern const QString kDirTag;           // "[目录]"
+extern const QString kFileTag;          // "[文件]"
+extern const QString kDirItem;          // "%1 %2\n"
+}
+
+// ---- 飞书（FeishuExtension）----
+namespace Feishu {
+extern const QString kManifestName;     // "飞书连接"
+extern const QString kNotReady;         // "飞书扩展未就绪"
+extern const QString kNoAppId;          // "还没填 App ID / App Secret"
+extern const QString kNoAuth;           // "还没授权。点「连接飞书」按提示同意一次即可"
+extern const QString kConnOk;           // "连接正常"
+extern const QString kConnOkWho;        // "连接正常（%1）"
+extern const QString kConnFailUnknown;  // "连接失败，原因未知"
+extern const QString kBackendNotReady;  // "飞书后端未就绪"
+extern const QString kAuthStartFail;    // "发起授权失败"
+extern const QString kStateNotReady;    // "未就绪"
+extern const QString kStateDisconnected;// "未连接"
+extern const QString kStateConnecting;  // "连接中…"
+extern const QString kStateConnected;   // "已连接"
+extern const QString kStateError;       // "连接失败"
+extern const QString kConnTime;         // "（连接时间 %1）"
+extern const QString kConnectedDesc;    // "飞书已连接，可以正常查询考勤、待办和日历%1。"
+extern const QString kConnectedWho;     // "飞书已连接，当前授权用户是 %1%2，可以直接问我考勤、待办或日程。"
+extern const QString kConnFailDesc;     // "飞书现在连不上：%1\n请到右键菜单「查看功能」→「飞书办公」重新连接。"
+extern const QString kTokenStale;       // 授权信息在但连不上（长文案）
+extern const QString kBackendNotInit;   // "飞书后端未初始化"
+extern const QString kConnFailUnknown2; // "连接飞书失败，原因未知"
+extern const QString kUnsupportedCap;   // "不支持的能力：%1"
+extern const QString kQueryFail;        // "飞书查询失败"
+}
+
+// ---- 外壳（AppShell）----
+namespace Shell {
+extern const QString kDoneTitle;        // "任务完成"
+}
+
+// ---- 命令通道（CommandChannel，诊断报错）----
+namespace Cmd {
+extern const QString kBusNotReady;      // "能力总线未就绪"
+extern const QString kShellNotReady;    // "外壳未就绪"
+extern const QString kTodoFmt;          // "格式：todo-add <标题> | <+ms 或 ISO时间>"
+extern const QString kTodoDisabled;     // "待办扩展未启用"
+extern const QString kTodoInvalid;      // "时间无效或标题为空"
+extern const QString kUnknownCmd;       // "未知命令"
+extern const QString kUnknownTool;      // "未知工具：%1"
+}
+
+// ---- LLM 错误文案（integration/LlmErrorText）----
+namespace Llm {
+extern const QString kWaitSec;          // "请等 %1 秒"
+extern const QString kWaitMinute;       // "请约一分钟后"
+extern const QString kRateLimit;        // "接口有频率限制（每 45 秒 1 条消息），%1再发。如需连续对话，请在设置里填入自己的 API Key。"
+extern const QString kBadKey;           // "密钥无效或已过期，请在设置里更新 API Key"
+extern const QString kBadUrl;           // "接口地址不正确（404），请检查 Base URL"
+extern const QString kTooFrequent;      // "请求过于频繁或额度已用尽，请稍后再试"
+extern const QString kQuota;            // "账户额度已用尽，请检查该 API Key 的可用额度"
+extern const QString kTimeout;          // "模型响应超时，请稍后重试"
+extern const QString kUnavailable;      // "模型服务暂时不可用（%1），请稍后重试"
+extern const QString kConnFail;         // "连接模型服务失败：%1"
+extern const QString kReasoningOnly;    // "这条通道的模型只返回了思考过程、没有返回正文，请换个模型后重试"
+extern const QString kNoContent;        // "模型没有返回任何内容，请稍后重试或换个模型"
+extern const QString kBadToolCall;      // "模型请求调用工具，但没有给出有效的工具名"
+extern const QString kConnectTimeout;   // "连接模型服务超时，请检查网络或接口地址"
+extern const QString kNetworkError;     // "网络错误"
+}
+
+// ---- 飞书错误文案（integration/FeishuErrorText）----
+namespace FeishuErr {
+extern const QString kAuthExpired;      // "飞书授权已失效，请到设置页重新连接飞书"
+extern const QString kScopeMissing;     // "飞书应用缺少所需权限（%1）。请让应用管理员在飞书开放平台为该应用开通权限并发布版本"
+extern const QString kScopeDefault;     // "scope 未开通"
+extern const QString kNoPermission;     // "你没有这个飞书应用的使用权限，请联系应用管理员添加"
+extern const QString kCodeExpired;      // "授权码已失效或被重复使用，请重新点「连接飞书」授权一次"
+extern const QString kBadSecret;        // "App Secret 不正确，请到设置页重新填写飞书应用的 App Secret"
+extern const QString kAppNotFound;      // "飞书应用不存在，请检查 App ID 是否填错"
+extern const QString kAppDisabled;      // "飞书应用未安装或未启用，请联系应用管理员"
+extern const QString kRedirectRejected; // 回调地址被拒（长文案）
+extern const QString kAuthConflict;     // "飞书鉴权方式冲突，请检查 App Secret 是否填错"
+extern const QString kBadField;         // "飞书说这次请求的字段不合法（%1）。这是DeskMate的接口参数写错了，请把这个提示反馈给开发者。"
+extern const QString kBadFieldDefault;  // "飞书说这次请求的字段不合法（错误码 99992402）。通常是接口参数与服务端要求不一致，请反馈给开发者。"
+extern const QString kFieldDetail;      // "%1：%2；"（字段违规明细）
+extern const QString kGenericErr;       // "飞书返回错误：%1（错误码 %2）"
+extern const QString kUnrecognized;     // "飞书返回了无法识别的内容，请稍后重试"
+}
+
+} // namespace Text
+} // namespace DeskMate
+
+#endif // TEXTCATALOG_H

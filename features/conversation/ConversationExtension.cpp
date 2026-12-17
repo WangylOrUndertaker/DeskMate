@@ -1,7 +1,9 @@
 #include "ConversationExtension.h"
+#include "interfaces/TextCatalog.h"
 
 #include "integration/ICredentialStore.h"
 #include "integration/FeishuDateRange.h"   // T-943：飞书缺日期反问文案（程序直接回复）
+#include "features/todo/TodoIntent.h"      // D-92：/提醒 本地解析（与待办页同一解析器）
 
 #include <QDir>
 #include <QFile>
@@ -35,21 +37,23 @@ QString prettyTime(const QString &iso)
     if (secs < 0)
         return t.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
     if (secs < 60)
-        return QStringLiteral("刚刚");
+        return Text::Conv::kJustNow;
     if (secs < 3600)
-        return QStringLiteral("%1 分钟前").arg(secs / 60);
+        return Text::Conv::kMinutesAgo.arg(secs / 60);
     if (secs < 86400)
-        return QStringLiteral("%1 小时前").arg(secs / 3600);
+        return Text::Conv::kHoursAgo.arg(secs / 3600);
     if (secs < 86400 * 30)
-        return QStringLiteral("%1 天前").arg(secs / 86400);
+        return Text::Conv::kDaysAgo.arg(secs / 86400);
     return t.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
 }
 } // namespace
 
-ConversationExtension::ConversationExtension(ILlmClient *llm, ICredentialStore *creds, QObject *parent)
+ConversationExtension::ConversationExtension(ILlmClient *llm, ICredentialStore *creds,
+                                             CapabilityBus *bus, QObject *parent)
     : QObject(parent)
     , m_llm(llm)
     , m_creds(creds)
+    , m_bus(bus)
 {
 }
 
@@ -68,7 +72,7 @@ FeatureManifest ConversationExtension::manifest() const
 {
     FeatureManifest m;
     m.id = QStringLiteral("conversation");
-    m.name = QStringLiteral("AI 对话");
+    m.name = Text::Conv::kManifestName;
     m.version = QStringLiteral("0.1.0");
     m.apiVersion = 1;
     return m;
@@ -87,6 +91,8 @@ void ConversationExtension::initialize()
         connect(m_llm, &ILlmClient::deltaReceived, this, &ConversationExtension::onDelta);
         connect(m_llm, &ILlmClient::finished, this, &ConversationExtension::onFinished);
         connect(m_llm, &ILlmClient::failed, this, &ConversationExtension::onFailed);
+        // D-92：模型调用工具 → 执行 → 回传续问
+        connect(m_llm, &ILlmClient::toolCallsReceived, this, &ConversationExtension::onToolCalls);
         // T-255：模型回复里带的图片（多模态数组形式）。先攒着，finished 时随消息一起落盘——
         // 边流式边追加消息会让气泡闪烁，且半张图配半句话的中间态没有意义。
         connect(m_llm, &ILlmClient::imageReceived, this,
@@ -111,37 +117,72 @@ void ConversationExtension::shutdown()
         disconnect(m_llm, nullptr, this, nullptr);
     m_llm = nullptr;
     m_creds = nullptr;
+    m_bus = nullptr;   // D-92：解除对内核对象引用（铁律 12）
 }
 
-void ConversationExtension::setMoodTrigger(MoodTrigger trigger)
+// ---- /技能菜单（D-92）----
+
+QVariantList ConversationExtension::localSkills() const
 {
-    m_moodTrigger = std::move(trigger);
+    return m_bus ? m_bus->localToolList() : QVariantList();
 }
 
-QString ConversationExtension::invokeTodoBridgeForTest(const QString &text, bool *handledOut)
+bool ConversationExtension::runSlashCommand(const QString &text)
 {
-    // 走的是与 sendMessage 内部完全相同的 m_todoBridge 对象。
-    // 这一点是这条断言的全部价值：如果这里另写一份逻辑，
-    // 那它验的只是"我抄的这一份能跑"，接不接得上根本测不出来。
-    if (handledOut) *handledOut = false;
-    if (!m_todoBridge)
-        return QString();
-    const TodoBridgeResult r = m_todoBridge(text);
-    if (handledOut) *handledOut = r.handled;
-    // created 用前缀编码进返回串，避免再加一个 out 参数——
-    // 断言只需要区分"建了"和"只问了"，两者 reply 文案本来就不同。
-    return r.created ? QStringLiteral("[created]") + r.reply : r.reply;
-}
+    const QString trimmed = text.trimmed();
+    if (!trimmed.startsWith(QLatin1Char('/')) || !m_bus)
+        return false;
 
-QString ConversationExtension::invokeTaskQueryBridgeForTest(const QString &text, bool *handledOut)
-{
-    // T-946：走对话里同一份 m_taskQueryBridge（与 sendMessage 内部一致）。
-    if (handledOut) *handledOut = false;
-    if (!m_taskQueryBridge)
-        return QString();
-    const TodoBridgeResult r = m_taskQueryBridge(text);
-    if (handledOut) *handledOut = r.handled;
-    return r.reply;
+    // "/读取文件 C:\a.txt" → 标题="读取文件"，参数串="C:\a.txt"
+    const QString body = trimmed.mid(1).trimmed();
+    const int sp = body.indexOf(QRegularExpression(QStringLiteral("\\s")));
+    const QString title = sp < 0 ? body : body.left(sp);
+    const QString argStr = sp < 0 ? QString() : body.mid(sp).trimmed();
+    if (title.isEmpty())
+        return false;
+
+    // 按中文标题匹配注册表工具（/菜单填的就是 title）
+    const CapabilityBus::ToolSpec *spec = nullptr;
+    for (const CapabilityBus::ToolSpec &t : m_bus->tools()) {
+        if (t.localCallable && t.title == title) {
+            spec = &t;
+            break;
+        }
+    }
+    if (!spec) {
+        appendMessage(QStringLiteral("user"), trimmed);
+        appendMessage(QStringLiteral("assistant"),
+                      Text::Conv::kNoSkill.arg(title));
+        save();
+        emit messagesChanged();
+        return true;
+    }
+
+    // 参数组装：从 paramsJson 的 required 取第一个必填参数名。
+    // /提醒 特殊：参数串是自然语言（"明天九点 交周报"），由 create_todo 的
+    // handler 内部走 parseTodoIntent——与待办页输入框同一解析器（D-56 词表不动）。
+    QJsonObject args;
+    const QJsonArray required = spec->paramsJson.value(QStringLiteral("required")).toArray();
+    if (!required.isEmpty()) {
+        const QString key = required.at(0).toString();
+        if (spec->name == QLatin1String("create_todo"))
+            args.insert(QStringLiteral("text"), argStr);
+        else
+            args.insert(key, argStr);
+    }
+
+    const QJsonObject result = m_bus->invokeTool(spec->name, args);
+    appendMessage(QStringLiteral("user"), trimmed);
+    if (result.value(QStringLiteral("ok")).toBool()) {
+        appendMessage(QStringLiteral("assistant"),
+                      result.value(QStringLiteral("result")).toString());
+    } else {
+        appendMessage(QStringLiteral("assistant"),
+                      Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString()));
+    }
+    save();
+    emit messagesChanged();
+    return true;
 }
 
 // ---- 配置 ----
@@ -161,38 +202,16 @@ void ConversationExtension::applyConfigToClient()
         return;
     refreshApiKeyFlag();   // 每次都从凭据管理器重读，避免内存标志与实际不一致
 
-    // 通道选择（T-209 / T-210）：默认始终走内置免费通道；只有用户在设置里主动打开
-    // "使用自定义接口"开关、并且自定义配置完整（地址 + 模型 + 密钥）时，才改走自定义接口。
-    // 开关关闭时即使本地存有自定义配置也不会使用——"是否使用"只由开关决定。
+    // D-92：免费通道已删除。只有用户配置的付费接口；配置不全时给空配置，
+    // isConfigured()=false → 发送路径给引导文案，/技能菜单不受影响。
     LlmConfig cfg;
-    const bool useCustom = m_customEnabled && customReady();
-    if (useCustom) {
+    if (customReady()) {
         cfg.baseUrl = m_baseUrlCache;
         cfg.model = m_modelCache;
         cfg.apiKey = *m_creds->get(apiKeyCredKey());
-        m_usingDefault = false;
-    } else {
-        cfg.baseUrl = defaultBaseUrl();
-        cfg.model = defaultModel();
-        cfg.authOptional = true;     // 免密钥端点：isComplete() 不要求 apiKey
-        m_usingDefault = true;
     }
     m_llm->setConfig(cfg);
     emit configChanged();
-}
-
-void ConversationExtension::setCustomEnabledRaw(bool enabled)
-{
-    if (m_customEnabled == enabled)
-        return;
-    m_customEnabled = enabled;
-    save();
-}
-
-void ConversationExtension::setCustomEnabled(bool enabled)
-{
-    setCustomEnabledRaw(enabled);
-    applyConfigToClient();
 }
 
 // T-237（用户 2026-12-11）："拖入密钥这个功能砍掉，只需要手动输入就行"。
@@ -257,18 +276,18 @@ void ConversationExtension::saveConnState()
 QString ConversationExtension::connCheckText() const
 {
     if (m_connChecking)
-        return QStringLiteral("正在检查…");
+        return Text::Conv::kChecking;
     if (!m_lastModelFailReason.isEmpty()) {
         // 有失败原因时，如果同时也成功过，把时间一起给出来——用户才能判断
         // 是"一直没好过"还是"好过但现在坏了"。
         if (!m_lastModelOkAt.isEmpty())
-            return QStringLiteral("上次失败：%1（此前成功过：%2）")
+            return Text::Conv::kLastFailWithOk
                 .arg(m_lastModelFailReason, prettyTime(m_lastModelOkAt));
-        return QStringLiteral("上次失败：%1").arg(m_lastModelFailReason);
+        return Text::Conv::kLastFail.arg(m_lastModelFailReason);
     }
     if (!m_lastModelOkAt.isEmpty())
-        return QStringLiteral("上次连接成功：%1").arg(prettyTime(m_lastModelOkAt));
-    return QStringLiteral("还没检查过");
+        return Text::Conv::kLastOk.arg(prettyTime(m_lastModelOkAt));
+    return Text::Conv::kNeverChecked;
 }
 
 void ConversationExtension::checkModelConnection()
@@ -290,17 +309,17 @@ void ConversationExtension::checkModelConnection()
     QList<ChatMessage> probe;
     ChatMessage sys;
     sys.role = QStringLiteral("system");
-    sys.content = QStringLiteral("这是一次连通性检查，请只回复一个字：好");
+    sys.content = Text::Conv::kProbeSys;
     probe.append(sys);
     ChatMessage user;
     user.role = QStringLiteral("user");
-    user.content = QStringLiteral("在吗");
+    user.content = Text::Conv::kProbeUser;
     probe.append(user);
 
     m_connCheckRequestId = m_llm->chat(probe);
     if (m_connCheckRequestId == 0) {
         m_connChecking = false;
-        m_lastModelFailReason = QStringLiteral("请求未能发出，请检查接口地址");
+        m_lastModelFailReason = Text::Conv::kProbeNotSent;
         emit connCheckChanged();
         saveConnState();
     }
@@ -308,19 +327,9 @@ void ConversationExtension::checkModelConnection()
 
 void ConversationExtension::restoreModelConnectionOnStartup()
 {
-    // 走内置免费通道时直接返回（T-249）。
-    //
-    // 为什么用 `m_usingDefault` 而不是 `m_llm->isConfigured()`（这里踩过一次）：
-    // 内置通道的 `LlmConfig.authOptional = true`，`isComplete()` 对它是**恒真**的，
-    // 于是 `isConfigured()` 对"从没配置过任何人"的首次安装用户也返回 true ——
-    // 拿它当"配过没有"的判据等于没判：保护形同虚设，启动时照样真发一次请求，
-    // 失败还会把"模型连接失败"落盘，用户开机第一眼看到红字。
-    //
-    // `m_usingDefault` 才真正回答"用户自己配过并且正在用吗"：它只在
-    // `m_customEnabled && customReady()`（地址+模型+密钥齐全且开关打开）时才是 false，
-    // 见 applyConfigToClient()。免费通道是内置的、不是用户配的，它通不通属于
-    // "用户点开设置页主动查"或"发消息时才知道"的事，不该在开机时替用户判断。
-    if (!m_llm || m_usingDefault)
+    // D-92：免费通道已删，判据改为 customReady()——地址+模型+密钥齐全才算
+    // "用户自己配过"。没配过就不在开机时发请求、不落红字（首次安装体验）。
+    if (!m_llm || !customReady())
         return;
 
     // 用户自己配了 → 真发一次最小请求确认还通不通。
@@ -335,7 +344,6 @@ void ConversationExtension::load()
     m_history = QJsonArray();
     m_baseUrlCache.clear();
     m_modelCache.clear();
-    m_customEnabled = false;
 
     QFile f(storagePath());
     if (!f.open(QIODevice::ReadOnly))
@@ -346,7 +354,8 @@ void ConversationExtension::load()
     const QJsonObject root = doc.object();
     m_baseUrlCache = root.value(QStringLiteral("baseUrl")).toString();
     m_modelCache = root.value(QStringLiteral("model")).toString();
-    m_customEnabled = root.value(customEnabledKey()).toBool(false);
+    // D-92：customEnabled 键不再读取（免费通道已删，配置齐全即生效）。
+    // 旧文件里残留的该键随下次 save() 自然消失，无需迁移逻辑。
     m_history = root.value(QStringLiteral("messages")).toArray();
 }
 
@@ -355,7 +364,6 @@ void ConversationExtension::save()
     QJsonObject root;
     root.insert(QStringLiteral("baseUrl"), m_baseUrlCache);
     root.insert(QStringLiteral("model"), m_modelCache);
-    root.insert(customEnabledKey(), m_customEnabled);
     root.insert(QStringLiteral("messages"), m_history);
     QDir().mkpath(QFileInfo(storagePath()).absolutePath());
     QSaveFile out(storagePath());
@@ -418,11 +426,9 @@ QVariantList ConversationExtension::messages() const
 
 bool ConversationExtension::supportsImages() const
 {
-    // T-240：免费通道实测不支持图片输入（服务端明确返回
-    // "This model does not support image input"），所以按通道判定。
-    // 自定义通道不做进一步探测：不同厂商的多模态能力差异大，且探测一次要多花一次请求；
-    // 这里只保证"免费通道一定说不支持"，自定义通道交给服务端如实报错。
-    return !usingDefault();
+    // D-92：免费通道已删（它实测不支持图片）。现在只有用户配置的付费接口，
+    // 是否支持图片由服务端如实报错——不做探测（不同厂商多模态能力差异大）。
+    return true;
 }
 
 QString ConversationExtension::saveClipboardImage()
@@ -463,7 +469,7 @@ QString ConversationExtension::saveClipboardImage()
             if (!kImageSuffix.contains(suffix))
                 continue;
             if (fi.size() > kMaxImageBytes) {
-                m_lastError = QStringLiteral("图片太大（%1 MB），请使用 %2 MB 以内的图片")
+                m_lastError = Text::Conv::kImgTooLargeUse
                                   .arg(fi.size() / 1024 / 1024)
                                   .arg(kMaxImageBytes / 1024 / 1024);
                 emit errorChanged();
@@ -492,7 +498,7 @@ QString ConversationExtension::saveClipboardImage()
     // 临时目录：与对话图片同源，便于统一清理（QDir::temp 下固定子目录）
     QDir tmpDir(QDir::temp().filePath(QStringLiteral("DeskMate")));
     if (!tmpDir.exists() && !tmpDir.mkpath(QStringLiteral("."))) {
-        m_lastError = QStringLiteral("无法创建临时目录，粘贴图片失败");
+        m_lastError = Text::Conv::kImgTmpDirFail;
         emit errorChanged();
         return QString();
     }
@@ -502,7 +508,7 @@ QString ConversationExtension::saveClipboardImage()
 
     QImageWriter writer(path, "png");
     if (!writer.write(scaled)) {
-        m_lastError = QStringLiteral("粘贴的图片保存失败：%1").arg(writer.errorString());
+        m_lastError = Text::Conv::kImgSaveFail.arg(writer.errorString());
         emit errorChanged();
         return QString();
     }
@@ -510,7 +516,7 @@ QString ConversationExtension::saveClipboardImage()
     const QFileInfo out(path);
     if (out.size() > kMaxImageBytes) {
         QFile::remove(path);
-        m_lastError = QStringLiteral("粘贴的图片太大（%1 MB），请使用 %2 MB 以内的图片")
+        m_lastError = Text::Conv::kImgPasteTooLarge
                           .arg(out.size() / 1024 / 1024)
                           .arg(kMaxImageBytes / 1024 / 1024);
         emit errorChanged();
@@ -595,14 +601,11 @@ bool ConversationExtension::sendMessage(const QString &text)
     return sendMessageWithImages(text, QStringList());
 }
 
-// T-240：带图片发送。
-//
-// 关键设计取舍——**发图前先判断通道能力，不要等模型报错**：
-// 实测内置免费通道（text.pollinations.ai）对图片输入返回
-//   {"error":{"message":"This model does not support image input"}}
-// 如果放任请求发出去，用户会看到一句英文报错、且已经消耗一次往返。
-// 所以这里在发送前拦截，给出明确中文原因和可操作建议（换成支持图片的接口）。
-// 这不是"假装支持"，而是如实告知能力边界——产品不能承诺做不到的事。
+// D-92：发送管线重构。
+//   ① /技能命令优先（无 AI 也能用，与 AI 路径共用注册表 handler）；
+//   ② 免费通道已删——未配置给付费接口引导，不再静默走公共端点；
+//   ③ 待办/任务查询不再是硬编码桥：create_todo/list_tasks 经工具注册表
+//      由模型 function calling 调用（选项①）；本地解析保留给 /提醒 与待办页。
 bool ConversationExtension::sendMessageWithImages(const QString &text, const QStringList &imagePaths)
 {
     const QString trimmed = text.trimmed();
@@ -611,58 +614,9 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
     if (m_busy)
         return false;
 
-    // 待办（T-276 / D-56）：**放在 AI 配置检查之前**，这是有意的。
-    //
-    // 用户原话：「我如果模糊的说一个事情，它如果不懂可以问我，而不是自己就去做」，
-    // 以及最初那句「我让他设置提醒，这个功能很不智能，是不是目前只使用 ai 交互很笨」。
-    // 建待办是**纯本地词表匹配 + 本地存储**，不需要任何 AI 服务。
-    // 如果放在 isConfigured() 之后，用户没配接口时连"提醒我明天九点交周报"都用不了——
-    // 而这恰恰是最基础、最应该离线可用的功能。
-    //
-    // 处理结果**直接显示给用户**，不交给模型转述：
-    // 这是"做了什么"（已建成/需要你补充），不是"知道什么"。
-    // 让模型转述就有编造空间，而用户最痛的失败正是"它说已经设好了，到点没反应"。
-    // 任务查询桥（T-946）：放在待办桥之前——「我有什么任务」不含待办动作词，
-    // 但要先于模型拦截（否则模型拿不到任务数据会编造）。程序直接列真实任务。
-    if (m_taskQueryBridge && !trimmed.isEmpty()) {
-        const TodoBridgeResult tq = m_taskQueryBridge(trimmed);
-        if (tq.handled) {
-            appendMessage(QStringLiteral("user"), trimmed, QStringList());
-            appendMessage(QStringLiteral("assistant"), tq.reply, QStringList());
-            save();
-            emit streamingChanged();
-            emit messagesChanged();
-            return true;
-        }
-    }
-
-    if (m_todoBridge && !trimmed.isEmpty()) {
-        const TodoBridgeResult r = m_todoBridge(trimmed);
-        if (r.handled) {
-            // 用户这句话 + 系统处理结果都进历史，保持对话连续性
-            // （用户后面问"刚才那个是什么时候"时，模型才看得到上下文）。
-            appendMessage(QStringLiteral("user"), trimmed, QStringList());
-            appendMessage(QStringLiteral("assistant"), r.reply, QStringList());
-            save();
-            // 用系统消息的方式也会让 QML 刷新；这里复用一个不存在的请求 id，
-            // 让流式状态整体走"已完成"路径，避免界面停在"正在输入"。
-            emit streamingChanged();
-            emit messagesChanged();
-            return true;
-        }
-    }
-
-    // 顺序有讲究（T-240 真机验证发现）：**先判通道能力，再判文件本身**。
-    // 反过来时，免费通道下若图片路径有问题，用户看到的是"图片不存在"，
-    // 而他真正需要知道的是"这个通道根本不支持图片"——先修哪一头完全不同。
-    // 免费通道实测返回 "This model does not support image input"。
-    if (!imagePaths.isEmpty() && usingDefault()) {
-        m_lastError = QStringLiteral(
-            "当前用的是内置免费通道，它不支持图片输入。"
-            "要发图片请在设置里改成支持图片的接口（例如你自己的多模态模型地址）。");
-        emit errorChanged();
-        return false;
-    }
+    // /技能命令：本地执行，结果直呈（不进模型）。
+    if (trimmed.startsWith(QLatin1Char('/')) && runSlashCommand(trimmed))
+        return true;
 
     // 只保留真实存在且体积合理的图片，避免发出一堆读不到/超大的路径
     QStringList validImages;
@@ -672,12 +626,12 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
             // T-240 真机验证发现的问题：原先"读不到就跳过"，结果用户以为发了图，
             // 实际模型只收到文字——这种"静默降级"比直接报错更糟。
             // 现在明确拒绝并说是哪张路径有问题。
-            m_lastError = QStringLiteral("图片不存在或无法读取：%1").arg(p);
+            m_lastError = Text::Conv::kImgMissing.arg(p);
             emit errorChanged();
             return false;
         }
         if (fi.size() > kMaxImageBytes) {
-            m_lastError = QStringLiteral("图片太大（%1 MB），请选择 %2 MB 以内的图片")
+            m_lastError = Text::Conv::kImgTooLarge
                               .arg(fi.size() / 1024 / 1024)
                               .arg(kMaxImageBytes / 1024 / 1024);
             emit errorChanged();
@@ -687,7 +641,8 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
     }
 
     if (!m_enabled || !m_llm || !m_llm->isConfigured()) {
-        m_lastError = QStringLiteral("尚未配置 AI 接口：请在设置里填写接口地址、密钥与模型名");
+        // D-92：未配置引导（用户拍板"含未配置引导"）。/技能仍可用。
+        m_lastError = Text::Conv::kNotConfigured;
         emit errorChanged();
         return false;
     }
@@ -696,38 +651,23 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
     emit errorChanged();
 
     // 只有图片没有文字时给一句占位文本：多数模型要求 content 非空
-    const QString userText = trimmed.isEmpty() ? QStringLiteral("看看这张图片") : trimmed;
+    const QString userText = trimmed.isEmpty() ? Text::Conv::kImgPlaceholder : trimmed;
     appendMessage(QStringLiteral("user"), userText, validImages);
     save();
 
-    // 上下文：system 提示 + 最近 kContextMessages 条历史
-    QList<ChatMessage> context;
-    ChatMessage sys;
-    sys.role = QStringLiteral("system");
-    sys.content = QStringLiteral("你是 DeskMate，一个常驻用户桌面的办公助手。回答简洁、友好，用中文。");
-    // T-243：明确告诉模型"你这边接了飞书"。不写这句时，用户问"飞书连上了吗"，
-    // 模型按自己的通用知识回答"我是一个语言模型，没有接入飞书的能力"——
-    // 这句话是它编的，但用户会当成官方答复。能力边界必须由程序告知，不能让模型猜。
-    if (m_feishuBridge)
-        sys.content += QStringLiteral(
-            "你已接入飞书（可查考勤打卡、待办、日历），"
-            "相关数据或状态会作为上下文提供给你。"
-            "不要声称自己不能接入飞书或让用户去别的 App 操作。");
-    context.append(sys);
+    // D-92：上下文 = system 提示 + 最近历史（工具能力由 tools 声明告知模型，
+    // 不再在提示词里逐个硬编码能力——新增插件不改这里）。
+    QList<ChatMessage> context = buildContext();
 
-    // 飞书查询（REQ-232）：这句话若在问飞书数据，先取数，把**原始数据**作为
-    // 额外上下文交给模型组织答案。产品不提供任何工时口径——用户没交代算法时，
-    // 模型必须先问，不得自行假设（写进提示，避免它套用通用规则算错还显得很确定）。
+    // 飞书查询（REQ-232，D-92 登记例外保留旧桥）：这句话若在问飞书数据，
+    // 先取数，把**原始数据**作为额外上下文交给模型组织答案。
     if (m_feishuBridge) {
         QString dataText;
         QString feishuErr;
         const QString cap = m_feishuBridge(trimmed, &dataText, &feishuErr);
         if (!cap.isEmpty()) {
-            // T-943 / D-79：缺日期反问是**程序给出的确定事实**（"想查哪几天？"），
-            // 不是取数失败、也不是要模型组织的答案——直接回复用户，不走模型。
-            // 与待办桥同一原则：程序能确定的事不让模型转述（防编造/防慢/防离线不可用）。
+            // T-943 / D-79：缺日期反问是**程序给出的确定事实**，直接回复不走模型。
             if (feishuErr == feishuDateClarification()) {
-                appendMessage(QStringLiteral("user"), trimmed, validImages);
                 appendMessage(QStringLiteral("assistant"), feishuErr, QStringList());
                 save();
                 emit streamingChanged();
@@ -740,30 +680,69 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
                 // 连接状态询问（T-243）：这段是程序给出的**确定事实**，不是模型推测。
                 // 必须明确告诉模型"这是真实状态、照实转述"，否则它容易拿自己的
                 // 通用知识覆盖掉（用户实测就遇到过模型回"我本身不支持接入飞书"）。
-                ctxMsg.content = QStringLiteral(
-                    "用户在问飞书连接状态。以下是程序刚查到的**真实状态**，"
-                    "请照实转述给用户，不要加入你自己的推测，"
-                    "也不要说自己\"没有接入飞书的能力\"——DeskMate确实有飞书能力，"
-                    "状态如下：\n%1").arg(dataText);
+                ctxMsg.content = Text::Conv::kFeishuStatusCtx.arg(dataText);
             } else if (feishuErr.isEmpty()) {
-                ctxMsg.content = QStringLiteral(
-                    "以下是刚从飞书取回的真实数据（能力：%1），请据此回答用户。\n"
-                    "注意：数据只有原始打卡/记录，不含任何计算结果。\n"
-                    "如果用户问工时、加班时长这类需要计算的指标，而用户没有说明计算规则"
-                    "（例如午休扣多久、周均怎么算），你必须先问清规则再算，"
-                    "绝不能自行假设一套规则并给出看起来很确定的数字。\n"
-                    "数据：%2").arg(cap, dataText);
+                ctxMsg.content = Text::Conv::kFeishuDataCtx.arg(cap, dataText);
             } else {
                 // 取数失败（未连接 / 缺权限）：把可操作的原因交给模型转述，
                 // 而不是让模型编一个"没有数据"的答案。
-                ctxMsg.content = QStringLiteral(
-                    "用户想查询飞书数据（能力：%1），但取数失败，原因如下：\n%2\n"
-                    "请如实告诉用户这个原因，并给出其中的修复方式（连接或授权），"
-                    "不要编造数据，也不要说\"没有数据\"。").arg(cap, feishuErr);
+                ctxMsg.content = Text::Conv::kFeishuErrCtx.arg(cap, feishuErr);
             }
             context.append(ctxMsg);
         }
     }
+
+    m_streamingText.clear();
+    m_busy = true;
+    emit busyChanged();
+    emit streamingChanged();
+
+    // D-92：工具循环状态初始化（本轮上下文随 tool 结果增长）
+    m_toolContext = context;
+    m_toolRound = 0;
+
+    m_lastContext = context;
+    m_activeRequest = m_llm->chat(context, buildToolsJson());
+    if (m_activeRequest == 0) {
+        m_busy = false;
+        emit busyChanged();
+        m_lastError = Text::Conv::kSendNotSent;
+        emit errorChanged();
+        return false;
+    }
+    return true;
+}
+
+// D-92：把注册表工具声明转成 OpenAI function calling 的 tools 数组。
+QJsonArray ConversationExtension::buildToolsJson() const
+{
+    QJsonArray tools;
+    if (!m_bus)
+        return tools;
+    for (const CapabilityBus::ToolSpec &t : m_bus->tools()) {
+        QJsonObject fn;
+        fn.insert(QStringLiteral("name"), t.name);
+        fn.insert(QStringLiteral("description"), t.description);
+        fn.insert(QStringLiteral("parameters"), t.paramsJson);
+        QJsonObject tool;
+        tool.insert(QStringLiteral("type"), QStringLiteral("function"));
+        tool.insert(QStringLiteral("function"), fn);
+        tools.append(tool);
+    }
+    return tools;
+}
+
+// D-92：system 提示 + 最近历史。工具能力由 tools 声明告知模型，
+// 不再在提示词里逐个硬编码能力（新增插件不改这里）。
+QList<ChatMessage> ConversationExtension::buildContext() const
+{
+    QList<ChatMessage> context;
+    ChatMessage sys;
+    sys.role = QStringLiteral("system");
+    sys.content = Text::Conv::kSystemPrompt;
+    if (m_feishuBridge)
+        sys.content += Text::Conv::kFeishuPrompt;
+    context.append(sys);
 
     const int maxContext = 20;
     const int start = qMax(0, m_history.size() - maxContext);
@@ -773,7 +752,6 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
         m.role = o.value(QStringLiteral("role")).toString();
         m.content = o.value(QStringLiteral("content")).toString();
         // T-240：历史里的图片也要带上，否则用户"接着刚才那张图再问"时模型看不见图。
-        // 只带 user 消息的图；assistant 不会产图。
         if (m.role == QLatin1String("user")) {
             const QJsonArray imgs = o.value(QStringLiteral("images")).toArray();
             for (const QJsonValue &v : imgs) {
@@ -786,22 +764,7 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
             && (!m.content.isEmpty() || m.hasImages()))
             context.append(m);
     }
-
-    m_streamingText.clear();
-    m_busy = true;
-    emit busyChanged();
-    emit streamingChanged();
-
-    m_lastContext = context;
-    m_activeRequest = m_llm->chat(context);
-    if (m_activeRequest == 0) {
-        m_busy = false;
-        emit busyChanged();
-        m_lastError = QStringLiteral("请求未能发出，请检查接口配置");
-        emit errorChanged();
-        return false;
-    }
-    return true;
+    return context;
 }
 
 void ConversationExtension::cancel()
@@ -809,6 +772,8 @@ void ConversationExtension::cancel()
     if (m_activeRequest > 0 && m_llm)
         m_llm->cancel();
     m_activeRequest = 0;
+    m_toolContext.clear();   // D-92：取消须中断工具循环
+    m_toolRound = 0;
     if (!m_streamingText.isEmpty()) {
         // 已生成的部分内容落为一条 assistant 消息，不丢弃
         appendMessage(QStringLiteral("assistant"), m_streamingText, m_pendingReplyImages);
@@ -842,7 +807,7 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
         if (fullText.trimmed().isEmpty()) {
             // 链路通了但一个字都没回：多半是被服务端限流或模型拒答，
             // 不能因此说"连接成功"——用户拿去对话一样是空的。
-            m_lastModelFailReason = QStringLiteral("接口能连通，但模型没有返回内容");
+            m_lastModelFailReason = Text::Conv::kConnEmptyReply;
         } else {
             m_lastModelOkAt = QDateTime::currentDateTime().toString(Qt::ISODate);
             m_lastModelFailReason.clear();
@@ -866,7 +831,7 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
     //   这里再加一道闸：任何来源的空回复都不写进历史。
     if (fullText.trimmed().isEmpty()) {
         m_pendingReplyImages.clear();
-        m_lastError = QStringLiteral("模型没有返回内容，请稍后重试或换个模型");
+        m_lastError = Text::Conv::kEmptyReply;
         emit busyChanged();
         emit streamingChanged();
         emit errorChanged();
@@ -877,15 +842,83 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
     // 落盘时机与文字无关（图可能先到）。
     appendMessage(QStringLiteral("assistant"), fullText, m_pendingReplyImages);
     m_pendingReplyImages.clear();
+    m_toolContext.clear();   // D-92：本轮结束，清工具循环状态
+    m_toolRound = 0;
     save();
     emit busyChanged();
     emit streamingChanged();
+}
 
-    // 情绪联动：按回复内容触发宠物动画
-    if (m_moodTrigger) {
-        const QString mood = detectMood(fullText);
-        if (!mood.isEmpty())
-            m_moodTrigger(mood);
+// D-92：模型本轮调用工具 → 执行 → 结果回传续问。
+// 上限 kMaxToolRounds 防无限循环；directResult 工具结果直呈用户（防编造，D-80）。
+void ConversationExtension::onToolCalls(int requestId, const QList<ToolCall> &calls)
+{
+    if (requestId != m_activeRequest || !m_bus)
+        return;
+    m_activeRequest = 0;
+    m_streamingText.clear();
+    emit streamingChanged();
+
+    if (m_toolRound >= kMaxToolRounds) {
+        m_busy = false;
+        m_toolContext.clear();
+        m_lastError = Text::Conv::kToolLoopLimit;
+        emit busyChanged();
+        emit errorChanged();
+        return;
+    }
+    ++m_toolRound;
+
+    // 把模型的 assistant(tool_calls) 消息记入本轮上下文
+    ChatMessage asst;
+    asst.role = QStringLiteral("assistant");
+    asst.toolCalls = calls;
+    m_toolContext.append(asst);
+
+    bool allDirect = true;
+    QString directReply;
+    for (const ToolCall &tc : calls) {
+        QJsonObject args = QJsonDocument::fromJson(tc.arguments.toUtf8()).object();
+        const QJsonObject result = m_bus->invokeTool(tc.name, args);
+        const CapabilityBus::ToolSpec *spec = m_bus->findTool(tc.name);
+
+        ChatMessage toolMsg;
+        toolMsg.role = QStringLiteral("tool");
+        toolMsg.toolCallId = tc.id;
+        toolMsg.content = QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact));
+        m_toolContext.append(toolMsg);
+
+        if (spec && spec->directResult) {
+            // 确定事实直呈（create_todo/list_tasks）：不经模型转述，防编造。
+            directReply += result.value(QStringLiteral("ok")).toBool()
+                ? result.value(QStringLiteral("result")).toString()
+                : Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString());
+            directReply += QLatin1Char('\n');
+        } else {
+            allDirect = false;
+        }
+    }
+
+    if (allDirect && !directReply.isEmpty()) {
+        // 全部是直呈工具：结果直接给用户，不再续问模型。
+        appendMessage(QStringLiteral("assistant"), directReply.trimmed());
+        m_toolContext.clear();
+        m_toolRound = 0;
+        m_busy = false;
+        save();
+        emit busyChanged();
+        emit messagesChanged();
+        return;
+    }
+
+    // 有取数工具：把结果回传模型续答（read_file 等）。
+    m_activeRequest = m_llm->chat(m_toolContext, buildToolsJson());
+    if (m_activeRequest == 0) {
+        m_busy = false;
+        m_toolContext.clear();
+        m_lastError = Text::Conv::kToolRelayFail;
+        emit busyChanged();
+        emit errorChanged();
     }
 }
 
@@ -906,13 +939,13 @@ void ConversationExtension::onFailed(int requestId, const QString &message)
     m_streamingText.clear();
     // T-255：失败时图片也不该留下——这条回复根本没成，图挂上去等于凭空多一张来源不明的图
     m_pendingReplyImages.clear();
+    m_toolContext.clear();   // D-92：失败须中断工具循环
+    m_toolRound = 0;
     m_busy = false;
     m_lastError = message;
     emit busyChanged();
     emit streamingChanged();
     emit errorChanged();
-    if (m_moodTrigger)
-        m_moodTrigger(QStringLiteral("confused"));
 }
 
 int ConversationExtension::injectMessageForTest(const QString &role, const QString &content)
@@ -1004,26 +1037,6 @@ void ConversationExtension::clearHistory()
     m_history = QJsonArray();
     save();
     emit messagesChanged();
-}
-
-QString ConversationExtension::detectMood(const QString &reply) const
-{
-    // 极简情绪判定：关键词表。只是让宠物"有反应"，不是严谨的情感分析。
-    static const QStringList negative = {
-        QStringLiteral("抱歉"), QStringLiteral("对不起"), QStringLiteral("无法"), QStringLiteral("不能"),
-        QStringLiteral("失败"), QStringLiteral("错误"), QStringLiteral("遗憾"), QStringLiteral("不好意思"),
-    };
-    static const QStringList positive = {
-        QStringLiteral("好的"), QStringLiteral("没问题"), QStringLiteral("完成"), QStringLiteral("恭喜"),
-        QStringLiteral("太棒"), QStringLiteral("高兴"), QStringLiteral("欢迎"), QStringLiteral("可以"),
-    };
-    for (const QString &k : negative)
-        if (reply.contains(k))
-            return QStringLiteral("confused");
-    for (const QString &k : positive)
-        if (reply.contains(k))
-            return QStringLiteral("happy");
-    return QString();
 }
 
 } // namespace DeskMate

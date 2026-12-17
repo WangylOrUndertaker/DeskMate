@@ -1,4 +1,5 @@
 #include "AppShell.h"
+#include "interfaces/TextCatalog.h"
 
 #include "CapabilityBus.h"
 #include "SettingsStore.h"
@@ -159,7 +160,7 @@ void AppShell::onNotificationPosted(const QString &extensionId, const QString &t
     // T-934：总线通知统一经 notify() 走抑制规则（开关关 → 静默）。
     // balloon 的标题用 body（任务名/待办标题）——「任务完成」是类别，
     // 用户真正要看到的是「哪件事完成了」。E25 据此断言触发的是哪条待办。
-    notify(body, QStringLiteral("任务完成"));
+    notify(body, Text::Shell::kDoneTitle);
 }
 
 bool AppShell::notify(const QString &title, const QString &body)
@@ -533,10 +534,10 @@ QString AppShell::addTodoFromText(const QString &text)
     // "怎么说一句话算待办"是待办自己的能力，不是外壳的。
     const QString raw = text.trimmed();
     if (raw.isEmpty())
-        return QStringLiteral("请先输入要做什么");
+        return Text::Todo::kInputEmpty;
 
     if (!m_todoParse || !m_todoAdd)
-        return QStringLiteral("待办功能未接好，请重启应用");
+        return Text::Todo::kNotWired;
 
     QString title;
     QDateTime dueAt;
@@ -545,7 +546,7 @@ QString AppShell::addTodoFromText(const QString &text)
     // T-970：**无时间也是可建状态**——适配层对 NeedTime 已返回 true
     // 并留空 dueAt（见 app/TodoAdapter.cpp）。这里只处理"真的不能建"。
     if (!m_todoParse(raw, &title, &dueAt, &hint))
-        return hint.isEmpty() ? QStringLiteral("没看懂这句话，换个说法试试") : hint;
+        return hint.isEmpty() ? Text::Todo::kParseFallback : hint;
 
     // title 兜底：解析器没抽到标题就用原文（不去掉任何字，宁可标题长一点，
     // 也不能因为"抽干了"而建出一条空待办）。
@@ -553,7 +554,7 @@ QString AppShell::addTodoFromText(const QString &text)
         title = raw;
 
     // dueAt 无效 = 无期限，合法（用户：「没有时间就不管它」）。
-    return addTodo(title.trimmed(), dueAt).isEmpty() ? QStringLiteral("保存失败，请重试")
+    return addTodo(title.trimmed(), dueAt).isEmpty() ? Text::Todo::kSaveFailed
                                                      : QString();
 }
 
@@ -851,6 +852,51 @@ bool AppShell::scrollToForTest(double y)
         }
     }
     return false;
+}
+
+bool AppShell::setChatInputForTest(const QString &text)
+{
+    // D-92：测试用，往对话页输入框写文本（触发 onTextChanged → /技能菜单）。
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    const QList<QQuickItem *> hits = quickWin->findChildren<QQuickItem *>();
+    for (QQuickItem *it : hits) {
+        if (it->objectName() == QStringLiteral("chatInput")) {
+            it->setProperty("text", text);
+            return true;
+        }
+    }
+    return false;
+}
+
+QJsonObject AppShell::skillMenuStateJson() const
+{
+    // D-92：读对话页 /技能菜单状态。规则仍在 QML，这里只读结果。
+    QJsonObject out;
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) {
+        out[QStringLiteral("available")] = false;
+        return out;
+    }
+    out[QStringLiteral("available")] = true;
+    out[QStringLiteral("page")] = currentPage();
+    // ChatPage 根 Item 没有 objectName，但其 property 可读：遍历找含 skillMenuOpen 的项。
+    const QList<QQuickItem *> hits = quickWin->findChildren<QQuickItem *>();
+    for (QQuickItem *it : hits) {
+        const QVariant open = it->property("skillMenuOpen");
+        if (open.isValid()) {
+            out[QStringLiteral("skillMenuOpen")] = open.toBool();
+            out[QStringLiteral("skillCount")] = it->property("skillList").toList().size();
+            break;
+        }
+    }
+    for (QQuickItem *it : hits) {
+        if (it->objectName() == QStringLiteral("chatInput")) {
+            out[QStringLiteral("inputText")] = it->property("text").toString();
+            break;
+        }
+    }
+    return out;
 }
 
 } // namespace DeskMate

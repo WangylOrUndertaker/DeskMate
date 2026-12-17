@@ -10,6 +10,8 @@
 
 namespace DeskMate {
 
+class CapabilityBus;
+
 // 功能手册的能力表（REQ-277 / D-58）。
 //
 // 设计意图（用户原话）：
@@ -51,15 +53,17 @@ public:
 
     struct Category
     {
-        QString id;         // "reminder" / "web" / "feishu" / "ai"
+        QString id;         // "reminder" / "web" / "feishu" / "ai" / "local"
         QString title;      // "时间提醒"
         QString subtitle;   // 一句话说明这一类用来做什么
     };
 
-    explicit FeatureManual(QObject *parent = nullptr);
+    // D-92：注入能力总线——"本地技能"分类的条目从工具注册表自动派生，
+    // 新增插件注册工具后功能页自动多一行，无需改本文件（与飞书能力表同一模式）。
+    explicit FeatureManual(CapabilityBus *bus = nullptr, QObject *parent = nullptr);
     ~FeatureManual() override;
 
-    // 固定四个分类（顺序即界面顺序）。
+    // 固定五个分类（顺序即界面顺序）。
     // 为什么用枚举式静态表而不是允许动态增删分类：
     // 用户要的是"分类"，稳定的分类结构本身就是手册的价值（用户知道去哪找）。
     // 允许动态增删会让每次加能力都重新组织界面，反而更难找。
@@ -98,6 +102,13 @@ private:
     // 把 Entry 转成 QML 好用的 map。集中在一处转换，
     // 避免每个 Q_INVOKABLE 各写一遍导致字段漏传（那种 bug 只在界面上表现为"少一行字"）
     static QVariantMap toMap(const Entry &e);
+
+    // D-92："本地技能"分类条目从工具注册表派生（实例方法，需要 m_bus）。
+    QVector<Entry> localEntries() const;
+    // 实例版取条目：local 走注册表，其余走静态 entriesFor。
+    QVector<Entry> entriesForInstance(const QString &categoryId) const;
+
+    CapabilityBus *m_bus = nullptr;
 };
 
 } // namespace DeskMate

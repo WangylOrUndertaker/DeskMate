@@ -178,6 +178,8 @@ public:
 | 新的系统能力 | `platform/` | `platform/AutoStart.*`、`platform/SingleInstanceGuard.*`。⚠ **托盘不在 platform/**：它在 `core/AppShell.cpp`（`Shell_NotifyIconW` 等约 12 处 Win32 调用），见下方"已知架构欠账" |
 | 新的内核事件 | `core/CapabilityBus` 加信号 + `interfaces/` 加类型 | `notificationPosted`、`reminderPosted`（T-204） |
 | 新的扩展点 | `interfaces/` 加纯虚接口 | `IFeature.h`（功能扩展）、`ITaskSource.h`（任务源）。通知统一走 `CapabilityBus::notify()`，不再需要独立 sink 接口（`INotificationSink.h` 已删 T-934） |
+| 新的 AI 可调用能力（插件） | `features/<name>/` 实现 `IFeature` + 在 `initialize()` 向 `CapabilityBus::registerTool()` 注册工具；`AppCore::setupExtensions()` 登记表加一行 + CMake 源清单 + 测试。**对话管线/CommandChannel 核心/Bootstrap/QML 页面零改动**（D-92 方案A） | `features/localfiles/LocalFilesExtension.*`（首个参考插件：read_file/list_dir）。工具经注册表同时供 AI function calling 与 /技能菜单消费 |
+| 用户可见话术 | `interfaces/TextCatalog.h/.cpp`（具名常量，唯一事实源；放最底层供各层引用，不破坏依赖方向）。改文案只改这里，不动逻辑代码。**解析词表/匹配关键词不收**（TodoIntent 动作词、FeishuCapabilities.keywords 是逻辑数据，留原处） | `Text::Todo::kCreated`、`Text::Llm::kBadKey`（D-92 / T-975） |
 | 新的视觉组件 | `ui/qml/`（顶层通用组件）或 `ui/qml/pages/`（主窗内嵌页） | `ui/qml/ReminderBubble.qml`、`ui/qml/pages/TodoPage.qml` |
 | 图标等静态资源 | `ui/assets/`（图标经 `app.rc` 内嵌进 exe）。**改图标要直接替换 `deskmate.ico`**，然后跑 `gen-icon.py` 校验尺寸档是否齐（该脚本**只校验、不生成**，T-297 起职责已改） | `deskmate.ico`、`design-tokens.json` |
 | 动画素材（序列帧） | ~~`ui/assets/pet/<skin>/`~~ **已随宠物形态整体删除（T-288）**：帧图、生成脚本、`PetView.qml` 的 `stateDefs` 全部不存在。当前无逐帧动画素材，界面元素用 QML 属性动画 | —（已删除） |

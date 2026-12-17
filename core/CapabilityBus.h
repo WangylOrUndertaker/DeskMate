@@ -3,13 +3,15 @@
 
 #include <QObject>
 #include <QVariantMap>
+#include <QJsonObject>
+#include <QJsonArray>
 #include <functional>
 #include "interfaces/ITaskSource.h"
 
 namespace DeskMate {
 
 // 能力总线（需求单 11.4）：内核与扩展之间的通信中枢。
-// 扩展通过总线注册扩展点（task-source / actions / notifications 等），
+// 扩展通过总线注册扩展点（task-source / actions / notifications / tools 等），
 // 内核 UI 组件从总线获取数据，不直接引用任何扩展。
 class CapabilityBus : public QObject
 {
@@ -18,6 +20,26 @@ public:
     // task-source 注册句柄
     struct TaskSourceHandle {
         QString sourceId;
+    };
+
+    // ---- tools 扩展点（D-92 / T-975）----
+    // 工具 = 能力的唯一事实源。同一份声明供两条路径消费：
+    //   ① AI 路径：ConversationExtension 把声明转成 OpenAI function calling 的 tools，
+    //      模型决定调用 → invokeTool 执行 → 结果回传模型续答；
+    //   ② 本地路径：对话框 /技能菜单列出 localCallable 的工具，无 AI 也能执行。
+    // 插件在 initialize() 注册、setEnabled(false)/shutdown() 注销——
+    // 扩展开关即工具可见性开关（权限口径：自研默认放行 + 设置可关）。
+    struct ToolSpec {
+        QString name;          // 模型用稳定英文名，如 "read_file"（全局唯一）
+        QString title;         // 中文显示名，如 "读取本地文件"（/菜单与功能页用）
+        QString description;   // 给模型看的能力说明（何时该调、参数语义）
+        QJsonObject paramsJson; // JSON-Schema 参数声明（OpenAI tools 格式）
+        bool localCallable = true;  // 是否允许无 AI 时经 /菜单本地执行
+        QString slashUsage;    // /菜单选中后填入输入框的用法模板，如 "/读取文件 <绝对路径>"
+        // directResult=true：执行结果**直呈用户**，不经模型转述（防编造，D-80 原则）。
+        // create_todo/list_tasks 用；read_file 等取数工具为 false（模型据实组织答案）。
+        bool directResult = false;
+        std::function<QJsonObject(const QJsonObject &args)> handler;
     };
 
     explicit CapabilityBus(QObject *parent = nullptr);
@@ -44,6 +66,17 @@ public:
     // 清除当前显示的提醒（提醒被确认或撤销时由扩展调用）
     void clearReminder(const QString &id);
 
+    // ---- tools 扩展点方法（D-92）----
+    // 注册工具；重复 name 覆盖旧注册（与 task-source 同语义）。
+    void registerTool(const ToolSpec &spec);
+    void unregisterTool(const QString &name);
+    QList<ToolSpec> tools() const;
+    const ToolSpec *findTool(const QString &name) const;
+    // 执行工具：name 不存在 → {ok:false,error:"未知工具"}；handler 抛异常由调用方兜。
+    QJsonObject invokeTool(const QString &name, const QJsonObject &args) const;
+    // 供 /菜单与功能页：localCallable 工具的展示列表（QML 可直接用的 QVariantList）。
+    QVariantList localToolList() const;
+
 signals:
     // 任务数据变化（扩展调用 emitTasksChanged 触发）
     void tasksChanged();
@@ -51,6 +84,8 @@ signals:
     // 到点提醒（表现层显示气泡）；reminderCleared 后表现层应收起气泡
     void reminderPosted(const QString &id, const QString &title, const QString &body);
     void reminderCleared(const QString &id);
+    // 工具注册表变化（/菜单与功能页据此刷新）
+    void toolsChanged();
 
 public slots:
     // 供扩展在其数据变化时调用
@@ -62,6 +97,7 @@ private:
         std::function<QList<TaskInfo>()> provider;
     };
     QList<TaskSourceEntry> m_taskSources;
+    QList<ToolSpec> m_tools;   // 注册顺序即展示顺序（插件注册顺序由组合根登记表决定）
 };
 
 } // namespace DeskMate

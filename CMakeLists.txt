@@ -87,6 +87,11 @@ set(DESKMATE_PLATFORM_HEADERS
 set(DESKMATE_INTERFACES_HEADERS
     interfaces/IFeature.h
     interfaces/ITaskSource.h
+    interfaces/TextCatalog.h
+)
+# D-92：用户可见话术唯一事实源（纯数据，零依赖，放最底层供各层引用）
+set(DESKMATE_INTERFACES_SOURCES
+    interfaces/TextCatalog.cpp
 )
 set(DESKMATE_INTEGRATION_SOURCES
     integration/Scheduler.cpp
@@ -130,6 +135,7 @@ set(DESKMATE_FEATURES_SOURCES
     features/conversation/ConversationExtension.cpp
     features/feishu/FeishuExtension.cpp
     features/manual/FeatureManual.cpp
+    features/localfiles/LocalFilesExtension.cpp
 )
 set(DESKMATE_FEATURES_HEADERS
     features/workbuddy/WorkBuddyLinkExtension.h
@@ -140,13 +146,14 @@ set(DESKMATE_FEATURES_HEADERS
     features/conversation/ConversationExtension.h
     features/feishu/FeishuExtension.h
     features/manual/FeatureManual.h
+    features/localfiles/LocalFilesExtension.h
 )
 
 # 兼容旧名（tools 脚本/文档仍引用 PET_QML；源码清单已按层拆分）
 set(PET_SOURCES ${DESKMATE_APP_SOURCES} ${DESKMATE_CORE_SOURCES} ${DESKMATE_PLATFORM_SOURCES} ${DESKMATE_INTEGRATION_SOURCES} ${DESKMATE_FEATURES_SOURCES})
 set(PET_HEADERS ${DESKMATE_APP_HEADERS} ${DESKMATE_CORE_HEADERS} ${DESKMATE_PLATFORM_HEADERS} ${DESKMATE_INTERFACES_HEADERS} ${DESKMATE_INTEGRATION_HEADERS} ${DESKMATE_FEATURES_HEADERS})
 
-add_library(dm_interfaces STATIC ${DESKMATE_INTERFACES_HEADERS})
+add_library(dm_interfaces STATIC ${DESKMATE_INTERFACES_SOURCES} ${DESKMATE_INTERFACES_HEADERS})
 target_link_libraries(dm_interfaces PUBLIC Qt5::Core)
 target_include_directories(dm_interfaces PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 set_target_properties(dm_interfaces PROPERTIES LINKER_LANGUAGE CXX)

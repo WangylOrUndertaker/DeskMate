@@ -112,6 +112,21 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 
 ---
 
+## 五点七、工具注册表契约（D-92 / T-975）
+
+| 契约 | 内容 | 消费方 | 守护 |
+|---|---|---|---|
+| 能力唯一事实源 | `CapabilityBus::registerTool(ToolSpec)`；ToolSpec={name,title,description,paramsJson,localCallable,slashUsage,directResult,handler}。插件 initialize() 注册、setEnabled(false)/shutdown() 注销 | AI 工具循环 + /技能菜单 + 功能页 | E32 + tool-list |
+| 一份 handler 两条路 | AI 侧 buildToolsJson() 转 OpenAI tools；本地侧 runSlashCommand() 按 title 匹配 → invokeTool。**不得各写一份逻辑** | ConversationExtension | E32/E33 |
+| directResult 直呈 | create_todo/list_tasks 结果直呈用户不经模型转述（防编造，D-80）；取数工具（read_file）为 false | onToolCalls | E27/E32 |
+| 工具循环上限 | kMaxToolRounds=5；取消/失败须清 m_toolContext 中断循环 | ConversationExtension | 代码评审 |
+| 新插件最小变更 | 目录 + AppCore 登记表一行 + CMake + 测试；对话管线/CommandChannel 核心/Bootstrap/QML 页面零改动 | features/localfiles 样板 | diff 核验 |
+| 话术静态化 | 用户可见文案在 interfaces/TextCatalog（具名常量）；解析词表/匹配关键词留原处 | 全仓 | grep 零散落花束 |
+
+**免费通道已彻底删除**：仅付费 OpenAI 兼容接口；configured=customReady（地址+模型+密钥齐全）；未配置给引导，/技能仍可用。defaultBaseUrl/customEnabled/usingDefault/authOptional/conv-custom 不得复活。
+
+---
+
 ## 六、维护规则
 
 1. 新增隐式契约（上下文属性/objectName/命令/信号/持久化文件）→ 登记到对应节。

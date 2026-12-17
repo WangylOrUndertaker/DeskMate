@@ -1,4 +1,5 @@
 #include "features/feishu/FeishuExtension.h"
+#include "interfaces/TextCatalog.h"
 #include "integration/FeishuConnector.h"
 #include "integration/FeishuCapabilities.h"
 #include "integration/FeishuDateRange.h"
@@ -44,7 +45,7 @@ FeatureManifest FeishuExtension::manifest() const
 {
     FeatureManifest m;
     m.id = QStringLiteral("feishu");
-    m.name = QStringLiteral("飞书连接");
+    m.name = Text::Feishu::kManifestName;
     m.version = QStringLiteral("0.2.0");
     m.apiVersion = 1;
     return m;
@@ -152,21 +153,21 @@ QString FeishuExtension::checkConnection()
     // 与 restoreSessionOnStartup 的区别：这是**用户主动点的**，
     // 所以他就是在问"到底通不通"，失败原因必须如实给出。
     if (!m_connector)
-        return QStringLiteral("飞书扩展未就绪");
+        return Text::Feishu::kNotReady;
     if (!appCredentialsReady())
-        return QStringLiteral("还没填 App ID / App Secret");
+        return Text::Feishu::kNoAppId;
     auto *b = backend();
     if (b && !b->hasToken())
-        return QStringLiteral("还没授权。点「连接飞书」按提示同意一次即可");
+        return Text::Feishu::kNoAuth;
 
     connectFeishu();
     if (isConnected()) {
         const QString who = authorizedUser();
-        return who.isEmpty() ? QStringLiteral("连接正常")
-                             : QStringLiteral("连接正常（%1）").arg(who);
+        return who.isEmpty() ? Text::Feishu::kConnOk
+                             : Text::Feishu::kConnOkWho.arg(who);
     }
     const QString err = lastError();
-    return err.isEmpty() ? QStringLiteral("连接失败，原因未知") : err;
+    return err.isEmpty() ? Text::Feishu::kConnFailUnknown : err;
 }
 
 void FeishuExtension::setEnabled(bool enabled)
@@ -204,7 +205,7 @@ void FeishuExtension::saveAppCredentials(const QString &appId, const QString &ap
 {
     auto *b = backend();
     if (!b) {
-        emit authorizationFinished(false, QStringLiteral("飞书后端未就绪"));
+        emit authorizationFinished(false, Text::Feishu::kBackendNotReady);
         return;
     }
     b->setAppCredentials(appId, appSecret);
@@ -217,7 +218,7 @@ void FeishuExtension::clearAppCredentials()
 {
     auto *b = backend();
     if (!b) {
-        emit authorizationFinished(false, QStringLiteral("飞书后端未就绪"));
+        emit authorizationFinished(false, Text::Feishu::kBackendNotReady);
         return;
     }
     b->clearAppCredentials();
@@ -239,12 +240,12 @@ bool FeishuExtension::startAuthorization()
 {
     auto *b = backend();
     if (!b) {
-        emit authorizationFinished(false, QStringLiteral("飞书后端未就绪"));
+        emit authorizationFinished(false, Text::Feishu::kBackendNotReady);
         return false;
     }
     QString err;
     if (!b->startAuthorization(&err)) {
-        m_lastAuthError = err.isEmpty() ? QStringLiteral("发起授权失败") : err;
+        m_lastAuthError = err.isEmpty() ? Text::Feishu::kAuthStartFail : err;
         emit errorChanged();
         emit authorizationFinished(false, m_lastAuthError);
         return false;
@@ -315,14 +316,14 @@ bool FeishuExtension::importAuthState(const QString &snapshot)
 void FeishuExtension::refreshStateText()
 {
     if (!m_connector) {
-        m_stateText = QStringLiteral("未就绪");
+        m_stateText = Text::Feishu::kStateNotReady;
         return;
     }
     switch (m_connector->state()) {
-    case ConnectorState::Disconnected: m_stateText = QStringLiteral("未连接"); break;
-    case ConnectorState::Connecting:   m_stateText = QStringLiteral("连接中…"); break;
-    case ConnectorState::Connected:    m_stateText = QStringLiteral("已连接"); break;
-    case ConnectorState::Error:        m_stateText = QStringLiteral("连接失败"); break;
+    case ConnectorState::Disconnected: m_stateText = Text::Feishu::kStateDisconnected; break;
+    case ConnectorState::Connecting:   m_stateText = Text::Feishu::kStateConnecting; break;
+    case ConnectorState::Connected:    m_stateText = Text::Feishu::kStateConnected; break;
+    case ConnectorState::Error:        m_stateText = Text::Feishu::kStateError; break;
     }
 }
 
@@ -385,7 +386,7 @@ QVariantMap FeishuExtension::queryCapability(const QString &capability,
     QVariantMap out;
     if (!m_connector) {
         out.insert(QStringLiteral("ok"), false);
-        out.insert(QStringLiteral("error"), QStringLiteral("飞书扩展未就绪"));
+        out.insert(QStringLiteral("error"), Text::Feishu::kNotReady);
         return out;
     }
 
@@ -453,22 +454,20 @@ QString FeishuExtension::describeStatus()
         const QString who = authorizedUser();
         const QString at = m_lastConnectedAt.isEmpty()
                                ? QString()
-                               : QStringLiteral("（连接时间 %1）")
+                               : Text::Feishu::kConnTime
                                      .arg(m_lastConnectedAt.replace(QLatin1Char('T'),
                                                                     QLatin1Char(' ')).left(16));
         if (who.isEmpty())
-            return QStringLiteral("飞书已连接，可以正常查询考勤、待办和日历%1。").arg(at);
-        return QStringLiteral("飞书已连接，当前授权用户是 %1%2，可以直接问我考勤、待办或日程。")
+            return Text::Feishu::kConnectedDesc.arg(at);
+        return Text::Feishu::kConnectedWho
             .arg(who, at);
     }
 
     // 有 token 但没连上：说明 token 失效了（过期 / 被撤销 / 应用停用）
     const QString err = lastError();
     if (err.isEmpty())
-        return QStringLiteral(
-            "飞书授权信息在，但现在连不上（可能是网络或授权已失效）。"
-            "请到右键菜单「查看功能」→「飞书办公」点「连接飞书」重新授权一次。");
-    return QStringLiteral("飞书现在连不上：%1\n请到右键菜单「查看功能」→「飞书办公」重新连接。").arg(err);
+        return Text::Feishu::kTokenStale;
+    return Text::Feishu::kConnFailDesc.arg(err);
 }
 
 bool FeishuExtension::parseDateRange(const QString &text, QString *fromIso, QString *toIso)
@@ -484,7 +483,7 @@ bool FeishuExtension::runIntent(const QString &capabilityId,
 {
     if (!m_connector) {
         if (errorOut)
-            *errorOut = QStringLiteral("飞书扩展未就绪");
+            *errorOut = Text::Feishu::kNotReady;
         return false;
     }
     // 未连接时给引导，而不是让用户看到"没有数据"

@@ -25,6 +25,16 @@ Item {
             currentCat = cats[0].id
     }
 
+    // D-92：分类图标名。本地技能（id=local）无专属 cat- 字形，映射到已有的
+    // doc（文档）字形——语义贴合本地文件，避免硬写不存在的 cat-local 静默返回
+    // 空串（IconGlyph 坑）。其余分类按 "cat-" + id 拼（B3 门禁靠这个字面量
+    // 识别动态前缀，故保留拼接写法，不改成三元表达式）。
+    function catIconName(id) {
+        if (id === "local")
+            return "doc"
+        return "cat-" + id
+    }
+
     Component.onCompleted: reload()
 
     RowLayout {
@@ -81,7 +91,7 @@ Item {
                                 Layout.preferredWidth: theme.fontOption
                                 Layout.preferredHeight: theme.fontOption
                                 Layout.alignment: Qt.AlignVCenter
-                                name: "cat-" + modelData.id
+                                name: page.catIconName(modelData.id)
                                 size: theme.fontOption
                                 color: sel ? theme.accent : theme.inkSecondary
                             }

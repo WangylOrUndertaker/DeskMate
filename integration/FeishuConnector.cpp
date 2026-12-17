@@ -1,4 +1,5 @@
 #include "integration/FeishuConnector.h"
+#include "interfaces/TextCatalog.h"
 #include "integration/IFeishuBackend.h"
 #include "integration/FeishuCapabilities.h"
 
@@ -39,7 +40,7 @@ void FeishuConnector::connect()
     setState(ConnectorState::Connecting, QString());
 
     if (!m_backend) {
-        setState(ConnectorState::Error, QStringLiteral("飞书后端未初始化"));
+        setState(ConnectorState::Error, Text::Feishu::kBackendNotInit);
         return;
     }
     if (!m_backend->available()) {
@@ -51,7 +52,7 @@ void FeishuConnector::connect()
     if (!m_backend->probe(&err)) {
         // 探测失败：保留后端给的中文原因（已含"缺哪个权限"等可操作信息）
         setState(ConnectorState::Error,
-                 err.isEmpty() ? QStringLiteral("连接飞书失败，原因未知") : err);
+                 err.isEmpty() ? Text::Feishu::kConnFailUnknown2 : err);
         return;
     }
     setState(ConnectorState::Connected, QString());
@@ -89,7 +90,7 @@ bool FeishuConnector::query(const QString &capability,
         return false;
     }
     if (!findFeishuCapability(capability)) {
-        const QString msg = QStringLiteral("不支持的能力：%1").arg(capability);
+        const QString msg = Text::Feishu::kUnsupportedCap.arg(capability);
         m_lastError = msg;
         emit errorChanged();
         if (errorOut)
@@ -99,7 +100,7 @@ bool FeishuConnector::query(const QString &capability,
 
     QString err;
     if (!m_backend->call(capability, params, data, &err)) {
-        m_lastError = err.isEmpty() ? QStringLiteral("飞书查询失败") : err;
+        m_lastError = err.isEmpty() ? Text::Feishu::kQueryFail : err;
         emit errorChanged();
         if (errorOut)
             *errorOut = m_lastError;

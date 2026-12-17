@@ -100,28 +100,15 @@ def main():
             return 2
         print("① 程序已启动\n")
 
-        # ---- ② 通道能力 ----
+        # ---- ② 通道能力（D-92：免费通道已删，supportsImages 恒 true，交服务端判定）----
         print("② 通道能力判定")
         cap1 = ipc("conv-supports-images")
-        using_default = cap1.get("usingDefault")
         supports = cap1.get("supportsImages")
-        print("     usingDefault=%r supportsImages=%r" % (using_default, supports))
-        if using_default:
-            check("免费通道如实报告不支持图片", supports is False)
-        else:
-            check("自定义通道报告支持图片（交给服务端判定）", supports is True)
+        print("     supportsImages=%r" % supports)
+        check("付费通道报告支持图片（交给服务端判定）", supports is True)
 
-        # ---- ③ 免费通道下发图必须被提前拦住 ----
-        print("\n③ 免费通道下带图发送")
-        if using_default:
-            r = ipc("conv-send-images 看看这张图|%s" % small)
-            err = r.get("lastError") or ""
-            print("     ok=%r lastError=%r" % (r.get("ok"), err))
-            check("发图被拒绝", r.get("ok") is False)
-            check("拒绝原因是中文且说明通道限制", ("不支持图片" in err) or ("免费通道" in err), err[:100])
-            check("提示了怎么解决（换接口）", ("接口" in err) or ("设置" in err), err[:100])
-        else:
-            print("     （当前是自定义通道，跳过此项）")
+        # ---- ③ D-92：免费通道已删，无"免费通道发图被拦"场景，跳过 ----
+        print("\n③ 免费通道发图拦截（D-92 已删免费通道，此项废弃跳过）")
 
         # ---- ④ 图片校验：超大 / 不存在 ----
         print("\n④ 图片本身的问题要给出中文原因")

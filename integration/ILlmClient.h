@@ -4,20 +4,30 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <functional>
 
 namespace DeskMate {
 
 // 大模型对话配置（用户可在设置面板随时修改，T-205）。
+// D-92：免费通道已删除——只有用户配置的付费 OpenAI 兼容接口，
+// 地址+模型+密钥齐全才算配置完整（authOptional 随之删除）。
 struct LlmConfig {
     QString baseUrl;   // 接口基础地址，如 https://ark.cn-beijing.volces.com/api/plan/v3
     QString apiKey;    // 密钥（只存凭据管理器，不落明文）
     QString model;     // 模型名，如 glm-5.3-flash
-    bool authOptional = false;   // true = 免密钥端点（内置默认通道），isComplete() 不要求 apiKey
 
     bool isComplete() const {
-        return !baseUrl.isEmpty() && !model.isEmpty() && (authOptional || !apiKey.isEmpty());
+        return !baseUrl.isEmpty() && !model.isEmpty() && !apiKey.isEmpty();
     }
+};
+
+// 模型发起的一次工具调用（OpenAI tool_calls 元素，D-92）。
+struct ToolCall {
+    QString id;         // 服务端给的调用 id，回传结果时必须原样带上
+    QString name;       // 工具名（对应 CapabilityBus::ToolSpec::name）
+    QString arguments;  // JSON 字符串（流式分片累积而成，可能为空串="{}"）
 };
 
 // 一条对话消息（与 OpenAI 的 role 约定一致：system / user / assistant）
@@ -35,6 +45,12 @@ struct ChatMessage {
     // 本条消息附带的本地图片绝对路径。
     // user 消息 = 用户要发给模型的图；assistant 消息 = 模型回复里的图（T-255 起支持）。
     QStringList imagePaths;
+
+    // ---- D-92：工具循环上下文 ----
+    // assistant 消息：模型本轮发起的工具调用（有 toolCalls 时 content 可为空）。
+    QList<ToolCall> toolCalls;
+    // tool 消息：对应哪次调用的 id（role=="tool" 时必填）。
+    QString toolCallId;
 
     bool hasImages() const { return !imagePaths.isEmpty(); }
 };
@@ -60,8 +76,11 @@ public:
     virtual bool isConfigured() const = 0;
 
     // 发起一次流式对话。messages 为完整上下文（含历史）。
+    // tools 非空时随请求发出 OpenAI function calling 声明（D-92）；
+    // 模型若选择调用工具，本轮以 toolCallsReceived 结束（正文可能为空，属正常）。
     // 返回请求 id；同一时刻只允许一个进行中的请求，新的请求会取消旧的。
-    virtual int chat(const QList<ChatMessage> &messages) = 0;
+    virtual int chat(const QList<ChatMessage> &messages,
+                     const QJsonArray &tools = QJsonArray()) = 0;
 
     // 取消进行中的请求（已生成的部分内容不回滚）
     virtual void cancel() = 0;
@@ -79,6 +98,9 @@ signals:
     void imageReceived(int requestId, const QString &path);
     // 回复结束（完整文本一次性给出，便于持久化）
     void finished(int requestId, const QString &fullText);
+    // D-92：模型本轮选择调用工具（finish_reason=tool_calls）。
+    // 与 finished 互斥：收到本信号表示"还没答完，先执行工具再续问"。
+    void toolCallsReceived(int requestId, const QList<ToolCall> &calls);
     // 出错（网络/鉴权/额度/解析），message 为用户可读的中文说明
     void failed(int requestId, const QString &message);
 };

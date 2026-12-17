@@ -8,6 +8,7 @@
 #include <QTimer>
 #include <QJsonValue>
 #include <QStringList>
+#include <QMap>
 
 #include "integration/ILlmClient.h"
 
@@ -42,7 +43,8 @@ public:
     LlmConfig config() const override { return m_config; }
     bool isConfigured() const override { return m_config.isComplete(); }
 
-    int chat(const QList<ChatMessage> &messages) override;
+    int chat(const QList<ChatMessage> &messages,
+             const QJsonArray &tools = QJsonArray()) override;
     void cancel() override;
     bool isBusy() const override { return m_reply != nullptr; }
 
@@ -93,6 +95,17 @@ private:
     // 因为对话历史里存的是路径，过早删除会让历史里的图变成"图片已不在本地"。
     QStringList m_replyImages;
     QMutex m_imageMutex;   // T-949：保护 m_replyImages（后台下载线程与主线程共享）
+
+    // ---- D-92：function calling ----
+    // 流式 tool_calls 按 index 分片到达（id/name 通常首片给全，arguments 逐片拼），
+    // 这里按 index 累积，finish_reason=tool_calls 时一次性经 toolCallsReceived 报出。
+    struct PendingToolCall {
+        QString id;
+        QString name;
+        QString arguments;
+    };
+    QMap<int, PendingToolCall> m_pendingToolCalls;
+    bool m_sawToolCalls = false;   // 本轮 finish_reason 是否为 tool_calls
 
     // 解析一条 SSE data 负载里的 content：
     // 既支持字符串形式（多数厂商），也支持数组形式（OpenAI 多模态）：

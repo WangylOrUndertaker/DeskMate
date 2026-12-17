@@ -20,6 +20,8 @@
 #include "features/conversation/ConversationExtension.h"
 #include "features/feishu/FeishuExtension.h"
 #include "features/manual/FeatureManual.h"
+#include "features/localfiles/LocalFilesExtension.h"
+#include "interfaces/TextCatalog.h"
 #include "integration/FeishuConnector.h"
 #include "integration/ICredentialStore.h"
 
@@ -85,11 +87,17 @@ void AppCore::setupExtensions()
     //
     // 它不实现 IFeature：没有启停语义、没有定时器、没有外部依赖，
     // 只是把一张表暴露给界面。硬套 IFeature 会多出四个空方法。
-    m_manual = new FeatureManual(this);
+    // D-92：注入总线——"本地技能"分类条目从工具注册表自动派生。
+    m_manual = new FeatureManual(m_bus, this);
 
     // WorkBuddy 联动只是众多扩展之一；删除本行，其余功能照常运行
     m_extensions->registerExtension(
         std::make_unique<WorkBuddyLinkExtension>(m_bus));
+
+    // 本地文件插件（D-92 / T-975）：首个参考插件。
+    // 新插件接入样板=本行 + 目录 + CMake 源清单 + 测试，核心逻辑零改动。
+    m_extensions->registerExtension(
+        std::make_unique<LocalFilesExtension>(m_bus));
 
     // 待办提醒（REQ-204）：构造注入 bus + 调度器 + 通知出口。
     // 先以裸指针引用再移入 unique_ptr：扩展由 ExtensionManager 独占生命周期，
@@ -104,11 +112,10 @@ void AppCore::setupExtensions()
     }
 
     // AI 对话（D-19 / T-205 + T-206）：LLM 客户端与凭据存储由组合根注入。
-    // T-288：原来这里给对话扩展接了一个 moodTrigger，把"开心/困惑"转成宠物的
-    // 叠加动画（simulateClickInteraction / triggerConfusedOverlay）。宠物已删除，
-    // 叠加态无处表现，回调随之去掉——不是"忘了接"，是目标不存在了。
+    // D-92：注入能力总线——对话经工具注册表调用插件能力（function calling），
+    // 不再持有待办/任务查询的硬编码桥。
     if (m_llm && m_credentialStore) {
-        auto conv = std::make_unique<ConversationExtension>(m_llm, m_credentialStore);
+        auto conv = std::make_unique<ConversationExtension>(m_llm, m_credentialStore, m_bus);
         m_conversation = conv.get();
         m_extensions->registerExtension(std::move(conv));
     }
@@ -157,193 +164,143 @@ void AppCore::setupExtensions()
             });
     }
 
-    // 待办桥（T-276 / D-56）：词表解析 + 不确定就问。
-    //
-    // 用户原话：「我如果模糊的说一个事情，它如果不懂可以问我，而不是自己就去做」。
-    // 所以这里的状态机有三条硬规则：
-    //   ① 两个槽都齐 → 建，并**明确说出建了什么**（时间要写成人话，不能只存不告知）
-    //   ② 缺一个槽 → **反问**，同时记住"在等哪个槽"，下一句回来时补上
-    //   ③ 都没抽到 → 不管（handled=false），交给模型当普通对话
-    //
-    // 状态机为什么放在组合根而不是 ConversationExtension：
-    //   它需要跨两条消息存活（反问 → 用户回答），而 ConversationExtension
-    //   的职责是"发消息收回复"。把跨轮状态塞进去会让它同时管两件事。
-    if (m_conversation && m_todo) {
+    // ---- D-92：工具注册（组合根接线，属装配白名单）----
+    // 待办与任务查询不再是硬编码桥：注册为工具，AI 侧经 function calling 调用，
+    // 本地侧经 /技能菜单调用——同一 handler，一份事实源。
+    // 待办选项①：对话里由模型提槽（缺时间自然追问）；本地关键词解析保留给
+    // 待办页输入框与 /提醒（parseTodoIntent 不动，D-56 词表准入保留）。
+    if (m_todo && m_bus) {
         TodoExtension *todo = m_todo;
-        // 反问的待补状态。只在"上一次刚问过"时有效，任何一句普通对话都会清掉它
-        // （否则用户隔了十句再回"明天九点"，会被错误地接到很久之前的反问上）。
-        m_todoAwaiting = std::make_shared<QString>();       // "time" / "title" / 空
-        m_todoPendingTitle = std::make_shared<QString>();
-
-        ConversationExtension::TodoBridge bridge =
-            [todo, awaiting = m_todoAwaiting, pendingTitle = m_todoPendingTitle]
-            (const QString &text) -> ConversationExtension::TodoBridgeResult {
-                ConversationExtension::TodoBridgeResult r;
-                const QDateTime now = QDateTime::currentDateTime();
-
-                // ---- 情形 A：上一轮刚反问过，这一句是在补槽 ----
-                if (!awaiting->isEmpty()) {
-                    const QString what = *awaiting;
-                    *awaiting = QString();   // 无论成败都清掉，避免一句话被用两次
-
-                    if (what == QLatin1String("time")) {
-                        QString ambiguity;
-                        const QDateTime due = parseTimeExpression(text, now, &ambiguity);
-                        if (!ambiguity.isEmpty()) {
-                            *awaiting = QStringLiteral("time");   // 仍不确定，再问一次
-                            r.handled = true;
-                            r.reply = QStringLiteral("%1请说一个具体日期，比如「12月31日」。")
-                                          .arg(ambiguity);
-                            return r;
-                        }
-                        if (!due.isValid()) {
-                            // 还是没听出时间。**不能放弃也不能猜**——再问一次，
-                            // 并给一个可照抄的例子（用户要的是"照清单说话"）。
-                            *awaiting = QStringLiteral("time");
-                            r.handled = true;
-                            r.reply = QStringLiteral(
-                                "我还是没听出时间。可以说「明天九点」「下午三点」「30分钟后」"
-                                "或者「12月25日」这样的说法。");
-                            return r;
-                        }
-                        const QString id = todo->add(*pendingTitle, due);
-                        const QString title = *pendingTitle;
-                        pendingTitle->clear();
-                        r.handled = true;
-                        r.created = !id.isEmpty();
-                        r.reply = r.created
-                            ? QStringLiteral("好，已设好：%1 —— %2")
-                                  .arg(due.toString(QStringLiteral("M月d日 HH:mm")), title)
-                            : QStringLiteral("时间算出来了但没能存进去，请再试一次。");
-                        return r;
-                    }
-
-                    if (what == QLatin1String("title")) {
-                        // 用户补的是"做什么"。时间已经在上一轮记下了，但这里没存 ——
-                        // 所以重新解析整句，若仍无时间则再问时间。
-                        const TodoIntent again = parseTodoIntent(text, now);
-                        if (again.kind == TodoIntentKind::Ready) {
-                            const QString id = todo->add(again.title, again.dueAt);
-                            r.handled = true;
-                            r.created = !id.isEmpty();
-                            r.reply = QStringLiteral("好，已设好：%1 —— %2")
-                                          .arg(again.dueAt.toString(QStringLiteral("M月d日 HH:mm")),
-                                               again.title);
-                            return r;
-                        }
-                        // 只说了事由，没有时间 → 接着问时间
-                        *awaiting = QStringLiteral("time");
-                        *pendingTitle = text.trimmed();
-                        r.handled = true;
-                        r.reply = QStringLiteral("好，记下了「%1」。什么时候提醒你？")
-                                      .arg(text.trimmed());
-                        return r;
-                    }
+        CapabilityBus::ToolSpec createTodo;
+        createTodo.name = QStringLiteral("create_todo");
+        createTodo.title = QStringLiteral("设提醒");
+        createTodo.description = QStringLiteral(
+            "创建一条待办提醒。用户明确说了事由和时间时调用；"
+            "缺时间必须先追问用户，绝不能自行假设时间。");
+        QJsonObject params;
+        params.insert(QStringLiteral("type"), QStringLiteral("object"));
+        QJsonObject props;
+        QJsonObject titleProp;
+        titleProp.insert(QStringLiteral("type"), QStringLiteral("string"));
+        titleProp.insert(QStringLiteral("description"), QStringLiteral("待办事由"));
+        props.insert(QStringLiteral("title"), titleProp);
+        QJsonObject dueProp;
+        dueProp.insert(QStringLiteral("type"), QStringLiteral("string"));
+        dueProp.insert(QStringLiteral("description"),
+                       QStringLiteral("提醒时间，ISO 格式如 2026-12-18T09:00:00；无期限可省略"));
+        props.insert(QStringLiteral("dueAt"), dueProp);
+        // /提醒 走自然语言：handler 内部用 parseTodoIntent 解析（与待办页同一解析器）
+        QJsonObject textProp;
+        textProp.insert(QStringLiteral("type"), QStringLiteral("string"));
+        textProp.insert(QStringLiteral("description"), QStringLiteral("自然语言，如 明天九点 交周报"));
+        props.insert(QStringLiteral("text"), textProp);
+        params.insert(QStringLiteral("properties"), props);
+        params.insert(QStringLiteral("required"), QJsonArray{QStringLiteral("title")});
+        createTodo.paramsJson = params;
+        createTodo.localCallable = true;
+        createTodo.slashUsage = QStringLiteral("/设提醒 明天九点 交周报");
+        createTodo.directResult = true;   // 建没建成是确定事实，直呈防编造（D-80）
+        createTodo.handler = [todo](const QJsonObject &args) -> QJsonObject {
+            QJsonObject out;
+            const QString text = args.value(QStringLiteral("text")).toString().trimmed();
+            QString title = args.value(QStringLiteral("title")).toString().trimmed();
+            QDateTime due;
+            if (!text.isEmpty()) {
+                // /提醒 路径：自然语言解析（与待办页输入框同一解析器）。
+                // explicitIntent=true：/设提醒 是显式意图，裸 "明天九点 交周报" 也抽槽。
+                const TodoIntent intent = parseTodoIntent(text, QDateTime::currentDateTime(), true);
+                if (intent.kind == TodoIntentKind::Ready) {
+                    title = intent.title;
+                    due = intent.dueAt;
+                } else if (intent.kind == TodoIntentKind::NeedTime) {
+                    out.insert(QStringLiteral("ok"), false);
+                    out.insert(QStringLiteral("error"),
+                               Text::Todo::kAskTime.arg(intent.title));
+                    return out;
+                } else if (intent.kind == TodoIntentKind::NeedTitle) {
+                    out.insert(QStringLiteral("ok"), false);
+                    out.insert(QStringLiteral("error"), Text::Todo::kAskTitle);
+                    return out;
+                } else if (intent.kind == TodoIntentKind::Ambiguous) {
+                    out.insert(QStringLiteral("ok"), false);
+                    out.insert(QStringLiteral("error"), intent.ambiguity);
+                    return out;
+                } else {
+                    out.insert(QStringLiteral("ok"), false);
+                    out.insert(QStringLiteral("error"),
+                               Text::Todo::kNotUnderstood);
+                    return out;
                 }
-
-                // ---- 情形 B：正常解析这一句 ----
-                const TodoIntent intent = parseTodoIntent(text, now);
-                switch (intent.kind) {
-                case TodoIntentKind::Ignore:
-                    return r;   // handled=false，交给模型
-
-                case TodoIntentKind::Ready: {
-                    const QString id = todo->add(intent.title, intent.dueAt);
-                    r.handled = true;
-                    r.created = !id.isEmpty();
-                    r.reply = r.created
-                        ? QStringLiteral("好，已设好：%1 —— %2")
-                              .arg(intent.dueAt.toString(QStringLiteral("M月d日 HH:mm")),
-                                   intent.title)
-                        : QStringLiteral("没能存进去（标题或时间无效），请再说一次。");
-                    return r;
-                }
-
-                case TodoIntentKind::NeedTime: {
-                    *awaiting = QStringLiteral("time");
-                    *pendingTitle = intent.title;
-                    r.handled = true;
-                    r.reply = QStringLiteral("好，记下了「%1」。什么时候提醒你？").arg(intent.title);
-                    return r;
-                }
-
-                case TodoIntentKind::NeedTitle: {
-                    // 时间已经解析出来了，但没说做什么。
-                    // 这里**不记时间**是刻意的：如果用户半天不回，那条待办不该
-                    // 挂着"明天九点"却无事由。等他补完事由再一起解析。
-                    *awaiting = QStringLiteral("title");
-                    r.handled = true;
-                    r.reply = intent.dueAt.isValid()
-                        ? QStringLiteral("提醒你做什么？（时间我记下了：%1）")
-                              .arg(intent.dueAt.toString(QStringLiteral("M月d日 HH:mm")))
-                        : QStringLiteral("提醒你做什么？");
-                    return r;
-                }
-
-                case TodoIntentKind::Ambiguous: {
-                    *awaiting = QStringLiteral("time");
-                    *pendingTitle = intent.title;
-                    r.handled = true;
-                    r.reply = intent.ambiguity;
-                    return r;
-                }
-                }
-                return r;
-            };
-
-        // 注入给对话扩展。**只此一份**：命令通道（todo-say）经
-        // ConversationExtension::invokeTodoBridgeForTest 转发到同一个对象，
-        // E24 验的才是真实链路；各存一份就等于验了个复制品。
-        m_conversation->setTodoBridge(std::move(bridge));
+            } else {
+                const QString dueStr = args.value(QStringLiteral("dueAt")).toString();
+                if (!dueStr.isEmpty())
+                    due = QDateTime::fromString(dueStr, Qt::ISODate);
+            }
+            if (title.isEmpty()) {
+                out.insert(QStringLiteral("ok"), false);
+                out.insert(QStringLiteral("error"), Text::Todo::kEmptyTitle);
+                return out;
+            }
+            const QString id = todo->add(title, due);
+            if (id.isEmpty()) {
+                out.insert(QStringLiteral("ok"), false);
+                out.insert(QStringLiteral("error"), Text::Todo::kSaveFailed);
+                return out;
+            }
+            out.insert(QStringLiteral("ok"), true);
+            out.insert(QStringLiteral("result"),
+                       due.isValid()
+                           ? Text::Todo::kCreated
+                                 .arg(due.toString(QStringLiteral("M月d日 HH:mm")), title)
+                           : Text::Todo::kCreatedNoDue.arg(title));
+            return out;
+        };
+        m_bus->registerTool(createTodo);
     }
 
-    // 任务查询桥（T-946 / D-80）：「我有什么任务」→ 经总线 allTasks() 列真实任务。
-    // allTasks() 自 T-288 起零调用方（任务视图随宠物删除），这里把它接通——
-    // 程序直接列出任务，不经模型转述（任务列表是确定事实，防编造）。
-    if (m_conversation && m_bus) {
+    // 任务查询工具（T-946 / D-80 原则保留）：程序直接列真实任务，不经模型转述。
+    if (m_bus) {
+        CapabilityBus::ToolSpec listTasks;
+        listTasks.name = QStringLiteral("list_tasks");
+        listTasks.title = QStringLiteral("查任务");
+        listTasks.description = QStringLiteral("列出当前正在跟踪的任务及进度。用户问任务时调用。");
+        QJsonObject params;
+        params.insert(QStringLiteral("type"), QStringLiteral("object"));
+        params.insert(QStringLiteral("properties"), QJsonObject());
+        listTasks.paramsJson = params;
+        listTasks.localCallable = true;
+        listTasks.slashUsage = QStringLiteral("/查任务");
+        listTasks.directResult = true;   // 任务列表是确定事实，直呈防编造
         CapabilityBus *bus = m_bus;
-        m_conversation->setTaskQueryBridge(
-            [bus](const QString &text) -> ConversationExtension::TodoBridgeResult {
-                ConversationExtension::TodoBridgeResult r;
-                // 意图识别：必须同时含「任务」与查询动词，避免「我今天的任务好多」
-                // 这类感叹被误拦（D-56 准入标准：脱离查询语境的常用词不单独触发）。
-                const bool mentionsTask = text.contains(QStringLiteral("任务"))
-                                          || text.contains(QStringLiteral("task", Qt::CaseInsensitive));
-                const bool asksList = text.contains(QStringLiteral("什么"))
-                                      || text.contains(QStringLiteral("哪些"))
-                                      || text.contains(QStringLiteral("列出"))
-                                      || text.contains(QStringLiteral("查看"))
-                                      || text.contains(QStringLiteral("查一下"))
-                                      || text.contains(QStringLiteral("有没有"))
-                                      || text.contains(QStringLiteral("多少"));
-                if (!mentionsTask || !asksList)
-                    return r;   // handled=false，交给模型当普通对话
-
-                r.handled = true;
-                const QList<TaskInfo> tasks = bus->allTasks();
-                if (tasks.isEmpty()) {
-                    r.reply = QStringLiteral("当前没有正在跟踪的任务。WorkBuddy 联动开启后，"
-                                             "它会把任务进度同步到这里。");
-                    return r;
+        listTasks.handler = [bus](const QJsonObject &) -> QJsonObject {
+            QJsonObject out;
+            out.insert(QStringLiteral("ok"), true);
+            const QList<TaskInfo> tasks = bus->allTasks();
+            if (tasks.isEmpty()) {
+                out.insert(QStringLiteral("result"),
+                           Text::Task::kEmpty);
+                return out;
+            }
+            QString list = Text::Task::kListHeader.arg(tasks.size());
+            for (const TaskInfo &t : tasks) {
+                QString status;
+                switch (t.status) {
+                case TaskStatus::Running:   status = Text::Task::kRunning; break;
+                case TaskStatus::Completed: status = Text::Task::kCompleted; break;
+                case TaskStatus::Error:     status = Text::Task::kError; break;
+                case TaskStatus::Waiting:   status = Text::Task::kWaiting; break;
                 }
-                QString list = QStringLiteral("当前有 %1 个任务：\n").arg(tasks.size());
-                for (const TaskInfo &t : tasks) {
-                    QString status;
-                    switch (t.status) {
-                    case TaskStatus::Running:   status = QStringLiteral("进行中"); break;
-                    case TaskStatus::Completed: status = QStringLiteral("已完成"); break;
-                    case TaskStatus::Error:     status = QStringLiteral("出错"); break;
-                    case TaskStatus::Waiting:   status = QStringLiteral("等待"); break;
-                    }
-                    list += QStringLiteral("· %1（%2%3）\n")
-                                .arg(t.name, status,
-                                     t.status == TaskStatus::Running
-                                         ? QStringLiteral("，%1%").arg(t.percent) : QString());
-                }
-                r.reply = list.trimmed();
-                return r;
-            });
+                list += Text::Task::kItem
+                            .arg(t.name, status,
+                                 t.status == TaskStatus::Running
+                                     ? Text::Task::kPercent.arg(t.percent) : QString());
+            }
+            out.insert(QStringLiteral("result"), list.trimmed());
+            return out;
+        };
+        m_bus->registerTool(listTasks);
     }
+
 
     // 跨重启保持连接（T-243）：用户要求"上一次连上的，下次打开还是连着"。
     //
@@ -438,7 +395,11 @@ QJsonObject AppCore::handleCommandForTest(const QString &cmd, const QString &arg
     // 它与 socket 通道互斥使用（测试入口只在进程内断言里调，不并发）。
     m_testReplySink.clear();
     m_testCaptureReply = true;
-    const QString line = arg.isEmpty() ? cmd : cmd + QLatin1Char('|') + arg;
+    // D-92：用**空格**拼接，与真实 IPC 线格式一致（handleCommand 按空格切 cmd/arg）。
+    // 原来用 '|' 拼接是给 todo-say/tasks-say 那种"整句含空格"的命令用的；
+    // 那两条命令已删，而 tool-run 协议本身用 '|' 分隔 name/args——再用 '|' 拼
+    // 会出现双 '|'（"tool-run|list_tasks|{}"），cmd 被解析成整串 → 未知命令。
+    const QString line = arg.isEmpty() ? cmd : cmd + QLatin1Char(' ') + arg;
     handleCommand(line, nullptr);
     m_testCaptureReply = false;
 

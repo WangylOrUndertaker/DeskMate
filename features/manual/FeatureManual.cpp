@@ -1,12 +1,13 @@
 #include "features/manual/FeatureManual.h"
 
 #include "integration/FeishuCapabilities.h"
+#include "core/CapabilityBus.h"
 
 namespace DeskMate {
 
 namespace {
 
-// ===================== 分类（固定 4 类，顺序即界面顺序）=====================
+// ===================== 分类（固定 5 类，顺序即界面顺序）=====================
 
 const QVector<FeatureManual::Category> &buildCategories()
 {
@@ -15,6 +16,8 @@ const QVector<FeatureManual::Category> &buildCategories()
         // 不是"这功能怎么实现的"。所以每一条都写成"你可以说……"的口吻。
         {QStringLiteral("reminder"), QStringLiteral("时间提醒"),
          QStringLiteral("说到点该做的事，到点会弹气泡提醒你")},
+        {QStringLiteral("local"), QStringLiteral("本地技能"),
+         QStringLiteral("读文件、列目录、设提醒、查任务，输入 / 即可使用，无需配置 AI")},
         {QStringLiteral("web"), QStringLiteral("网络查询"),
          QStringLiteral("查实时信息，结果来自固定站点，查不到就直说查不到")},
         {QStringLiteral("feishu"), QStringLiteral("飞书办公"),
@@ -207,12 +210,47 @@ int FeatureManual::totalCount()
     return n;
 }
 
-FeatureManual::FeatureManual(QObject *parent)
+FeatureManual::FeatureManual(CapabilityBus *bus, QObject *parent)
     : QObject(parent)
+    , m_bus(bus)
 {
+    // D-92：工具注册表变化（插件启停）时刷新手册，功能页条目随之增减。
+    if (m_bus)
+        connect(m_bus, &CapabilityBus::toolsChanged, this, &FeatureManual::entriesChanged);
 }
 
 FeatureManual::~FeatureManual() = default;
+
+// D-92："本地技能"条目从工具注册表派生——新增插件注册工具后自动多一行。
+// 与飞书能力表同一"单一事实源"模式：手册不重写能力，只转述注册表。
+QVector<FeatureManual::Entry> FeatureManual::localEntries() const
+{
+    QVector<Entry> out;
+    if (!m_bus)
+        return out;
+    for (const CapabilityBus::ToolSpec &t : m_bus->tools()) {
+        if (!t.localCallable)
+            continue;
+        Entry e;
+        e.id = t.name;
+        e.name = t.title;
+        e.summary = t.description;
+        // 示例话术直接用 /用法模板——用户照着填参数就能跑（与 /菜单同一份）。
+        if (!t.slashUsage.isEmpty())
+            e.examples.append(t.slashUsage);
+        e.needsSetup = false;   // 本地技能无需配置
+        e.available = true;
+        out.append(e);
+    }
+    return out;
+}
+
+QVector<FeatureManual::Entry> FeatureManual::entriesForInstance(const QString &categoryId) const
+{
+    if (categoryId == QLatin1String("local"))
+        return localEntries();
+    return entriesFor(categoryId);
+}
 
 QVariantMap FeatureManual::toMap(const Entry &e)
 {
@@ -231,7 +269,7 @@ QVariantMap FeatureManual::toMap(const Entry &e)
 QVariantList FeatureManual::entriesOf(const QString &categoryId) const
 {
     QVariantList out;
-    const QVector<Entry> es = entriesFor(categoryId);
+    const QVector<Entry> es = entriesForInstance(categoryId);
     out.reserve(es.size());
     for (const Entry &e : es)
         out.append(toMap(e));
@@ -248,7 +286,7 @@ QVariantList FeatureManual::categoriesForUi() const
         m.insert(QStringLiteral("subtitle"), c.subtitle);
         // 带上条目数，页签上直接显示"时间提醒 (3)"——
         // 用户不用点进去就知道每类有多少东西，这是手册类界面的基本要求
-        m.insert(QStringLiteral("count"), entriesFor(c.id).size());
+        m.insert(QStringLiteral("count"), entriesForInstance(c.id).size());
         out.append(m);
     }
     return out;
@@ -256,13 +294,16 @@ QVariantList FeatureManual::categoriesForUi() const
 
 int FeatureManual::totalEntryCount() const
 {
-    return totalCount();
+    int n = 0;
+    for (const Category &c : categories())
+        n += entriesForInstance(c.id).size();
+    return n;
 }
 
 QVariantMap FeatureManual::entryById(const QString &id) const
 {
     for (const Category &c : categories()) {
-        for (const Entry &e : entriesFor(c.id)) {
+        for (const Entry &e : entriesForInstance(c.id)) {
             if (e.id == id)
                 return toMap(e);
         }

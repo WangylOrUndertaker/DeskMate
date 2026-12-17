@@ -400,14 +400,16 @@ QString stripTimeAndAction(const QString &text)
     return stripAll(text);
 }
 
-TodoIntent parseTodoIntent(const QString &text, const QDateTime &now)
+TodoIntent parseTodoIntent(const QString &text, const QDateTime &now, bool explicitIntent)
 {
     TodoIntent out;
     const QString t = text.trimmed();
     if (t.isEmpty()) return out;
 
     const bool hasAction = hasTodoActionWord(t);
-    if (!hasAction) return out;
+    // D-92：显式意图（/设提醒 命令）不要求动作词——用户已明确要建待办，
+    // 裸 "明天九点 交周报" 也应抽槽。待办页输入框走默认 false（保持 D-56 词表准入）。
+    if (!hasAction && !explicitIntent) return out;
 
     for (const QString &w : actionWords()) {
         if (t.contains(w)) { out.actionText = w; break; }

@@ -1,4 +1,5 @@
 #include "TodoExtension.h"
+#include "interfaces/TextCatalog.h"
 
 #include "core/CapabilityBus.h"
 
@@ -35,7 +36,7 @@ FeatureManifest TodoExtension::manifest() const
 {
     FeatureManifest m;
     m.id = QStringLiteral("todo");
-    m.name = QStringLiteral("待办提醒");
+    m.name = Text::Todo::kReminderTitle;
     m.version = QStringLiteral("0.1.0");
     m.apiVersion = 1;
     return m;
@@ -211,7 +212,7 @@ void TodoExtension::onDue(const QString &id)
     // 看得见的通知"，再叠一条系统通知属于同一件事说两遍（用户选方案 A）。
     // 「任务完成系统通知」是另一条语义（完成时触发，T-934 接通），见 complete()。
     if (m_bus)
-        m_bus->postReminder(it->id, QStringLiteral("待办提醒"), it->title);
+        m_bus->postReminder(it->id, Text::Todo::kReminderTitle, it->title);
 }
 
 QString TodoExtension::add(const QString &title, const QDateTime &dueAt)
@@ -283,7 +284,7 @@ bool TodoExtension::complete(const QString &id)
     if (ok) {
         qInfo("TodoExtension: 待办 %s 已标记完成", qPrintable(id));
         if (m_bus && !title.isEmpty())
-            m_bus->notify(QStringLiteral("todo"), QStringLiteral("任务完成"), title);
+            m_bus->notify(QStringLiteral("todo"), Text::Todo::kDoneTitle, title);
     }
     return ok;
 }

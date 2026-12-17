@@ -93,56 +93,18 @@ Item {
                     }
                     Text {
                         width: parent.width
-                        text: qsTr("不填也能用：默认通道免费且无需配置。想换成自己的模型时，打开下面的开关并填入地址、模型名与密钥。")
+                        text: qsTr("填入你自己的 AI 接口（OpenAI 兼容）：地址、模型名与密钥。配置齐全即生效；没配置时对话页会给引导，输入 / 仍可使用本地技能。")
                         font.pixelSize: theme.fontHint
                         color: theme.textSecondary
                         wrapMode: Text.Wrap
                         lineHeight: 1.5
                     }
 
-                    // 自定义接口开关
-                    RowLayout {
-                        width: parent.width
-                        spacing: 10
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: qsTr("使用自定义接口")
-                            font.pixelSize: theme.fontOption
-                            color: theme.textPrimary
-                        }
-
-                        Rectangle {
-                            width: 40
-                            height: 22
-                            radius: height / 2
-                            color: conversation && conversation.customEnabled ? theme.accent : theme.fieldBorder
-
-                            Rectangle {
-                                width: 18
-                                height: 18
-                                radius: height / 2
-                                y: 2
-                                x: conversation && conversation.customEnabled ? parent.width - width - 2 : 2
-                                color: theme.cardBg
-                                Behavior on x { NumberAnimation { duration: 120 } }
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: if (conversation)
-                                    conversation.setCustomEnabled(!conversation.customEnabled)
-                            }
-                        }
-                    }
-
-                    // 三个字段：未开启自定义时置灰且不可编辑。
+                    // D-92：免费通道与"使用自定义接口"开关已删除——配置齐全即生效。
+                    // 三个字段常开可编辑。
                     Column {
                         width: parent.width
                         spacing: 8
-                        enabled: conversation !== null && conversation.customEnabled
-                        opacity: enabled ? 1.0 : 0.45
 
                         Rectangle {
                             width: parent.width

@@ -1,4 +1,5 @@
 #include "integration/LlmErrorText.h"
+#include "interfaces/TextCatalog.h"
 
 namespace DeskMate {
 
@@ -20,27 +21,26 @@ QString llmFriendlyError(const QString &raw, int httpCode)
             }
         }
         const QString waitText = waitSec > 0
-                                     ? QStringLiteral("请等 %1 秒").arg(waitSec)
-                                     : QStringLiteral("请约一分钟后");
-        return QStringLiteral("内置免费通道有频率限制（每 45 秒 1 条消息），%1再发。"
-                              "如需连续对话，请在设置里填入自己的 API Key 走自定义接口。")
+                                     ? Text::Llm::kWaitSec.arg(waitSec)
+                                     : Text::Llm::kWaitMinute;
+        return Text::Llm::kRateLimit
             .arg(waitText);
     }
     if (httpCode == 401 || httpCode == 403)
-        return QStringLiteral("密钥无效或已过期，请在设置里更新 API Key");
+        return Text::Llm::kBadKey;
     if (httpCode == 404)
-        return QStringLiteral("接口地址不正确（404），请检查 Base URL");
+        return Text::Llm::kBadUrl;
     if (httpCode == 429)
-        return QStringLiteral("请求过于频繁或额度已用尽，请稍后再试");
+        return Text::Llm::kTooFrequent;
     if (raw.contains(QLatin1String("AccountQuotaExceeded"), Qt::CaseInsensitive))
-        return QStringLiteral("账户额度已用尽，请检查该 API Key 的可用额度");
+        return Text::Llm::kQuota;
     if (raw.contains(QLatin1String("timeout"), Qt::CaseInsensitive)
         || raw.contains(QLatin1String("timed out"), Qt::CaseInsensitive)) {
-        return QStringLiteral("模型响应超时，请稍后重试");
+        return Text::Llm::kTimeout;
     }
     if (httpCode >= 500)
-        return QStringLiteral("模型服务暂时不可用（%1），请稍后重试").arg(httpCode);
-    return QStringLiteral("连接模型服务失败：%1").arg(raw);
+        return Text::Llm::kUnavailable.arg(httpCode);
+    return Text::Llm::kConnFail.arg(raw);
 }
 
 } // namespace DeskMate

@@ -2,6 +2,7 @@
 // 命令协议本质是测试/排障基建，变更不应震动内核生命周期与装配。
 // CommandChannel 是 AppCore 的友元，直接访问其扩展指针（保持原分发逻辑不变）。
 #include "CommandChannel.h"
+#include "interfaces/TextCatalog.h"
 #include "AppCore.h"
 
 #include "SettingsStore.h"
@@ -36,75 +37,53 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
     const QString cmd = line.section(' ', 0, 0).trimmed().toLower();
     const QString arg = line.section(' ', 1).trimmed();
 
-    // todo-say：把一整句话喂给待办桥，模拟"用户在对话里说了一句"（T-276）。
-    //
-    // 为什么需要这条命令：E24 要验的是"组合根有没有把 bridge 接上对话扩展"，
-    // 这个链路在进程内没法通过 QLocalSocket 触发（断言没有客户端）。
-    //
-    // 参数用 `|` 作整句分隔：命令按空格切分，而用户原话必然含空格
-    // （"明天九点提醒我交周报"）。写作 `todo-say|明天九点提醒我交周报`。
-    if (cmd.startsWith(QStringLiteral("todo-say"))) {
-        // 从原始行里取 `|` 之后的部分，保住原话里的空格
-        const int bar = line.indexOf(QLatin1Char('|'));
-        const QString said = bar >= 0 ? line.mid(bar + 1).trimmed() : arg;
-
+    // ---- D-92：工具注册表命令（替代已删的 todo-say / tasks-say）----
+    // tool-list：列出已注册工具（诊断 + /菜单数据源核对）。
+    if (cmd == QStringLiteral("tool-list")) {
         QJsonObject reply;
-        reply["cmd"] = QStringLiteral("todo-say");
-        reply["said"] = said;
-
-        // 取消 = 清空反问状态（供断言收尾，避免状态串到下一个用例）
-        if (said == QStringLiteral("取消")) {
-            if (m_core->m_todoAwaiting) m_core->m_todoAwaiting->clear();
-            if (m_core->m_todoPendingTitle) m_core->m_todoPendingTitle->clear();
-            reply["ok"] = true;
-            reply["handled"] = false;
-            reply["created"] = false;
-            m_core->replyTo(reply, client);
-            return;
-        }
-
-        if (!m_core->m_conversation || !m_core->m_todo) {
-            reply["ok"] = false;
-            reply["handled"] = false;
-            reply["created"] = false;
-            reply["error"] = QStringLiteral("待办桥未装配");
-            m_core->replyTo(reply, client);
-            return;
-        }
-
-        // 经对话扩展转发 → 走的是**对话里同一份** m_todoBridge 对象。
-        // 这里若自己 new 一个 lambda 去调，验的是复制品，接没接上测不出来。
-        bool handled = false;
-        const QString out = m_core->m_conversation->invokeTodoBridgeForTest(said, &handled);
-        const bool created = out.startsWith(QStringLiteral("[created]"));
+        reply["cmd"] = cmd;
         reply["ok"] = true;
-        reply["handled"] = handled;
-        reply["created"] = created;
-        reply["reply"] = created ? out.mid(9) : out;
+        QJsonArray arr;
+        if (m_core->m_bus) {
+            for (const CapabilityBus::ToolSpec &t : m_core->m_bus->tools()) {
+                QJsonObject o;
+                o["name"] = t.name;
+                o["title"] = t.title;
+                o["localCallable"] = t.localCallable;
+                o["directResult"] = t.directResult;
+                arr.append(o);
+            }
+        }
+        reply["tools"] = arr;
         m_core->replyTo(reply, client);
         return;
     }
 
-    // tasks-say：把一句话喂给任务查询桥（T-946），模拟"用户在对话里问任务"。
-    // 与 todo-say 同理：经对话扩展转发，走对话里同一份 m_taskQueryBridge。
-    if (cmd.startsWith(QStringLiteral("tasks-say"))) {
-        const int bar = line.indexOf(QLatin1Char('|'));
-        const QString said = bar >= 0 ? line.mid(bar + 1).trimmed() : arg;
+    // tool-run <name>|<argsJson>：执行一个工具（/菜单与断言共用同一 handler）。
+    // 参数用 `|` 分隔：命令按空格切分，而 argsJson 可能含空格。
+    if (cmd == QStringLiteral("tool-run")) {
+        const int bar = arg.indexOf(QLatin1Char('|'));
+        const QString name = (bar >= 0 ? arg.left(bar) : arg).trimmed();
+        const QString argsStr = bar >= 0 ? arg.mid(bar + 1).trimmed() : QString();
         QJsonObject reply;
-        reply["cmd"] = QStringLiteral("tasks-say");
-        reply["said"] = said;
-        if (!m_core->m_conversation) {
+        reply["cmd"] = cmd;
+        if (!m_core->m_bus) {
             reply["ok"] = false;
-            reply["handled"] = false;
-            reply["error"] = QStringLiteral("任务查询桥未装配");
+            reply["error"] = Text::Cmd::kBusNotReady;
             m_core->replyTo(reply, client);
             return;
         }
-        bool handled = false;
-        const QString out = m_core->m_conversation->invokeTaskQueryBridgeForTest(said, &handled);
-        reply["ok"] = true;
-        reply["handled"] = handled;
-        reply["reply"] = out;
+        QJsonObject args;
+        if (!argsStr.isEmpty()) {
+            const QJsonDocument doc = QJsonDocument::fromJson(argsStr.toUtf8());
+            if (doc.isObject())
+                args = doc.object();
+        }
+        const QJsonObject result = m_core->m_bus->invokeTool(name, args);
+        reply["ok"] = result.value(QStringLiteral("ok")).toBool();
+        reply["result"] = result.value(QStringLiteral("result")).toString();
+        if (result.contains(QStringLiteral("error")))
+            reply["error"] = result.value(QStringLiteral("error")).toString();
         m_core->replyTo(reply, client);
         return;
     }
@@ -127,7 +106,7 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
                 reply["reminderLayout"] = m_core->m_shell->reminderLayoutJson();
         } else {
             reply["ok"] = false;
-            reply["error"] = QStringLiteral("外壳未就绪");
+            reply["error"] = Text::Cmd::kShellNotReady;
         }
         m_core->replyTo(reply, client);
         return;
@@ -143,7 +122,7 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
             reply["scroll"] = m_core->m_shell->scrollStateJson();
         else {
             reply["ok"] = false;
-            reply["error"] = QStringLiteral("外壳未就绪");
+            reply["error"] = Text::Cmd::kShellNotReady;
         }
         m_core->replyTo(reply, client);
         return;
@@ -156,6 +135,31 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         reply["cmd"] = cmd;
         const double y = arg.toDouble();
         reply["ok"] = m_core->m_shell ? m_core->m_shell->scrollToForTest(y) : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // chat-input <text>（D-92 / T-975）：测试用，往对话页输入框写文本。
+    // 触发 onTextChanged（输入 "/" 弹技能菜单），供 verify_plugin_tools.py 复现真实输入。
+    if (cmd == QStringLiteral("chat-input")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        reply["ok"] = m_core->m_shell ? m_core->m_shell->setChatInputForTest(arg) : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // skill-menu-state（D-92 / T-975）：读 /技能菜单状态（是否弹出/技能数/输入框文本）。
+    if (cmd == QStringLiteral("skill-menu-state")) {
+        QJsonObject reply;
+        reply["ok"] = true;
+        reply["cmd"] = cmd;
+        if (m_core->m_shell)
+            reply["menu"] = m_core->m_shell->skillMenuStateJson();
+        else {
+            reply["ok"] = false;
+            reply["error"] = Text::Cmd::kShellNotReady;
+        }
         m_core->replyTo(reply, client);
         return;
     }
@@ -299,8 +303,8 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         reply["cmd"] = cmd;
         if (sep < 0 || !m_core->m_todo) {
             reply["ok"] = false;
-            reply["error"] = m_core->m_todo ? QStringLiteral("格式：todo-add <标题> | <+ms 或 ISO时间>")
-                                    : QStringLiteral("待办扩展未启用");
+            reply["error"] = m_core->m_todo ? Text::Cmd::kTodoFmt
+                                    : Text::Cmd::kTodoDisabled;
         } else {
             const QString title = arg.left(sep).trimmed();
             const QString when = arg.mid(sep + 1).trimmed();
@@ -312,7 +316,7 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
             const QString id = m_core->m_todo->add(title, due);
             reply["ok"] = !id.isEmpty();
             if (id.isEmpty())
-                reply["error"] = QStringLiteral("时间无效或标题为空");
+                reply["error"] = Text::Cmd::kTodoInvalid;
             else
                 reply["id"] = id;
         }
@@ -349,7 +353,7 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         reply["cmd"] = cmd;
         const QString err = m_core->m_shell
                                 ? m_core->m_shell->addTodoFromText(arg)
-                                : QStringLiteral("外壳未就绪");
+                                : Text::Cmd::kShellNotReady;
         // 空串 = 建成；非空 = 给用户看的提示（与 QML 里 inputHint 同一份文案）
         reply["ok"] = err.isEmpty();
         reply["error"] = err;
@@ -373,8 +377,7 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
             reply["streamingText"] = m_core->m_conversation->streamingText();
             reply["lastError"] = m_core->m_conversation->lastError();
             reply["messageCount"] = m_core->m_conversation->messagesJson().size();
-            reply["usingDefault"] = m_core->m_conversation->usingDefault();
-            reply["customEnabled"] = m_core->m_conversation->customEnabled();
+            // D-92：免费通道已删，usingDefault/customEnabled 字段随之删除。
             reply["customReady"] = m_core->m_conversation->customReady();
         } else {
             reply["present"] = false;
@@ -415,13 +418,13 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
-    // conv-supports-images：当前通道是否支持图片输入（T-240）
+    // conv-supports-images：当前通道是否支持图片输入（T-240；D-92 起恒 true，
+    // 免费通道已删，是否支持由付费服务端如实报错）
     if (cmd == QStringLiteral("conv-supports-images")) {
         QJsonObject reply;
         reply["cmd"] = cmd;
         reply["ok"] = m_core->m_conversation != nullptr;
         reply["supportsImages"] = m_core->m_conversation ? m_core->m_conversation->supportsImages() : false;
-        reply["usingDefault"] = m_core->m_conversation ? m_core->m_conversation->usingDefault() : false;
         m_core->replyTo(reply, client);
         return;
     }
@@ -453,22 +456,7 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
-    // conv-custom <0|1>：打开/关闭"使用自定义接口"开关（自动化验证用）
-    if (cmd == QStringLiteral("conv-custom")) {
-        QJsonObject reply;
-        reply["cmd"] = cmd;
-        if (m_core->m_conversation) {
-            m_core->m_conversation->setCustomEnabled(arg.trimmed() != QStringLiteral("0"));
-            reply["ok"] = true;
-            reply["customEnabled"] = m_core->m_conversation->customEnabled();
-            reply["usingDefault"] = m_core->m_conversation->usingDefault();
-        } else {
-            reply["ok"] = false;
-        }
-        m_core->replyTo(reply, client);
-        return;
-    }
-
+    // D-92：conv-custom 已删除——免费通道没了，配置齐全即生效，无需开关。
     // T-237：conv-import 已删除（拖放/文件导入功能按用户要求砍掉，只剩手动输入）。
     // 自动化验证仍可用 conv-set-api 直接写三项配置 + conv-save 落盘。
 
@@ -879,7 +867,7 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
     QJsonObject reply;
     reply["ok"] = false;
     reply["cmd"] = cmd;
-    reply["error"] = QStringLiteral("未知命令");
+    reply["error"] = Text::Cmd::kUnknownCmd;
     m_core->replyTo(reply, client);
 
 }

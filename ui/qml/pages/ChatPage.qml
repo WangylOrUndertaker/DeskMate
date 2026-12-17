@@ -40,8 +40,8 @@ Item {
     readonly property int maxImages: 4
 
     // 粘贴：调 C++ saveClipboardImage 落临时文件，成功则加入待发列表。
-    // 免费通道不支持图片——粘贴前就拦（supportsImages），给本地提示，
-    // 避免用户贴了图、等到发送才被拒（体验上像"发出去失败了"）。
+    // D-92：免费通道已删，是否支持图片由付费服务端如实报错；
+    // supportsImages() 恒 true，此处保留调用以便将来按通道细分。
     property string pasteHint: ""
     function pasteImage() {
         if (!conversation) return
@@ -50,7 +50,7 @@ Item {
             return
         }
         if (!conversation.supportsImages()) {
-            pasteHint = qsTr("当前免费通道不支持图片，请在设置里改用支持图片的接口")
+            pasteHint = qsTr("当前接口不支持图片，请改用支持图片的模型")
             return
         }
         pasteHint = ""
@@ -87,6 +87,30 @@ Item {
         confirmClear = false
     }
 
+    // ---- D-92：/技能菜单 ----
+    // 输入 / 弹出可本地执行的技能列表（无 AI 配置也能用）。
+    // 数据源 = conversation.localSkills()（CapabilityBus 工具注册表，
+    // 与 AI function calling 同一份事实源）。选中把用法模板填进输入框，
+    // 用户补参数后 Enter 执行（sendMessage 内部识别 / 前缀走 runSlashCommand）。
+    property bool skillMenuOpen: false
+    property var skillList: []
+    property int skillIndex: 0
+
+    function openSkillMenu() {
+        if (!conversation) return
+        skillList = conversation.localSkills()
+        skillIndex = 0
+        skillMenuOpen = skillList.length > 0
+    }
+    function closeSkillMenu() { skillMenuOpen = false }
+    function pickSkill(idx) {
+        if (idx < 0 || idx >= skillList.length) return
+        inputArea.text = skillList[idx].usage + " "
+        inputArea.cursorPosition = inputArea.text.length
+        closeSkillMenu()
+        inputArea.forceActiveFocus()
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -100,15 +124,14 @@ Item {
 
             // 模型标识：用户需要随时知道「现在用的是哪个模型」，
             // 藏在设置里会让人怀疑「我配的模型生效了吗」。
+            // D-92：免费通道已删——配置齐全显示模型名，否则提示去设置页配置。
             Text {
                 id: modelHint
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 text: conversation && conversation.configured
-                      ? (conversation.usingDefault
-                         ? qsTr("默认通道 · ") + conversation.defaultModel
-                         : conversation.apiModel)
-                      : qsTr("未配置模型")
+                      ? conversation.apiModel
+                      : qsTr("未配置模型 · 去设置页填写接口")
                 font.pixelSize: theme.fontHint
                 color: conversation && conversation.configured
                        ? theme.inkTertiary : theme.warning
@@ -518,9 +541,40 @@ Item {
                 // 长文本超出行高时允许内部纵向滚动，但不许画出输入框外
                 clip: true
 
+                // D-92：输入 / 弹技能菜单；删掉 / 或清空则收起。
+                onTextChanged: {
+                    if (text === "/")
+                        page.openSkillMenu()
+                    else if (page.skillMenuOpen && !text.startsWith("/"))
+                        page.closeSkillMenu()
+                }
+
                 // Enter 发送、Shift+Enter 换行、Ctrl+V 贴图或贴文字（T-941 / T-967）。
                 // 用 Keys 而不是 onAccepted：TextArea 的 accepted 只在单行模式下触发。
+                // D-92：/技能菜单打开时，上下键选择、Enter 选中、Esc 关闭。
                 Keys.onPressed: function(ev) {
+                    if (page.skillMenuOpen) {
+                        if (ev.key === Qt.Key_Down) {
+                            ev.accepted = true
+                            page.skillIndex = (page.skillIndex + 1) % page.skillList.length
+                            return
+                        }
+                        if (ev.key === Qt.Key_Up) {
+                            ev.accepted = true
+                            page.skillIndex = (page.skillIndex - 1 + page.skillList.length) % page.skillList.length
+                            return
+                        }
+                        if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) {
+                            ev.accepted = true
+                            page.pickSkill(page.skillIndex)
+                            return
+                        }
+                        if (ev.key === Qt.Key_Escape) {
+                            ev.accepted = true
+                            page.closeSkillMenu()
+                            return
+                        }
+                    }
                     if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) {
                         if (ev.modifiers & Qt.ShiftModifier) return   // 让 TextArea 自己插入换行
                         ev.accepted = true
@@ -778,6 +832,91 @@ Item {
                     onClicked: {
                         ctxMenu.close()
                         page.confirmClear = true
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- D-92：/技能菜单 ----
+    // 输入 / 弹出，列出可本地执行的技能（无 AI 也能用）。
+    // 尺寸给死值（T-969 教训：background.implicitWidth 反推 contentItem 会成环，
+    // 菜单静默缩成 12×12）。行高 44，高度按行数算。
+    Popup {
+        id: skillMenu
+        visible: page.skillMenuOpen
+        padding: 0
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        parent: Overlay.overlay
+
+        readonly property int menuW: 300
+        readonly property int rowH: 44
+        width: menuW
+        height: Math.max(1, page.skillList.length) * rowH + 12
+
+        // 弹在输入框正上方（左对齐输入区）。mapToItem 到 overlay 再夹进窗口。
+        onVisibleChanged: {
+            if (!visible) return
+            var ov = parent
+            var p = inputArea.mapToItem(ov, 0, 0)
+            x = Math.max(4, Math.min(p.x, ov.width - width - 4))
+            y = Math.max(4, p.y - height - 8)
+        }
+        onClosed: page.closeSkillMenu()
+
+        background: Rectangle {
+            radius: theme.radiusControlSpec
+            color: theme.cardBg
+            border.width: 1
+            border.color: theme.cardBorder
+        }
+
+        contentItem: Column {
+            id: skillCol
+            spacing: 2
+            topPadding: 6
+            bottomPadding: 6
+            leftPadding: 6
+            rightPadding: 6
+
+            Repeater {
+                model: page.skillList
+                delegate: Rectangle {
+                    width: skillMenu.menuW - 12
+                    height: skillMenu.rowH - 2
+                    radius: theme.radiusSmall
+                    // 键盘高亮项与悬停项同一套语言（选中=浅橙底）
+                    color: (index === page.skillIndex || skillHover.hovered)
+                           ? theme.accentSoft : "transparent"
+
+                    HoverHandler { id: skillHover; cursorShape: Qt.PointingHandCursor }
+
+                    Column {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Text {
+                            text: modelData.title
+                            font.pixelSize: theme.fontBody
+                            color: theme.textPrimary
+                        }
+                        Text {
+                            width: parent.width
+                            text: modelData.usage
+                            font.pixelSize: theme.fontHint
+                            color: theme.inkTertiary
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: page.pickSkill(index)
                     }
                 }
             }

@@ -22,7 +22,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 # ---- A 档：核心契约（18 条，任何产品代码改动必跑）----
 CORE = [1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 25]
 
-# ---- B 档：影响触发（13 条）----
+# ---- B 档：影响触发（15 条）----
 # 编号 → 触发路径关键词（匹配仓库相对路径）。改到这些路径才跑对应断言。
 TRIGGERS = {
     3:  ["core/AppShell"],                       # 托盘提示文本
@@ -38,6 +38,9 @@ TRIGGERS = {
     29: ["features/conversation/", "ui/qml/pages/ChatPage.qml"],  # 图片剪贴板判据
     30: ["features/conversation/", "ui/qml/pages/ChatPage.qml"],  # 复制接口
     31: ["features/conversation/", "ui/qml/pages/ChatPage.qml"],  # 清空列表
+    32: ["core/CapabilityBus", "core/AppCore", "core/CommandChannel",
+         "features/localfiles/", "features/conversation/"],  # 工具注册表+/技能（D-92）
+    33: ["features/localfiles/", "core/CapabilityBus"],  # read_file 边界（D-92）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

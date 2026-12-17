@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E31 断言。
+// 进程内行为自检（--selftest）：E1~E33 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -16,6 +16,7 @@
 #include <QGuiApplication>
 #include <QTimer>
 #include <QJsonObject>
+#include <QJsonDocument>
 #include <QJsonValue>
 #include <QDateTime>
 #include <QDebug>
@@ -69,7 +70,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E31 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E33 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -208,20 +209,70 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         check(26, e26Ok, "可观测性基建：崩溃处理器已装+默认日志通道就绪");
     } else skip(26, "可观测性基建");
 
-    // ---- 任务查询真链路（E27，B 档，T-946）----
+    // ---- 任务查询真链路（E27，B 档，T-946；D-92 改经工具注册表）----
+    // 旧 tasks-say 桥已删：list_tasks 工具经 tool-run 执行，结果直呈（防编造）。
     if (want(27)) {
-        bool e27Ok = false;
         const QJsonObject hit = core.handleCommandForTest(
-            QStringLiteral("tasks-say"), QStringLiteral("我有什么任务"));
-        const QJsonObject miss = core.handleCommandForTest(
-            QStringLiteral("tasks-say"), QStringLiteral("今天天气不错"));
-        e27Ok = hit.value(QStringLiteral("ok")).toBool()
-                && hit.value(QStringLiteral("handled")).toBool()
-                && !hit.value(QStringLiteral("reply")).toString().isEmpty()
-                && miss.value(QStringLiteral("ok")).toBool()
-                && !miss.value(QStringLiteral("handled")).toBool();
-        check(27, e27Ok, "任务查询真链路：我有什么任务→程序列任务，无关话不误拦");
+            QStringLiteral("tool-run"), QStringLiteral("list_tasks|{}"));
+        const bool e27Ok = hit.value(QStringLiteral("ok")).toBool()
+                && !hit.value(QStringLiteral("result")).toString().isEmpty();
+        check(27, e27Ok, "任务查询真链路：list_tasks 工具经注册表执行，返回真实任务状态");
     } else skip(27, "任务查询真链路");
+
+    // ---- 工具注册表 + /技能执行真链路（E32，B 档，D-92 / T-975）----
+    if (want(32)) {
+        const QJsonObject tl = core.handleCommandForTest(QStringLiteral("tool-list"), QString());
+        const QJsonArray tools = tl.value(QStringLiteral("tools")).toArray();
+        QSet<QString> names;
+        for (const QJsonValue &v : tools)
+            names.insert(v.toObject().value(QStringLiteral("name")).toString());
+        const bool registered = names.contains(QStringLiteral("read_file"))
+                && names.contains(QStringLiteral("list_dir"))
+                && names.contains(QStringLiteral("create_todo"))
+                && names.contains(QStringLiteral("list_tasks"));
+        // /技能执行：create_todo 自然语言（显式意图，无动作词也抽槽）
+        const QJsonObject created = core.handleCommandForTest(
+            QStringLiteral("tool-run"),
+            QStringLiteral("create_todo|{\"text\":\"明天九点 __e32_probe__\"}"));
+        const bool createOk = created.value(QStringLiteral("ok")).toBool()
+                && created.value(QStringLiteral("result")).toString().contains(QStringLiteral("已设好"));
+        // 缺时间反问（不猜时间，D-56）
+        const QJsonObject ask = core.handleCommandForTest(
+            QStringLiteral("tool-run"),
+            QStringLiteral("create_todo|{\"text\":\"提醒我 __e32_probe__\"}"));
+        const bool askOk = !ask.value(QStringLiteral("ok")).toBool()
+                && ask.value(QStringLiteral("error")).toString().contains(QStringLiteral("什么时候"));
+        // 清理探针待办
+        if (core.todo()) {
+            const QJsonObject list = core.handleCommandForTest(QStringLiteral("todo-list"), QString());
+            const QJsonArray todos = list.value(QStringLiteral("todos")).toArray();
+            for (const QJsonValue &v : todos) {
+                const QJsonObject t = v.toObject();
+                if (t.value(QStringLiteral("title")).toString().contains(QStringLiteral("__e32_probe__")))
+                    core.handleCommandForTest(QStringLiteral("todo-remove"),
+                                              t.value(QStringLiteral("id")).toString());
+            }
+        }
+        check(32, registered && createOk && askOk,
+              "工具注册表：四工具就位 + create_todo 自然语言建成 + 缺时间反问不猜");
+    } else skip(32, "工具注册表真链路");
+
+    // ---- read_file 边界（E33，B 档，D-92 / T-975）----
+    if (want(33)) {
+        // 不存在文件 → 如实报错；相对路径 → 拒绝；未知工具 → 报错
+        const QJsonObject missing = core.handleCommandForTest(
+            QStringLiteral("tool-run"),
+            QStringLiteral("read_file|{\"path\":\"C:\\\\__no_such_e33__.txt\"}"));
+        const QJsonObject relative = core.handleCommandForTest(
+            QStringLiteral("tool-run"),
+            QStringLiteral("read_file|{\"path\":\"relative.txt\"}"));
+        const QJsonObject unknown = core.handleCommandForTest(
+            QStringLiteral("tool-run"), QStringLiteral("no_such_tool|{}"));
+        const bool e33Ok = !missing.value(QStringLiteral("ok")).toBool()
+                && !relative.value(QStringLiteral("ok")).toBool()
+                && !unknown.value(QStringLiteral("ok")).toBool();
+        check(33, e33Ok, "read_file 边界：不存在/相对路径/未知工具均如实拒绝");
+    } else skip(33, "read_file 边界");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {

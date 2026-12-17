@@ -1,4 +1,5 @@
 #include "CapabilityBus.h"
+#include "interfaces/TextCatalog.h"
 
 namespace DeskMate {
 
@@ -68,6 +69,74 @@ void CapabilityBus::clearReminder(const QString &id)
 void CapabilityBus::emitTasksChanged()
 {
     emit tasksChanged();
+}
+
+// ---- tools 扩展点（D-92 / T-975）----
+
+void CapabilityBus::registerTool(const ToolSpec &spec)
+{
+    for (int i = 0; i < m_tools.size(); ++i) {
+        if (m_tools[i].name == spec.name) {
+            m_tools[i] = spec;   // 重复 name 覆盖（与 task-source 同语义）
+            emit toolsChanged();
+            return;
+        }
+    }
+    m_tools.append(spec);
+    emit toolsChanged();
+}
+
+void CapabilityBus::unregisterTool(const QString &name)
+{
+    for (int i = 0; i < m_tools.size(); ++i) {
+        if (m_tools[i].name == name) {
+            m_tools.removeAt(i);
+            emit toolsChanged();
+            return;
+        }
+    }
+}
+
+QList<CapabilityBus::ToolSpec> CapabilityBus::tools() const
+{
+    return m_tools;
+}
+
+const CapabilityBus::ToolSpec *CapabilityBus::findTool(const QString &name) const
+{
+    for (const ToolSpec &t : m_tools) {
+        if (t.name == name)
+            return &t;
+    }
+    return nullptr;
+}
+
+QJsonObject CapabilityBus::invokeTool(const QString &name, const QJsonObject &args) const
+{
+    const ToolSpec *t = findTool(name);
+    if (!t || !t->handler) {
+        QJsonObject err;
+        err.insert(QStringLiteral("ok"), false);
+        err.insert(QStringLiteral("error"), Text::Cmd::kUnknownTool.arg(name));
+        return err;
+    }
+    return t->handler(args);
+}
+
+QVariantList CapabilityBus::localToolList() const
+{
+    QVariantList list;
+    for (const ToolSpec &t : m_tools) {
+        if (!t.localCallable)
+            continue;
+        QVariantMap item;
+        item.insert(QStringLiteral("name"), t.name);
+        item.insert(QStringLiteral("title"), t.title);
+        item.insert(QStringLiteral("description"), t.description);
+        item.insert(QStringLiteral("usage"), t.slashUsage);
+        list.append(item);
+    }
+    return list;
 }
 
 } // namespace DeskMate

@@ -162,6 +162,14 @@ public:
     // 仅供 verify_scroll_reply.py 复现"回复后滚动是否被程序抢占"。返回是否成功。
     bool scrollToForTest(double y);
 
+    // ---- /技能菜单诊断（D-92 / T-975）----------------------------------
+    // 测试用：往对话页输入框（objectName=chatInput）写文本，触发 onTextChanged
+    // （输入 "/" 会弹技能菜单）。仅供 verify_plugin_tools.py 复现真实输入路径。
+    bool setChatInputForTest(const QString &text);
+    // 读对话页 /技能菜单状态（skillMenuOpen/skillList 长度/输入框文本），
+    // 供断言"输入 / 真的弹出了菜单"。规则仍在 QML，这里只读结果。
+    QJsonObject skillMenuStateJson() const;
+
     // ---- 任务完成通知出口（T-934 接通；原 T-288 半成品）--------------
     // 链路：扩展（待办完成 / WorkBuddy 任务完成）→ CapabilityBus::notify()
     //       → notificationPosted 信号 → 外壳订阅 → notify() 走抑制规则

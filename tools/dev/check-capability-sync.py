@@ -125,6 +125,10 @@ def check_b3_icons(errors):
             uses.add(m.group(1))
         for m in re.finditer(r'name:\s*"([a-z-]+)"\s*\+', t):
             dyn_prefix.add(m.group(1))
+        # D-92：动态前缀也可能封装在函数里（return "cat-" + id），
+        # 同样算"有落点"——否则把拼接挪进函数就误判成图标无调用。
+        for m in re.finditer(r'return\s+"([a-z-]+)"\s*\+', t):
+            dyn_prefix.add(m.group(1))
     ib_map = {"minimize": "win-minimize", "close": "win-close",
               "clear": "action-clear", "plus": "action-plus"}
     for rel, t in qmls.items():

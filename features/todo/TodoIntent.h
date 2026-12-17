@@ -46,7 +46,10 @@ struct TodoIntent {
 
 // 解析一句话。now 显式传入而不是内部取 currentDateTime，
 // 因为"明天九点"的结果依赖当前时刻，测试必须能固定时间才能断言。
-TodoIntent parseTodoIntent(const QString &text, const QDateTime &now);
+// explicitIntent=true（D-92，/设提醒 命令）：用户已明确要建待办，不要求动作词，
+// 裸 "明天九点 交周报" 也抽槽；默认 false 保持待办页 D-56 词表准入。
+TodoIntent parseTodoIntent(const QString &text, const QDateTime &now,
+                           bool explicitIntent = false);
 
 // 解析单段时间文本（不含事由）。返回无效 QDateTime 表示解析不了。
 // 对外暴露是为了让"反问后补槽"能复用同一套时间解析——用户回"明天九点"时

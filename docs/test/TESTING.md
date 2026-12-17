@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E31） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E33） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -100,9 +100,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 |---|---|---|
 | （本轮无退役） | C 档候选 E3/E16/E24 仅登记于注册表 CANDIDATES，未退役 | T-972 待确认 |
 
-**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E31：
+**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E33：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E31）：
+[DeskMate][selftest] 主窗行为断言（E1~E33）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -118,13 +118,13 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E31 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E33 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E31 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E33 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31，现 E1~E31）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31，现 E1~E33）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -157,11 +157,13 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E24 托盘图标尺寸=系统小图标度量（不发虚） | T-917 | `trayIconWidth() == GetSystemMetrics(SM_CXSMICON)`。挡的是"图标在、但尺寸错"：`LR_DEFAULTSIZE` 取的是 **32×32**（窗口图标度量），托盘要的却是 `SM_CXSMICON`（16/20/24）。传 32 进去 Explorer 会缩到 16，**缩放必然发虚**，而 E2「托盘图标已创建」照样 PASS。判据写成"等于系统度量"与机器 DPI 无关，换屏也成立 |
 | E25 完成待办触发任务完成通知（总线真链路） | T-934 | 完成一条待办 → `CapabilityBus::notify()` → `notificationPosted` 信号 → 外壳订阅 → 抑制规则放行 → `lastNotificationTitle()` 等于该待办标题。**这条守的是「触发点接没接上」**——T-288~T-933 期间信号零订阅、notify() 零产品调用方，通知永不触发而 E15 照样 PASS（E15 只验抑制规则，验不到触发）。只验 suppressed 标志验不到链路，必须验「哪条待办真的弹了」 |
 | E26 可观测性基建：崩溃处理器已装+默认日志通道就绪 | T-948 | `crashHandlerInstalled() && defaultLogDirReady() && !currentLogPath().isEmpty()`。守的是「双击运行也有日志、崩溃能取证」——原来日志仅 `--log` 参数下生效，用户端故障完全不可追溯（架构 P2-3）。minidump 真落盘由 `tools/test/crash_probe.py` 验（人为触发崩溃→dump+旁注齐全） |
-| E27 任务查询真链路：我有什么任务→程序列任务，无关话不误拦 | T-946 | `handleCommandForTest("tasks-say","我有什么任务")` handled=true 且 reply 非空；`"今天天气不错"` handled=false。走对话里同一份 m_taskQueryBridge → `CapabilityBus::allTasks()`（T-288 起零调用方，T-946 接通）。程序直接列真实任务，不经模型转述（防编造） |
+| E27 任务查询真链路：list_tasks 工具经注册表执行 | T-946 / D-92 | `handleCommandForTest("tool-run","list_tasks\|{}")` ok=true 且 result 非空。D-92 起任务查询不再是硬编码桥：list_tasks 注册为工具（directResult=true），经 CapabilityBus 执行 → `allTasks()`，结果直呈不经模型转述（防编造，D-80）。旧 tasks-say 命令已删 |
 | E28 文本剪贴板不被误判为图片 | T-967 | 置入纯文本（含 URL 与换行）→ `clipboardHasImage()` 必须 false。守的是「Ctrl+V 不再被吞」：原实现无条件 `accepted=true` 转去贴图，无图时文字静默丢失 |
 | E29 图片剪贴板能被识别 | T-967 | 置入 4×4 位图 → `clipboardHasImage()` 必须 true。**与 E28 成对**：只验 E28 的话「恒返回 false」也能绿（负向验证已证：注入 `return false` 后 E29 FAILED、E28 仍 PASS） |
 | E30 复制接口：文本/按条全文/越界拒绝 | T-967 | `copyTextToClipboard` 后剪贴板文本相等；`copyMessageToClipboard(idx)` 复制第 idx 条全文；**`copyMessageToClipboard(9999)` 必须 false**（否则会把最后一条当越界下标复制出去）。跑完恢复用户剪贴板原内容 |
 | E31 清空列表彻底清空 | T-967 | `clearHistory()` 后 `messages()` 与 `messagesJson()` 同时为空。判据必须是两者都空——只清界面不清上下文，模型仍"记得"前面说的话，与用户拍板的「彻底清空含历史」不符 |
+| E32 工具注册表 + /技能执行真链路 | D-92 / T-975 | `tool-list` 含 read_file/list_dir/create_todo/list_tasks 四工具；`tool-run create_todo\|{"text":"明天九点 …"}` ok=true 且 result 含"已设好"（显式意图无动作词也抽槽）；缺时间 `{"text":"提醒我 …"}` ok=false 且 error 含"什么时候"（不猜时间，D-56）。跑完清理探针待办。守的是「新增插件经注册表接入，AI 与 /菜单共用同一 handler」 |
+| E33 read_file 边界 | D-92 / T-975 | 不存在文件 / 相对路径 / 未知工具三种 `tool-run` 均 ok=false（如实拒绝，不静默降级）。守的是「本地文件插件的安全边界」——路径校验与错误告知是插件可信的前提 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -435,15 +437,16 @@ python tools\test\verify_t970_ipc.py
 | `todo-add-text <整句话>` | `{"ok":bool,"error":"..."}`（T-970 补；与待办页输入框**完全同一条**解析链路，允许无时间；重复提醒等歧义时 `ok:false` 且 `error` 是反问句） |
 | `todo-list` | `{"ok":true,"todos":[{id,title,dueAt,reminded}]}` |
 | `todo-remove <id>` | `{"ok":true,"removed":bool}` |
-| `todo-say\|<整句话>` | `{"ok":true,"handled":bool,"created":bool,"reply":"..."}`（经对话扩展同一份待办桥；`取消` 清反问状态） |
-| `tasks-say\|<整句话>` | `{"ok":true,"handled":bool,"reply":"..."}`（T-946：经对话扩展同一份任务查询桥；「我有什么任务」→程序列真实任务，不经模型） |
-| `conv-status` | `{"ok":true,"present":bool,"configured":bool,"busy":bool,"streamingText":"...","lastError":"...","messageCount":int,"usingDefault":bool,"customEnabled":bool,"customReady":bool,...}`（对话扩展诊断） |
+| `tool-list` | `{"ok":true,"tools":[{name,title,localCallable,directResult}]}`（D-92：列已注册工具，/菜单数据源核对） |
+| `tool-run <name>\|<argsJson>` | `{"ok":bool,"result":"...","error":"..."}`（D-92：执行一个工具，/菜单与断言共用同一 handler；argsJson 可空） |
+| `chat-input <text>` | `{"ok":bool}`（D-92：测试用，往对话页输入框写文本，触发 onTextChanged；输入 "/" 弹技能菜单） |
+| `skill-menu-state` | `{"ok":true,"menu":{available,page,skillMenuOpen,skillCount,inputText}}`（D-92：读 /技能菜单状态） |
+| `conv-status` | `{"ok":true,"present":bool,"configured":bool,"busy":bool,"streamingText":"...","lastError":"...","messageCount":int,"customReady":bool,...}`（对话扩展诊断；D-92 起免费通道已删，无 usingDefault/customEnabled 字段） |
 | `conv-send <text>` | `{"ok":bool}`（经对话扩展发送；false=未配置/正忙/空文本） |
 | `conv-send-images <text> \| <路径1> \| <路径2>...` | `{"ok":bool}`（多模态发送） |
 | `conv-supports-images` | `{"ok":true,"supports":bool}` |
 | `conv-check-model` | 真发一次最小请求验连通性（异步，结果走 conv-status） |
-| `conv-custom <0\|1>` | `{"ok":true,"customEnabled":bool,"usingDefault":bool}`（自定义接口开关） |
-| `conv-set-api <baseUrl> \| <model> \| <key>` | `{"ok":bool}`（写自定义接口配置） |
+| `conv-set-api <baseUrl> \| <model> \| <key>` | `{"ok":bool}`（写自定义接口配置；D-92 起 conv-custom 开关已删，配置齐全即生效） |
 | `conv-save` | `{"ok":true,"customReady":bool}`（落盘自定义配置与密钥） |
 | `conv-inject <role> \| <content>` | `{"ok":true,"before":int}`（测试专用：不经网络注入消息） |
 | `conv-truncate <n>` | `{"ok":true}`（测试专用：截断历史到前 n 条） |
@@ -577,7 +580,7 @@ python tools\test\verify_t970_ipc.py
 ```
 测试人/AL：
 测试日期：
-自动化测试：编译[ ] 自检(E1~E31)[ ] 截图核对[ ] 数据链路[ ]
+自动化测试：编译[ ] 自检(E1~E33)[ ] 截图核对[ ] 数据链路[ ]
 人工测试：M1[ ] M2[ ] M3[ ] M4[ ] T5[ ] T6[ ] T6b[ ] T8[ ]
 发现问题：（描述+复现步骤）
 结论：通过 / 有条件通过（列条件）/ 不通过（列阻塞项）

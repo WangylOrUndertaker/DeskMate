@@ -1,4 +1,5 @@
 #include "WorkBuddyLinkExtension.h"
+#include "interfaces/TextCatalog.h"
 
 #include "ProgressFileReader.h"
 #include "DatabaseSnapshotReader.h"
@@ -173,7 +174,7 @@ void WorkBuddyLinkExtension::notifyNewlyCompleted(const QList<TaskInfo> &parsed)
             }
         }
         if (!wasCompleted)
-            m_bus->notify(QStringLiteral("workbuddy"), QStringLiteral("任务完成"), t.name);
+            m_bus->notify(QStringLiteral("workbuddy"), Text::Todo::kDoneTitle, t.name);
     }
 }
 
