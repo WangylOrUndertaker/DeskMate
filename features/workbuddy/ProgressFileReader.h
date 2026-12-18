@@ -10,7 +10,8 @@ class QFileSystemWatcher;
 namespace DeskMate {
 
 // 手动上报进度读取器（测试指南“数据同步”C1；需求单 5.1）。
-// 读取 ~/.workbuddy/desk-pet-progress.json，结构示例：
+// 读取 WorkBuddy 主程序写的 ~/.workbuddy/desk-pet-progress.json（D-111 跨产品豁免：
+// 这是读外部产品的输出，非 DeskMate 自身存储；DeskMate 运行时文件一律进保存根）。结构示例：
 // {
 //   "updatedAt": 1733700000000,
 //   "tasks": [

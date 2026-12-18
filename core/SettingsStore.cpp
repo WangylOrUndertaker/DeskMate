@@ -1,5 +1,7 @@
 #include "SettingsStore.h"
 
+#include "platform/DataPaths.h"   // D-111：存储根唯一事实源
+
 #include <QMutexLocker>
 
 #include <QFile>
@@ -54,8 +56,9 @@ QString SettingsStore::configPath() const
     // T-950：测试注入路径优先（单测用临时目录，不碰用户真实配置）。
     if (!m_configPathOverride.isEmpty())
         return m_configPathOverride;
-    // 需求单 7.2：~/.workbuddy/pet3d-state.json
-    return QDir::homePath() + "/.workbuddy/pet3d-state.json";
+    // D-111：设置文件落在用户配置的保存根下（DataPaths 唯一事实源），
+    // 不再写 ~/.workbuddy/pet3d-state.json（撞 WorkBuddy 目录+宠物旧名）。
+    return DataPaths::settingsFile();
 }
 
 void SettingsStore::load()
@@ -390,48 +393,39 @@ void SettingsStore::setWebSearchTemplate(const QString &host, const QString &tpl
     touchAndSave();
 }
 
-// ---- 本地路径（D-103 / T-986）----
-// 默认根：%LOCALAPPDATA%（用户拍板 C:\Users\<user>\AppData\Local）。
-// 环境变量缺失时回落 home/AppData/Local，绝不返回空串——空根会让
-// write_file 把相对路径解析到进程工作目录（不可预期的落盘位置）。
-static QString localAppDataRoot()
-{
-    const QString env = qEnvironmentVariable("LOCALAPPDATA");
-    if (!env.isEmpty())
-        return QDir::fromNativeSeparators(env);
-    return QDir::homePath() + QStringLiteral("/AppData/Local");
-}
-
+// ---- 本地路径（D-103 / T-986；D-111 / T-994 收口到保存根）----
+// D-111：保存根唯一事实源是 DataPaths（引导文件 data-root.json）。
+// saveDir() 即保存根——所有运行时文件（设置/对话/待办/学习表/连接状态/日志）都落它下面。
+// 设置页「保存路径」改的就是它；改时先写引导文件再写设置（chicken-egg 顺序）。
 QString SettingsStore::defaultSaveDir()
 {
-    // 静态方法：只读环境变量，不碰 m_root，无需锁。
-    return localAppDataRoot() + QStringLiteral("/DeskMate");
+    // 静态方法：默认锚点 %LOCALAPPDATA%/DeskMate（DataPaths 口径）。
+    return DataPaths::bootstrapDir();
 }
 
 QString SettingsStore::defaultRuleDir()
 {
-    // 静态方法：只读环境变量，不碰 m_root，无需锁。
-    return localAppDataRoot() + QStringLiteral("/DeskMateRule");
+    // 静态方法：保存根同级 DeskMateRule（DataPaths 口径）。
+    return DataPaths::defaultRuleDir();
 }
 
 QString SettingsStore::saveDir() const
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString v = m_root.value("saveDir").toString().trimmed();
-    return v.isEmpty() ? defaultSaveDir() : QDir::fromNativeSeparators(v);
+    // D-111：保存根以 DataPaths（引导文件）为权威，不再读 m_root["saveDir"]。
+    return DataPaths::saveRoot();
 }
 
 void SettingsStore::setSaveDir(const QString &path)
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString v = path.trimmed();
-    // 空=恢复默认（存空串，getter 回落默认；与 resetAll 同口径）
-    if (m_root.value("saveDir").toString() == v)
-        return;
-    if (v.isEmpty())
-        m_root.remove("saveDir");
-    else
-        m_root["saveDir"] = v;
+    // D-111（用户确认）：改保存路径要把旧根内容迁到新根，新增内容也落新根。
+    // 先 relocate（此时 saveRoot() 仍指旧根），再写引导文件，最后 touchAndSave
+    // 把设置文件落到新根。空=恢复默认锚点（同样触发迁移回默认）。
+    DataPaths::relocate(v.isEmpty() ? DataPaths::bootstrapDir() : v);
+    DataPaths::setSaveRoot(v);
+    m_root.remove("saveDir");   // 旧键不再使用（权威在引导文件），清掉避免误导
     touchAndSave();
 }
 

@@ -44,7 +44,7 @@ QString guessImageMime(const QString &path)
 // 两种形态都要处理：
 //   · https://...      —— 少数厂商返回外部链接，异步下载（这里用同步阻塞等待）
 //   · data:image/png;base64,xxxx —— 多数厂商内联返回，直接解码
-QString saveReplyImageFromUrl(const QString &url, const QString &idHint)
+QString saveReplyImageFromUrl(const QString &url, const QString &idHint, const QString &imagesDir)
 {
     QByteArray raw;
     QString suffix = QStringLiteral("png");
@@ -82,7 +82,10 @@ QString saveReplyImageFromUrl(const QString &url, const QString &idHint)
     if (raw.isEmpty())
         return QString();
 
-    QDir tmpDir(QDir::temp().filePath(QStringLiteral("DeskMate")));
+    // D-111：回复图落保存根 images/（组合根注入；未注入/空 → 不落图，绝不回退系统 temp）。
+    if (imagesDir.isEmpty())
+        return QString();
+    QDir tmpDir(imagesDir);
     if (!tmpDir.exists() && !tmpDir.mkpath(QStringLiteral(".")))
         return QString();
     const QString path = tmpDir.filePath(
@@ -350,8 +353,10 @@ QString OpenAiLlmClient::consumeContent(const QJsonValue &content, int requestId
         // T-949：图下载丢进后台线程，不阻塞流式文字解析（原来同步等待会卡 UI）。
         // 下载完成后经 noteReplyImage 回主线程记录+发信号（Qt::QueuedConnection）。
         const QString idHint = QString::number(requestId);
-        QtConcurrent::run([this, url, idHint, requestId]() {
-            const QString path = saveReplyImageFromUrl(url, idHint);
+        // D-111：目录在调用线程现算（读引导文件线程安全），按值捕获进后台 lambda。
+        const QString imagesDir = m_imagesDirProvider ? m_imagesDirProvider() : QString();
+        QtConcurrent::run([this, url, idHint, requestId, imagesDir]() {
+            const QString path = saveReplyImageFromUrl(url, idHint, imagesDir);
             if (path.isEmpty()) {
                 qWarning() << "[Llm] 回复中的图片保存失败，已跳过（不影响文字）:" << url.left(64);
                 return;

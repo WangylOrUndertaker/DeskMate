@@ -9,6 +9,7 @@
 #include <QJsonValue>
 #include <QStringList>
 #include <QMap>
+#include <functional>
 
 #include "integration/ILlmClient.h"
 
@@ -52,6 +53,11 @@ public:
     // （selftest E13 用本地 QTcpServer 模拟流式响应，不访问外网）
     void setEndpointOverride(const QString &url);
 
+    // D-111：回复图落盘目录由组合根注入（DataPaths::imagesDir）。
+    // integration 层不得依赖 platform（分层门禁）；未注入 → 不落图、只回文字，
+    // 绝不回退系统 temp（用户铁律：运行时缓存永远在配置的保存路径下）。
+    void setImagesDirProvider(std::function<QString()> provider) { m_imagesDirProvider = std::move(provider); }
+
 private slots:
     void onReadyRead();
     void onFinished();
@@ -72,6 +78,7 @@ private:
     QNetworkAccessManager m_nam;
     LlmConfig m_config;
     QString m_endpointOverride;
+    std::function<QString()> m_imagesDirProvider;   // D-111：组合根注入保存根 images/
     QNetworkReply *m_reply = nullptr;
     int m_requestId = 0;          // 最近一次请求的 id（0 表示无进行中请求）
     int m_activeId = 0;           // 当前收到增量所属的请求 id

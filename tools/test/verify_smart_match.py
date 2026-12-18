@@ -16,7 +16,7 @@ import time
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "test"))
 sys.path.insert(0, os.path.join(ROOT, "tools", "dev"))
-from e2e_test import ipc, wait_status  # noqa: E402
+from e2e_test import ipc, wait_status, data_file  # noqa: E402
 from _cliargs import reject_unknown  # noqa: E402
 
 EXE = os.path.join(ROOT, "build-ninja", "bin", "DeskMate.exe")
@@ -39,7 +39,7 @@ def check(label, ok, fails, detail=""):
 
 def last_assistant():
     import json
-    p = os.path.join(os.path.expanduser("~"), ".workbuddy", "pet-conversation.json")
+    p = data_file("conversation.json")  # D-111
     try:
         with open(p, encoding="utf-8") as f:
             hist = json.load(f).get("messages", [])

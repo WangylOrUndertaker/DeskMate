@@ -54,6 +54,31 @@ CRED_TYPE_GENERIC = 1
 CRED_PERSIST_LOCAL_MACHINE = 2
 
 
+# ---- D-111：运行时文件一律进用户配置的保存根（DataPaths 同源口径）----
+# 测试脚本读运行时文件（对话/待办/连接状态/日志/崩溃）必须经此取路径，
+# 不再硬编码 ~/.workbuddy/pet-*（旧目录已收口，门禁 B14）。
+def save_root():
+    """保存根：读引导文件 %LOCALAPPDATA%/DeskMate/data-root.json 的 saveRoot；
+    未配/空 → 默认 %LOCALAPPDATA%/DeskMate。与 platform/DataPaths.cpp 同口径。"""
+    base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+    bootstrap = os.path.join(base, "DeskMate")
+    cfg = os.path.join(bootstrap, "data-root.json")
+    try:
+        with open(cfg, encoding="utf-8") as f:
+            root = (json.load(f).get("saveRoot") or "").strip()
+        if root:
+            return root.replace("\\", "/")
+    except Exception:
+        pass
+    return bootstrap.replace("\\", "/")
+
+
+def data_file(name):
+    """保存根下的运行时文件路径（name 用新名：settings/conversation/todos/
+    intent-learn/conn-state/feishu-session，或 logs/crash/images 子目录）。"""
+    return os.path.join(save_root(), name)
+
+
 class _CREDENTIALW(ctypes.Structure):
     """wincred.h CREDENTIALW（仅填本测试用得到的字段，其余置零）"""
     _fields_ = [
@@ -250,7 +275,7 @@ def main():
     ap.add_argument("--only", default="", help="逗号分隔的用例 id 子集")
     ap.add_argument("--keep-running", action="store_true")
     ap.add_argument("--report", default="e2e-report.json")
-    ap.add_argument("--state", default=os.path.join(os.path.expanduser("~"), ".workbuddy", "pet3d-state.json"))
+    ap.add_argument("--state", default=data_file("settings.json"))   # D-111：保存根下
     args = ap.parse_args()
 
     exe = os.path.abspath(args.exe)
@@ -324,7 +349,7 @@ def main():
     # 本脚本（进程 A）经命令管道向宠物进程添加一条 1 小时后到期的待办；
     # 验证：① 持久化文件落盘且含该条目；② todo-list 可查回；③ 清理后文件不再含该条目。
     if want("I5"):
-        todo_file = os.path.join(os.path.expanduser("~"), ".workbuddy", "pet-todos.json")
+        todo_file = data_file("todos.json")   # D-111：保存根下
         title = "E2E 跨进程待办-" + str(int(time.time()))
         r = ipc("todo-add " + title + " | +3600000")
         tid = r.get("id", "")

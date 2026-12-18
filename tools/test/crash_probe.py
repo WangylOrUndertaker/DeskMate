@@ -29,7 +29,8 @@ def main():
         print("❌ 未找到 DeskMate.exe，先构建：.\\tools\\dev\\build.ps1")
         return 1
 
-    crash_dir = os.path.join(os.path.expanduser("~"), ".workbuddy", "crash")
+    from e2e_test import data_file  # noqa: E402
+    crash_dir = data_file("crash")  # D-111
     before = set(os.listdir(crash_dir)) if os.path.isdir(crash_dir) else set()
 
     # 触发测试崩溃（--crash-probe 是显式钩子，正常运行不受影响）

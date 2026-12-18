@@ -435,6 +435,72 @@ def check_b13_capability_routing(errors):
         print(f"  ✅ B13 能力路由齐全（路由表覆盖 {len(registered)} 工具 + 提示词优先级/多层语义 + 上下文源注入 + 搜索决策树）")
 
 
+def check_b14_storage_containment(errors):
+    """B14（D-111 / G-STORAGE）：运行时文件/缓存一律进用户配置的保存根，禁外部目录。
+
+    用户铁律（原话）：「我们程序所需的内容一定要在我们项目路径下……如果是运行
+    生成的内容或者配置，需要在我们软件配置的保存路径下。这是铁律。」「运行时
+    生成的缓存数据，永远存储在我们配置的保存路径下，这个是全局性的。」
+
+    背景：旧实现把设置/对话/待办/学习表/连接状态/日志/贴图全写在 ~/.workbuddy/
+    （宠物改名遗留，撞 WorkBuddy 自身目录）或系统 temp。D-111 收口到 DataPaths
+    唯一事实源（保存根 = 设置页「保存路径」，默认 %LOCALAPPDATA%/DeskMate）。
+
+    判据（机械可判，只扫产品代码 app/core/platform/integration/features）：
+      · 不得自行拼 QDir::homePath() + "/.workbuddy"（旧目录）作运行时存储；
+      · 不得用 QDir::temp()/tempPath()/QStandardPaths::writableLocation 作运行时落盘；
+      · 取运行时路径必须经 DataPaths::（唯一事实源）。
+    豁免：
+      · 行内 `storage-allow B14: ≥6字理由`（跨产品读取 WorkBuddy 输出等）；
+      · platform/DataPaths.cpp 自身（唯一锚点 bootstrapDir + 迁移源 legacyDir，
+        它**就是**收口实现，允许出现 homePath/.workbuddy 字样）。
+    测试代码（tools/）不在本门禁范围——单测用 QTemporaryDir 注入路径属预期。
+    """
+    PRODUCT_DIRS = ("app", "core", "platform", "integration", "features")
+    # 外部落盘形态（运行时存储不得用这些自拼路径）
+    patterns = [
+        (re.compile(r'homePath\(\)\s*\+\s*QStringLiteral\("/\.workbuddy'), "自拼 ~/.workbuddy 旧目录"),
+        (re.compile(r'homePath\(\)\s*\+\s*"/\.workbuddy'), "自拼 ~/.workbuddy 旧目录"),
+        (re.compile(r'QDir::temp\(\)'), "系统 temp 目录"),
+        (re.compile(r'QDir::tempPath\(\)'), "系统 temp 目录"),
+        (re.compile(r'QStandardPaths::writableLocation'), "QStandardPaths 可写位置"),
+    ]
+    bad = []
+    for d in PRODUCT_DIRS:
+        base = os.path.join(ROOT, d)
+        if not os.path.isdir(base):
+            continue
+        for dirpath, _, filenames in os.walk(base):
+            for fn in filenames:
+                if not fn.endswith((".cpp", ".h")):
+                    continue
+                path = os.path.join(dirpath, fn)
+                rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+                # DataPaths 自身是收口实现（锚点+迁移源），豁免。
+                if rel == "platform/DataPaths.cpp" or rel == "platform/DataPaths.h":
+                    continue
+                text = read(path)
+                raw_lines = text.splitlines()
+                # 剥注释行再判（注释里解释旧路径/豁免理由是合法的），但保留行号映射。
+                code_lines = [(i, ln) for i, ln in enumerate(raw_lines)
+                              if not ln.strip().startswith("//")]
+                code = "\n".join(ln for _, ln in code_lines)
+                for pat, why in patterns:
+                    for m in pat.finditer(code):
+                        # 命中在剥注释后的第 N 行 → 映射回原始行号，取原始上下文判豁免。
+                        code_line_no = code[:m.start()].count("\n")
+                        orig_no = code_lines[code_line_no][0]
+                        ctx = "\n".join(raw_lines[max(0, orig_no - 1):orig_no + 1])
+                        if re.search(r"storage-allow B14:\s*.{6,}", ctx):
+                            continue
+                        bad.append(f"{rel}:{orig_no + 1} 用「{why}」作运行时落盘 —— 必须经 DataPaths 进保存根（D-111）")
+                        break
+    if bad:
+        errors.append("B14 运行时存储未收口到保存根：\n     " + "\n     ".join(bad))
+    else:
+        print("  ✅ B14 运行时文件/缓存一律经 DataPaths 进保存根（外部目录零残留，跨产品读取豁免有据）")
+
+
 def check_b9_tool_category(errors):
     """B9（D-100 / G-CAT）：每个工具必须声明功能页分类，且属于统一分类集合。
 
@@ -844,7 +910,7 @@ def main():
         return bad
     if "--self-check" in sys.argv:
         return self_check()
-    print("能力声明↔实现 对账门禁（B1~B13）\n")
+    print("能力声明↔实现 对账门禁（B1~B14）\n")
     errors = []
     check_b1_signals(errors)
     check_b2_qrc_reachable(errors)
@@ -858,6 +924,7 @@ def main():
     check_b11_no_vendor_lockin(errors)
     check_b12_no_secrets(errors)
     check_b13_capability_routing(errors)
+    check_b14_storage_containment(errors)
     check_b5_writeback(errors)
     print()
     if errors:

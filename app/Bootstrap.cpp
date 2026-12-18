@@ -17,6 +17,7 @@
 #include "integration/FeishuConnector.h"
 #include "integration/FeishuOAuthBackend.h"
 #include "integration/IFeishuBackend.h"
+#include "platform/DataPaths.h"   // D-111：组合根注入回复图落盘目录
 
 namespace DeskMate {
 
@@ -37,6 +38,8 @@ bool AppBootstrap::initialize()
     m_core.setScheduler(&m_scheduler);
     m_core.setCredentialProbe([this](const QString &key) { return m_credentialStore.get(key); });
     m_core.setLlmClient(&m_llmClient);
+    // D-111：回复图落保存根 images/（integration 层不依赖 platform，经组合根注入）。
+    m_llmClient.setImagesDirProvider([]() { return DataPaths::imagesDir(); });
     m_core.setCredentialStore(&m_credentialStore);
     m_core.setHttpClient(&m_httpClient);   // D-101：网页直读复用同一 HTTP 基建
     m_core.setFeishuConnector(feishuConnector);

@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E59 断言。
+// 进程内行为自检（--selftest）：E1~E61 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -35,6 +35,7 @@
 #include "core/AppCore.h"
 #include "core/AppShell.h"
 #include "core/CapabilityBus.h"
+#include "platform/DataPaths.h"   // D-111：存储收口断言
 #include "core/IntentResolver.h"
 #include "integration/FeishuDateRange.h"
 #include "integration/WebPolicy.h"
@@ -83,7 +84,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E59 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E61 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -1012,6 +1013,96 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         }
         check(59, e59Ok, "工具多线程：handler在worker线程执行+回调回GUI+阻塞期间GUI事件循环不冻结（修界面卡死）");
     } else skip(59, "工具多线程不冻结GUI");
+
+    // ---- D-111 存储收口（E60，B 档，T-994）----
+    // 用户铁律：运行时文件/缓存一律进用户配置的保存根，不碰 ~/.workbuddy/系统temp。
+    // 守：① 各运行时路径都在 saveRoot() 下；② 文件名去宠物旧名（无 pet3d/pet- 前缀）；
+    //     ③ 迁移幂等（重复调不重复搬）；④ 保存根可配（setSaveRoot 后路径跟着变）。
+    if (want(60)) {
+        bool e60Ok = false;
+        const QString root = DataPaths::saveRoot();
+        // ① 全部运行时路径在保存根下
+        const QStringList paths = {
+            DataPaths::settingsFile(), DataPaths::conversationFile(),
+            DataPaths::todosFile(), DataPaths::intentLearnFile(),
+            DataPaths::connStateFile(), DataPaths::feishuSessionFile(),
+            DataPaths::logsDir(), DataPaths::crashDir(), DataPaths::imagesDir(),
+            DataPaths::cacheDir(),
+        };
+        bool allUnderRoot = true;
+        for (const QString &p : paths)
+            if (!p.startsWith(root)) allUnderRoot = false;
+        // ② 无宠物旧名残留（pet3d/pet-conversation/pet-todos/pet-conn）
+        bool noLegacyName = true;
+        for (const QString &p : paths)
+            if (p.contains(QLatin1String("pet3d")) || p.contains(QLatin1String("pet-")))
+                noLegacyName = false;
+        // ③ 不含 ~/.workbuddy（外部目录）
+        bool noExternal = true;
+        for (const QString &p : paths)
+            if (p.contains(QLatin1String(".workbuddy"))) noExternal = false;
+        // ④ 迁移幂等：再调一次返回 0（已迁移标记生效）
+        const int secondMigrate = DataPaths::migrateLegacy();
+        // ⑤ 保存根可配：临时改根 → 路径跟着变 → 恢复（不污染用户配置）
+        const QString savedRoot = DataPaths::saveRoot();
+        QTemporaryDir probeRoot;
+        bool reconfigOk = false;
+        if (probeRoot.isValid()) {
+            DataPaths::setSaveRoot(probeRoot.path());
+            reconfigOk = DataPaths::settingsFile().startsWith(probeRoot.path());
+            DataPaths::setSaveRoot(savedRoot);   // 恢复
+        }
+        e60Ok = allUnderRoot && noLegacyName && noExternal
+                && secondMigrate == 0 && reconfigOk
+                && DataPaths::saveRoot() == savedRoot;
+        if (!e60Ok) {
+            qWarning().noquote() << "      E60 分解：全在保存根=" << allUnderRoot
+                << " 无旧名=" << noLegacyName << " 无外部目录=" << noExternal
+                << " 迁移幂等=" << (secondMigrate == 0) << " 可配=" << reconfigOk;
+        }
+        check(60, e60Ok, "存储收口：运行时路径全在保存根下+去宠物旧名+无外部目录+迁移幂等+保存根可配");
+    } else skip(60, "存储收口");
+
+    // ---- D-111 改保存路径迁移（E61，B 档，T-994）----
+    // 用户确认：改了保存路径，旧目录下内容要迁到新目录，新增内容也存新目录。
+    // 守：① relocate 把旧根文件搬新根（内容一致）；② 旧文件改名 .migrated 留底；
+    //     ③ setSaveRoot 后新路径指新根；④ 目标已存在不覆盖（保护新数据）。
+    if (want(61)) {
+        bool e61Ok = false;
+        const QString savedRoot = DataPaths::saveRoot();
+        QTemporaryDir srcRoot, dstRoot;
+        if (srcRoot.isValid() && dstRoot.isValid()) {
+            // 布置旧根：一个对话文件 + logs 子目录一个文件
+            const QString srcConv = srcRoot.path() + QStringLiteral("/conversation.json");
+            QFile fc(srcConv);
+            fc.open(QIODevice::WriteOnly); fc.write("{\"probe\":1}"); fc.close();
+            QDir().mkpath(srcRoot.path() + QStringLiteral("/logs"));
+            QFile fl(srcRoot.path() + QStringLiteral("/logs/DeskMate.log"));
+            fl.open(QIODevice::WriteOnly); fl.write("log-line"); fl.close();
+            // 新根预置一个同名新数据（验不覆盖）
+            QFile fd(dstRoot.path() + QStringLiteral("/conversation.json"));
+            fd.open(QIODevice::WriteOnly); fd.write("{\"new\":1}"); fd.close();
+
+            DataPaths::setSaveRoot(srcRoot.path());
+            const int moved = DataPaths::relocate(dstRoot.path());
+            // logs 文件应搬过去（conversation 因目标存在不搬，只留底）
+            const bool logMoved = QFile::exists(dstRoot.path() + QStringLiteral("/logs/DeskMate.log"));
+            const bool newKept = [&]() {
+                QFile f(dstRoot.path() + QStringLiteral("/conversation.json"));
+                f.open(QIODevice::ReadOnly);
+                return QString::fromUtf8(f.readAll()).contains(QLatin1String("\"new\""));
+            }();
+            const bool oldRenamed = QFile::exists(srcConv + QStringLiteral(".migrated"));
+            DataPaths::setSaveRoot(dstRoot.path());
+            const bool rootFollows = DataPaths::conversationFile().startsWith(dstRoot.path());
+            e61Ok = moved >= 1 && logMoved && newKept && oldRenamed && rootFollows;
+            // 恢复用户真实保存根（不污染配置）
+            DataPaths::setSaveRoot(savedRoot);
+        }
+        if (!e61Ok)
+            qWarning().noquote() << "      E61 分解：relocate 迁移/不覆盖新数据/旧文件留底/路径跟随 有未达项";
+        check(61, e61Ok, "改保存路径迁移：旧根内容搬新根+新数据不覆盖+旧文件留底+新内容落新根");
+    } else skip(61, "改保存路径迁移");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {

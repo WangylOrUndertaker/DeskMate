@@ -43,7 +43,8 @@ OUT = os.path.join(ROOT, "build-ninja", "shots")
 # 为什么默认屏蔽：本脚本的 hover() 用 SetCursorPos 移动物理鼠标，
 # 运行期间用户没法正常用电脑（用户 2026-12-16 明确要求先屏蔽）。
 DISABLED = True
-LOG = os.path.join(os.environ.get("USERPROFILE", ""), ".workbuddy", "logs", "DeskMate.log")
+from e2e_test import data_file  # noqa: E402
+LOG = os.path.join(data_file("logs"), "DeskMate.log")  # D-111
 
 from e2e_test import ipc                      # noqa: E402
 from capture_shell import find_windows, capture   # noqa: E402

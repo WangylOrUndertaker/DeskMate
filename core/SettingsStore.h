@@ -15,7 +15,7 @@ namespace DeskMate {
 // 返回迁移后的 JSON；kSchemaVersion 当前=1。
 QJsonObject migrateSettingsJson(const QJsonObject &root);
 
-// 设置存储：持久化到 ~/.workbuddy/pet3d-state.json（需求单 7.2）。
+// 设置存储：持久化到用户配置的保存根下 settings.json（D-111，DataPaths 唯一事实源）。
 // 持久化范围：位置、皮肤、设置项、引导完成标记、本地埋点。
 // 情绪不持久化——每次启动依据任务数据重新判定。
 //
@@ -41,7 +41,7 @@ class SettingsStore : public QObject
     Q_PROPERTY(QString webSearchEndpoint READ webSearchEndpoint NOTIFY settingsChanged)
 public:
     explicit SettingsStore(QObject *parent = nullptr);
-    // T-950 / B9：测试注入路径（不传则用默认 ~/.workbuddy/pet3d-state.json）。
+    // T-950 / B9：测试注入路径（不传则用 DataPaths::settingsFile()，保存根下）。
     // 单测用临时目录，避免污染用户真实配置。
     explicit SettingsStore(const QString &configPath, QObject *parent = nullptr);
 

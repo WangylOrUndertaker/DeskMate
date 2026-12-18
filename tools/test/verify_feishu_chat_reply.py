@@ -14,7 +14,7 @@ import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.dirname(__file__))
-from e2e_test import ipc  # noqa: E402
+from e2e_test import ipc, data_file  # noqa: E402
 
 EXE = os.path.join(ROOT, "build-ninja", "bin", "DeskMate.exe")
 results = []
@@ -66,7 +66,7 @@ msgs = ipc("conv-status").get("messages", [])
 if not msgs:
     # conv-status 不返回消息体，改用历史文件判断
     import json
-    p = os.path.join(os.path.expanduser("~"), ".workbuddy", "pet-conversation.json")
+    p = data_file("conversation.json")  # D-111
     with open(p, encoding="utf-8") as f:
         msgs = json.load(f).get("messages", [])
 

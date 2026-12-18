@@ -1,5 +1,7 @@
 #include "Diagnostics.h"
 
+#include "platform/DataPaths.h"   // D-111：日志/崩溃落保存根
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -20,7 +22,7 @@ namespace DeskMate {
 // GUI 子系统双击运行无控制台，qInfo 不落盘就全丢、故障不可追溯。
 // 两条通道：
 //   · --log <file>：自动化（selftest/e2e）指定文件，每次覆盖。
-//   · 默认：~/.workbuddy/logs/DeskMate.log，超上限滚成 .1（只留一代），
+//   · 默认：保存根/logs/DeskMate.log（D-111），超上限滚成 .1（只留一代），
 //     会话头写版本+时间+PID。行格式保持 "[LEVEL] msg"——selftest.ps1 按它解析。
 static QString g_logFilePath;
 static QtMessageHandler g_prevMessageHandler = nullptr;
@@ -33,7 +35,7 @@ bool crashHandlerInstalled() { return g_crashHandlerInstalled; }
 
 bool defaultLogDirReady()
 {
-    const QString dirPath = QDir::homePath() + QStringLiteral("/.workbuddy/logs");
+    const QString dirPath = DataPaths::logsDir();   // D-111：保存根 logs/
     QDir dir(dirPath);
     return dir.exists() || dir.mkpath(QStringLiteral("."));
 }
@@ -79,8 +81,8 @@ void initLogging(const QString &logFileArg)
         g_logFilePath = logFileArg;
         QFile::remove(g_logFilePath);   // 每次运行覆盖，避免上次残留干扰断言
     } else {
-        // 默认滚动日志（T-948）：双击即落盘，无需任何参数。
-        const QString dirPath = QDir::homePath() + QStringLiteral("/.workbuddy/logs");
+        // 默认滚动日志（T-948）：双击即落盘，无需任何参数。D-111：保存根 logs/。
+        const QString dirPath = DataPaths::logsDir();
         QDir dir(dirPath);
         if (!dir.exists() && !dir.mkpath(QStringLiteral(".")))
             return;   // 建不了目录就不装处理器，不影响主流程
@@ -106,11 +108,11 @@ void initLogging(const QString &logFileArg)
 }
 
 // ---- 崩溃取证（T-948）----
-// 未处理异常 → minidump 落 ~/.workbuddy/crash/，文件名带版本+时间。
+// 未处理异常 → minidump 落保存根/crash/（D-111），文件名带版本+时间。
 // 同时把日志尾部路径写进 dump 旁的 .txt，排障时两份材料一起拿。
 static LONG WINAPI crashFilter(EXCEPTION_POINTERS *ep)
 {
-    const QString dirPath = QDir::homePath() + QStringLiteral("/.workbuddy/crash");
+    const QString dirPath = DataPaths::crashDir();   // D-111：保存根 crash/
     QDir().mkpath(dirPath);
     const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
     const QString dumpPath = dirPath + QStringLiteral("/DeskMate-%1-%2.dmp")

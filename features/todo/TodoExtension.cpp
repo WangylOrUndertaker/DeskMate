@@ -4,6 +4,7 @@
 #include "interfaces/TextCatalog.h"
 
 #include "core/CapabilityBus.h"
+#include "platform/DataPaths.h"   // D-111：运行时文件一律进保存根
 
 #include <QDir>
 #include <QFile>
@@ -31,8 +32,8 @@ TodoExtension::~TodoExtension()
 
 QString TodoExtension::storagePath()
 {
-    // 静态方法：固定路径，不碰成员，无需锁。
-    return QDir::homePath() + QStringLiteral("/.workbuddy/pet-todos.json");
+    // 静态方法：保存根下 todos.json（D-111），不碰成员，无需锁。
+    return DataPaths::todosFile();
 }
 
 FeatureManifest TodoExtension::manifest() const

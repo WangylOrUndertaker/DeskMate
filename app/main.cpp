@@ -17,11 +17,13 @@
 #include <QDebug>
 #include <QSet>
 #include <QRegularExpression>
+#include <QDir>
 
 #include "Bootstrap.h"
 #include "Diagnostics.h"
 #include "selftest.h"
 #include "core/AppShell.h"
+#include "platform/DataPaths.h"
 
 int main(int argc, char *argv[])
 {
@@ -30,6 +32,12 @@ int main(int argc, char *argv[])
     app.setApplicationName(QStringLiteral("DeskMate"));
     app.setOrganizationName(QStringLiteral("DeskMate"));
     app.setApplicationVersion(QStringLiteral("0.4.0"));
+
+    // D-111：运行时缓存（QML 编译缓存等）一律进保存根 cache/，不用 Qt 默认
+    // 系统缓存目录（用户铁律：运行时生成的缓存永远在配置的保存路径下）。
+    // 须在 QML 引擎加载前设置；路径经 DataPaths（B14 收口）。
+    QDir().mkpath(DeskMate::DataPaths::cacheDir());
+    qputenv("QML_DISK_CACHE_PATH", DeskMate::DataPaths::cacheDir().toUtf8());
 
     const QStringList args = app.arguments();
     const bool selfTest = args.contains(QStringLiteral("--selftest"));

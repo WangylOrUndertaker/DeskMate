@@ -21,7 +21,7 @@ import time
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "test"))
 sys.path.insert(0, os.path.join(ROOT, "tools", "dev"))
-from e2e_test import ipc, wait_status  # noqa: E402
+from e2e_test import ipc, wait_status, data_file  # noqa: E402
 from _cliargs import reject_unknown  # noqa: E402
 
 EXE = os.path.join(ROOT, "build-ninja", "bin", "DeskMate.exe")
@@ -81,8 +81,7 @@ def main():
         msgs = ipc("conv-status").get("messageCount", 0)
         # conv-status 不返回正文，用 conv-inject 之外的读路径：直接读历史文件
         import json
-        hist_path = os.path.join(os.path.expanduser("~"), ".workbuddy",
-                                 "pet-conversation.json")
+        hist_path = data_file("conversation.json")  # D-111
         reply_text = ""
         try:
             with open(hist_path, encoding="utf-8") as f:

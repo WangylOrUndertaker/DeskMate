@@ -1,0 +1,78 @@
+#ifndef DATAPATHS_H
+#define DATAPATHS_H
+
+#include <QString>
+
+namespace DeskMate {
+
+// 存储根唯一事实源（D-111 / T-994，用户铁律）。
+//
+// 用户原话：「我们程序所需的内容一定要在我们项目路径下……如果是运行生成的
+// 内容或者配置，需要在我们软件配置的保存路径下。这是铁律。」
+//
+// 背景：旧实现把设置/对话/待办/学习表/连接状态/日志全写在 ~/.workbuddy/ 下
+//（宠物改名遗留），与 WorkBuddy 自身目录重名碰撞，且文件名仍是 pet3d/pet- 旧名。
+//
+// 新口径（三层）：
+//   ① 程序自身资源（代码/QML/图标）→ 项目路径（编译进 exe/qrc，本就不落用户目录）；
+//   ② 运行时生成的内容与配置 → **用户在设置页配的保存根目录**（默认 %LOCALAPPDATA%/DeskMate）；
+//   ③ 凭据（密钥/token）→ Windows 凭据管理器（R7/D-108 既有，操作系统加密，非普通文件）。
+//
+// 「鸡生蛋」问题：保存根本身存在设置里，而设置文件又要落在保存根下。
+// 解法：一个**固定位置的引导文件** %LOCALAPPDATA%/DeskMate/data-root.json 只记
+// 「保存根在哪」，其余全部运行时文件跟着保存根走。引导文件是唯一的固定锚点。
+//
+// 本类是纯静态工具（无 QObject），platform 层，供 core/features/app 各层取路径。
+// 所有产品代码取运行时路径**必须经本类**，不得自行拼 homePath()/.workbuddy（门禁 B14）。
+class DataPaths
+{
+public:
+    // 固定引导目录：%LOCALAPPDATA%/DeskMate（环境变量缺失回落 home/AppData/Local）。
+    // 这是唯一不随用户配置变化的锚点，只放引导文件。
+    static QString bootstrapDir();
+
+    // 用户配置的保存根（运行时文件/配置的落盘根）。
+    // 读引导文件 data-root.json 的 saveRoot；未配/空/损坏 → 默认 bootstrapDir()。
+    // 设置页「保存路径」改的就是它（经 setSaveRoot 写引导文件）。
+    static QString saveRoot();
+
+    // 写保存根（设置页改保存路径时调）。空串=恢复默认（删引导键，回落 bootstrapDir）。
+    // 只写引导文件，不搬数据（搬数据由 relocate 负责）。
+    static void setSaveRoot(const QString &dir);
+
+    // 保存根变更迁移（D-111 用户确认「改了保存路径，目录下内容要迁到新目录，
+    // 新增内容也存新目录」）：把旧根的全部运行时内容（六文件+logs/crash/images）
+    // 搬到新根。目标已存在（新数据）不覆盖，旧文件改名 .migrated 留底。
+    // 返回搬动的文件数。须在 setSaveRoot 写引导文件**之前**调（此时 saveRoot()
+    // 仍指旧根）。旧根==新根时直接返回 0。
+    static int relocate(const QString &newRoot);
+
+    // 运行时文件路径（全部在 saveRoot() 下，文件名去宠物旧名）：
+    static QString settingsFile();      // settings.json（原 pet3d-state.json）
+    static QString conversationFile();  // conversation.json（原 pet-conversation.json）
+    static QString todosFile();         // todos.json（原 pet-todos.json）
+    static QString intentLearnFile();   // intent-learn.json（原 deskmate-intent-learn.json）
+    static QString connStateFile();     // conn-state.json（原 pet-conn-state.json）
+    static QString feishuSessionFile(); // feishu-session.json（同名，位置改）
+    static QString logsDir();           // logs/
+    static QString crashDir();          // crash/
+    static QString imagesDir();         // images/（贴图/回复图临时文件，原系统 temp）
+    static QString cacheDir();          // cache/（QML 编译缓存等运行时缓存，原 Qt 默认系统缓存目录）
+
+    // 规则目录默认值：saveRoot() 的**同级** DeskMateRule（用户可在设置页单独改）。
+    // 与保存根分开（规则是用户放入的业务文件，不是程序运行时生成），但默认同地盘。
+    static QString defaultRuleDir();
+
+    // 一次性迁移（D-111 用户拍板「一次性自动迁移」）：
+    // 把 ~/.workbuddy/ 下的旧运行时文件搬到 saveRoot() 新名，搬完旧文件改名留底
+    //（加 .migrated 后缀，不删，用户确认无误后手动清）。幂等：已迁移过则跳过。
+    // 返回迁移的文件数（0=无旧数据或已迁移）。在 AppCore::initialize 最早期调用。
+    static int migrateLegacy();
+
+    // 旧目录（仅迁移用，产品代码不得再往这里写）：~/.workbuddy
+    static QString legacyDir();
+};
+
+} // namespace DeskMate
+
+#endif // DATAPATHS_H

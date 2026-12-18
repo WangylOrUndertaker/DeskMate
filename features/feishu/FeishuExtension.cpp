@@ -1,5 +1,6 @@
 #include "features/feishu/FeishuExtension.h"
 #include "interfaces/TextCatalog.h"
+#include "platform/DataPaths.h"   // D-111：运行时文件一律进保存根
 #include "integration/FeishuConnector.h"
 #include "integration/FeishuCapabilities.h"
 #include "integration/FeishuDateRange.h"
@@ -96,7 +97,7 @@ void FeishuExtension::initialize()
 
 QString FeishuExtension::sessionStampPath()
 {
-    return QDir::homePath() + QStringLiteral("/.workbuddy/feishu-session.json");
+    return DataPaths::feishuSessionFile();   // D-111：保存根下 feishu-session.json
 }
 
 void FeishuExtension::loadConnectedStamp()

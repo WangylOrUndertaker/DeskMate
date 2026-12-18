@@ -170,6 +170,19 @@ public:
 - **析构顺序**：CapabilityBus 析构先 quit+wait worker（30s 兜底 terminate）再删上下文对象，回调不悬空。
 - **断言 E59** 守：handler 在 worker（id≠GUI）+回调回 GUI+阻塞期间 GUI 事件循环不冻结。
 
+### 3.7 存储收口（D-111 / T-994）
+
+**运行时文件/配置/缓存一律进用户配置的保存根，禁外部目录（用户铁律）。** 旧实现写 `~/.workbuddy/`（撞 WorkBuddy 目录）+宠物旧名+系统 temp，已收口。
+
+- **唯一事实源 `platform/DataPaths`**（纯静态、递归锁，worker/GUI 并发安全）：`saveRoot()` 读固定引导文件 `%LOCALAPPDATA%/DeskMate/data-root.json` 的 saveRoot（未配回落引导目录）；十个运行时路径（settings/conversation/todos/intent-learn/conn-state/feishu-session/logs/crash/images/cache）全在 saveRoot 下，文件名去宠物旧名。QML 磁盘缓存经 `QML_DISK_CACHE_PATH` 落 cache/（main.cpp 启动早期设置）。
+- **改保存路径即迁移**：`DataPaths::relocate(newRoot)` 把旧根六文件+logs/crash/images/cache 搬新根（目标已存在不覆盖保护新数据、旧文件改名 .migrated 留底）；`SettingsStore::setSaveDir` 先 relocate 再写引导文件再 touchAndSave（设置文件落新根）。断言 E61。
+- **鸡生蛋解法**：保存根存在设置里、设置文件又要落保存根 → 引导文件是唯一固定锚点，只记「保存根在哪」；`setSaveRoot` 先写引导文件再写设置。
+- **一次性迁移**：`AppCore::initialize` 最早期（SettingsStore 创建前）调 `migrateLegacy`——旧六文件+logs/crash 搬新名，旧文件改名 `.migrated` 留底不删，幂等标记 `.legacy-migrated` 防重复；只动指定文件，不扫整 `~/.workbuddy`。
+- **凭据口径不变**：密钥/token 仍走 Windows 凭据管理器（R7/D-108），不落明文文件。
+- **跨产品豁免**：WorkBuddy 联动读 `desk-pet-progress.json`/`pet-task-snapshot.db` 是读另一产品输出，`storage-allow B14:` 显式登记。
+- **分层**：integration（OpenAiLlmClient 回复图）不依赖 platform——目录经组合根 Bootstrap 注入 `setImagesDirProvider`；未注入不落图、绝不回退系统 temp。
+- **门禁 B14（G-STORAGE）**：产品代码禁自拼 homePath/.workbuddy、QDir::temp、QStandardPaths 可写位置作运行时落盘；行内豁免须≥6字理由。**断言 E60** 守：路径全在保存根+去旧名+无外部目录+迁移幂等+保存根可配。
+
 ---
 
 ## 四、解耦规则（可验证）
