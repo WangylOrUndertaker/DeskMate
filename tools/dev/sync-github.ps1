@@ -409,23 +409,53 @@ if ($UseApi) {
             $sameTrees = ($remoteOnly.Count -eq $localOnly.Count) -and
                          (@(Compare-Object $remoteOnly $localOnly -SyncWindow 0).Count -eq 0)
             if ($remoteOnly.Count -gt 0 -and $sameTrees) {
+                # ── T-990 根治：影子历史自动对齐，不再只打印命令等人工 ──
+                # 旧版到这里只打印 force-with-lease 命令然后 throw，于是每次 API 推完
+                # 下次 git push 必报 non-fast-forward、必需人工补推——这就是"反复推送失败"
+                # 的第三个根因。现在：tree 逐个相同已证明内容一致（零数据丢失风险），
+                # 直接 force-with-lease 把远端 SHA 对齐到本地，一次调用即成。
+                # force-with-lease 带远端当前 SHA 作护栏：若远端在我们读取后又变了，
+                # 它会拒绝而不是盲覆盖——比 --force 安全。
                 Write-Host "   成因：远端是 API 重建的「影子历史」——" -ForegroundColor Yellow
                 Write-Host "         $($localOnly.Count) 条提交 tree 逐个相同，内容一致，只是 SHA 不同。" -ForegroundColor Yellow
-                Write-Host "         这是 T-290 记录的现象，不影响代码。对齐方式（会改写远端，需你确认）：" -ForegroundColor Yellow
-                # ⚠ 这里必须用 ${branch}：PowerShell 会把 `$branch:` 里的冒号当成
-                #   变量名的一部分（"后跟 : 但不是合法变量名字符"→ 解析失败）。
-                #   check-scripts.py 的 LINE 363 就是这么报出来的——静态语法门禁有用。
+                Write-Host "   T-990：内容已证一致，自动 force-with-lease 对齐远端 SHA（零数据丢失）。" -ForegroundColor Cyan
                 $remoteSha = (git rev-parse "origin/$branch").Trim()
-                Write-Host "           git push --force-with-lease=${branch}:$remoteSha origin HEAD:refs/heads/$branch"
-                Write-Host "         或继续用 API 路径（不碰历史，但每次推完 SHA 又不同）："
-                Write-Host "           .\tools\dev\sync-github.ps1 -UseApi"
+                $align = Invoke-Git push --force-with-lease="${branch}:$remoteSha" origin "HEAD:refs/heads/$branch"
+                Write-Host $align.Output.Trim()
+                if ($align.ExitCode -eq 0) {
+                    Write-Host "✅ 影子历史已对齐，远端 SHA 与本地一致。" -ForegroundColor Green
+                    $global:LASTEXITCODE = 0
+                    Exit-Sync 0
+                }
+                Write-Host "⚠ 自动对齐失败（远端可能又变了），回退 API 路径。" -ForegroundColor DarkYellow
+                # T-990：对齐失败显式走 API 回退（不能掉到末尾 throw——
+                # non-fast-forward 不匹配 $linkErr，下面的链路回退分支不会接住它）。
+                if (-not $SkipApiFallback -and $token) {
+                    $env:GH_TOKEN = $token
+                    $fbArgs = @((Join-Path $PSScriptRoot 'git_push_history.py'), '.', '-b', $branch)
+                    $savedA = $ErrorActionPreference
+                    $ErrorActionPreference = 'Continue'
+                    try {
+                        $fbOutA = & python @fbArgs 2>&1 | ForEach-Object { "$_" }
+                        $fbExitA = $LASTEXITCODE
+                    } finally {
+                        $ErrorActionPreference = $savedA
+                    }
+                    $fbOutA | ForEach-Object { Write-Host $_ }
+                    if ($fbExitA -eq 0) {
+                        Write-Host "✅ 已通过 API 回退推送完成。" -ForegroundColor Green
+                        $global:LASTEXITCODE = 0
+                        Exit-Sync 0
+                    }
+                }
+                throw "影子历史对齐与 API 回退均失败"
             } else {
                 Write-Host "   成因：两边历史真的分叉了（有对方没有的提交）。先看差异："
                 Write-Host "     git log --oneline HEAD..origin/$branch    # 远端独有"
                 Write-Host "     git log --oneline origin/$branch..HEAD    # 本地独有"
                 Write-Host "   确认要合并就 merge/rebase；确认要用本地覆盖远端才 force。"
+                throw "推送被拒（历史真分叉，需人工确认）"
             }
-            throw "推送被拒（历史不一致）"
         }
         if ($linkErr -and -not $SkipApiFallback) {
             Write-Host "⚠ git push 链路失败（代理对 github.com 不稳，实测 502 / SSL_read / 连不上）。" -ForegroundColor DarkYellow

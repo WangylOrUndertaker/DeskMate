@@ -122,21 +122,59 @@ def git(root, *args, check=True):
     return r.stdout
 
 
-def api(path, data=None, method="POST", retries=3):
+def _proxy_opener(proxy_url):
+    """构造走指定代理的 opener；proxy_url 为空=直连。"""
+    if proxy_url:
+        handler = urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url})
+        return urllib.request.build_opener(handler)
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _proxy_candidates():
+    """T-990：代理候选池（故障转移用）。环境变量当前值优先，再叠 find-proxy
+    探到的活端口，最后直连兜底。代理间歇抖动时轮转候选穿过失败窗口。"""
+    cands = []
+    cur = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    if cur:
+        cands.append(cur)
+    # find-proxy 多轮探测到的活端口（与当前不同才补）
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        r = subprocess.run([sys.executable, os.path.join(here, "find-proxy.py")],
+                           capture_output=True, timeout=60)
+        if r.returncode == 0:
+            found = r.stdout.decode().strip().splitlines()[-1]
+            url = "http://" + found
+            if url not in cands:
+                cands.append(url)
+    except Exception:
+        pass
+    cands.append("")   # 直连兜底（某些环境直连反而通）
+    return cands
+
+
+def api(path, data=None, method="POST", retries=5):
     token = os.environ.get("GH_TOKEN")
     if not token:
         print("❌ 缺少 GH_TOKEN 环境变量（需要 repo 权限）")
         sys.exit(2)
     url = path if path.startswith("http") else API + path
     body = json.dumps(data).encode() if data is not None else None
+    # T-990：代理故障转移。旧版单代理重试 3 次全打在同一抖动端口上 → 整次失败。
+    # 现在每次重试轮转代理候选（当前代理→find-proxy活端口→直连），并加大重试次数
+    # 穿过间歇抖动窗口。HTTP 限流/5xx 仍按原退避重试（与代理无关）。
+    proxies = _proxy_candidates()
+    last_err = None
     for attempt in range(retries):
+        proxy = proxies[attempt % len(proxies)]
+        opener = _proxy_opener(proxy)
         req = urllib.request.Request(url, data=body, method=method)
         req.add_header("Authorization", "token " + token)
         req.add_header("Accept", "application/vnd.github+json")
         if body:
             req.add_header("Content-Type", "application/json")
         try:
-            with urllib.request.urlopen(req, timeout=120) as resp:
+            with opener.open(req, timeout=120) as resp:
                 # 分块读，不要一次 read()：大响应在代理链路上可能被截断并抛
                 # http.client.IncompleteRead，那会让整个脚本崩掉。
                 chunks = []
@@ -150,18 +188,19 @@ def api(path, data=None, method="POST", retries=3):
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "replace")[:500]
             # 403 也可能是次级限流（body 里会写 "secondary rate limit"）。
-            # 这种时候重试是有效的，所以与 5xx 一起重试。
             retryable = e.code in (429, 500, 502, 503, 504) or (
                 e.code == 403 and "rate limit" in detail.lower())
             if retryable and attempt < retries - 1:
                 time.sleep(2 * (attempt + 1))
                 continue
             raise RuntimeError(f"API {method} {path} -> {e.code}\n{detail}")
-        except urllib.error.URLError as e:
+        except (urllib.error.URLError, OSError) as e:
+            # SSL EOF / 连接重置 / 超时等链路层错误：换代理候选重试（故障转移）。
+            last_err = e
             if attempt < retries - 1:
-                time.sleep(2 * (attempt + 1))
+                time.sleep(min(2 * (attempt + 1), 8))
                 continue
-            raise RuntimeError(f"网络错误 {path}: {e}")
+            raise RuntimeError(f"网络错误 {path}（已轮转 {len(proxies)} 个代理候选）: {e}")
     return {}
 
 
@@ -365,20 +404,49 @@ def upload_tree(root, rev, blob_cache, dry_run=False):
 
 # ---------------------------------------------------------------- 位置比对
 
+def _sync_cache_path(root, branch):
+    """T-990：同步点缓存文件（.git 内，不脏工作区）。"""
+    return os.path.join(root, ".git", f"deskmate-sync-cache-{branch}")
+
+
+def _read_sync_cache(root, branch):
+    try:
+        with open(_sync_cache_path(root, branch), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def _write_sync_cache(root, branch, local_sha):
+    try:
+        with open(_sync_cache_path(root, branch), "w", encoding="utf-8") as f:
+            f.write(local_sha)
+    except OSError:
+        pass
+
+
 def find_synced(root, commits, branch):
     """返回 (已同步到的本地提交下标, 远端头)。
 
     下标 = -1 表示远端没有任何本地提交（要么空，要么完全分叉）。
-    做法：取远端链，给自己一个「指纹 → 远端 sha」的表，然后**从后往前**
-    扫本地提交，第一个命中即同步位置。
-    从后往前而不是从前往后：远端可能只推到中途，我们要的是「连续已同步」
-    的最后一条，而不是任意一条命中。
+
+    T-990 根治（性能）：旧版每次都从远端头逐条 GET 整条链（最多 400 条）来定位
+    同步点，抖动代理下每条都可能重试 → 一次推送卡几分钟。现在**同步点缓存优先**：
+    上次推送成功记下的本地 HEAD 若仍在本地历史里，直接用它当下标，跳过整链扫描。
+    缓存失效（rebase/ amend 改了历史）才回退到远端链扫描。
     """
     head = remote_head(branch)
     if not head:
         return -1, None
 
-    # 远端链最多取本地提交数的两倍，够覆盖分叉的情况
+    # ① 缓存优先：上次同步到的本地 sha 仍在历史里 → 直接用（O(1) 定位）
+    cached = _read_sync_cache(root, branch)
+    if cached:
+        for i in range(len(commits) - 1, -1, -1):
+            if commits[i]["sha"] == cached:
+                return i, head
+
+    # ② 缓存失效：回退远端链扫描（从后往前找第一个指纹命中）
     chain = remote_chain(branch, limit=min(max(len(commits) * 2, 50), 400))
     rmap = {}
     for r in chain:
@@ -533,14 +601,22 @@ def main():
     print(f"✅ 已推送 {created} 条提交到 {args.branch}: {final[:12]}")
     print(f"   https://github.com/{OWNER}/{REPO}/commits/{args.branch}")
 
+    # ---- T-990：写同步点缓存（下次推送 O(1) 定位，跳过整链扫描）----
+    _write_sync_cache(root, args.branch, todo[-1]["sha"])
+
     # ---- 推完立刻自检：提醒不能替代证据（D-44）----
+    # T-990：自检不再扫整链（抖动代理下慢）。刚推完缓存即本地 HEAD，
+    # 用一次 remote_head 比对远端头是否等于刚建的 final 即可（O(1)）。
     print("\n── 推送后自检 ──")
-    idx2, _ = find_synced(root, list_commits(root, args.branch, None), args.branch)
     total = len(list_commits(root, args.branch, None))
-    if idx2 == total - 1:
-        print(f"✅ 远端内容已与本地全部 {total} 条提交一致")
+    try:
+        new_head = remote_head(args.branch)
+    except RuntimeError:
+        new_head = None
+    if new_head == final:
+        print(f"✅ 远端头已等于本次推送结果，本地全部 {total} 条提交内容一致")
     else:
-        print(f"⚠ 自检未通过：远端只到第 {idx2 + 1}/{total} 条，请重跑 --verify 查看")
+        print(f"⚠ 自检：远端头 {str(new_head)[:12]} ≠ 本次 {final[:12]}，请重跑 --verify 查看")
     return 0
 
 

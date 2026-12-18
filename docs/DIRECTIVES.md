@@ -49,6 +49,7 @@
 | 联网交互重构 | D-104 | 用户拍板：①**去掉「允许联网」总开关**——白名单里自己配的域名任何时候都能访问（配了就是允许）；②**「允许全网」改成对话页一个图标按钮**（点一下开/关，默认关，hover 提示「联网」，开启高亮）；③设置页联网卡片拆为「网页白名单」（恒可访问+每日上限）与「站点令牌」两张清晰卡片；④**令牌列表化支持多个**（已配一行一条可移除+添加表单）；⑤**API模板折叠进高级选项**+大白话解释用途+示例（用户反馈看不懂）。WebPolicy 去 enabled 闸门；SettingsStore 去 webEnabled、webOpenNet 加 Q_PROPERTY；web-config 改3段 |
 | 联网按钮进输入框+路径选择 | D-105 | 用户反馈：①联网按钮放顶部信息行「有点割裂」→挪进**输入框内部右下角**（发送按钮左侧，输入框rightMargin 96→130让位，不遮文字、不影响chip/贴图/发送）；②保存路径/规则目录「手动输入有点麻烦」→加**「选择」按钮**（platform/NativeFolderDialog 纯Win32 IFileOpenDialog，门禁禁QtQuick.Dialogs；经Bootstrap注入systemDialog上下文；取消返回空串不改配置）。WebSetupCard/J29/README「右上角」文案改「输入框内」 |
 | 登录墙误判+API通用JSON | D-106 | 配GitHub令牌实测发现两真bug：①looksLikeLoginWall裸子串（log in/sso/sign in）命中正常页面（blog in/processor等），GitHub重JS页面带令牌拿200正常内容却误判登录墙→改精确路径段+词边界正则；②fetchSiteApi只认知识库JSON形态（body/results），代码托管平台仓库对象（full_name/description）误报空结果→无body/results时整段JSON交模型（站点无关）。实测GitHub API模板（seg 0起）真读到仓库full_name |
+| 推送可靠性根治 | D-107 | 本次推送反复失败（SSL EOF/non-fast-forward/代理抖动）根治四根因：①find-proxy单次探测撞抖动窗口→多轮重试+动态扫监听端口；②api()单代理无故障转移→代理池轮转(当前→find-proxy活端口→直连)+SSL EOF重试5次；③sync-github影子历史只打印force命令不执行→tree一致自动force-with-lease对齐(零数据丢失)；④find_synced每次扫整链(400条GET)卡几分钟→同步点缓存(.git内)O(1)定位+自检改remote_head比对。**门禁不变**：三条推送路径仍经push_gate同源GATES，门禁在上传前跑没过不写远端。实测30秒完成(旧11分钟) |
 
 ---
 
@@ -921,6 +922,14 @@
 | 原始指令 | 「配置多个token的交互是什么样子的，比如你现在再给我配置一个github的，就用你现在使用的这个token」（配GitHub令牌实测触发两bug） |
 | 结论与约束 | **①登录墙误判**：looksLikeLoginWall 原用裸子串 `log in`/`sso`/`sign in`/`login`/`auth`，会命中正常页面（`blog in`、`processor`、`assign in`、`author`），GitHub 这类重 JS 页面头部必然含这些子串，带令牌拿到 200 正常内容（267KB 无登录跳转）却被误判登录墙。修：URL 用精确路径段（`/login`、`/signin`、`/sso/`、`/auth/`、`login.action`）；正文用 `<title>登录` 精确短语 + 词边界正则 `\b(log\s?in\|sign\s?in\|sso)\b`。**②站点API通用JSON**：fetchSiteApi 原只认知识库形态（单对象{title,body.storage.value} 或 {results:[…]}），代码托管平台仓库对象（有 full_name/description 无 body/results）落到 results.isEmpty() 误报"空结果"。修：无 body 且无 results 时整段 JSON 当文本交模型自行解析（站点无关）；标题兜底取 full_name。**③多token实测**：github.com（token方式只读）+ 内网知识库（bearer只读）两个令牌并存列表；GitHub API 模板 {scheme}://api.{host}/repos/{seg:0}/{seg:1}（seg 0起）真读到仓库 full_name。 |
 | 关联 | T-989、`features/webread/WebReadExtension.cpp`（looksLikeLoginWall+fetchSiteApi）、D-101（站点API模式）、D-102（站点无关）、D-105（本条是其令牌实测触发的修复） |
+
+### D-107 GitHub 推送可靠性根治（2026-12-18）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「我们本次遇到好多次github推送问题，我们本次直接根治这个问题，将代码和方案写在我们项目代码里，目标是我们推送都能很快成功」「需要保证新代码按照你说的这个规则推送代码，门禁一样的」 |
+| 结论与约束 | **四根因四修**：①`find-proxy.py` 单次探测撞代理间歇抖动窗口（实测同端口5次2成功）误报"无代理"→改 PROBE_ROUNDS=3 多轮探测 + listening_ports() 动态扫当前监听端口（不再只信滞后历史表）。②`git_push_history.py api()` 单代理重试3次全打同一抖动端口→改 _proxy_candidates() 代理池（当前HTTPS_PROXY→find-proxy活端口→直连兜底）轮转 + retries=5 + URLError/OSError 故障转移。③`sync-github.ps1` non-fast-forward 影子历史（tree逐个相同）只打印 force-with-lease 命令然后 throw→改自动 Invoke-Git push --force-with-lease（带远端SHA护栏，零数据丢失），对齐失败显式走API回退（不掉末尾throw）。④`find_synced` 每次从远端头逐条GET整链（最多400条）定位同步点，抖动下卡几分钟→改 _read/_write_sync_cache（.git/deskmate-sync-cache-<branch>）缓存优先O(1)，缓存失效才回退链扫描；推完写缓存；自检改 remote_head==final 比对（不再扫链）。**门禁完整保留**：git_push_history 第487行 push_gate.run_push_gate（复用sp.py GATES，与pre-commit/sync-github同源）在API上传前跑，13项门禁没过不写远端；根治只动传输层不碰门禁。**实测**：新代码30秒完成（含门禁25秒+传输5秒），旧代码卡11分钟；缓存引导后 find_synced O(1) 返回末条。 |
+| 关联 | T-990、`tools/dev/find-proxy.py`（多轮+动态扫）、`tools/dev/git_push_history.py`（api故障转移+同步缓存）、`tools/dev/sync-github.ps1`（影子历史自动对齐）、`tools/dev/push_gate.py`（门禁同源不变）、D-71（交付即推送）、T-290（影子历史sha差异）、T-292（代理端口探测） |
 
 ---
 

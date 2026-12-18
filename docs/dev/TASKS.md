@@ -177,6 +177,7 @@
 | T-987 | 联网交互重构（去总开关+全网按钮+卡片拆分） | 体验 | P0 | 表现 | 已交付 | **D-104**：①去掉「允许联网」总开关——白名单恒可访问（WebPolicy去enabled闸门）；②「允许全网」改对话页图标按钮（点一下开/关默认关hover提示联网开启高亮）；③设置页拆「网页白名单」+「站点令牌」两卡片；④令牌列表化支持多个（已配一行一条可移除+添加表单）；⑤API模板折叠进高级选项+大白话解释+示例。web-config改3段；E46/E48改白名单恒放行判据。**验收**：E46/E48新判据；verify_web_read；对话页按钮+两卡片截图零WARN；selftest E1~E54全PASS；preflight全绿 | — | D-104 |
 | T-988 | 联网按钮进输入框+路径选择对话框 | 体验 | P0 | 表现 | 已交付 | **D-105**：①联网按钮从信息行挪进输入框内部右下角（发送按钮左侧，rightMargin 96→130让位不遮文字）；②保存路径/规则目录加「选择」按钮（platform/NativeFolderDialog 纯Win32 IFileOpenDialog，Bootstrap注入systemDialog，取消空串不改配置）；③右上角文案改输入框内。**验收**：对话页按钮新位置+本地路径选择按钮截图零WARN；selftest E1~E54全PASS；preflight全绿 | — | D-105 |
 | T-989 | 登录墙误判修复+站点API通用JSON | 缺陷 | P0 | 集成 | 已交付 | **D-106**：配GitHub令牌实测发现两真bug。①looksLikeLoginWall裸子串命中正常页面（blog in/processor等）→精确路径段+词边界正则；②fetchSiteApi只认知识库JSON形态→无body/results时整段JSON交模型（站点无关），标题兜底full_name。实测GitHub API模板（seg 0起）真读到仓库full_name；多token（github+内网知识库）并存。**验收**：GitHub带令牌抓200正常内容不再误判；API模式真读仓库；selftest E1~E54全PASS；preflight全绿 | — | D-106 |
+| T-990 | GitHub推送可靠性根治 | 改进 | P0 | 流程 | 已交付 | **D-107**：四根因四修——find-proxy多轮探测+动态扫端口；api()代理池故障转移+重试5次；sync-github影子历史自动force-with-lease对齐；find_synced同步点缓存O(1)+自检改head比对。门禁完整保留（push_gate同源GATES上传前跑）。实测30秒完成（旧11分钟）。**验收**：新代码推送30秒；门禁13项全过；缓存O(1)定位；脚本语法门禁全绿 | — | D-107 |
 
 ### 缺陷（AI 内部处理，不单独向用户汇报）
 
@@ -267,7 +268,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 196 |
+| 任务总数 | 197 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。
