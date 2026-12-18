@@ -53,8 +53,9 @@ bool AppCore::initialize()
         return true;
 
     // 0. D-111：存储收口——一次性把旧 ~/.workbuddy 运行时数据迁到保存根（幂等）。
-    // 必须在 SettingsStore 创建之前：设置文件随后要落新保存根。凭据在凭据管理器不受影响。
-    DataPaths::migrateLegacy();
+    // 后台线程跑（用户「迁移不要卡界面」）；SettingsStore::load 读设置前会
+    // waitMigration 等它完成。迁移成功经 storageMigrated 信号发系统通知。
+    DataPaths::migrateLegacyAsync();
 
     // 1. 单实例守护 + 本地命令通道：已有实例运行时激活旧实例并退出
     m_guard = new SingleInstanceGuard(this);
@@ -69,7 +70,14 @@ bool AppCore::initialize()
 
     // 2. 配置存储
     m_settings = new SettingsStore(this);
-    m_settings->load();
+    m_settings->load();   // 内部 waitMigration：启动迁移完成后才读设置
+    // D-111：设置页改保存路径的后台迁移完成 → 系统通知（moved=搬动文件数）。
+    connect(m_settings, &SettingsStore::saveDirChanged, this, [this](int moved) {
+        if (m_bus)
+            m_bus->notify(QStringLiteral("storage"), QStringLiteral("数据迁移完成"),
+                          QStringLiteral("已把 %1 个文件迁到新保存路径，旧路径内容已清理。")
+                              .arg(moved));
+    });
 
     // 3. 能力总线 + 扩展管理器
     m_bus = new CapabilityBus(this);

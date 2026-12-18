@@ -43,7 +43,7 @@ Rectangle {
         }
         Text {
             width: parent.width
-            text: qsTr("保存路径：对话、待办、设置等所有数据的落盘目录（不存在会自动创建）。改路径后已有内容会自动迁到新目录，之后的新内容也存新目录。规则目录：工时等业务规则文件所在目录，按文件名匹配后读取解析。")
+            text: qsTr("保存路径：对话、待办、设置等所有数据的落盘目录（不存在会自动创建）。改路径后已有内容在后台自动迁到新目录（不卡界面），迁完旧路径内容清理，之后的新内容也存新目录。规则目录：工时等业务规则文件所在目录，按文件名匹配后读取解析。")
             font.pixelSize: theme.fontCaptionSpec
             color: theme.inkSecondary
             wrapMode: Text.Wrap
@@ -68,7 +68,7 @@ Rectangle {
                 placeholderText: qsTr("默认 %1").arg(petSettings ? petSettings.defaultSaveDir() : "")
                 text: petSettings ? petSettings.saveDir : ""
                 onTextChanged: if (!activeFocus) cursorPosition = 0
-                onEditingFinished: if (petSettings) petSettings.setSaveDir(saveField.text)
+                onEditingFinished: if (petSettings) petSettings.setSaveDirAsync(saveField.text)
             }
             // D-105：选择按钮（系统文件夹对话框，免手输）。取消返回空串=不改配置。
             SecondaryButton {
@@ -78,7 +78,7 @@ Rectangle {
                     if (typeof systemDialog === "undefined" || systemDialog === null || !petSettings) return
                     var p = systemDialog.pickFolder(saveField.text)
                     if (p && p.length > 0) {
-                        petSettings.setSaveDir(p)
+                        petSettings.setSaveDirAsync(p)
                         saveField.text = p
                     }
                 }
@@ -88,8 +88,8 @@ Rectangle {
                 text: qsTr("恢复默认")
                 neutral: true
                 onClicked: {
-                    if (petSettings) petSettings.setSaveDir("")
-                    saveField.text = petSettings ? petSettings.saveDir : ""
+                    if (petSettings) petSettings.setSaveDirAsync("")
+                    saveField.text = petSettings ? petSettings.defaultSaveDir() : ""
                 }
             }
         }

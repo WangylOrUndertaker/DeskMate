@@ -9,12 +9,21 @@
 #include <QMutex>
 #include <QMutexLocker>
 
+#include <thread>
+
 namespace DeskMate {
 
 namespace {
 // 引导文件读写加锁：保存根可能被 GUI（设置页）改、被 worker（工具取路径）读。
 // 递归锁：migrateLegacy 持锁内调 saveRoot()（再锁），非递归会死锁。
 QMutex g_mutex(QMutex::Recursive);
+
+// D-111：后台迁移完成信号（std 条件变量，不依赖 Qt 事件循环——
+// SettingsStore::load 在启动早期调 waitMigration，此时事件循环还没跑）。
+std::mutex g_migMutex;
+std::condition_variable g_migCv;
+std::atomic<bool> g_migDone{true};   // 无迁移在跑时视为已完成
+std::atomic<int> g_lastMoved{0};     // 最近一次 migrateLegacy 搬动数
 
 // %LOCALAPPDATA%（缺失回落 home/AppData/Local），与 SettingsStore 旧口径一致。
 QString localAppDataRoot()
@@ -91,12 +100,10 @@ int DataPaths::relocate(const QString &newRoot)
         const QString dst = nr + QLatin1Char('/') + fn;
         if (!QFile::exists(src))
             continue;
-        if (QFile::exists(dst)) {
-            QFile::rename(src, src + QStringLiteral(".migrated"));   // 新数据不覆盖
-            continue;
-        }
+        if (QFile::exists(dst))
+            continue;   // 新数据不覆盖，旧文件保留（避免丢新数据）
         if (QFile::copy(src, dst)) {
-            QFile::rename(src, src + QStringLiteral(".migrated"));
+            QFile::remove(src);   // 用户拍板：迁移成功旧路径内容删掉
             ++moved;
         }
     }
@@ -112,12 +119,43 @@ int DataPaths::relocate(const QString &newRoot)
             const QString s = srcDir + QLatin1Char('/') + fn;
             const QString d = dstDir + QLatin1Char('/') + fn;
             if (!QFile::exists(d) && QFile::copy(s, d)) {
-                QFile::rename(s, s + QStringLiteral(".migrated"));
+                QFile::remove(s);   // 迁移成功删旧
                 ++moved;
             }
         }
     }
     return moved;
+}
+
+void DataPaths::migrateLegacyAsync()
+{
+    {
+        std::lock_guard<std::mutex> lk(g_migMutex);
+        if (!g_migDone.load())
+            return;   // 已有迁移在跑
+        g_migDone.store(false);
+    }
+    // detached：迁移只碰文件不碰 QObject；进程退出时 OS 兜底。
+    // 完成经条件变量通知 waitMigration（不依赖 Qt 事件循环）。
+    std::thread([]() {
+        migrateLegacy();
+        {
+            std::lock_guard<std::mutex> lk(g_migMutex);
+            g_migDone.store(true);
+        }
+        g_migCv.notify_all();
+    }).detach();
+}
+
+void DataPaths::waitMigration()
+{
+    std::unique_lock<std::mutex> lk(g_migMutex);
+    g_migCv.wait(lk, [] { return g_migDone.load(); });
+}
+
+int DataPaths::lastMigrationMoved()
+{
+    return g_lastMoved.load();
 }
 
 QString DataPaths::settingsFile()      { return saveRoot() + QStringLiteral("/settings.json"); }
@@ -177,15 +215,40 @@ int DataPaths::migrateLegacy()
     if (QDir(nestedCache).exists())
         QDir(nestedCache).removeRecursively();
 
+    // 清历史留底（用户拍板「迁移完成旧路径内容删掉」，不再留 .migrated）：
+    // 早期版本搬完改名留底，这些副本现在一律清——旧目录六文件留底、新根顶层
+    // 留底、logs/crash 里 DeskMate 前缀的多重 .migrated 副本。
+    for (const QString &fn : {QStringLiteral("pet3d-state.json"), QStringLiteral("pet-conversation.json"),
+                              QStringLiteral("pet-todos.json"), QStringLiteral("deskmate-intent-learn.json"),
+                              QStringLiteral("pet-conn-state.json"), QStringLiteral("feishu-session.json")})
+        QFile::remove(legacy + QLatin1Char('/') + fn + QStringLiteral(".migrated"));
+    for (const QString &fn : {QStringLiteral("settings.json"), QStringLiteral("conversation.json"),
+                              QStringLiteral("todos.json"), QStringLiteral("intent-learn.json"),
+                              QStringLiteral("conn-state.json"), QStringLiteral("feishu-session.json")})
+        QFile::remove(root + QLatin1Char('/') + fn + QStringLiteral(".migrated"));
+    for (const QString &sub : {QStringLiteral("logs"), QStringLiteral("crash")}) {
+        for (const QString &dir : {legacy + QLatin1Char('/') + sub, root + QLatin1Char('/') + sub}) {
+            if (!QDir(dir).exists())
+                continue;
+            const QStringList entries = QDir(dir).entryList(QDir::Files);
+            for (const QString &fn : entries)
+                if (fn.startsWith(QLatin1String("DeskMate")) && fn.contains(QLatin1String(".migrated")))
+                    QFile::remove(dir + QLatin1Char('/') + fn);
+        }
+    }
+
     // 幂等标记：引导目录放一个 .migrated 标记，搬过就不再搬（避免重复覆盖新数据）。
     const QString marker = bootstrapDir() + QStringLiteral("/.legacy-migrated");
-    if (QFile::exists(marker))
+    if (QFile::exists(marker)) {
+        g_lastMoved.store(0);
         return 0;
+    }
     if (!QDir(legacy).exists()) {
         // 无旧目录也写标记（本机从未有过旧数据，不必每次启动都查）。
         QDir().mkpath(bootstrapDir());
         QFile m(marker);
         if (m.open(QIODevice::WriteOnly)) { m.write("no-legacy"); m.close(); }
+        g_lastMoved.store(0);
         return 0;
     }
 
@@ -206,14 +269,12 @@ int DataPaths::migrateLegacy()
         const QString src = legacy + QLatin1Char('/') + QLatin1String(m.oldName);
         if (!QFile::exists(src))
             continue;
-        // 目标已存在（新数据）则不覆盖——只搬旧文件留底，保护新数据。
-        if (QFile::exists(m.newName)) {
-            QFile::rename(src, src + QStringLiteral(".migrated"));
+        // 目标已存在（新数据）则不覆盖，旧文件保留（避免丢新数据）。
+        if (QFile::exists(m.newName))
             continue;
-        }
-        // 复制而非移动：旧文件改名留底（.migrated），用户确认无误后手动清。
+        // 复制成功后删除旧文件（用户拍板：迁移完成旧路径内容删掉，不留底）。
         if (QFile::copy(src, m.newName)) {
-            QFile::rename(src, src + QStringLiteral(".migrated"));
+            QFile::remove(src);
             ++moved;
         }
     }
@@ -236,7 +297,7 @@ int DataPaths::migrateLegacy()
             const QString s = srcDir + QLatin1Char('/') + fn;
             const QString d = dstDir + QLatin1Char('/') + fn;
             if (!QFile::exists(d) && QFile::copy(s, d))
-                QFile::rename(s, s + QStringLiteral(".migrated"));
+                QFile::remove(s);   // 迁移成功删旧
         }
     }
 
@@ -247,6 +308,7 @@ int DataPaths::migrateLegacy()
         m.write(QStringLiteral("migrated %1 files").arg(moved).toUtf8());
         m.close();
     }
+    g_lastMoved.store(moved);
     return moved;
 }
 

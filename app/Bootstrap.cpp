@@ -79,6 +79,13 @@ QWindow *AppBootstrap::setupUi(QQmlApplicationEngine &engine, bool selfTest)
     m_core.setShell(m_shell);
     m_shell->setBus(m_core.bus());
     m_shell->setSettings(m_core.settings());
+    // D-111：启动后台迁移成功 → 系统通知（0=无旧数据不提示）。initialize 里
+    // load 已 waitMigration，结果存 DataPaths；这里 shell 建好直接补发提示。
+    const int migrated = DataPaths::lastMigrationMoved();
+    if (migrated > 0)
+        m_shell->notify(QStringLiteral("数据迁移完成"),
+                        QStringLiteral("已把 %1 个旧数据文件迁到保存路径，旧路径内容已清理。")
+                            .arg(migrated));
 
     // 待办适配（T-947 拆入 TodoAdapter）：形状转换在 app 层，core 零判断。
     attachTodoAdapter(m_core, m_shell);
