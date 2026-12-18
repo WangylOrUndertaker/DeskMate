@@ -94,10 +94,12 @@ set(DESKMATE_INTERFACES_HEADERS
     interfaces/IFeature.h
     interfaces/ITaskSource.h
     interfaces/TextCatalog.h
+    interfaces/TextBridge.h
 )
 # D-92：用户可见话术唯一事实源（纯数据，零依赖，放最底层供各层引用）
 set(DESKMATE_INTERFACES_SOURCES
     interfaces/TextCatalog.cpp
+    interfaces/TextBridge.cpp
 )
 set(DESKMATE_INTEGRATION_SOURCES
     integration/Scheduler.cpp
@@ -285,6 +287,11 @@ set_source_files_properties(ui/qml/qml.qrc PROPERTIES
 # 混进 qml.qrc 会让"哪些是视图代码、哪些是二进制资产"分不清。
 qt5_add_resources(ASSETS_QRC_SOURCES "ui/assets/assets.qrc")
 target_sources(DeskMate PRIVATE ${ASSETS_QRC_SOURCES})
+# D-112：translate.json 是界面文案的唯一事实源，改了它必须重跑 rcc——
+# assets.qrc 若不声明对条目的显式依赖，增量构建会复用旧 assets_qrc.cpp，
+# 导致改了文案表但二进制里还是旧值（与 qml.qrc 同款问题，照抄 OBJECT_DEPENDS 修法）。
+set_property(SOURCE ui/assets/assets.qrc APPEND PROPERTY OBJECT_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/ui/assets/translate.json")
 
 # ============ 模拟进度工具 ============
 add_executable(mock-progress tools/test/mock-progress.cpp)

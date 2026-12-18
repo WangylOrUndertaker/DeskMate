@@ -125,11 +125,21 @@ def check_imports(path, lines, errors):
                 f"（需先核实 build-ninja/bin/QtQuick/ 下是否真的部署了它）")
 
 
+# D-112：文案 key `tr.id("#000001")` 与色值字面量 `"#RRGGBB"` 同形，
+# 但它是文案表索引、不是颜色。R1 扫描前先摘掉 tr.id(...) 的实参，
+# 避免把 key 误报成硬编码色值（只摘 tr.id 的，不摘普通字符串）。
+_TEXT_KEY_CALL_RE = re.compile(r"\btr\.id\(\s*\"[^\"]*\"\s*\)")
+
+
+def _strip_text_keys(line):
+    return _TEXT_KEY_CALL_RE.sub('tr.id("")', line)
+
+
 def check_r1_colors(path, lines, errors):
-    """R1：不得出现色值字面量。"""
+    """R1：不得出现色值字面量（文案 key `tr.id("#000001")` 除外）。"""
     pat = re.compile(r'"[#][0-9a-fA-F]{3,8}"')
     for i, line in enumerate(lines):
-        body = strip_qml_comment(line)
+        body = _strip_text_keys(strip_qml_comment(line))
         if pat.search(body) and not has_allow(lines, i, "R1"):
             errors.append(
                 f"{path}:{i+1} R1 硬编码色值 {pat.search(body).group(0)}"

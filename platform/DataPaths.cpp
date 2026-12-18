@@ -1,5 +1,6 @@
 #include "platform/DataPaths.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -24,6 +25,9 @@ std::mutex g_migMutex;
 std::condition_variable g_migCv;
 std::atomic<bool> g_migDone{true};   // 无迁移在跑时视为已完成
 std::atomic<int> g_lastMoved{0};     // 最近一次 migrateLegacy 搬动数
+
+// 测试模式锚点（空=正常模式）。只由 main.cpp selfTest 分支设置。
+QString g_testBootstrapDir;
 
 // %LOCALAPPDATA%（缺失回落 home/AppData/Local），与 SettingsStore 旧口径一致。
 QString localAppDataRoot()
@@ -52,7 +56,23 @@ QString readSaveRoot()
 
 QString DataPaths::bootstrapDir()
 {
+    if (!g_testBootstrapDir.isEmpty())
+        return g_testBootstrapDir;   // 测试模式：与用户真实引导隔离
     return localAppDataRoot() + QStringLiteral("/DeskMate");
+}
+
+void DataPaths::setTestMode(const QString &testBootstrapDir)
+{
+    g_testBootstrapDir = testBootstrapDir;
+    QDir().mkpath(testBootstrapDir);
+}
+
+void DataPaths::enableSelfTestIsolation()
+{
+    // D-111 自测隔离：bootstrap 改指临时目录，E60/E61 的 setSaveRoot/relocate
+    // 不碰用户真实引导文件。须在 initialize 之前。
+    setTestMode(QDir::tempPath()
+                + QStringLiteral("/DeskMate-selftest-%1").arg(QCoreApplication::applicationPid()));
 }
 
 QString DataPaths::saveRoot()
@@ -67,12 +87,14 @@ QString DataPaths::saveRoot()
 void DataPaths::setSaveRoot(const QString &dir)
 {
     QMutexLocker lk(&g_mutex);
-    const QString d = dir.trimmed();
+    QString d = QDir::fromNativeSeparators(dir.trimmed());
+    while (d.endsWith(QLatin1Char('/')))
+        d.chop(1);   // 去尾斜杠归一，与 relocate 同口径
     QDir().mkpath(bootstrapDir());
     QJsonObject o;
     // 空=恢复默认：不写 saveRoot 键（读时回落 bootstrapDir）。
-    if (!d.isEmpty() && QDir::fromNativeSeparators(d) != bootstrapDir())
-        o.insert(QStringLiteral("saveRoot"), QDir::fromNativeSeparators(d));
+    if (!d.isEmpty() && QDir::cleanPath(d).compare(QDir::cleanPath(bootstrapDir()), Qt::CaseInsensitive) != 0)
+        o.insert(QStringLiteral("saveRoot"), d);
     QSaveFile f(bootstrapFilePath());
     if (!f.open(QIODevice::WriteOnly))
         return;
@@ -84,8 +106,11 @@ int DataPaths::relocate(const QString &newRoot)
 {
     QMutexLocker lk(&g_mutex);
     const QString oldRoot = saveRoot();   // 引导文件尚未改 → 仍是旧根
-    const QString nr = QDir::fromNativeSeparators(newRoot.trimmed());
-    if (nr.isEmpty() || oldRoot == nr)
+    QString nr = QDir::fromNativeSeparators(newRoot.trimmed());
+    while (nr.endsWith(QLatin1Char('/')))
+        nr.chop(1);   // 去尾斜杠归一
+    // 同目录判定用 cleanPath（折叠 . / .. / 重复斜杠），大小写不敏感（Windows）。
+    if (nr.isEmpty() || QDir::cleanPath(oldRoot).compare(QDir::cleanPath(nr), Qt::CaseInsensitive) == 0)
         return 0;
     QDir().mkpath(nr);
     int moved = 0;

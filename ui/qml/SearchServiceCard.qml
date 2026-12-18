@@ -34,14 +34,14 @@ Rectangle {
 
         Text {
             width: parent.width
-            text: qsTr("全网搜索")
+            text: tr.id("#000038")
             font.pixelSize: theme.fontSectionSpec
             font.weight: Font.Medium
             color: theme.inkPrimary
         }
         Text {
             width: parent.width
-            text: qsTr("不给链接也能搜全网实时信息（新闻/天气/价格等），每月 1500 次免费额度。填一次搜索服务的 API Key 即可，Key 只存本机凭据管理器，不会明文落盘。")
+            text: tr.id("#000039")
             font.pixelSize: theme.fontCaptionSpec
             color: theme.inkSecondary
             wrapMode: Text.Wrap
@@ -55,7 +55,7 @@ Rectangle {
 
             Text {
                 Layout.preferredWidth: 84
-                text: qsTr("API Key")
+                text: tr.id("#000455")
                 font.pixelSize: theme.fontOption
                 color: theme.inkSecondary
             }
@@ -65,7 +65,7 @@ Rectangle {
                 Layout.fillWidth: true
                 echoMode: TextInput.Password
                 placeholderText: (typeof webRead !== "undefined" && webRead && webRead.searchKeySet())
-                                 ? qsTr("已配置（输入新值可覆盖）") : qsTr("填入搜索服务的 API Key")
+                                 ? tr.id("#000040") : tr.id("#000041")
                 onEditingFinished: {
                     if (typeof webRead !== "undefined" && webRead && keyField.text.length > 0) {
                         webRead.saveSearchKey(keyField.text)
@@ -75,7 +75,7 @@ Rectangle {
             }
             TextButton {
                 objectName: "clearSearchKey"
-                text: qsTr("清除")
+                text: tr.id("#000042")
                 neutral: true
                 visible: typeof webRead !== "undefined" && webRead && webRead.searchKeySet()
                 onClicked: if (typeof webRead !== "undefined" && webRead) webRead.saveSearchKey("")
@@ -89,7 +89,7 @@ Rectangle {
 
             Text {
                 Layout.preferredWidth: 84
-                text: qsTr("服务地址")
+                text: tr.id("#000043")
                 font.pixelSize: theme.fontOption
                 color: theme.inkSecondary
             }
@@ -97,14 +97,14 @@ Rectangle {
                 id: endpointField
                 objectName: "setSearchEndpoint"
                 Layout.fillWidth: true
-                placeholderText: qsTr("默认搜索服务地址")
+                placeholderText: tr.id("#000044")
                 text: petSettings ? petSettings.webSearchEndpoint : ""
                 onTextChanged: if (!activeFocus) cursorPosition = 0
                 onEditingFinished: if (petSettings) petSettings.setWebSearchEndpoint(endpointField.text)
             }
             TextButton {
                 objectName: "resetSearchEndpoint"
-                text: qsTr("恢复默认")
+                text: tr.id("#000029")
                 neutral: true
                 onClicked: {
                     if (petSettings) {
@@ -116,7 +116,7 @@ Rectangle {
         }
         Text {
             width: parent.width
-            text: qsTr("一般不用改服务地址。只有换用其它搜索服务时才填它的接口地址（需兼容相同的请求格式）。")
+            text: tr.id("#000045")
             font.pixelSize: theme.fontHint
             color: theme.inkTertiary
             wrapMode: Text.Wrap

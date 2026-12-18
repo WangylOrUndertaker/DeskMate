@@ -73,6 +73,9 @@ QWindow *AppBootstrap::setupUi(QQmlApplicationEngine &engine, bool selfTest)
         engine.rootContext()->setContextProperty(QStringLiteral("webRead"), web);
     // D-105：原生选目录对话框（设置页本地路径卡片「选择」按钮用）。
     engine.rootContext()->setContextProperty(QStringLiteral("systemDialog"), &m_folderDialog);
+    // D-112：界面文案桥（QML 用 tr.id("#000001") 取 translate.json 的值）。
+    // 必须也在 engine.load() 之前注入，否则 QML 解析 tr 时得到 undefined。
+    engine.rootContext()->setContextProperty(QStringLiteral("tr"), &m_textBridge);
 
     // ---- 主窗外壳（T-288 起唯一形态）----
     m_shell = new AppShell(qApp);

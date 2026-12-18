@@ -46,11 +46,11 @@ Item {
     function pasteImage() {
         if (!conversation) return
         if (pendingImages.length >= maxImages) {
-            pasteHint = qsTr("最多 %1 张图片").arg(maxImages)
+            pasteHint = tr.id("#000066").arg(maxImages)
             return
         }
         if (!conversation.supportsImages()) {
-            pasteHint = qsTr("当前接口不支持图片，请改用支持图片的模型")
+            pasteHint = tr.id("#000067")
             return
         }
         pasteHint = ""
@@ -116,7 +116,7 @@ Item {
         var sk = skillList[idx]
         page.chipCommand = sk.title
         page.chipToolName = sk.name
-        page.chipParamHint = sk.paramHint || qsTr("输入参数后发送")
+        page.chipParamHint = sk.paramHint || tr.id("#000068")
         page.chipMissing = false
         inputArea.text = ""
         closeSkillMenu()
@@ -149,7 +149,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: conversation && conversation.configured
                       ? conversation.apiModel
-                      : qsTr("未配置模型 · 去设置页填写接口")
+                      : tr.id("#000069")
                 font.pixelSize: theme.fontHint
                 color: conversation && conversation.configured
                        ? theme.inkTertiary : theme.warning
@@ -474,7 +474,7 @@ Item {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: conversation && conversation.busy
-                          ? qsTr("正在响应…") : qsTr("已停止")
+                          ? tr.id("#000070") : tr.id("#000071")
                     font.pixelSize: theme.fontHint
                     color: theme.inkTertiary
                 }
@@ -597,7 +597,7 @@ Item {
                 //（发送68+间距+联网28+边距），输入文字不被按钮遮住。
                 anchors.rightMargin: 130
                 placeholderText: page.chipCommand !== "" ? page.chipParamHint
-                                                         : qsTr("直接说需求就行…（输入 / 可浏览技能，非必需）")
+                                                         : tr.id("#000072")
                 font.pixelSize: theme.fontBody
                 color: theme.fieldText
                 wrapMode: TextArea.Wrap
@@ -743,7 +743,7 @@ Item {
                     Text {
                         id: tipText
                         anchors.centerIn: parent
-                        text: netBtn.on ? qsTr("联网：已开启全网（再点关闭）") : qsTr("联网")
+                        text: netBtn.on ? tr.id("#000073") : tr.id("#000074")
                         font.pixelSize: theme.fontHint
                         color: theme.textOnAccent
                     }
@@ -782,7 +782,7 @@ Item {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: conversation && conversation.busy ? qsTr("停止") : qsTr("发送")
+                        text: conversation && conversation.busy ? tr.id("#000075") : tr.id("#000076")
                         font.pixelSize: theme.fontOption
                         color: theme.textOnAccent
                     }
@@ -933,7 +933,7 @@ Item {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("置底")
+                        text: tr.id("#000077")
                         font.pixelSize: theme.fontBody
                         color: theme.textPrimary
                     }
@@ -979,7 +979,7 @@ Item {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("清空对话")
+                        text: tr.id("#000078")
                         font.pixelSize: theme.fontBody
                         color: theme.textPrimary
                     }
@@ -1043,7 +1043,7 @@ Item {
             // 菜单只是帮你发现有哪些能力、看真实示例。
             Text {
                 width: skillMenu.menuW - 12
-                text: qsTr("直接说需求就行，这里只是浏览")
+                text: tr.id("#000079")
                 font.pixelSize: theme.fontHint
                 color: theme.inkTertiary
                 leftPadding: 4
@@ -1088,7 +1088,7 @@ Item {
                                 Text {
                                     id: tagText
                                     anchors.centerIn: parent
-                                    text: qsTr("本地技能")
+                                    text: tr.id("#000080")
                                     font.pixelSize: theme.fontHint
                                     color: theme.accent
                                 }
@@ -1105,7 +1105,7 @@ Item {
                         // D-95：真实示例（examples 派生，G-SRC 同源）。
                         Text {
                             width: parent.width
-                            text: modelData.example ? qsTr("例：") + modelData.example : ""
+                            text: modelData.example ? tr.id("#000081") + modelData.example : ""
                             font.pixelSize: theme.fontHint
                             color: theme.fieldPlaceholder
                             elide: Text.ElideRight
@@ -1128,10 +1128,10 @@ Item {
     ConfirmDialog {
         id: confirmDialog
         objectName: "chatClearConfirm"
-        title: qsTr("清空聊天列表？")
-        message: qsTr("所有消息和对话上下文都会被删除，无法恢复。")
-        confirmText: qsTr("清空")
-        cancelText: qsTr("取消")
+        title: tr.id("#000082")
+        message: tr.id("#000083")
+        confirmText: tr.id("#000084")
+        cancelText: tr.id("#000002")
         danger: true
         onConfirmed: page.doClear()
         onCancelled: page.confirmClear = false

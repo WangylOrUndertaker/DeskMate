@@ -7,6 +7,7 @@
 #include "integration/OpenAiLlmClient.h"
 #include "integration/HttpClient.h"
 #include "platform/NativeFolderDialog.h"   // D-105：选目录对话框
+#include "interfaces/TextBridge.h"         // D-112：界面文案 key 化（tr 上下文）
 
 class QQmlApplicationEngine;
 class QWindow;
@@ -43,6 +44,7 @@ private:
     OpenAiLlmClient m_llmClient;
     HttpClient m_httpClient;
     NativeFolderDialog m_folderDialog;   // D-105：选目录（QML systemDialog 上下文）
+    TextBridge m_textBridge;             // D-112：界面文案表（QML tr / C++ TextBridge::t）
     AppCore m_core;
     AppShell *m_shell = nullptr;
 };

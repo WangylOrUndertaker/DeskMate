@@ -37,14 +37,14 @@ Rectangle {
 
         Text {
             width: parent.width
-            text: qsTr("站点令牌")
+            text: tr.id("#000046")
             font.pixelSize: theme.fontSectionSpec
             font.weight: Font.Medium
             color: theme.inkPrimary
         }
         Text {
             width: parent.width
-            text: qsTr("有些网页要登录才能看。给那个域名配一个令牌，AI 就能带着令牌去读。可以配多个域名，令牌只存本机凭据管理器，不会明文落盘。")
+            text: tr.id("#000047")
             font.pixelSize: theme.fontCaptionSpec
             color: theme.inkSecondary
             wrapMode: Text.Wrap
@@ -82,10 +82,10 @@ Rectangle {
                         Text {
                             Layout.fillWidth: true
                             text: petSettings.webTokenScheme(modelData) + " · "
-                                  + (petSettings.webTokenAccess(modelData) === "write" ? qsTr("只写") : qsTr("只读"))
-                                  + (petSettings.webApiTemplate(modelData).length > 0 ? qsTr(" · 已配API模板") : "")
+                                  + (petSettings.webTokenAccess(modelData) === "write" ? tr.id("#000048") : tr.id("#000049"))
+                                  + (petSettings.webApiTemplate(modelData).length > 0 ? tr.id("#000050") : "")
                                   + (petSettings.webTokenAccess(modelData) !== "write"
-                                     ? (petSettings.webSearchTemplate(modelData).length > 0 ? qsTr(" · 自定义检索模板") : qsTr(" · 可搜索"))
+                                     ? (petSettings.webSearchTemplate(modelData).length > 0 ? tr.id("#000051") : tr.id("#000052"))
                                      : "")
                             font.pixelSize: theme.fontHint
                             color: theme.inkTertiary
@@ -94,7 +94,7 @@ Rectangle {
                     }
                     TextButton {
                         objectName: "webTokenRemove"
-                        text: qsTr("移除")
+                        text: tr.id("#000053")
                         onClicked: {
                             if (typeof webRead !== "undefined" && webRead !== null)
                                 webRead.removeWebToken(modelData)
@@ -106,7 +106,7 @@ Rectangle {
         Text {
             width: parent.width
             visible: card.tokenHosts().length === 0
-            text: qsTr("还没配令牌。需要登录的站点，在下方添加。")
+            text: tr.id("#000054")
             font.pixelSize: theme.fontHint
             color: theme.inkTertiary
         }
@@ -114,7 +114,7 @@ Rectangle {
         // ---- 添加令牌表单 ----
         Text {
             width: parent.width
-            text: qsTr("添加令牌")
+            text: tr.id("#000055")
             font.pixelSize: theme.fontOption
             color: theme.inkSecondary
         }
@@ -125,7 +125,7 @@ Rectangle {
                 id: tokenHost
                 objectName: "webTokenHost"
                 Layout.fillWidth: true
-                placeholderText: qsTr("域名，如 wiki.example.com")
+                placeholderText: tr.id("#000056")
             }
             ComboBox {
                 id: tokenScheme
@@ -138,7 +138,7 @@ Rectangle {
                 id: tokenAccess
                 objectName: "webTokenAccess"
                 Layout.preferredWidth: 80
-                model: [qsTr("只读"), qsTr("只写")]
+                model: [tr.id("#000049"), tr.id("#000048")]
                 font.pixelSize: theme.fontOption
             }
         }
@@ -150,11 +150,11 @@ Rectangle {
                 objectName: "webTokenValue"
                 Layout.fillWidth: true
                 echoMode: TextInput.Password
-                placeholderText: qsTr("令牌内容（保存后清空显示）")
+                placeholderText: tr.id("#000057")
             }
             SecondaryButton {
                 objectName: "webTokenSave"
-                text: qsTr("添加")
+                text: tr.id("#000058")
                 enabled: tokenHost.text.trim().length > 0 && tokenValue.text.length > 0
                 onClicked: {
                     if (typeof webRead === "undefined" || webRead === null) return
@@ -171,7 +171,7 @@ Rectangle {
         // ---- 高级选项：API 模板（默认折叠，大白话解释）----
         TextButton {
             objectName: "apiAdvancedToggle"
-            text: advanced.open ? qsTr("收起高级选项 ▲") : qsTr("高级选项：API 模板 ▼")
+            text: advanced.open ? tr.id("#000059") : tr.id("#000060")
             onClicked: advanced.open = !advanced.open
         }
         Column {
@@ -183,7 +183,7 @@ Rectangle {
 
             Text {
                 width: parent.width
-                text: qsTr("什么时候需要它？多数站点不用管。只有当「配了令牌还是读不到、提示要登录」时才需要——因为有些站点的令牌只对它的 API 接口生效，直接抓网页会被挡。这时填一个模板，告诉程序「把这个网页地址换成对应的 API 地址去读」。")
+                text: tr.id("#000061")
                 font.pixelSize: theme.fontHint
                 color: theme.inkTertiary
                 wrapMode: Text.Wrap
@@ -196,17 +196,17 @@ Rectangle {
                     id: apiHost
                     objectName: "webApiHost"
                     Layout.preferredWidth: 150
-                    placeholderText: qsTr("域名")
+                    placeholderText: tr.id("#000062")
                 }
                 FormField {
                     id: apiTpl
                     objectName: "webApiTemplate"
                     Layout.fillWidth: true
-                    placeholderText: qsTr("{scheme}://{host}/rest/api/…")
+                    placeholderText: tr.id("#000456")
                 }
                 SecondaryButton {
                     objectName: "webApiSave"
-                    text: qsTr("保存")
+                    text: tr.id("#000063")
                     enabled: apiHost.text.trim().length > 0
                     onClicked: {
                         if (petSettings) petSettings.setWebApiTemplate(apiHost.text.trim(), apiTpl.text)
@@ -215,7 +215,7 @@ Rectangle {
             }
             Text {
                 width: parent.width
-                text: qsTr("模板里用占位符代表网页地址的各部分：{scheme}=http/https，{host}=域名，{path}=路径，{seg:N}=路径第N段，{title}=末段标题。例：{scheme}://{host}/rest/api/content?spaceKey={seg:1}&title={title}。留空保存=清除该域模板。")
+                text: tr.id("#000064")
                 font.pixelSize: theme.fontHint
                 color: theme.inkTertiary
                 wrapMode: Text.Wrap
@@ -225,7 +225,7 @@ Rectangle {
             // ---- 检索模板（D-108；D-109 默认化）：配只读令牌即可搜，模板可选覆盖 ----
             Text {
                 width: parent.width
-                text: qsTr("检索模板（可选）：配了只读令牌，AI 默认就能按关键词在这个站点里搜文档，不用你每次贴链接，也不用填模板。只有特殊站点（搜索接口地址不一样）才需要在这里填该站搜索接口地址覆盖默认，用 {query} 代表搜索词。例：{scheme}://{host}/rest/api/search?cql={query}。留空保存=恢复默认。")
+                text: tr.id("#000065")
                 font.pixelSize: theme.fontHint
                 color: theme.inkTertiary
                 wrapMode: Text.Wrap
@@ -238,17 +238,17 @@ Rectangle {
                     id: searchHost
                     objectName: "webSearchHost"
                     Layout.preferredWidth: 150
-                    placeholderText: qsTr("域名")
+                    placeholderText: tr.id("#000062")
                 }
                 FormField {
                     id: searchTpl
                     objectName: "webSearchTemplate"
                     Layout.fillWidth: true
-                    placeholderText: qsTr("{scheme}://{host}/…?q={query}")
+                    placeholderText: tr.id("#000457")
                 }
                 SecondaryButton {
                     objectName: "webSearchSave"
-                    text: qsTr("保存")
+                    text: tr.id("#000063")
                     enabled: searchHost.text.trim().length > 0
                     onClicked: {
                         if (petSettings) petSettings.setWebSearchTemplate(searchHost.text.trim(), searchTpl.text)
