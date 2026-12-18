@@ -70,6 +70,19 @@ Rectangle {
                 onTextChanged: if (!activeFocus) cursorPosition = 0
                 onEditingFinished: if (petSettings) petSettings.setSaveDir(saveField.text)
             }
+            // D-105：选择按钮（系统文件夹对话框，免手输）。取消返回空串=不改配置。
+            SecondaryButton {
+                objectName: "saveDirPick"
+                text: qsTr("选择")
+                onClicked: {
+                    if (typeof systemDialog === "undefined" || systemDialog === null || !petSettings) return
+                    var p = systemDialog.pickFolder(saveField.text)
+                    if (p && p.length > 0) {
+                        petSettings.setSaveDir(p)
+                        saveField.text = p
+                    }
+                }
+            }
             TextButton {
                 objectName: "saveDirReset"
                 text: qsTr("恢复默认")
@@ -100,6 +113,19 @@ Rectangle {
                 text: petSettings ? petSettings.ruleDir : ""
                 onTextChanged: if (!activeFocus) cursorPosition = 0
                 onEditingFinished: if (petSettings) petSettings.setRuleDir(ruleField.text)
+            }
+            // D-105：选择按钮（系统文件夹对话框，免手输）。取消返回空串=不改配置。
+            SecondaryButton {
+                objectName: "ruleDirPick"
+                text: qsTr("选择")
+                onClicked: {
+                    if (typeof systemDialog === "undefined" || systemDialog === null || !petSettings) return
+                    var p = systemDialog.pickFolder(ruleField.text)
+                    if (p && p.length > 0) {
+                        petSettings.setRuleDir(p)
+                        ruleField.text = p
+                    }
+                }
             }
             TextButton {
                 objectName: "ruleDirReset"

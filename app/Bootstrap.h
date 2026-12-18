@@ -6,6 +6,7 @@
 #include "integration/WindowsCredentialStore.h"
 #include "integration/OpenAiLlmClient.h"
 #include "integration/HttpClient.h"
+#include "platform/NativeFolderDialog.h"   // D-105：选目录对话框
 
 class QQmlApplicationEngine;
 class QWindow;
@@ -41,6 +42,7 @@ private:
     WindowsCredentialStore m_credentialStore;
     OpenAiLlmClient m_llmClient;
     HttpClient m_httpClient;
+    NativeFolderDialog m_folderDialog;   // D-105：选目录（QML systemDialog 上下文）
     AppCore m_core;
     AppShell *m_shell = nullptr;
 };

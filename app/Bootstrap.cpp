@@ -68,6 +68,8 @@ QWindow *AppBootstrap::setupUi(QQmlApplicationEngine &engine, bool selfTest)
     // D-101：网页直读（设置页令牌管理卡片用）。未注入 http 时为空，卡片侧判空。
     if (WebReadExtension *web = m_core.webRead())
         engine.rootContext()->setContextProperty(QStringLiteral("webRead"), web);
+    // D-105：原生选目录对话框（设置页本地路径卡片「选择」按钮用）。
+    engine.rootContext()->setContextProperty(QStringLiteral("systemDialog"), &m_folderDialog);
 
     // ---- 主窗外壳（T-288 起唯一形态）----
     m_shell = new AppShell(qApp);

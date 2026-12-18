@@ -47,6 +47,7 @@
 | 站点无关+读写分离 | D-102 | 用户明令：**整个工程不得含具体站点名**（原话点名某 wiki 产品），代码/测试/文档全清；站点适配（API 映射/鉴权方式）**只能用户配置**——通用 API URL 模板（{scheme}/{host}/{path}/{seg:N}/{title} 占位符）替代内置适配；令牌配置**区分只读/只写**（凭据键 web.token.<host>.<access>，抓取只用 read）；旧键无缝迁移。门禁 B11（G-GENERIC）：全仓禁具体站点名，残留即红 |
 | 外部规则+本地文件读写 | D-103 | 用户拍板：工时等业务规则**不硬编码**，从固定规则目录加载；规则识别**先按目录列表+文件名匹配**，暂不做内容检索，保留 read_file 读指定文件解析。新增 write_file（动作回执直呈）+ match_rule（取数交AI）；保存路径默认 %LOCALAPPDATA%/DeskMate、规则目录默认 %LOCALAPPDATA%/DeskMateRule，**设置页可改**（失焦即存+恢复默认，参考现有配置交互）；写入目录不存在自动创建、..逃逸拒绝、超限/空内容拒绝；规则目录不存在/空/未匹配如实报+引导，绝不猜规则。系统提示词加业务规则流程（match_rule→read_file→按规则执行） |
 | 联网交互重构 | D-104 | 用户拍板：①**去掉「允许联网」总开关**——白名单里自己配的域名任何时候都能访问（配了就是允许）；②**「允许全网」改成对话页一个图标按钮**（点一下开/关，默认关，hover 提示「联网」，开启高亮）；③设置页联网卡片拆为「网页白名单」（恒可访问+每日上限）与「站点令牌」两张清晰卡片；④**令牌列表化支持多个**（已配一行一条可移除+添加表单）；⑤**API模板折叠进高级选项**+大白话解释用途+示例（用户反馈看不懂）。WebPolicy 去 enabled 闸门；SettingsStore 去 webEnabled、webOpenNet 加 Q_PROPERTY；web-config 改3段 |
+| 联网按钮进输入框+路径选择 | D-105 | 用户反馈：①联网按钮放顶部信息行「有点割裂」→挪进**输入框内部右下角**（发送按钮左侧，输入框rightMargin 96→130让位，不遮文字、不影响chip/贴图/发送）；②保存路径/规则目录「手动输入有点麻烦」→加**「选择」按钮**（platform/NativeFolderDialog 纯Win32 IFileOpenDialog，门禁禁QtQuick.Dialogs；经Bootstrap注入systemDialog上下文；取消返回空串不改配置）。WebSetupCard/J29/README「右上角」文案改「输入框内」 |
 
 ---
 
@@ -903,6 +904,14 @@
 | 原始指令 | 「这个页面可以分开，首先是否联网和允许全网，我是建议去掉允许联网，我们自己配置的网页不管是否开启，都应该支持访问。另外按钮做在对话页，就一个按钮点击一下就开启，默认关闭，hover在那个图标上时，tips 展示 联网。另外这部分，我感觉乱乱的，不知道该怎么做，令牌支持添加多个，api模板是干什么的我都不知道」（附设置页联网卡片截图） |
 | 结论与约束 | **①去总开关**：WebPolicy 删 enabled 字段与闸门——白名单是用户自己配的，配了就是允许，恒可访问；SettingsStore 删 webEnabled/setWebEnabled；WebReadExtension handler 不再读总开关。**②全网按钮移对话页**：ChatPage 信息行右侧加联网图标按钮（cat-web 字形），点一下 setWebOpenNet(!on)，默认关，开启时品牌橙+淡橙底；hover 弹自包含气泡「联网」（不依赖 HintIcon 未实现的 host 机制）；webOpenNet 加 Q_PROPERTY 供绑定。**③卡片拆分**：WebSetupCard 重做为「网页白名单」（白名单多行恒可访问+全网每日上限说明框），新建 SiteTokenCard「站点令牌」。**④令牌多条目**：已配令牌列表化（域名+方式+用途+移除一行一条），添加表单可加多个，保存后清空域名与令牌值。**⑤API模板清晰化**：折叠进「高级选项」默认收起，大白话解释「什么时候需要它」（配了令牌还提示要登录时才需要，令牌只对API生效的站点）+占位符示例。web-config 命令改3段（allowlist\|openNet\|dailyLimit），web-state 去 enabled。E46/E48 判据改为白名单恒放行。 |
 | 关联 | T-987、REQ-987、`integration/WebPolicy.*`（去enabled）、`core/SettingsStore.*`（去webEnabled+webOpenNet Q_PROPERTY+查询方法Q_INVOKABLE）、`features/webread/WebReadExtension.cpp`、`core/CommandChannel.cpp`（web-config/state）、`ui/qml/pages/ChatPage.qml`（联网按钮）、`ui/qml/WebSetupCard.qml`（重做）、`ui/qml/SiteTokenCard.qml`（新建）、app/selftest.cpp（E46/E48）、tools/test/verify_web_read.py、D-101（本条是其交互重构） |
+
+### D-105 联网按钮进输入框 + 路径选择对话框（2026-12-18）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「联网按钮能不能放到对话框内部，但不影响主体功能，现在有点割裂」「以及保存路径和规划路径，需要支持选择路径功能，目前手动输入有点麻烦」 |
+| 结论与约束 | **①联网按钮挪进输入框**：从信息行（modelHint 那行）移到输入区 Rectangle 内部、发送按钮左侧（anchors.right: sendBtn.left），底部对齐；输入框 rightMargin 96→130 让位（发送68+间距+联网28+边距），输入文字不被遮；chip/贴图预览/发送停止均不受影响。hover 气泡仍自包含。**②路径选择对话框**：新建 platform/NativeFolderDialog（QObject，Q_INVOKABLE pickFolder(initialDir)），纯 Win32 IFileOpenDialog（FOS_PICKFOLDERS\|FOS_FORCEFILESYSTEM\|FOS_PATHMUSTEXIST），ole32 链接；门禁禁 QtQuick.Dialogs（拉 Qt5Widgets +5.5MB）故走 Win32 零体积。Bootstrap 加 m_folderDialog 成员 + 注入 systemDialog 上下文。LocalPathCard 保存路径/规则目录两行各加「选择」SecondaryButton，pickFolder 返回空串（取消）不改配置。**③文案同步**：WebSetupCard/J29/README「右上角联网按钮」改「输入框内的联网按钮」。 |
+| 关联 | T-988、REQ-988、`platform/NativeFolderDialog.*`（新建）、`app/Bootstrap.*`（m_folderDialog+systemDialog注入）、`ui/qml/pages/ChatPage.qml`（按钮挪位+rightMargin）、`ui/qml/LocalPathCard.qml`（选择按钮）、`ui/qml/WebSetupCard.qml`（文案）、CMakeLists（platform清单+ole32）、D-104（本条是其按钮位置调整） |
 
 ---
 
