@@ -1,0 +1,253 @@
+#include "platform/DataPaths.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QMutex>
+#include <QMutexLocker>
+
+namespace DeskMate {
+
+namespace {
+// 引导文件读写加锁：保存根可能被 GUI（设置页）改、被 worker（工具取路径）读。
+// 递归锁：migrateLegacy 持锁内调 saveRoot()（再锁），非递归会死锁。
+QMutex g_mutex(QMutex::Recursive);
+
+// %LOCALAPPDATA%（缺失回落 home/AppData/Local），与 SettingsStore 旧口径一致。
+QString localAppDataRoot()
+{
+    const QString env = qEnvironmentVariable("LOCALAPPDATA");
+    if (!env.isEmpty())
+        return QDir::fromNativeSeparators(env);
+    return QDir::homePath() + QStringLiteral("/AppData/Local");
+}
+
+QString bootstrapFilePath()
+{
+    return DataPaths::bootstrapDir() + QStringLiteral("/data-root.json");
+}
+
+// 读引导文件里的 saveRoot（空=未配）。
+QString readSaveRoot()
+{
+    QFile f(bootstrapFilePath());
+    if (!f.open(QIODevice::ReadOnly))
+        return QString();
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    return o.value(QStringLiteral("saveRoot")).toString().trimmed();
+}
+} // namespace
+
+QString DataPaths::bootstrapDir()
+{
+    return localAppDataRoot() + QStringLiteral("/DeskMate");
+}
+
+QString DataPaths::saveRoot()
+{
+    QMutexLocker lk(&g_mutex);
+    const QString configured = readSaveRoot();
+    if (!configured.isEmpty())
+        return QDir::fromNativeSeparators(configured);
+    return bootstrapDir();   // 未配 → 默认锚点目录
+}
+
+void DataPaths::setSaveRoot(const QString &dir)
+{
+    QMutexLocker lk(&g_mutex);
+    const QString d = dir.trimmed();
+    QDir().mkpath(bootstrapDir());
+    QJsonObject o;
+    // 空=恢复默认：不写 saveRoot 键（读时回落 bootstrapDir）。
+    if (!d.isEmpty() && QDir::fromNativeSeparators(d) != bootstrapDir())
+        o.insert(QStringLiteral("saveRoot"), QDir::fromNativeSeparators(d));
+    QSaveFile f(bootstrapFilePath());
+    if (!f.open(QIODevice::WriteOnly))
+        return;
+    f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
+    f.commit();
+}
+
+int DataPaths::relocate(const QString &newRoot)
+{
+    QMutexLocker lk(&g_mutex);
+    const QString oldRoot = saveRoot();   // 引导文件尚未改 → 仍是旧根
+    const QString nr = QDir::fromNativeSeparators(newRoot.trimmed());
+    if (nr.isEmpty() || oldRoot == nr)
+        return 0;
+    QDir().mkpath(nr);
+    int moved = 0;
+    // ① 六个运行时文件（与 migrateLegacy 同新名口径）
+    const QStringList files = {
+        QStringLiteral("settings.json"), QStringLiteral("conversation.json"),
+        QStringLiteral("todos.json"), QStringLiteral("intent-learn.json"),
+        QStringLiteral("conn-state.json"), QStringLiteral("feishu-session.json"),
+    };
+    for (const QString &fn : files) {
+        const QString src = oldRoot + QLatin1Char('/') + fn;
+        const QString dst = nr + QLatin1Char('/') + fn;
+        if (!QFile::exists(src))
+            continue;
+        if (QFile::exists(dst)) {
+            QFile::rename(src, src + QStringLiteral(".migrated"));   // 新数据不覆盖
+            continue;
+        }
+        if (QFile::copy(src, dst)) {
+            QFile::rename(src, src + QStringLiteral(".migrated"));
+            ++moved;
+        }
+    }
+    // ② logs/crash/images/cache 子目录整体搬（这些目录里全是我们自己的文件）
+    for (const QString &sub : {QStringLiteral("logs"), QStringLiteral("crash"), QStringLiteral("images"), QStringLiteral("cache")}) {
+        const QString srcDir = oldRoot + QLatin1Char('/') + sub;
+        if (!QDir(srcDir).exists())
+            continue;
+        const QString dstDir = nr + QLatin1Char('/') + sub;
+        QDir().mkpath(dstDir);
+        const QStringList entries = QDir(srcDir).entryList(QDir::Files);
+        for (const QString &fn : entries) {
+            const QString s = srcDir + QLatin1Char('/') + fn;
+            const QString d = dstDir + QLatin1Char('/') + fn;
+            if (!QFile::exists(d) && QFile::copy(s, d)) {
+                QFile::rename(s, s + QStringLiteral(".migrated"));
+                ++moved;
+            }
+        }
+    }
+    return moved;
+}
+
+QString DataPaths::settingsFile()      { return saveRoot() + QStringLiteral("/settings.json"); }
+QString DataPaths::conversationFile()  { return saveRoot() + QStringLiteral("/conversation.json"); }
+QString DataPaths::todosFile()         { return saveRoot() + QStringLiteral("/todos.json"); }
+QString DataPaths::intentLearnFile()   { return saveRoot() + QStringLiteral("/intent-learn.json"); }
+QString DataPaths::connStateFile()     { return saveRoot() + QStringLiteral("/conn-state.json"); }
+QString DataPaths::feishuSessionFile() { return saveRoot() + QStringLiteral("/feishu-session.json"); }
+QString DataPaths::logsDir()           { return saveRoot() + QStringLiteral("/logs"); }
+QString DataPaths::crashDir()          { return saveRoot() + QStringLiteral("/crash"); }
+QString DataPaths::imagesDir()         { return saveRoot() + QStringLiteral("/images"); }
+QString DataPaths::cacheDir()          { return saveRoot() + QStringLiteral("/cache"); }
+
+QString DataPaths::defaultRuleDir()
+{
+    // 保存根同级 DeskMateRule（规则是用户放入的业务文件，默认同地盘但可单独改）。
+    const QFileInfo fi(saveRoot());
+    return fi.absoluteDir().absolutePath() + QStringLiteral("/DeskMateRule");
+}
+
+QString DataPaths::legacyDir()
+{
+    return QDir::homePath() + QStringLiteral("/.workbuddy");
+}
+
+int DataPaths::migrateLegacy()
+{
+    QMutexLocker lk(&g_mutex);
+    const QString legacy = legacyDir();
+    const QString root = saveRoot();
+
+    // 一次性清理（先于幂等标记，已迁移过的机器也要修）：早期版本曾把整个
+    // logs/crash 目录无差别搬过来，误带了 WorkBuddy 文件。判据：新根里
+    // **非 DeskMate 前缀**的文件，若旧目录有**同名文件**（WorkBuddy 仍在
+    // 使用它）→ 新根这份是误搬副本，删；旧目录无同名（是我们自己数据的
+    // 留底副本）→ 保留待用户确认。本段自身幂等（删完即无命中）。
+    for (const QString &sub : {QStringLiteral("logs"), QStringLiteral("crash")}) {
+        const QString dstDir = root + QLatin1Char('/') + sub;
+        const QString srcDir = legacy + QLatin1Char('/') + sub;
+        if (!QDir(dstDir).exists())
+            continue;
+        const QStringList files = QDir(dstDir).entryList(QDir::Files);
+        for (const QString &fn : files) {
+            if (fn.startsWith(QLatin1String("DeskMate")))
+                continue;   // 我们自己的文件保留
+            if (fn.endsWith(QLatin1String(".migrated")))
+                continue;   // 留底副本保留（用户确认后手动清）
+            if (QFile::exists(srcDir + QLatin1Char('/') + fn))
+                QFile::remove(dstDir + QLatin1Char('/') + fn);   // WorkBuddy 同名仍在用 → 误搬副本
+        }
+    }
+
+    // 一次性清理旧版嵌套缓存：早期 QML 磁盘缓存走 Qt 默认路径，落在
+    // bootstrapDir()/DeskMate/cache/qmlcache（嵌套同名目录）。D-111 已改经
+    // QML_DISK_CACHE_PATH 落 saveRoot()/cache/，旧嵌套目录是可再生缓存，删。
+    const QString nestedCache = bootstrapDir() + QStringLiteral("/DeskMate");
+    if (QDir(nestedCache).exists())
+        QDir(nestedCache).removeRecursively();
+
+    // 幂等标记：引导目录放一个 .migrated 标记，搬过就不再搬（避免重复覆盖新数据）。
+    const QString marker = bootstrapDir() + QStringLiteral("/.legacy-migrated");
+    if (QFile::exists(marker))
+        return 0;
+    if (!QDir(legacy).exists()) {
+        // 无旧目录也写标记（本机从未有过旧数据，不必每次启动都查）。
+        QDir().mkpath(bootstrapDir());
+        QFile m(marker);
+        if (m.open(QIODevice::WriteOnly)) { m.write("no-legacy"); m.close(); }
+        return 0;
+    }
+
+    // 旧名 → 新名映射（全部运行时文件；凭据在凭据管理器不受影响）。
+    struct Map { const char *oldName; QString newName; };
+    const QList<Map> maps = {
+        {"pet3d-state.json",            root + QStringLiteral("/settings.json")},
+        {"pet-conversation.json",       root + QStringLiteral("/conversation.json")},
+        {"pet-todos.json",              root + QStringLiteral("/todos.json")},
+        {"deskmate-intent-learn.json",  root + QStringLiteral("/intent-learn.json")},
+        {"pet-conn-state.json",         root + QStringLiteral("/conn-state.json")},
+        {"feishu-session.json",         root + QStringLiteral("/feishu-session.json")},
+    };
+
+    QDir().mkpath(root);
+    int moved = 0;
+    for (const Map &m : maps) {
+        const QString src = legacy + QLatin1Char('/') + QLatin1String(m.oldName);
+        if (!QFile::exists(src))
+            continue;
+        // 目标已存在（新数据）则不覆盖——只搬旧文件留底，保护新数据。
+        if (QFile::exists(m.newName)) {
+            QFile::rename(src, src + QStringLiteral(".migrated"));
+            continue;
+        }
+        // 复制而非移动：旧文件改名留底（.migrated），用户确认无误后手动清。
+        if (QFile::copy(src, m.newName)) {
+            QFile::rename(src, src + QStringLiteral(".migrated"));
+            ++moved;
+        }
+    }
+
+    // 日志/崩溃目录：**只搬 DeskMate 自己的文件**。
+    // ~/.workbuddy/logs 与 WorkBuddy 共用——里面 main.log/renderer.log/mcp-*.log
+    // 等是 WorkBuddy 的日志，绝不能搬（搬了等于把别人数据混进我们保存根，
+    // 还会把别人正在写的日志改名）。只认 DeskMate 前缀（日志 DeskMate.log、
+    // 崩溃 dump DeskMate-<版本>-<时间>.dmp/.txt）。
+    for (const QString &sub : {QStringLiteral("logs"), QStringLiteral("crash")}) {
+        const QString srcDir = legacy + QLatin1Char('/') + sub;
+        if (!QDir(srcDir).exists())
+            continue;
+        const QString dstDir = root + QLatin1Char('/') + sub;
+        QDir().mkpath(dstDir);
+        const QStringList files = QDir(srcDir).entryList(QDir::Files);
+        for (const QString &fn : files) {
+            if (!fn.startsWith(QLatin1String("DeskMate")))
+                continue;   // WorkBuddy 的文件不碰
+            const QString s = srcDir + QLatin1Char('/') + fn;
+            const QString d = dstDir + QLatin1Char('/') + fn;
+            if (!QFile::exists(d) && QFile::copy(s, d))
+                QFile::rename(s, s + QStringLiteral(".migrated"));
+        }
+    }
+
+    // 写幂等标记。
+    QDir().mkpath(bootstrapDir());
+    QFile m(marker);
+    if (m.open(QIODevice::WriteOnly)) {
+        m.write(QStringLiteral("migrated %1 files").arg(moved).toUtf8());
+        m.close();
+    }
+    return moved;
+}
+
+} // namespace DeskMate

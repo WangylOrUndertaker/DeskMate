@@ -12,14 +12,18 @@
 
 namespace DeskMate {
 
-// 进度文件与数据库快照的标准路径（与 WorkBuddy 主程序约定的固定位置）
+// 进度文件与数据库快照的标准路径（与 WorkBuddy 主程序约定的固定位置）。
+// D-111 豁免：这是**读 WorkBuddy 自己写的输出**（跨产品联动约定），不是 DeskMate
+// 的运行时存储——DeskMate 自身文件一律进保存根（DataPaths），此处只读外部产品数据。
 static QString progressFilePath()
 {
+    // storage-allow B14: 读WorkBuddy主程序写的进度文件，跨产品联动约定非本程序存储
     return QDir::homePath() + QStringLiteral("/.workbuddy/desk-pet-progress.json");
 }
 
 static QString snapshotDbPath()
 {
+    // storage-allow B14: 读WorkBuddy主程序写的任务快照库，跨产品联动约定非本程序存储
     return QDir::homePath() + QStringLiteral("/.workbuddy/pet-task-snapshot.db");
 }
 

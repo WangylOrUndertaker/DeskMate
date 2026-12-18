@@ -1,5 +1,6 @@
 #include "AppCore.h"
 
+#include "platform/DataPaths.h"   // D-111：存储根收口+一次性迁移
 #include "SettingsStore.h"
 #include "CapabilityBus.h"
 #include "ExtensionManager.h"
@@ -50,6 +51,10 @@ bool AppCore::initialize()
 {
     if (m_initialized)
         return true;
+
+    // 0. D-111：存储收口——一次性把旧 ~/.workbuddy 运行时数据迁到保存根（幂等）。
+    // 必须在 SettingsStore 创建之前：设置文件随后要落新保存根。凭据在凭据管理器不受影响。
+    DataPaths::migrateLegacy();
 
     // 1. 单实例守护 + 本地命令通道：已有实例运行时激活旧实例并退出
     m_guard = new SingleInstanceGuard(this);

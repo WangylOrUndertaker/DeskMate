@@ -27,7 +27,7 @@ class ICredentialStore;
 //   - 情绪联动：回复完成时按内容极性触发 happy/confused 叠加态（经 std::function 注入，
 //     避免扩展直接依赖 PetEngine）
 //
-// 数据：历史持久化到 ~/.workbuddy/pet-conversation.json（最近 50 条，QSaveFile 原子写）
+// 数据：历史持久化到保存根下 conversation.json（D-111，最近 50 条，QSaveFile 原子写）
 //       密钥不在此处——apiKey 只存 Windows 凭据管理器，经 ICredentialStore 读写
 class ConversationExtension : public QObject, public IFeature
 {

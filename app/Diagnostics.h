@@ -9,7 +9,7 @@ namespace DeskMate {
 //
 // initLogging：
 //   · 传了 --log <file>：写指定文件（自动化通道，每次覆盖）——selftest/e2e 依赖。
-//   · 未传（用户双击）：默认滚动日志 ~/.workbuddy/logs/DeskMate-<date>.log，
+//   · 未传（用户双击）：默认滚动日志 保存根/logs/DeskMate.log（D-111），
 //     带大小上限与版本头。GUI 子系统无控制台，不落盘则 qInfo 全丢、故障不可追溯。
 // installCrashHandler：注册 Win32 未处理异常过滤器，崩溃落 minidump + 日志尾部。
 void initLogging(const QString &logFileArg);

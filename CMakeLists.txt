@@ -80,6 +80,7 @@ set(DESKMATE_PLATFORM_SOURCES
     platform/SingleInstanceGuard.cpp
     platform/WindowDragHelper.cpp
     platform/NativeFolderDialog.cpp
+    platform/DataPaths.cpp
 )
 set(DESKMATE_PLATFORM_HEADERS
     platform/SystemIntegrationWin.h
@@ -87,6 +88,7 @@ set(DESKMATE_PLATFORM_HEADERS
     platform/SingleInstanceGuard.h
     platform/WindowDragHelper.h
     platform/NativeFolderDialog.h
+    platform/DataPaths.h
 )
 set(DESKMATE_INTERFACES_HEADERS
     interfaces/IFeature.h

@@ -71,6 +71,10 @@ TRIGGERS = {
     58: ["features/webread/", "core/SettingsStore", "integration/WebPolicy"],  # web_search真链路（D-109）
     59: ["core/CapabilityBus", "features/conversation/", "integration/HttpClient",
          "integration/Scheduler", "core/CommandChannel"],  # 工具多线程不冻结GUI（D-110）
+    60: ["platform/DataPaths", "core/SettingsStore", "core/AppCore",
+         "features/conversation/", "features/todo/", "features/feishu/",
+         "app/Diagnostics", "integration/OpenAiLlmClient"],  # 存储收口进保存根（D-111）
+    61: ["platform/DataPaths", "core/SettingsStore", "ui/qml/LocalPathCard.qml"],  # 改保存路径迁移内容（D-111）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

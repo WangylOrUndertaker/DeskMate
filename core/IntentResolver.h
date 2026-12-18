@@ -63,7 +63,7 @@ public:
     void learn(const QString &utterance, const QString &toolName);
     // 显式纠正（"不对/不是这个"）→ 记负样本，降该映射权重（撤销上次学习）。
     void correct(const QString &utterance, const QString &wrongTool);
-    // 学习表落盘/加载（JSON，用户目录 .workbuddy/deskmate-intent-learn.json）。
+    // 学习表落盘/加载（JSON，保存根下 intent-learn.json，D-111）。
     void loadLearned(const QString &path);
     void saveLearned(const QString &path) const;
     // 导出学习到的正映射（供人工评审并入插件 synonyms）。

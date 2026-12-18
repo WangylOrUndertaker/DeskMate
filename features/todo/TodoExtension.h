@@ -22,7 +22,7 @@ class CapabilityBus;
 // 内核不引用本类——删除本目录后其余功能照常运行（架构 R5）。
 //
 // 数据模型：一条待办 = {id, title, dueAt(ISO 时间), reminded}
-//   - 持久化到 ~/.workbuddy/pet-todos.json（QSaveFile 原子写，铁律 6）
+//   - 持久化到保存根下 todos.json（D-111，QSaveFile 原子写，铁律 6）
 //   - 未到期待办跨进程保留；已提醒的到期后自动清理
 //
 // 触发机制：到期 → CapabilityBus::postReminder（表现层显示气泡，T-281 起唯一出口）

@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E59） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E61） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -100,9 +100,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 |---|---|---|
 | （本轮无退役） | C 档候选 E3/E16/E24 仅登记于注册表 CANDIDATES，未退役 | T-972 待确认 |
 
-**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E59：
+**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E61：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E59）：
+[DeskMate][selftest] 主窗行为断言（E1~E61）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -118,13 +118,13 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E59 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E61 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E59 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E61 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31，现 E1~E59）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31，现 E1~E61）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -190,6 +190,8 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E57 检索模板/搜索服务配置 | D-108 / T-991；D-109 / T-992 | webSearchTemplate 默认空、可设可回读、{query} 占位保留、空清除（空=用默认模板）；webSearchEndpoint 可配可恢复默认。守「检索适配站点无关、用户自配；搜索服务地址可配」 |
 | E58 web_search真链路 | D-109 / T-992 | 经 web_search handler：未配 Key→拒绝含「Key」引导；缺 query→拒绝；配 Key+开关开经闸门（.invalid 服务地址不真联网，error 非「未配Key」）；配 Key 但开关关→拒绝含「全网开关」引导；取数类 B8 directResult=false。测后恢复 Key/地址/开关。守「免费搜索未配/开关关如实报+引导、配 Key+开关开经闸门、结果交 AI」 |
 | E59 工具多线程不冻结GUI | D-110 / T-993 | 注册探针工具（handler 睡 200ms 模拟网络阻塞并记录所在线程），经 invokeToolAsync 异步执行：① handler 线程 id ≠ GUI 线程 id（执行在 worker）；② 结果回调回到 GUI 线程；③ handler 阻塞期间 GUI 起的 50ms 定时器仍能触发（事件循环不冻结）。测后注销探针。守「工具执行移出 GUI 线程、查询不再冻结界面（修用户截图卡死）」 |
+| E60 存储收口 | D-111 / T-994 | ① 十个运行时路径（settings/conversation/todos/intent-learn/conn-state/feishu-session/logs/crash/images/cache）全在 DataPaths::saveRoot() 下；② 文件名无 pet3d/pet- 旧名；③ 无 ~/.workbuddy 外部目录；④ 迁移幂等（再调 migrateLegacy 返回 0）；⑤ 保存根可配（setSaveRoot 临时目录后路径跟着变，测后恢复不污染用户配置）。守「运行时文件/缓存永远在配置的保存路径下（用户铁律）」 |
+| E61 改保存路径迁移 | D-111 / T-994 | 布置旧根（conversation.json+logs/DeskMate.log）与新根预置同名新数据：① relocate 把旧根 logs 文件搬新根（moved≥1）；② 新根已存在的 conversation.json 不被覆盖（保护新数据）；③ 旧文件改名 .migrated 留底；④ setSaveRoot 后新路径指新根（新内容落新根）。测后恢复用户真实保存根。守「改保存路径后已有内容迁新目录、新增内容存新目录（用户确认）」 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -652,7 +654,7 @@ python tools\test\verify_t970_ipc.py
 ```
 测试人/AL：
 测试日期：
-自动化测试：编译[ ] 自检(E1~E59)[ ] 截图核对[ ] 数据链路[ ]
+自动化测试：编译[ ] 自检(E1~E61)[ ] 截图核对[ ] 数据链路[ ]
 人工测试：M1[ ] M2[ ] M3[ ] M4[ ] T5[ ] T6[ ] T6b[ ] T8[ ]
 发现问题：（描述+复现步骤）
 结论：通过 / 有条件通过（列条件）/ 不通过（列阻塞项）

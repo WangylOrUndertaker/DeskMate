@@ -1,6 +1,7 @@
 #include "ConversationExtension.h"
 #include "interfaces/TextCatalog.h"
 
+#include "platform/DataPaths.h"   // D-111：运行时文件一律进保存根
 #include "integration/ICredentialStore.h"
 #include "integration/FeishuDateRange.h"   // T-943：飞书缺日期反问文案（程序直接回复）
 #include "features/todo/TodoIntent.h"      // D-92：/提醒 本地解析（与待办页同一解析器）
@@ -58,7 +59,7 @@ ConversationExtension::ConversationExtension(ILlmClient *llm, ICredentialStore *
     // D-95：意图匹配编排器（Ph1-Ph4）。bus 为空时不建（测试替身场景）。
     if (m_bus) {
         m_intent = new IntentResolver(m_bus);
-        m_intent->loadLearned(QDir::homePath() + QStringLiteral("/.workbuddy/deskmate-intent-learn.json"));
+        m_intent->loadLearned(DataPaths::intentLearnFile());   // D-111
     }
 }
 
@@ -72,7 +73,7 @@ ConversationExtension::~ConversationExtension()
 
 QString ConversationExtension::storagePath()
 {
-    return QDir::homePath() + QStringLiteral("/.workbuddy/pet-conversation.json");
+    return DataPaths::conversationFile();   // D-111：保存根下 conversation.json
 }
 
 FeatureManifest ConversationExtension::manifest() const
@@ -333,7 +334,7 @@ QStringList ConversationExtension::availableCommands() const
 void ConversationExtension::saveLearned()
 {
     if (m_intent)
-        m_intent->saveLearned(QDir::homePath() + QStringLiteral("/.workbuddy/deskmate-intent-learn.json"));
+        m_intent->saveLearned(DataPaths::intentLearnFile());   // D-111
 }
 
 // ---- 配置 ----
@@ -398,7 +399,7 @@ void ConversationExtension::clearApiKey()
 
 QString ConversationExtension::connStatePath()
 {
-    return QDir::homePath() + QStringLiteral("/.workbuddy/pet-conn-state.json");
+    return DataPaths::connStateFile();   // D-111：保存根下 conn-state.json
 }
 
 void ConversationExtension::loadConnState()
@@ -646,8 +647,8 @@ QString ConversationExtension::saveClipboardImage()
     if (img.width() > kMaxSide || img.height() > kMaxSide)
         scaled = img.scaled(kMaxSide, kMaxSide, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 
-    // 临时目录：与对话图片同源，便于统一清理（QDir::temp 下固定子目录）
-    QDir tmpDir(QDir::temp().filePath(QStringLiteral("DeskMate")));
+    // D-111：贴图落保存根 images/（不再用系统 temp——运行时文件一律进保存路径）。
+    QDir tmpDir(DataPaths::imagesDir());
     if (!tmpDir.exists() && !tmpDir.mkpath(QStringLiteral("."))) {
         m_lastError = Text::Conv::kImgTmpDirFail;
         emit errorChanged();

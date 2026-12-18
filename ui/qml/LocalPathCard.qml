@@ -43,7 +43,7 @@ Rectangle {
         }
         Text {
             width: parent.width
-            text: qsTr("保存路径：写入文件时的落盘目录（不存在会自动创建）。规则目录：工时等业务规则文件所在目录，按文件名匹配后读取解析。")
+            text: qsTr("保存路径：对话、待办、设置等所有数据的落盘目录（不存在会自动创建）。改路径后已有内容会自动迁到新目录，之后的新内容也存新目录。规则目录：工时等业务规则文件所在目录，按文件名匹配后读取解析。")
             font.pixelSize: theme.fontCaptionSpec
             color: theme.inkSecondary
             wrapMode: Text.Wrap

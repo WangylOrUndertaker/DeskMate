@@ -42,10 +42,10 @@ import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.dirname(__file__))
-from e2e_test import ipc  # noqa: E402
+from e2e_test import ipc, data_file  # noqa: E402
 
 EXE_CANDIDATES = ("build-ninja/bin/DeskMate.exe", "build-debug/bin/DeskMate.exe")
-CONN_STATE = os.path.join(os.path.expanduser("~"), ".workbuddy", "pet-conn-state.json")
+CONN_STATE = data_file("conn-state.json")  # D-111：保存根下
 
 CRED_TYPE_GENERIC = 1
 
