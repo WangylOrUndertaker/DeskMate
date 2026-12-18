@@ -38,16 +38,22 @@ bool looksLikeLoginWall(const QString &body, int httpStatus, const QString &fina
 {
     if (httpStatus == 401 || httpStatus == 403)
         return true;
+    // 跳转到了登录/认证页（路径段精确匹配，避免 "author" 含 "auth" 这类误判）
     const QString u = finalUrl.toLower();
-    if (u.contains(QLatin1String("login")) || u.contains(QLatin1String("signin"))
-        || u.contains(QLatin1String("sso")) || u.contains(QLatin1String("auth")))
+    if (u.contains(QLatin1String("/login")) || u.contains(QLatin1String("/signin"))
+        || u.contains(QLatin1String("/sign-in")) || u.contains(QLatin1String("/sso/"))
+        || u.contains(QLatin1String("login.action")) || u.contains(QLatin1String("/auth/")))
         return true;
+    // D-105 修：原实现用裸子串（"log in"/"sso"/"sign in"）会命中正常页面——
+    // "blog in"、"processor"、"assign in" 等，GitHub 这类重 JS 页面头部必然含这些子串，
+    // 导致带令牌拿到 200 正常内容却被误判登录墙。改为精确短语 + 词边界正则。
     const QString head = body.left(6000).toLower();
-    return head.contains(QLatin1String("<title>登录"))
-        || head.contains(QLatin1String("log in")) || head.contains(QLatin1String("login.action"))
-        || head.contains(QString::fromUtf8("\u767b\u5f55"))   // 登录
-        || head.contains(QLatin1String("sign in"))
-        || head.contains(QLatin1String("sso"));
+    if (head.contains(QStringLiteral("<title>\u767b\u5f55"))
+        || head.contains(QLatin1String("login.action")))
+        return true;
+    static const QRegularExpression loginRe(
+        QStringLiteral("\\b(log\\s?in|sign\\s?in|sso)\\b"));
+    return loginRe.match(head).hasMatch();
 }
 
 // 按域名取站点令牌并加鉴权头（D-101；站点无关，方式由用户配置）。
@@ -165,19 +171,25 @@ SiteApiResult fetchSiteApi(const QUrl &pageUrl, const QString &token,
     const QByteArray body = *resp;
     const QJsonObject o = QJsonDocument::fromJson(body).object();
     if (!o.isEmpty()) {
-        // JSON 响应：常见形态 单对象{title,body.storage.value} 或 {results:[…]}
+        // JSON 响应：优先识别知识库形态 单对象{title,body.storage.value} 或 {results:[…]}；
+        // D-105 修：其它形态（如代码托管平台的仓库对象，有 full_name/description 而无
+        // body/results）不再误报"空结果"——整段 JSON 当文本交模型自行解析（站点无关）。
         QJsonObject page;
         if (o.contains(QStringLiteral("body"))) {
             page = o;
-        } else {
+        } else if (o.contains(QStringLiteral("results"))) {
             const QJsonArray results = o.value(QStringLiteral("results")).toArray();
             if (results.isEmpty()) {
                 out.error = QStringLiteral("站点 API 返回空结果（令牌有效但无匹配内容）。请确认链接或模板。");
                 return out;
             }
             page = results.at(0).toObject();
+        } else {
+            page = o;   // 通用 JSON 对象：整段交模型
         }
         out.title = page.value(QStringLiteral("title")).toString();
+        if (out.title.isEmpty())
+            out.title = page.value(QStringLiteral("full_name")).toString();   // 代码托管平台仓库名
         out.html = page.value(QStringLiteral("body")).toObject()
                        .value(QStringLiteral("storage")).toObject()
                        .value(QStringLiteral("value")).toString();
