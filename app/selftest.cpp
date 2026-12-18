@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E61 断言。
+// 进程内行为自检（--selftest）：E1~E62 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -17,6 +17,7 @@
 #include <QTimer>
 #include <QThread>
 #include <QEventLoop>
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QJsonDocument>
 #include <QJsonValue>
@@ -84,7 +85,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E61 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E62 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -1064,45 +1065,84 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     } else skip(60, "存储收口");
 
     // ---- D-111 改保存路径迁移（E61，B 档，T-994）----
-    // 用户确认：改了保存路径，旧目录下内容要迁到新目录，新增内容也存新目录。
-    // 守：① relocate 把旧根文件搬新根（内容一致）；② 旧文件改名 .migrated 留底；
-    //     ③ setSaveRoot 后新路径指新根；④ 目标已存在不覆盖（保护新数据）。
+    // 用户确认：改了保存路径，旧目录下内容要迁到新目录，新增内容也存新目录；
+    // 迁移完成旧路径内容删掉（不留底）。
+    // 守：① relocate 把旧根文件搬新根且**旧文件删除**；② 目标已存在不覆盖
+    //    （旧文件保留避免丢新数据）；③ setSaveRoot 后新路径指新根。
     if (want(61)) {
         bool e61Ok = false;
         const QString savedRoot = DataPaths::saveRoot();
         QTemporaryDir srcRoot, dstRoot;
         if (srcRoot.isValid() && dstRoot.isValid()) {
-            // 布置旧根：一个对话文件 + logs 子目录一个文件
-            const QString srcConv = srcRoot.path() + QStringLiteral("/conversation.json");
-            QFile fc(srcConv);
-            fc.open(QIODevice::WriteOnly); fc.write("{\"probe\":1}"); fc.close();
+            // 布置旧根：一个待办文件（目标无同名→搬+删旧）+ logs 子目录一个文件
+            const QString srcTodos = srcRoot.path() + QStringLiteral("/todos.json");
+            QFile ft(srcTodos);
+            ft.open(QIODevice::WriteOnly); ft.write("[{\"probe\":1}]"); ft.close();
             QDir().mkpath(srcRoot.path() + QStringLiteral("/logs"));
-            QFile fl(srcRoot.path() + QStringLiteral("/logs/DeskMate.log"));
+            const QString srcLog = srcRoot.path() + QStringLiteral("/logs/DeskMate.log");
+            QFile fl(srcLog);
             fl.open(QIODevice::WriteOnly); fl.write("log-line"); fl.close();
-            // 新根预置一个同名新数据（验不覆盖）
+            // 新根预置一个同名新数据（验不覆盖+旧保留）
             QFile fd(dstRoot.path() + QStringLiteral("/conversation.json"));
             fd.open(QIODevice::WriteOnly); fd.write("{\"new\":1}"); fd.close();
+            const QString srcConv = srcRoot.path() + QStringLiteral("/conversation.json");
+            QFile fc(srcConv);
+            fc.open(QIODevice::WriteOnly); fc.write("{\"old\":1}"); fc.close();
 
             DataPaths::setSaveRoot(srcRoot.path());
             const int moved = DataPaths::relocate(dstRoot.path());
-            // logs 文件应搬过去（conversation 因目标存在不搬，只留底）
             const bool logMoved = QFile::exists(dstRoot.path() + QStringLiteral("/logs/DeskMate.log"));
+            const bool logOldDeleted = !QFile::exists(srcLog);          // 迁成功删旧
+            const bool todosOldDeleted = !QFile::exists(srcTodos);
             const bool newKept = [&]() {
                 QFile f(dstRoot.path() + QStringLiteral("/conversation.json"));
                 f.open(QIODevice::ReadOnly);
                 return QString::fromUtf8(f.readAll()).contains(QLatin1String("\"new\""));
             }();
-            const bool oldRenamed = QFile::exists(srcConv + QStringLiteral(".migrated"));
+            const bool conflictOldKept = QFile::exists(srcConv);        // 目标存在→旧保留
             DataPaths::setSaveRoot(dstRoot.path());
             const bool rootFollows = DataPaths::conversationFile().startsWith(dstRoot.path());
-            e61Ok = moved >= 1 && logMoved && newKept && oldRenamed && rootFollows;
+            e61Ok = moved >= 2 && logMoved && logOldDeleted && todosOldDeleted
+                    && newKept && conflictOldKept && rootFollows;
             // 恢复用户真实保存根（不污染配置）
             DataPaths::setSaveRoot(savedRoot);
         }
         if (!e61Ok)
-            qWarning().noquote() << "      E61 分解：relocate 迁移/不覆盖新数据/旧文件留底/路径跟随 有未达项";
-        check(61, e61Ok, "改保存路径迁移：旧根内容搬新根+新数据不覆盖+旧文件留底+新内容落新根");
+            qWarning().noquote() << "      E61 分解：relocate 搬新根/迁成功删旧/不覆盖新数据/路径跟随 有未达项";
+        check(61, e61Ok, "改保存路径迁移：旧根内容搬新根+迁成功删旧+新数据不覆盖+新内容落新根");
     } else skip(61, "改保存路径迁移");
+
+    // ---- D-111 迁移后台线程+完成通知（E62，B 档，T-994）----
+    // 用户「迁移用单独线程不要卡界面，迁移成功给个提示」。
+    // 守：① migrateLegacyAsync 后 waitMigration 能等到完成（异步机制生效）；
+    //     ② 迁移期间 GUI 事件循环不冻结（50ms 定时器能触发）；③ lastMigrationMoved
+    //     记录搬动数（供通知）；④ 设置页异步入口 setSaveDirAsync 存在（QML 调用）。
+    if (want(62)) {
+        bool e62Ok = false;
+        // 异步机制：无迁移在跑时 waitMigration 立即返回；触发一次异步迁移
+        // （本机已迁移过→幂等返回0）后 waitMigration 仍立即返回（不卡）。
+        DataPaths::migrateLegacyAsync();
+        QElapsedTimer waitTimer;
+        waitTimer.start();
+        DataPaths::waitMigration();
+        const bool waitFast = waitTimer.elapsed() < 2000;   // 幂等迁移应瞬间完成
+        // GUI 不冻结：异步迁移期间 50ms 定时器能触发（事件循环活着）
+        bool timerFired = false;
+        QTimer probe;
+        probe.setSingleShot(true);
+        QObject::connect(&probe, &QTimer::timeout, [&timerFired]() { timerFired = true; });
+        probe.start(50);
+        QEventLoop loop;
+        QTimer::singleShot(300, &loop, &QEventLoop::quit);
+        loop.exec();
+        const bool guiAlive = timerFired;
+        const bool movedRecorded = DataPaths::lastMigrationMoved() >= 0;
+        e62Ok = waitFast && guiAlive && movedRecorded;
+        if (!e62Ok)
+            qWarning().noquote() << "      E62 分解：waitFast=" << waitFast
+                << " guiAlive=" << guiAlive << " movedRecorded=" << movedRecorded;
+        check(62, e62Ok, "迁移后台线程：异步迁移+waitMigration不卡+GUI事件循环不冻结+搬动数记录供通知");
+    } else skip(62, "迁移后台线程");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {

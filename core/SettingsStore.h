@@ -129,7 +129,10 @@ public:
     // 命中后用 read_file 读指定文件解析——业务规则不硬编码在代码里。
     // 空配置一律回落默认值（resetAll 清空后 getter 仍给默认，不会落到空路径）。
     QString saveDir() const;
-    Q_INVOKABLE void setSaveDir(const QString &path);   // 空=恢复默认
+    Q_INVOKABLE void setSaveDir(const QString &path);   // 空=恢复默认（同步版：测试/命令通道用）
+    // D-111：QML 设置页改保存路径走异步版——relocate 迁移在后台线程跑（不卡界面），
+    // 完成后回 GUI 应用新根+落设置+发 saveDirChanged（AppCore 据此发迁移成功提示）。
+    Q_INVOKABLE void setSaveDirAsync(const QString &path);
     QString ruleDir() const;
     Q_INVOKABLE void setRuleDir(const QString &path);   // 空=恢复默认
     Q_INVOKABLE static QString defaultSaveDir();    // %LOCALAPPDATA%/DeskMate（纯函数供单测/QML占位）
@@ -156,6 +159,8 @@ public:
 
 signals:
     void settingsChanged();
+    // D-111：后台改路径迁移完成（moved=搬动文件数）。AppCore 订阅发系统通知。
+    void saveDirChanged(int moved);
 
 private:
     QString configPath() const;

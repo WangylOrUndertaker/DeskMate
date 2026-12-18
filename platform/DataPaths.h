@@ -3,6 +3,10 @@
 
 #include <QString>
 
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+
 namespace DeskMate {
 
 // 存储根唯一事实源（D-111 / T-994，用户铁律）。
@@ -41,8 +45,9 @@ public:
     static void setSaveRoot(const QString &dir);
 
     // 保存根变更迁移（D-111 用户确认「改了保存路径，目录下内容要迁到新目录，
-    // 新增内容也存新目录」）：把旧根的全部运行时内容（六文件+logs/crash/images）
-    // 搬到新根。目标已存在（新数据）不覆盖，旧文件改名 .migrated 留底。
+    // 新增内容也存新目录」+「迁移完成旧路径内容删掉」）：把旧根的全部运行时
+    // 内容（六文件+logs/crash/images/cache）搬到新根，**复制成功后删除旧文件**。
+    // 目标已存在（新数据）不覆盖、旧文件保留（避免丢新数据）。
     // 返回搬动的文件数。须在 setSaveRoot 写引导文件**之前**调（此时 saveRoot()
     // 仍指旧根）。旧根==新根时直接返回 0。
     static int relocate(const QString &newRoot);
@@ -63,11 +68,18 @@ public:
     // 与保存根分开（规则是用户放入的业务文件，不是程序运行时生成），但默认同地盘。
     static QString defaultRuleDir();
 
-    // 一次性迁移（D-111 用户拍板「一次性自动迁移」）：
-    // 把 ~/.workbuddy/ 下的旧运行时文件搬到 saveRoot() 新名，搬完旧文件改名留底
-    //（加 .migrated 后缀，不删，用户确认无误后手动清）。幂等：已迁移过则跳过。
-    // 返回迁移的文件数（0=无旧数据或已迁移）。在 AppCore::initialize 最早期调用。
+    // 一次性迁移（D-111 用户拍板「一次性自动迁移」+「迁移完成旧路径内容删掉」）：
+    // 把 ~/.workbuddy/ 下的旧运行时文件搬到 saveRoot() 新名，**复制成功后删除旧文件**
+    //（不留底）。幂等：已迁移过则跳过。返回迁移的文件数（0=无旧数据或已迁移）。
     static int migrateLegacy();
+
+    // D-111：迁移放后台线程（用户「不要卡界面」）。migrateLegacyAsync 把
+    // migrateLegacy 丢到 std::thread 跑（detached，进程退出兜底）；
+    // waitMigration 供 SettingsStore::load 读设置前等迁移完成（通常亚毫秒）。
+    static void migrateLegacyAsync();
+    static void waitMigration();
+    // 最近一次 migrateLegacy 搬动的文件数（供启动迁移完成通知）。
+    static int lastMigrationMoved();
 
     // 旧目录（仅迁移用，产品代码不得再往这里写）：~/.workbuddy
     static QString legacyDir();

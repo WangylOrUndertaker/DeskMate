@@ -3,6 +3,7 @@
 #include "platform/DataPaths.h"   // D-111：存储根唯一事实源
 
 #include <QMutexLocker>
+#include <QtConcurrent/QtConcurrent>
 
 #include <QFile>
 #include <QDir>
@@ -63,6 +64,9 @@ QString SettingsStore::configPath() const
 
 void SettingsStore::load()
 {
+    // D-111：启动迁移若在后台跑，先等它完成再读设置（通常亚毫秒；
+    // 仅首次迁移大文件时短暂等待，避免读到搬一半的数据）。不嵌套 m_mutex。
+    DataPaths::waitMigration();
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString path = configPath();
     QFile file(path);
@@ -427,6 +431,27 @@ void SettingsStore::setSaveDir(const QString &path)
     DataPaths::setSaveRoot(v);
     m_root.remove("saveDir");   // 旧键不再使用（权威在引导文件），清掉避免误导
     touchAndSave();
+}
+
+void SettingsStore::setSaveDirAsync(const QString &path)
+{
+    // D-111：QML 设置页改保存路径——relocate 在后台线程跑（不卡界面），
+    // 完成后回 GUI 应用新根+落设置+发 saveDirChanged（AppCore 发迁移成功提示）。
+    const QString target = path.trimmed().isEmpty() ? DataPaths::bootstrapDir() : path.trimmed();
+    if (target == saveDir())
+        return;   // 没变化不迁移
+    QtConcurrent::run([this, target]() {
+        const int moved = DataPaths::relocate(target);
+        QMetaObject::invokeMethod(this, [this, target, moved]() {
+            DataPaths::setSaveRoot(target);
+            {
+                QMutexLocker lk(&m_mutex);
+                m_root.remove("saveDir");
+            }
+            touchAndSave();
+            emit saveDirChanged(moved);
+        }, Qt::QueuedConnection);
+    });
 }
 
 QString SettingsStore::ruleDir() const
