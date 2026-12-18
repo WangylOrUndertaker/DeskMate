@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
-"""验证网页直读真链路（D-101 / T-984；D-109 / T-992 放开，外部 IPC）。
+"""验证网页直读真链路（D-101 / T-984；D-109 / T-992 全网开关；D-110 / T-993 异步）。
 
-D-109：网页随时可访问（去白名单/全网开关/每日限额），仅协议+私有IP防护。
-验：① 公网 https 真抓到正文（无需任何开关/白名单）；② 私有 IP 拒绝（防 SSRF）；
-③ 非 http/https 协议拒绝；④ 无效 URL 拒绝。测后不污染用户配置。
+D-109：去白名单/每日限额，**保留全网开关（默认关）**——开关关仅已配令牌站点，
+开关开任意公网；协议+私有IP防护恒在。
+D-110：tool-run 真实 socket 路径改异步（工具在 worker 线程执行，GUI 不冻结），
+本脚本经外部 IPC 驱动该异步路径，验证结果仍能正确写回。
+验：① 开关开公网 https 真抓到正文；② 开关关未配 host 拒绝含「全网开关」引导；
+③ 私有 IP 拒绝（防 SSRF，无论开关）；④ 非 http/https 协议拒绝；⑤ 无效 URL 拒绝。
+测后恢复用户原开关状态（不污染）。
 
 用法：python tools/test/verify_web_read.py
 退出码：0 全过；1 有 FAIL。
@@ -39,28 +43,34 @@ def check(label, ok, fails, detail=""):
 
 def tool(name, args):
     import json
-    return ipc("tool-run %s|%s" % (name, json.dumps(args, ensure_ascii=False)))
+    # D-110：tool-run 真实 socket 路径异步执行（worker 线程），网络抓取最长 15s，
+    # IPC 超时给足 30s（默认 3s 会在工具完成前断开）。
+    return ipc("tool-run %s|%s" % (name, json.dumps(args, ensure_ascii=False)), timeout=30.0)
 
 
 def main():
     reject_unknown(sys.argv[1:], {})
     fails = []
     start()
+    saved_open = None
     try:
-        # ① 公网 https 随时可访问（D-109 无白名单/开关/限额）→ 真抓到正文
+        saved_open = ipc("web-state").get("web", {}).get("openNet", False)
+        # ① 开关开 → 公网 https 真抓到正文（D-110 异步 tool-run 真链路）
+        ipc("web-open-net 1")
         r = tool("fetch_url", {"url": "https://www.qq.com"})
         body = str(r.get("result", ""))
-        check("公网 https 随时可访问，真抓到正文",
+        check("开关开公网https真抓到正文（异步tool-run）",
               r.get("ok") and len(body) > 200, fails, body[:60].replace("\n", " "))
         check("证据头含来源与抓取时间",
               "来源" in body and "抓取时间" in body, fails)
-        # ② 另一个公网域名也放行（不再需要白名单/全网开关）
+        # ② 开关关 + 未配令牌公网 → 拒绝含「全网开关」引导（D-109）
+        ipc("web-open-net 0")
         r = tool("fetch_url", {"url": "https://www.baidu.com"})
-        # 百度首页是 SPA 空壳，闸门放行但正文判空壳——两者都算"闸门通过"
-        gate_passed = r.get("ok") or "浏览器渲染" in str(r.get("error", ""))
-        check("另一公网域名闸门放行（无白名单限制）", gate_passed, fails,
+        check("开关关未配host拒绝+全网开关引导",
+              not r.get("ok") and "全网开关" in str(r.get("error", "")), fails,
               str(r.get("error", ""))[:50])
-        # ③ 私有 IP 拒绝（防 SSRF，请求前拦截）
+        # ③ 私有 IP 拒绝（防 SSRF，请求前拦截，无论开关）
+        ipc("web-open-net 1")
         r = tool("fetch_url", {"url": "http://127.0.0.1:1/x"})
         check("私有IP拒绝（防SSRF）",
               not r.get("ok") and "内网" in str(r.get("error", "")), fails,
@@ -72,12 +82,14 @@ def main():
         r = tool("fetch_url", {"url": "不是网址"})
         check("无效URL拒绝", not r.get("ok"), fails)
     finally:
+        if saved_open is not None:
+            ipc("web-open-net %d" % (1 if saved_open else 0))   # 恢复原开关
         subprocess.run(["taskkill", "/IM", "DeskMate.exe", "/F"], capture_output=True)
     print()
     if fails:
         print(f"❌ {len(fails)} 项未过：{fails}")
         return 1
-    print("✅ 网页直读真链路验证全过（D-109 放开）")
+    print("✅ 网页直读真链路验证全过（D-109 全网开关 + D-110 异步）")
     return 0
 
 

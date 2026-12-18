@@ -3,6 +3,8 @@
 #include "integration/IFeishuBackend.h"
 #include "integration/FeishuCapabilities.h"
 
+#include <QMutexLocker>
+
 namespace DeskMate {
 
 FeishuConnector::FeishuConnector(QObject *parent)
@@ -21,8 +23,21 @@ FeishuConnector::FeishuConnector(std::unique_ptr<IFeishuBackend> backend, QObjec
 
 FeishuConnector::~FeishuConnector() = default;
 
+ConnectorState FeishuConnector::state() const
+{
+    QMutexLocker lk(&m_mutex);   // D-110
+    return m_state;
+}
+
+QString FeishuConnector::lastError() const
+{
+    QMutexLocker lk(&m_mutex);   // D-110
+    return m_lastError;
+}
+
 void FeishuConnector::setState(ConnectorState s, const QString &err)
 {
+    QMutexLocker lk(&m_mutex);   // D-110
     const bool stateDiff = (m_state != s);
     const bool errDiff = (m_lastError != err);
     m_state = s;
@@ -77,12 +92,20 @@ bool FeishuConnector::query(const QString &capability,
                             QJsonValue *data,
                             QString *errorOut)
 {
+    // D-110：状态判断加锁快照；backend->call 是网络调用（最长 25s），**不持锁执行**
+    // （否则 GUI 连接/断开会被阻塞整个查询时长）。错误回写用 setState 走锁。
+    ConnectorState st;
+    {
+        QMutexLocker lk(&m_mutex);
+        st = m_state;
+    }
     // 未连接必须拒绝。理由：空结果是合法业务状态（那天没打卡），
     // 若用空结果表示"没连上"，用户无法区分"没数据"与"没连通"。
-    if (m_state != ConnectorState::Connected) {
+    if (st != ConnectorState::Connected) {
         const QString msg = QStringLiteral(
             "还没连上飞书。请到设置页「飞书连接」保存 App ID / App Secret，"
             "再点「连接飞书（去授权）」按提示同意一次。");
+        QMutexLocker lk(&m_mutex);
         m_lastError = msg;
         emit errorChanged();
         if (errorOut)
@@ -91,6 +114,7 @@ bool FeishuConnector::query(const QString &capability,
     }
     if (!findFeishuCapability(capability)) {
         const QString msg = Text::Feishu::kUnsupportedCap.arg(capability);
+        QMutexLocker lk(&m_mutex);
         m_lastError = msg;
         emit errorChanged();
         if (errorOut)
@@ -100,6 +124,7 @@ bool FeishuConnector::query(const QString &capability,
 
     QString err;
     if (!m_backend->call(capability, params, data, &err)) {
+        QMutexLocker lk(&m_mutex);
         m_lastError = err.isEmpty() ? Text::Feishu::kQueryFail : err;
         emit errorChanged();
         if (errorOut)
@@ -108,6 +133,7 @@ bool FeishuConnector::query(const QString &capability,
     }
 
     // 查询成功：清空上次错误，避免界面残留红色提示
+    QMutexLocker lk(&m_mutex);
     if (!m_lastError.isEmpty()) {
         m_lastError.clear();
         emit errorChanged();

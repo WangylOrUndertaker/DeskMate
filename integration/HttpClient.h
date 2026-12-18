@@ -6,6 +6,7 @@
 #include <QThread>
 #include <QMutex>
 #include <QWaitCondition>
+#include <QQueue>
 #include <atomic>
 #include "integration/IHttpClient.h"
 
@@ -57,7 +58,9 @@ private:
     QMutex m_mutex;
     QWaitCondition m_workAvailable;   // 通知 worker 有新请求
     QWaitCondition m_workDone;        // 通知调用方请求完成
-    Pending *m_pending = nullptr;     // 当前请求（m_mutex 保护）
+    // D-110：请求队列（原单指针 m_pending 只支持一个在途请求，多调用方并发会互相覆盖）。
+    // 工具 worker / 飞书桥 / GUI 命令可能同时发请求；排队串行执行，各自条件变量等自己的。
+    QQueue<Pending *> m_queue;        // 待执行请求（m_mutex 保护）
     std::atomic<bool> m_stop{false};
     QString m_lastError;              // m_mutex 保护
 };

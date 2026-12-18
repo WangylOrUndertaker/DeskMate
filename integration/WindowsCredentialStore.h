@@ -2,6 +2,7 @@
 #define WINDOWSCREDENTIALSTORE_H
 
 #include <QString>
+#include <QMutex>
 #include "integration/ICredentialStore.h"
 
 namespace DeskMate {
@@ -23,10 +24,13 @@ public:
     bool remove(const QString &key) override;
 
     // 最近一次失败的错误码（成功后清零），供诊断使用
-    unsigned long lastError() const override { return m_lastError; }
+    unsigned long lastError() const override;
 
 private:
     mutable unsigned long m_lastError = 0;
+    // D-110：凭据管理器 API 本身线程安全，但 m_lastError 与分片读写的原子性需保护：
+    // worker 线程读站点令牌/搜索Key 与 GUI 线程写凭据并发。递归锁（get 内部读多块）。
+    mutable QMutex m_mutex{QMutex::Recursive};
 };
 
 } // namespace DeskMate

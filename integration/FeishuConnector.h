@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QMutex>
 #include <memory>
 
 namespace DeskMate {
@@ -34,7 +35,7 @@ public:
 
     // ---- IConnector ----
     QString id() const override { return QStringLiteral("feishu"); }
-    ConnectorState state() const override { return m_state; }
+    ConnectorState state() const override;   // D-110：加锁读（worker 查询 vs GUI 连接）
     void connect() override;
     void disconnect() override;
     QStringList capabilities() const override;
@@ -48,7 +49,7 @@ public:
                QString *errorOut);
 
     // 最近一次失败原因（中文，可直接展示）
-    QString lastError() const { return m_lastError; }
+    QString lastError() const;   // D-110：加锁读
 
     // 后端信息（设置页如实展示"当前通过什么方式连接"）
     QString backendId() const;
@@ -75,6 +76,9 @@ private:
     std::unique_ptr<IFeishuBackend> m_backend;
     ConnectorState m_state = ConnectorState::Disconnected;
     QString m_lastError;
+    // D-110：保护 m_state/m_lastError。worker 线程 query() 读状态与 GUI 线程
+    // connect()/disconnect() 写状态并发。递归锁（query 内 setState→emit 嵌套）。
+    mutable QMutex m_mutex{QMutex::Recursive};
 };
 
 } // namespace DeskMate

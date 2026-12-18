@@ -1,4 +1,6 @@
 #include "TodoExtension.h"
+
+#include <QMutexLocker>
 #include "interfaces/TextCatalog.h"
 
 #include "core/CapabilityBus.h"
@@ -29,11 +31,13 @@ TodoExtension::~TodoExtension()
 
 QString TodoExtension::storagePath()
 {
+    // 静态方法：固定路径，不碰成员，无需锁。
     return QDir::homePath() + QStringLiteral("/.workbuddy/pet-todos.json");
 }
 
 FeatureManifest TodoExtension::manifest() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：worker 工具 vs GUI 待办页/定时器
     FeatureManifest m;
     m.id = QStringLiteral("todo");
     m.name = Text::Todo::kReminderTitle;
@@ -44,6 +48,7 @@ FeatureManifest TodoExtension::manifest() const
 
 void TodoExtension::initialize()
 {
+    QMutexLocker lk(&m_mutex);   // D-110：worker 工具 vs GUI 待办页/定时器
     if (m_initialized)
         return;
     m_initialized = true;
@@ -52,6 +57,7 @@ void TodoExtension::initialize()
 
 void TodoExtension::setEnabled(bool enabled)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：worker 工具 vs GUI 待办页/定时器
     if (m_enabled == enabled)
         return;
     m_enabled = enabled;
@@ -85,6 +91,7 @@ void TodoExtension::setEnabled(bool enabled)
 
 void TodoExtension::shutdown()
 {
+    QMutexLocker lk(&m_mutex);   // D-110：worker 工具 vs GUI 待办页/定时器
     setEnabled(false);
     // 解除对内核/集成层对象的引用：此后本对象不再持有任何悬空指针
     m_bus = nullptr;
@@ -93,6 +100,7 @@ void TodoExtension::shutdown()
 
 void TodoExtension::load()
 {
+    QMutexLocker lk(&m_mutex);   // D-110：worker 工具 vs GUI 待办页/定时器
     m_todos.clear();
     m_nextId = 1;
 
@@ -132,6 +140,7 @@ void TodoExtension::load()
 
 void TodoExtension::save()
 {
+    QMutexLocker lk(&m_mutex);   // D-110：worker 工具 vs GUI 待办页/定时器
     QJsonArray arr;
     for (auto it = m_todos.constBegin(); it != m_todos.constEnd(); ++it) {
         const Todo &t = it.value();
@@ -156,6 +165,7 @@ void TodoExtension::save()
 
 void TodoExtension::scheduleAll()
 {
+    QMutexLocker lk(&m_mutex);   // D-110：worker 工具 vs GUI 待办页/定时器
     if (!m_scheduler)
         return;
     cancelAll();
@@ -181,6 +191,7 @@ void TodoExtension::scheduleAll()
 
 void TodoExtension::cancelAll()
 {
+    QMutexLocker lk(&m_mutex);   // D-110：worker 工具 vs GUI 待办页/定时器
     if (!m_scheduler)
         return;
     for (const int timerId : m_timerIds)
@@ -190,6 +201,7 @@ void TodoExtension::cancelAll()
 
 void TodoExtension::onDue(const QString &id)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：worker 工具 vs GUI 待办页/定时器
     auto it = m_todos.find(id);
     if (it == m_todos.end())
         return;
@@ -217,6 +229,7 @@ void TodoExtension::onDue(const QString &id)
 
 QString TodoExtension::add(const QString &title, const QDateTime &dueAt)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：worker 工具 vs GUI 待办页/定时器
     // T-970：**允许没有时间的待办**。用户原话：
     //   「添加代办不一定需要时间限制，有时间就写时间，没有时间就不管它」。
     // 原来这里要求 dueAt.isValid()，没时间就直接返回空串 → 上层报
@@ -256,6 +269,7 @@ QString TodoExtension::add(const QString &title, const QDateTime &dueAt)
 
 bool TodoExtension::remove(const QString &id)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：worker 工具 vs GUI 待办页/定时器
     auto it = m_todos.find(id);
     if (it == m_todos.end())
         return false;
@@ -271,6 +285,7 @@ bool TodoExtension::remove(const QString &id)
 
 bool TodoExtension::complete(const QString &id)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：worker 工具 vs GUI 待办页/定时器
     // 与 remove 的区别只在语义与日志，不复制一份删除逻辑：
     // 复制的代价是将来"删除时还要做别的事"两处都要改，迟早漏一处。
     // T-934：完成时经总线发「任务完成」系统通知（用户拍板接通，D-78）。
@@ -291,6 +306,7 @@ bool TodoExtension::complete(const QString &id)
 
 QJsonArray TodoExtension::listJson() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：worker 工具 vs GUI 待办页/定时器
     QJsonArray arr;
     for (auto it = m_todos.constBegin(); it != m_todos.constEnd(); ++it) {
         const Todo &t = it.value();
@@ -306,6 +322,7 @@ QJsonArray TodoExtension::listJson() const
 
 int TodoExtension::count() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：worker 工具 vs GUI 待办页/定时器
     return m_todos.size();
 }
 

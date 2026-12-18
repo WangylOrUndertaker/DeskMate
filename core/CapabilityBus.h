@@ -5,6 +5,8 @@
 #include <QVariantMap>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QThread>
+#include <QMutex>
 #include <functional>
 #include "interfaces/ITaskSource.h"
 
@@ -56,6 +58,7 @@ public:
     };
 
     explicit CapabilityBus(QObject *parent = nullptr);
+    ~CapabilityBus() override;   // D-110：先停工具 worker 线程再析构（铁律 12）
 
     // ---- task-source 扩展点 ----
     // 注册任务源；返回句柄用于注销。重复 sourceId 将覆盖旧注册。
@@ -81,12 +84,28 @@ public:
 
     // ---- tools 扩展点方法（D-92）----
     // 注册工具；重复 name 覆盖旧注册（与 task-source 同语义）。
+    // D-110：注册表由 m_mutex 保护——worker 线程执行工具时 GUI 线程可能增删工具。
     void registerTool(const ToolSpec &spec);
     void unregisterTool(const QString &name);
     QList<ToolSpec> tools() const;
     const ToolSpec *findTool(const QString &name) const;
     // 执行工具：name 不存在 → {ok:false,error:"未知工具"}；handler 抛异常由调用方兜。
+    // ⚠ D-110：本方法是**同步**语义，会阻塞调用线程直到 handler 返回。
+    // 网络类 handler 最长阻塞 15~25s——**禁止在 GUI 线程调用**，请用 invokeToolAsync。
+    // 保留同步入口仅供：进程内断言（selftest 直调 handler，不经此）与 worker 线程内部。
     QJsonObject invokeTool(const QString &name, const QJsonObject &args) const;
+    // D-110：异步执行——handler 在专属 worker 线程跑，完成后经 Qt::QueuedConnection
+    // 把结果回调到**调用方所在线程**（GUI）。调用方立即返回，界面不冻结。
+    // 这是对话工具循环 / /技能命令 / tool-run 命令的唯一执行入口。
+    // 回调签名：void(QJsonObject result)。bus 析构后不再回调（worker 先 join）。
+    void invokeToolAsync(const QString &name, const QJsonObject &args,
+                         std::function<void(const QJsonObject &result)> callback);
+    // D-110：工具 worker 线程 id（供断言验证「执行不在 GUI 线程」；未启动返回 nullptr）。
+    Qt::HANDLE toolWorkerThreadId() const;
+    // D-110：worker 上下文对象（已 moveToThread 到 worker，归属 worker 线程）。
+    // 作 QueuedConnection 上下文可把任务真投到 worker 执行——QThread 对象本身活在
+    // GUI 线程，直接拿它当上下文会投错线程。飞书桥异步取数复用同一 worker。
+    QObject *toolWorkerContext() const { return m_workerCtx; }
     // 供 /菜单与功能页：localCallable 工具的展示列表（QML 可直接用的 QVariantList）。
     QVariantList localToolList() const;
 
@@ -119,8 +138,20 @@ private:
         QString sourceId;
         std::function<QList<TaskInfo>()> provider;
     };
-    QList<TaskSourceEntry> m_taskSources;
-    QList<ToolSpec> m_tools;   // 注册顺序即展示顺序（插件注册顺序由组合根登记表决定）
+    QList<TaskSourceEntry> m_taskSources;   // m_mutex 保护（D-110：list_tasks 在 worker 读）
+    QList<ToolSpec> m_tools;   // 注册顺序即展示顺序；m_mutex 保护（D-110）
+    mutable QMutex m_mutex;    // 保护 m_tools / m_taskSources（GUI 增删 vs worker 读取）
+
+    // ---- D-110：工具执行 worker 线程 ----
+    // 为什么需要：网络类工具（fetch_url/search_site/web_search/query_feishu）的 handler
+    // 内部经 IHttpClient 同步等待（最长 15~25s）。此前 onToolCalls 在 GUI 线程直接
+    // invokeTool → 主线程被条件变量钉死 → 整个界面冻结（用户截图实证：两次 15s 超时
+    // = 界面卡死 30s+，CPU/内存却不高——主线程在睡等不是在算）。
+    // 现在：handler 一律在本 worker 线程执行，GUI 只负责发起与收结果。
+    QThread m_toolWorker;
+    // worker 上下文对象：moveToThread(&m_toolWorker) 后归属 worker 线程，
+    // 作 QueuedConnection 上下文把任务真投到 worker（QThread 对象本身在 GUI 线程）。
+    QObject *m_workerCtx = nullptr;
 };
 
 } // namespace DeskMate

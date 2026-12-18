@@ -17,6 +17,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <QDebug>
+#include <QMutexLocker>
 
 namespace DeskMate {
 
@@ -139,6 +140,7 @@ bool FeishuOAuthBackend::hasAppCredentials() const
 
 bool FeishuOAuthBackend::loadTokens(Tokens *out) const
 {
+    QMutexLocker lk(&m_tokenMutex);   // D-110：worker 续期 vs GUI 授权
     if (m_tokensLoaded) {
         *out = m_tokens;
         return !out->accessToken.isEmpty();
@@ -159,6 +161,7 @@ bool FeishuOAuthBackend::loadTokens(Tokens *out) const
 
 void FeishuOAuthBackend::saveTokens(const Tokens &t)
 {
+    QMutexLocker lk(&m_tokenMutex);   // D-110：缓存写入加锁（凭据层自身另有锁）
     if (!m_creds)
         return;
 
@@ -219,6 +222,7 @@ bool FeishuOAuthBackend::hasToken() const
 
 void FeishuOAuthBackend::signOut()
 {
+    QMutexLocker lk(&m_tokenMutex);   // D-110
     if (!m_creds)
         return;
     for (const char *k : {kAccessKey, kRefreshKey, kScopeKey, kAccessExpKey, kRefreshExpKey})

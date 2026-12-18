@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QJsonArray>
+#include <QMutex>
 
 #include "interfaces/IFeature.h"
 #include "interfaces/ITaskSource.h"
@@ -60,6 +61,9 @@ private:
     QList<TaskInfo> m_tasks;
     bool m_enabled = false;
     bool m_initialized = false;
+    // D-110：保护 m_tasks。list_tasks 工具在 worker 线程读（经 bus->allTasks→tasks()）
+    // 与 GUI 线程进度文件轮询写（onProgressFileTasks）并发。
+    mutable QMutex m_tasksMutex;
 };
 
 } // namespace DeskMate

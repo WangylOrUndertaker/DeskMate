@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QString>
 #include <QUrl>
+#include <QMutex>
 
 class QTcpServer;
 class QTcpSocket;
@@ -144,6 +145,10 @@ private:
     // 缓存，避免每次调用都读凭据管理器
     mutable Tokens m_tokens;
     mutable bool m_tokensLoaded = false;
+    // D-110：保护 token 缓存。worker 线程查询续期（ensureAccessToken→refresh→saveTokens）
+    // 与 GUI 线程授权（exchangeCode→saveTokens）/断开（signOut）并发。递归锁：
+    // call→ensureAccessToken→loadTokens 嵌套安全。网络调用不持锁（见 .cpp）。
+    mutable QMutex m_tokenMutex{QMutex::Recursive};
 };
 
 } // namespace DeskMate

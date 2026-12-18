@@ -2,53 +2,92 @@
 #include "interfaces/TextCatalog.h"
 
 #include <QRegularExpression>
+#include <QMutexLocker>
+#include <QMetaObject>
+#include <QCoreApplication>
 
 namespace DeskMate {
 
 CapabilityBus::CapabilityBus(QObject *parent)
     : QObject(parent)
 {
+    // D-110：工具执行 worker 线程。对象本身留在 GUI 线程（信号/注册表归它管），
+    // 但 invokeToolAsync 把 handler 经 QueuedConnection 投到 m_toolWorker 执行。
+    // 线程在构造时启动、析构时 join——生命周期与 bus 绑定，不留悬挂回调。
+    m_toolWorker.setObjectName(QStringLiteral("DeskMate-ToolWorker"));
+    // worker 上下文对象归属 worker 线程：作 QueuedConnection 上下文把任务真投到 worker。
+    // 不设 parent（跨线程 parent 非法）；析构时先 join worker 再 delete。
+    m_workerCtx = new QObject();
+    m_workerCtx->moveToThread(&m_toolWorker);
+    m_toolWorker.start();
+}
+
+CapabilityBus::~CapabilityBus()
+{
+    // 先停 worker：quit 退出其事件循环，wait 等它跑完手头这一条工具。
+    // 必须在析构 m_tools 之前——否则 worker 可能正拿着 handler 副本访问已销毁对象。
+    // 网络工具最长 25s，wait 给足余量；真卡死也不无限等（30s 后强制 terminate 兜底）。
+    m_toolWorker.quit();
+    if (!m_toolWorker.wait(30000)) {
+        m_toolWorker.terminate();
+        m_toolWorker.wait(3000);
+    }
+    delete m_workerCtx;   // worker 已停，安全删除（无 parent，手动释放）
+    m_workerCtx = nullptr;
 }
 
 CapabilityBus::TaskSourceHandle CapabilityBus::registerTaskSource(
     const QString &sourceId, std::function<QList<TaskInfo>()> provider)
 {
-    // 重复注册则覆盖
-    for (auto &entry : m_taskSources) {
-        if (entry.sourceId == sourceId) {
-            entry.provider = std::move(provider);
-            return TaskSourceHandle{sourceId};
+    {
+        QMutexLocker lk(&m_mutex);   // D-110：GUI 注册 vs worker 读取（list_tasks）
+        // 重复注册则覆盖
+        for (auto &entry : m_taskSources) {
+            if (entry.sourceId == sourceId) {
+                entry.provider = std::move(provider);
+                return TaskSourceHandle{sourceId};
+            }
         }
+        m_taskSources.append(TaskSourceEntry{sourceId, std::move(provider)});
     }
-    m_taskSources.append(TaskSourceEntry{sourceId, std::move(provider)});
     emit tasksChanged();
     return TaskSourceHandle{sourceId};
 }
 
 void CapabilityBus::unregisterTaskSource(const QString &sourceId)
 {
-    for (int i = 0; i < m_taskSources.size(); ++i) {
-        if (m_taskSources[i].sourceId == sourceId) {
-            m_taskSources.removeAt(i);
-            emit tasksChanged();
-            return;
+    {
+        QMutexLocker lk(&m_mutex);
+        for (int i = 0; i < m_taskSources.size(); ++i) {
+            if (m_taskSources[i].sourceId == sourceId) {
+                m_taskSources.removeAt(i);
+                break;
+            }
         }
     }
+    emit tasksChanged();
 }
 
 QList<TaskInfo> CapabilityBus::allTasks() const
 {
-    QList<TaskInfo> result;
-    for (const auto &entry : m_taskSources) {
-        if (entry.provider) {
-            result.append(entry.provider());
-        }
+    // D-110：先拷 provider 列表再逐个调用——provider 内部可能回调 bus（emitTasksChanged），
+    // 持锁调用会死锁（QMutex 默认非递归）。拷贝在锁内，调用在锁外。
+    QList<std::function<QList<TaskInfo>()>> providers;
+    {
+        QMutexLocker lk(&m_mutex);
+        for (const auto &entry : m_taskSources)
+            if (entry.provider)
+                providers.append(entry.provider);
     }
+    QList<TaskInfo> result;
+    for (const auto &p : providers)
+        result.append(p());
     return result;
 }
 
 bool CapabilityBus::hasTaskSources() const
 {
+    QMutexLocker lk(&m_mutex);
     return !m_taskSources.isEmpty();
 }
 
@@ -77,35 +116,47 @@ void CapabilityBus::emitTasksChanged()
 
 void CapabilityBus::registerTool(const ToolSpec &spec)
 {
-    for (int i = 0; i < m_tools.size(); ++i) {
-        if (m_tools[i].name == spec.name) {
-            m_tools[i] = spec;   // 重复 name 覆盖（与 task-source 同语义）
-            emit toolsChanged();
-            return;
+    {
+        QMutexLocker lk(&m_mutex);   // D-110
+        bool replaced = false;
+        for (int i = 0; i < m_tools.size(); ++i) {
+            if (m_tools[i].name == spec.name) {
+                m_tools[i] = spec;   // 重复 name 覆盖（与 task-source 同语义）
+                replaced = true;
+                break;
+            }
         }
+        if (!replaced)
+            m_tools.append(spec);
     }
-    m_tools.append(spec);
     emit toolsChanged();
 }
 
 void CapabilityBus::unregisterTool(const QString &name)
 {
-    for (int i = 0; i < m_tools.size(); ++i) {
-        if (m_tools[i].name == name) {
-            m_tools.removeAt(i);
-            emit toolsChanged();
-            return;
+    {
+        QMutexLocker lk(&m_mutex);
+        for (int i = 0; i < m_tools.size(); ++i) {
+            if (m_tools[i].name == name) {
+                m_tools.removeAt(i);
+                break;
+            }
         }
     }
+    emit toolsChanged();
 }
 
 QList<CapabilityBus::ToolSpec> CapabilityBus::tools() const
 {
-    return m_tools;
+    QMutexLocker lk(&m_mutex);
+    return m_tools;   // 返回副本：调用方（GUI/worker）各自持有，不共享迭代器
 }
 
 const CapabilityBus::ToolSpec *CapabilityBus::findTool(const QString &name) const
 {
+    // ⚠ 返回裸指针，调用方不得跨线程长期持有（注册表可能被 GUI 改）。
+    // 现有调用方都在 GUI 线程同步用完即弃；worker 路径走 invokeToolAsync 内部拷贝。
+    QMutexLocker lk(&m_mutex);
     for (const ToolSpec &t : m_tools) {
         if (t.name == name)
             return &t;
@@ -115,20 +166,82 @@ const CapabilityBus::ToolSpec *CapabilityBus::findTool(const QString &name) cons
 
 QJsonObject CapabilityBus::invokeTool(const QString &name, const QJsonObject &args) const
 {
-    const ToolSpec *t = findTool(name);
-    if (!t || !t->handler) {
+    // D-110：拷出 handler 再调用——不持锁执行（handler 可能回调 bus，持锁会死锁）。
+    std::function<QJsonObject(const QJsonObject &)> handler;
+    {
+        QMutexLocker lk(&m_mutex);
+        for (const ToolSpec &t : m_tools) {
+            if (t.name == name) {
+                handler = t.handler;
+                break;
+            }
+        }
+    }
+    if (!handler) {
         QJsonObject err;
         err.insert(QStringLiteral("ok"), false);
         err.insert(QStringLiteral("error"), Text::Cmd::kUnknownTool.arg(name));
         return err;
     }
-    return t->handler(args);
+    return handler(args);
+}
+
+void CapabilityBus::invokeToolAsync(const QString &name, const QJsonObject &args,
+                                    std::function<void(const QJsonObject &result)> callback)
+{
+    // D-110：把「拷 handler + 执行」投到 worker 线程，结果经 QueuedConnection 回调用方线程。
+    //
+    // 为什么用 QMetaObject::invokeMethod + 上下文对象而不是裸 QtConcurrent::run：
+    //   ① 回调必须回到**调用方所在线程**（GUI）才能安全碰 m_toolContext/发信号——
+    //      QueuedConnection 以 this（bus，GUI 线程）为上下文自动投递到 GUI；
+    //   ② worker 是 bus 自己的 QThread，析构时先 join，回调不会打到已销毁对象。
+    //
+    // handler 拷贝在投递前（GUI 线程）完成：worker 拿到的是独立副本，
+    // 即使 GUI 随后 unregisterTool 也不影响正在执行的这一条。
+    std::function<QJsonObject(const QJsonObject &)> handler;
+    {
+        QMutexLocker lk(&m_mutex);
+        for (const ToolSpec &t : m_tools) {
+            if (t.name == name) {
+                handler = t.handler;
+                break;
+            }
+        }
+    }
+
+    // 未知工具：不必进 worker，直接在调用方线程给结果（与同步入口同语义）。
+    if (!handler) {
+        QJsonObject err;
+        err.insert(QStringLiteral("ok"), false);
+        err.insert(QStringLiteral("error"), Text::Cmd::kUnknownTool.arg(name));
+        if (callback)
+            callback(err);
+        return;
+    }
+
+    // 在 worker 线程执行 handler；完成后把结果投回 bus 所在线程（GUI）调 callback。
+    // 上下文用 m_workerCtx（归属 worker 线程）——QThread 对象本身在 GUI 线程，
+    // 拿它当上下文会投错线程。回调用 this（bus，GUI 线程）作上下文自动投回 GUI。
+    QMetaObject::invokeMethod(m_workerCtx, [this, handler, args, callback]() {
+        const QJsonObject result = handler(args);
+        if (callback) {
+            QMetaObject::invokeMethod(this, [callback, result]() {
+                callback(result);
+            }, Qt::QueuedConnection);
+        }
+    }, Qt::QueuedConnection);
+}
+
+Qt::HANDLE CapabilityBus::toolWorkerThreadId() const
+{
+    return m_toolWorker.currentThreadId();
 }
 
 QVariantList CapabilityBus::localToolList() const
 {
     QVariantList list;
-    for (const ToolSpec &t : m_tools) {
+    const QList<ToolSpec> snapshot = tools();   // D-110：锁内拷副本，锁外构建
+    for (const ToolSpec &t : snapshot) {
         if (!t.localCallable)
             continue;
         QVariantMap item;
@@ -165,14 +278,15 @@ QString CapabilityBus::resolveCommand(const QString &word) const
     const QString w = word.trimmed();
     if (w.isEmpty())
         return QString();
+    const QList<ToolSpec> snapshot = tools();   // D-110：锁内拷副本
     // ① title 精确 → ② name 精确 → ③ aliases 精确。只匹配 localCallable。
-    for (const ToolSpec &t : m_tools)
+    for (const ToolSpec &t : snapshot)
         if (t.localCallable && t.title == w)
             return t.name;
-    for (const ToolSpec &t : m_tools)
+    for (const ToolSpec &t : snapshot)
         if (t.localCallable && t.name == w)
             return t.name;
-    for (const ToolSpec &t : m_tools)
+    for (const ToolSpec &t : snapshot)
         if (t.localCallable && t.aliases.contains(w))
             return t.name;
     return QString();

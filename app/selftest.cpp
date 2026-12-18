@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E58 断言。
+// 进程内行为自检（--selftest）：E1~E59 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -15,6 +15,8 @@
 
 #include <QGuiApplication>
 #include <QTimer>
+#include <QThread>
+#include <QEventLoop>
 #include <QJsonObject>
 #include <QJsonDocument>
 #include <QJsonValue>
@@ -81,7 +83,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E58 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E59 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -945,6 +947,71 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         }
         check(58, ok, "web_search真链路（D-109）：未配Key/缺query/开关关如实报+引导；配Key+开关开经闸门；取数类B8交AI");
     } else skip(58, "web_search真链路");
+
+    // ---- D-110 工具执行多线程化（E59，B 档，T-993）----
+    // 用户截图实证：发消息后界面冻结 30s+（CPU/内存却不高）——根因是工具 handler
+    // 在 GUI 线程同步等网络（IHttpClient 条件变量阻塞主线程）。本断言守修复后的形态：
+    //   ① 工具 handler 在 worker 线程执行（线程 id ≠ GUI）；
+    //   ② 结果回调回到 GUI 线程；
+    //   ③ handler 阻塞期间 GUI 事件循环仍转（定时器能触发）——界面不冻结。
+    if (want(59)) {
+        CapabilityBus *bus = core.bus();
+        bool e59Ok = false;
+        if (bus) {
+            Qt::HANDLE guiThread = QThread::currentThreadId();
+            // 探针工具：handler 睡 200ms 模拟网络阻塞，记录所在线程。
+            Qt::HANDLE handlerThread = nullptr;
+            CapabilityBus::ToolSpec probe;
+            probe.name = QStringLiteral("__e59_thread_probe__");
+            probe.category = QStringLiteral("task");
+            probe.title = QStringLiteral("线程探针");
+            probe.description = QStringLiteral("selftest 线程探针");
+            probe.localCallable = false;
+            probe.handler = [&handlerThread](const QJsonObject &) -> QJsonObject {
+                handlerThread = QThread::currentThreadId();
+                QThread::msleep(200);   // 模拟网络阻塞：若仍在 GUI 线程，GUI 定时器会被钉死
+                QJsonObject o;
+                o.insert(QStringLiteral("ok"), true);
+                o.insert(QStringLiteral("result"), QStringLiteral("probe"));
+                return o;
+            };
+            bus->registerTool(probe);
+
+            // 投异步执行；handler 阻塞期间在 GUI 起一个 50ms 定时器，验事件循环仍转。
+            bool guiTimerFired = false;
+            bool callbackOnGui = false;
+            bool gotResult = false;
+            QTimer guiTimer;
+            guiTimer.setSingleShot(true);
+            QObject::connect(&guiTimer, &QTimer::timeout, [&guiTimerFired]() { guiTimerFired = true; });
+            guiTimer.start(50);
+
+            QEventLoop loop;
+            bus->invokeToolAsync(QStringLiteral("__e59_thread_probe__"), QJsonObject{},
+                [&](const QJsonObject &result) {
+                    gotResult = result.value(QStringLiteral("ok")).toBool();
+                    callbackOnGui = (QThread::currentThreadId() == guiThread);
+                    loop.quit();
+                });
+            // 兜底超时 3s：回调正常会在 ~200ms  quit；卡死则 3s 退出判 FAIL。
+            QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+            loop.exec();
+
+            bus->unregisterTool(QStringLiteral("__e59_thread_probe__"));
+            e59Ok = gotResult
+                    && handlerThread != nullptr
+                    && handlerThread != guiThread          // ① 执行在 worker
+                    && callbackOnGui                        // ② 回调回 GUI
+                    && guiTimerFired;                       // ③ 阻塞期间 GUI 不冻结
+            if (!e59Ok) {
+                qWarning().noquote() << "      E59 分解：结果=" << gotResult
+                    << " handler在worker=" << (handlerThread && handlerThread != guiThread)
+                    << " 回调在GUI=" << callbackOnGui
+                    << " GUI定时器触发=" << guiTimerFired;
+            }
+        }
+        check(59, e59Ok, "工具多线程：handler在worker线程执行+回调回GUI+阻塞期间GUI事件循环不冻结（修界面卡死）");
+    } else skip(59, "工具多线程不冻结GUI");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {

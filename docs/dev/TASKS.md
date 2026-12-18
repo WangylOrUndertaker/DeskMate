@@ -183,6 +183,8 @@
 
 | T-992 | 全网开关+默认检索+免费搜索+对话置底+搜索多层语义 | 功能 | P0 | 能力 | 已交付 | 去白名单/限额/白名单卡片保留全网开关（关→配置的地方查，开→按路由规则）；search_site配只读令牌默认即可搜；web_search百度千帆免费搜索须开关开+Key；路由决策树分清全网/站内/先站内后站外/查AI；对话打开置底（AppShell会话级标志，切页往返不抢滚动）；E46/E48/E56/E57改+E58新增，13工具五类51命令，E1~E58全PASS+三verify真链路全过。本地提交fd505ab，推送暂停待用户发话 | — | D-109 |
 
+| T-993 | 工具执行多线程化——查询不再冻结界面 | 缺陷 | P1 | 内核 | 已交付 | **根因**：工具handler经IHttpClient同步等网络（15~25s/条），onToolCalls在GUI主线程直接invokeTool→条件变量钉死主线程→界面冻结（CPU/内存不高=主线程睡等）。**修**：CapabilityBus专属worker线程+invokeToolAsync（handler在worker跑，结果QueuedConnection回GUI）；onToolCalls异步批处理+/技能/自然语言/飞书桥/tool-run真实socket全异步；SettingsStore/凭据/待办/飞书态/任务表加递归锁，HttpClient单请求改队列，Scheduler跨线程marshal回GUI；cancel代号作废迟到回调。**验收**：E59（handler在worker+回调回GUI+阻塞期间GUI定时器仍触发）；E1~E59全PASS退出码0；verify_web_read/web_search/feishu_tools/rules_files真链路全过（飞书已授权返真实考勤） | — | D-110 |
+
 ### 缺陷（AI 内部处理，不单独向用户汇报）
 
 | ID | 标题 | 类型 | 优先级 | 层 | 状态 | 验收标准 | 依赖 | 来源 |
@@ -272,7 +274,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 199 |
+| 任务总数 | 200 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。

@@ -1,6 +1,7 @@
 #include "integration/WindowsCredentialStore.h"
 
 #include <QByteArray>
+#include <QMutexLocker>
 
 #include <qt_windows.h>
 #include <wincred.h>
@@ -210,18 +211,21 @@ bool doRemove(const QString &prefix, const QString &key, unsigned long *err)
 
 bool WindowsCredentialStore::set(const QString &key, const QString &secret)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     m_lastError = 0;
     return doSet(QString::fromLatin1(kTargetPrefix), key, secret, &m_lastError);
 }
 
 std::optional<QString> WindowsCredentialStore::get(const QString &key) const
 {
+    QMutexLocker lk(&m_mutex);   // D-110
     m_lastError = 0;
     return doGet(QString::fromLatin1(kTargetPrefix), key, &m_lastError);
 }
 
 bool WindowsCredentialStore::remove(const QString &key)
 {
+    QMutexLocker lk(&m_mutex);   // D-110
     m_lastError = 0;
 
     const bool ok = doRemove(QString::fromLatin1(kTargetPrefix), key, &m_lastError);
@@ -230,6 +234,12 @@ bool WindowsCredentialStore::remove(const QString &key)
         return false;
     }
     return true;
+}
+
+unsigned long WindowsCredentialStore::lastError() const
+{
+    QMutexLocker lk(&m_mutex);   // D-110
+    return m_lastError;
 }
 
 } // namespace DeskMate

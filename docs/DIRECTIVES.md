@@ -52,6 +52,7 @@
 | 推送可靠性根治 | D-107 | 本次推送反复失败（SSL EOF/non-fast-forward/代理抖动）根治四根因：①find-proxy单次探测撞抖动窗口→多轮重试+动态扫监听端口；②api()单代理无故障转移→代理池轮转(当前→find-proxy活端口→直连)+SSL EOF重试5次；③sync-github影子历史只打印force命令不执行→tree一致自动force-with-lease对齐(零数据丢失)；④find_synced每次扫整链(400条GET)卡几分钟→同步点缓存(.git内)O(1)定位+自检改remote_head比对。**门禁不变**：三条推送路径仍经push_gate同源GATES，门禁在上传前跑没过不写远端。实测30秒完成(旧11分钟) |
 | 隐私门禁+能力路由+通用检索 | D-108 | ①**隐私零入库**：token/密钥等凭据不得出现在代码/测试/文档（含规则文档），门禁 B12（G-SECRET）全仓扫凭据形态串（已知前缀+赋值字面量+Bearer长串）；②**配置存储口径**：需落盘的用户配置/数据一律进设置页「保存路径」目录（write_file 相对名即落该目录），令牌只进凭据管理器，代码不另选路径；③**能力路由规则**：`docs/dev/CAPABILITY-ROUTING.md` 定优先级（用户自配规则文件→已配令牌站点→白名单网页→飞书→本地文件→模型知识），对话上下文注入**真实已配能力清单**（修截图「配了令牌模型却说没有」），门禁 B13（G-ROUTE）守路由表覆盖全部工具+提示词优先级+上下文四源；④**通用站点检索**：search_site 工具+每域「检索模板」（{query} 占位、用户配置、站点无关），任意站点配令牌+模板即可按标题搜→fetch_url 读正文，无需逐站适配；⑤**推送暂停**：用户「先歇一歇」，本轮本地提交为交付终点，待用户发话再推（D-71 交付即推送的本次例外，留痕于此） |
 | 网页放开+默认检索+免费搜索+对话置底 | D-109 | 用户拍板「这几个确认方案一起做」+澄清「我们要全网开关，只是不要白名单，没有开全网开关就在配置的地方查，开了才按那套规则」：①**去白名单/每日上限/白名单卡片，保留全网开关（默认关）**——WebPolicy 去 allowlist/dailyLimit/usedToday，留 openNet+hostConfigured+协议+私有IP拒绝；开关关→仅已配令牌host放行，开关开→任意公网放行；SettingsStore 去 webAllowlist/webDailyLimit/webUsedToday/countWebUse，留 webOpenNet；删 WebSetupCard.qml，ChatPage netBtn 保留；②**默认检索权限**——search_site 配只读令牌即可搜（内置通用默认模板 {scheme}://{host}/search?q={query}，用户模板可覆盖，无论开关），修截图「没有配置检索权限」；③**免费搜索服务**——web_search 接百度千帆（每月1500次免费，POST /v2/ai_search/web_search，Bearer Key），须开关开+配Key；Key 凭据管理器（web.searchKey），地址可配（webSearchEndpoint）；④**搜索多层语义**——路由决策树区分全网搜/站内搜/先站内后站外/查AI，开关关只在配置的地方查；⑤**对话打开置底+滚动条**——ChatPage settled 标志首屏补置底，ScrollArea 内置 AppScrollBar；⑥**推送暂停**——用户「先不提交了」，本地提交即交付终点 |
+| 工具执行多线程化 | D-110 | 用户截图实证「发消息后界面直接死了，卡很久但CPU/内存不高，是不是阻塞性任务没放子线程，你需要将软件支持多线程」：根因=工具handler经IHttpClient同步等网络（15~25s/条），onToolCalls在GUI主线程直接invokeTool→条件变量钉死主线程→界面冻结。①**工具执行移出GUI**——CapabilityBus专属worker线程+invokeToolAsync（handler在worker跑，结果QueuedConnection回GUI）；onToolCalls异步批处理+/技能/自然语言/飞书桥/tool-run真实socket全异步；②**共享状态线程安全**——配置/凭据/待办/飞书态/任务表加递归锁，HttpClient单请求改队列，Scheduler跨线程marshal回GUI；③**取消语义**——cancel自增代号作废迟到回调；④**断言E59**——handler在worker+回调回GUI+阻塞期间GUI不冻结；⑤**推送**——用户「推一下」已推T-990/T-991/T-992（5335976），本轮按D-71交付即推送 |
 
 ---
 
@@ -953,6 +954,16 @@
 
 ---
 
+### D-110 工具执行多线程化——查询不再冻结界面（2026-12-18）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「为什么现在查询过程这么卡顿，界面直接死了，发送消息后，界面会卡很久，但不会闪退，之前都没有这个问题，我需要流畅的查询啊，但是cpu和内存占用不是很多，是不是有什么阻塞性任务，让界面不能动，没有放到子线程里面去做，你需要将软件支持多线程啊」（附截图：站内搜索两次 15s 超时期间界面冻结） |
+| 结论与约束 | **根因**：工具 handler（fetch_url/search_site/web_search/query_feishu）经 IHttpClient 同步等网络（最长 15~25s/条），而 ConversationExtension.onToolCalls 在 **GUI 主线程**直接 invokeTool → 条件变量把主线程钉死 → 整个界面冻结（CPU/内存不高正因主线程在睡等不是在算）。**①工具执行移出 GUI 线程**：CapabilityBus 增专属 worker 线程（QThread + moveToThread 上下文对象）+ invokeToolAsync（handler 在 worker 跑，结果经 QueuedConnection 回调用方线程）；onToolCalls 改异步批处理（逐条投 worker，结果回 GUI 累积，全部完成统一续问/直呈）；/技能命令与自然语言本地命中同样异步；sendMessage 飞书桥异步取数；CommandChannel tool-run 真实 socket 路径异步（进程内测试路径保持同步）。**②共享状态线程安全**：SettingsStore/WindowsCredentialStore/TodoExtension/FeishuConnector/FeishuOAuthBackend(token缓存)/WorkBuddyLinkExtension(m_tasks) 加递归锁；HttpClient 单请求改请求队列（多调用方并发排队）；Scheduler 跨线程调用 marshal 回 GUI（QTimer 线程亲和）。**③取消语义**：cancel/清历史自增代号作废迟到回调，worker 在途请求完成后按代号失配丢弃，不续问不写历史。**④断言 E59**：handler 在 worker 线程（id≠GUI）+回调回 GUI+阻塞期间 GUI 事件循环不冻结（定时器能触发）。**⑤推送**：用户「推一下」已把 T-990/T-991/T-992 推上远端（5335976）；本轮 T-993 按本仓库交付即推送（D-71），无暂停指令。 |
+| 关联 | T-993、REQ-993、`core/CapabilityBus.*`（worker+invokeToolAsync+注册表锁）、`features/conversation/ConversationExtension.*`（异步工具批/飞书桥/本地工具）、`core/CommandChannel.cpp`（tool-run 异步）、`integration/HttpClient.*`（请求队列）、`integration/Scheduler.cpp`（跨线程 marshal）、`core/SettingsStore.*`/`integration/WindowsCredentialStore.*`/`features/todo/TodoExtension.*`/`integration/FeishuConnector.*`/`integration/FeishuOAuthBackend.*`/`features/workbuddy/WorkBuddyLinkExtension.*`（加锁）、app/selftest.cpp（E59）、D-92（工具注册表）、D-98（结果流向不变） |
+
+---
+
 ## 三、现行约束速查
 
 **用法**：开工前只读这一节即可知道不能碰什么。每条都给出处（可回查为什么）与执行点（谁在拦）。
@@ -987,6 +998,7 @@
 | 24 | search_site 配只读令牌即可搜（默认通用检索模板兜底，用户模板可覆盖，无论开关）；不得因「未配检索模板」拒绝；web_search 须全网开关开+配Key | D-109 | E56/E58 + `features/webread/WebReadExtension.cpp` |
 | 25 | 对话打开即在底部（首屏布局阶段补置底，settled 后静默）；用户上翻读历史不被抢滚动 | D-109/D-88/D-90 | `verify_scroll_reply.py` + ChatPage settled 标志 |
 | 26 | 搜索路由须分清四层语义（全网搜/配置网站搜索/先站内后站外/查AI）+全网开关范围；内部资料绝不拿全网搜冒充；路由表登记决策树 | D-109 | `check-capability-sync.py` B13 + CAPABILITY-ROUTING.md |
+| 27 | 工具 handler 一律在 CapabilityBus worker 线程执行（invokeToolAsync），**禁止 GUI 线程同步 invokeTool 网络工具**；结果回调回 GUI；共享状态（配置/凭据/待办/飞书态/任务表）加锁，HttpClient 多调用方排队，Scheduler 跨线程 marshal 回 GUI | D-110 | E59（handler在worker+回调回GUI+GUI不冻结）+ `core/CapabilityBus.cpp` |
 
 ### 3.2 判据（做判断时用，不可机械拦）
 

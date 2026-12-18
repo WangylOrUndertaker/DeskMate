@@ -48,11 +48,11 @@ void HttpClient::workerLoop()
         Pending *p = nullptr;
         {
             QMutexLocker lk(&m_mutex);
-            while (!m_pending && !m_stop.load())
+            while (m_queue.isEmpty() && !m_stop.load())
                 m_workAvailable.wait(&m_mutex);
             if (m_stop.load())
                 return;
-            p = m_pending;
+            p = m_queue.dequeue();   // D-110：队列取请求（支持多调用方并发排队）
         }
 
         // 在 worker 线程发请求，用 worker 自己的事件循环等完成。
@@ -100,7 +100,7 @@ void HttpClient::workerLoop()
                             ? std::optional<QByteArray>(data) : std::nullopt;
             p->error = error;
             p->done = true;
-            m_pending = nullptr;
+            m_lastError = error;   // D-110：完成即记最近错误（调用方醒后读 lastError 一致）
             m_workDone.wakeAll();
         }
     }
@@ -116,13 +116,13 @@ std::optional<QByteArray> HttpClient::send(const QNetworkRequest &request, const
 
     {
         QMutexLocker lk(&m_mutex);
-        m_lastError.clear();
-        m_pending = &p;
+        m_queue.enqueue(&p);          // D-110：排队（多调用方并发安全）
         m_workAvailable.wakeAll();
         // 调用线程在此等待——**不跑事件循环**，无重入窗口。
+        // 注意：调用方若是 GUI 线程仍会被阻塞（同步语义固有代价）；
+        // D-110 起产品路径的工具/飞书查询都在 worker 线程调本方法，GUI 不再进来。
         while (!p.done)
             m_workDone.wait(&m_mutex);
-        m_lastError = p.error;
         return p.result;
     }
 }
