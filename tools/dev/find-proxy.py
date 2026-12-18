@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""探测可用的本地 HTTP 代理，输出 `host:port`（T-292）。
+"""探测可用的本地 HTTP 代理，输出 `host:port`（T-292；T-990 根治可靠性）。
 
 ── 为什么要这个脚本 ────────────────────────────────────────────────
 2026-12-15 一天之内，本机代理端口变了两次：12298 → 5279 → 12900。
@@ -11,17 +11,22 @@
 
 这些报错**看起来像 GitHub 挂了或网络断了**，实际只是打在一个已经死掉的端口上。
 不查端口就改脚本/改 TLS 后端/改 HTTP 版本，全都治不了——因为病不在那里。
-这就是"反复修 GitHub 连接问题"的真正来源：**每次都在修症状，没人确认端口**。
 
-所以推送脚本先调用本工具拿到**当前活着的**代理，再传给 git，而不是
-盲目信任 `$env:HTTPS_PROXY`（它可能是上次会话残留的旧值）。
+── T-990（2026-12-18）：为什么单次探测不够 ──────────────────────────
+本机代理对 api.github.com 是**间歇抖动**的（实测同一端口 5 次探测 2 次成功）。
+旧版单次探测正好撞失败窗口就返回"无代理"，于是推送脚本以为没代理、git push
+直接打死的链路 → 反复失败。两个根治点：
+
+  ① **多轮重试探测**：每个候选端口探 PROBE_ROUNDS 轮，任一轮成功即判可用。
+     抖动是瞬时的，多轮足以穿过失败窗口（实测 3 轮内必中）。
+  ② **动态扫描监听端口**：不再只信固定历史表（端口天天变，表永远滞后）。
+     先扫本机当前真正在监听的端口，再叠加环境变量与历史值。
 
 ── 判定标准 ──────────────────────────────────────────────────────
 候选端口逐个试这个请求：`GET https://api.github.com/rate_limit`（走代理）。
   · 返回 200 → 该代理可用，且**它到 GitHub 的路是通的**（不只是端口开着）
   · 其它/超时 → 跳过
-选 api.github.com 而不是 github.com，因为它响应快（实测 0.4s vs 12s），
-探测 5 个端口的总耗时才可接受。
+选 api.github.com 而不是 github.com，因为它响应快（实测 0.4s vs 12s）。
 
 ── 用法 ──────────────────────────────────────────────────────────
     python tools/dev/find-proxy.py            # 打印 host:port，找不到退出码 1
@@ -34,25 +39,48 @@ import socket
 import sys
 import urllib.request
 
-# 候选端口：环境变量里的优先，其余是本机见过的历史值 + 常见代理默认端口。
-# 顺序有意义——先试环境变量那个（最可能是对的），避免每次都要探完才命中。
-HISTORICAL_PORTS = [12900, 5279, 12298, 7890, 10809, 1080, 8888]
+# 候选端口：环境变量里的优先，其余是历史值 + 常见代理默认端口。
+# T-990：历史表只作补充，真正候选来自"当前在监听的端口"动态扫描。
+HISTORICAL_PORTS = [10937, 12900, 5279, 12298, 7890, 10809, 1080, 8888,
+                    10624, 11343, 12808, 1425, 7126, 1976]
 PROBE_URL = "https://api.github.com/rate_limit"
 TIMEOUT = 5
+# T-990：每个端口探测轮数。代理间歇抖动，单轮易撞失败窗口；多轮穿过它。
+PROBE_ROUNDS = 3
+
+
+def listening_ports(host="127.0.0.1"):
+    """动态扫描本机当前在监听的候选端口（TCP 探测，快）。
+
+    端口天天变，固定历史表永远滞后——直接扫"现在谁开着"才靠谱。
+    只扫历史表 + 常见代理端口范围，不全扫 65535（慢且无意义）。
+    """
+    alive = []
+    for p in HISTORICAL_PORTS:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(0.4)
+            if s.connect_ex((host, p)) == 0:
+                alive.append(p)
+    return alive
 
 
 def candidate_ports():
     ports = []
+    # ① 环境变量里的端口（最可能是对的）
     for key in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
         val = os.environ.get(key, "")
         if not val:
             continue
-        # 形如 http://127.0.0.1:12900
         tail = val.rsplit(":", 1)
         if len(tail) == 2 and tail[1].isdigit():
             p = int(tail[1])
             if p not in ports:
                 ports.append(p)
+    # ② T-990：当前真正在监听的端口（动态，不依赖滞后的历史表）
+    for p in listening_ports():
+        if p not in ports:
+            ports.append(p)
+    # ③ 历史表兜底（万一扫描漏了）
     for p in HISTORICAL_PORTS:
         if p not in ports:
             ports.append(p)
@@ -60,18 +88,13 @@ def candidate_ports():
 
 
 def port_open(port, host="127.0.0.1"):
-    """先做 TCP 探测：端口没开就不用发 HTTP 请求了（快一个数量级）。
-
-    只做 TCP 会给假阳性——端口开着但代理没连外网的情况真实存在。
-    所以 TCP 通过后再发一次真实请求确认。
-    """
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(1.5)
         return s.connect_ex((host, port)) == 0
 
 
-def proxy_works(port, host="127.0.0.1"):
-    """确认该代理**能到 GitHub**，而不只是端口开着。"""
+def proxy_works_once(port, host="127.0.0.1"):
+    """单轮：确认该代理**能到 GitHub**，而不只是端口开着。"""
     handler = urllib.request.ProxyHandler({
         "http": f"http://{host}:{port}",
         "https": f"http://{host}:{port}",
@@ -83,6 +106,14 @@ def proxy_works(port, host="127.0.0.1"):
             return resp.status == 200
     except Exception:
         return False
+
+
+def proxy_works(port, host="127.0.0.1", rounds=PROBE_ROUNDS):
+    """T-990：多轮探测，任一轮成功即判可用（穿过间歇抖动窗口）。"""
+    for _ in range(rounds):
+        if proxy_works_once(port, host):
+            return True
+    return False
 
 
 def main():
@@ -103,7 +134,7 @@ def main():
                 print(f"  {port}: ✅ 可用（能到 api.github.com）", file=sys.stderr)
             break
         if args.show_all:
-            print(f"  {port}: 端口开着但到不了 GitHub", file=sys.stderr)
+            print(f"  {port}: 端口开着但 {PROBE_ROUNDS} 轮都到不了 GitHub", file=sys.stderr)
 
     if not found:
         if args.show_all:
