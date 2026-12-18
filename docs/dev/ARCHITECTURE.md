@@ -177,6 +177,7 @@ public:
 - **唯一事实源 `platform/DataPaths`**（纯静态、递归锁，worker/GUI 并发安全）：`saveRoot()` 读固定引导文件 `%LOCALAPPDATA%/DeskMate/data-root.json` 的 saveRoot（未配回落引导目录）；十个运行时路径（settings/conversation/todos/intent-learn/conn-state/feishu-session/logs/crash/images/cache）全在 saveRoot 下，文件名去宠物旧名。QML 磁盘缓存经 `QML_DISK_CACHE_PATH` 落 cache/（main.cpp 启动早期设置）。
 - **改保存路径即迁移**：`DataPaths::relocate(newRoot)` 把旧根六文件+logs/crash/images/cache 搬新根，**复制成功后删除旧文件**（用户「迁移完成旧路径内容删掉」；目标已存在不覆盖、旧保留避免丢新数据）；QML 走 `SettingsStore::setSaveDirAsync`——relocate 在 QtConcurrent 后台线程跑（不卡界面），完成回 GUI 应用新根+touchAndSave+发 saveDirChanged→AppCore 系统通知。断言 E61。
 - **迁移后台线程+提示**：启动迁移 `migrateLegacyAsync`（std::thread detached + std 条件变量，不依赖 Qt 事件循环）；`SettingsStore::load` 读设置前 `waitMigration` 等完成（通常亚毫秒）；`lastMigrationMoved` 记搬动数，Bootstrap 建好 shell 后补发系统通知（0=无旧数据不提示）。断言 E62。历史 .migrated 留底一次性清理。
+- **界面文案 key 化（D-112 / T-995）**：`ui/assets/translate.json`（扁平 `{key:value}`，qrc `:/assets/translate.json`）是界面文案唯一事实源；`interfaces/TextBridge`（QObject，仅 QtCore）是唯一运行时入口——QML 经 Bootstrap 在 `engine.load` 前注入的上下文属性 `tr` 调 `tr.id("#xxxxxx")`，C++ 调静态 `TextBridge::t("#xxxxxx")`；未知 key 回退 key 本身并 warn；门禁 `check-text-id.py` T1~T5 强制 QML 零中文/禁 qsTr/key 可解析；断言 E63。`interfaces/TextCatalog.*`（B 段对话/提示文本）保持不动。
 - **鸡生蛋解法**：保存根存在设置里、设置文件又要落保存根 → 引导文件是唯一固定锚点，只记「保存根在哪」；`setSaveRoot` 先写引导文件再写设置。
 - **一次性迁移**：`AppCore::initialize` 最早期（SettingsStore 创建前）调 `migrateLegacy`——旧六文件+logs/crash 搬新名，旧文件改名 `.migrated` 留底不删，幂等标记 `.legacy-migrated` 防重复；只动指定文件，不扫整 `~/.workbuddy`。
 - **凭据口径不变**：密钥/token 仍走 Windows 凭据管理器（R7/D-108），不落明文文件。

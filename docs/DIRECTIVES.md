@@ -54,6 +54,7 @@
 | 网页放开+默认检索+免费搜索+对话置底 | D-109 | 用户拍板「这几个确认方案一起做」+澄清「我们要全网开关，只是不要白名单，没有开全网开关就在配置的地方查，开了才按那套规则」：①**去白名单/每日上限/白名单卡片，保留全网开关（默认关）**——WebPolicy 去 allowlist/dailyLimit/usedToday，留 openNet+hostConfigured+协议+私有IP拒绝；开关关→仅已配令牌host放行，开关开→任意公网放行；SettingsStore 去 webAllowlist/webDailyLimit/webUsedToday/countWebUse，留 webOpenNet；删 WebSetupCard.qml，ChatPage netBtn 保留；②**默认检索权限**——search_site 配只读令牌即可搜（内置通用默认模板 {scheme}://{host}/search?q={query}，用户模板可覆盖，无论开关），修截图「没有配置检索权限」；③**免费搜索服务**——web_search 接百度千帆（每月1500次免费，POST /v2/ai_search/web_search，Bearer Key），须开关开+配Key；Key 凭据管理器（web.searchKey），地址可配（webSearchEndpoint）；④**搜索多层语义**——路由决策树区分全网搜/站内搜/先站内后站外/查AI，开关关只在配置的地方查；⑤**对话打开置底+滚动条**——ChatPage settled 标志首屏补置底，ScrollArea 内置 AppScrollBar；⑥**推送暂停**——用户「先不提交了」，本地提交即交付终点 |
 | 工具执行多线程化 | D-110 | 用户截图实证「发消息后界面直接死了，卡很久但CPU/内存不高，是不是阻塞性任务没放子线程，你需要将软件支持多线程」：根因=工具handler经IHttpClient同步等网络（15~25s/条），onToolCalls在GUI主线程直接invokeTool→条件变量钉死主线程→界面冻结。①**工具执行移出GUI**——CapabilityBus专属worker线程+invokeToolAsync（handler在worker跑，结果QueuedConnection回GUI）；onToolCalls异步批处理+/技能/自然语言/飞书桥/tool-run真实socket全异步；②**共享状态线程安全**——配置/凭据/待办/飞书态/任务表加递归锁，HttpClient单请求改队列，Scheduler跨线程marshal回GUI；③**取消语义**——cancel自增代号作废迟到回调；④**断言E59**——handler在worker+回调回GUI+阻塞期间GUI不冻结；⑤**推送**——用户「推一下」已推T-990/T-991/T-992（5335976），本轮按D-71交付即推送 |
 | 存储层收口铁律 | D-111 | 用户铁律「我们程序所需的内容一定要在我们项目路径下……运行生成的内容或者配置，需要在我们软件配置的保存路径下。这是铁律」「运行时生成的缓存数据，永远存储在我们配置的保存路径下，这个是全局性的」：①**DataPaths 唯一事实源**（platform 层）——固定引导文件 %LOCALAPPDATA%/DeskMate/data-root.json 只记保存根（唯一锚点，解鸡生蛋），其余运行时文件（设置/对话/待办/学习表/连接状态/飞书时间戳/日志/崩溃/贴图）全跟保存根走，文件名去宠物旧名；②**一次性自动迁移**——旧 ~/.workbuddy 六文件+logs/crash 搬新名，旧文件改名 .migrated 留底不删，幂等标记防重复（用户拍板）；③**凭据管理器保留**（R7/D-108，密钥/token 不落明文）；④**WorkBuddy 联动读取显式豁免**（读另一产品输出，storage-allow B14 登记）；⑤**门禁 B14（G-STORAGE）**——产品代码禁自拼 homePath/.workbuddy、QDir::temp、QStandardPaths 可写位置作运行时落盘，行内豁免须≥6字理由，负向/正向/真实三验；⑥**断言 E60**——路径全在保存根+去旧名+无外部目录+迁移幂等+保存根可配；⑦integration 层回复图目录经组合根注入（不依赖 platform，分层门禁）；⑧火绒误报（复制+改名触发启发式）用户点信任，迁移只动指定文件不扫整目录 |
+| 界面文案 key 化（硬门禁） | D-112 | 用户「本地存一份 translate.json，只存 key + value，界面代码替换为对应的 key，后续文案新增都使用 key」：①`ui/assets/translate.json` 扁平 `{key:value}` 为界面文案唯一事实源（149 条：QML 116 中文+5 英文/占位串 + C++ 界面字 28）；②QML 一律 `tr.id("#xxxxxx")`（tr=interfaces/TextBridge 上下文对象，仅 QtCore），C++ `TextBridge::t("#xxxxxx")`；占位符 %1 保留由 .arg() 填充，未知 key 回退 key 本身+warn；③**门禁 T1~T5（check-text-id.py）**：QML 零中文/无 qsTr/键可解析/JSON 结构合法/C++ key 可解析，豁免须 `text-id-allow: <≥6字理由>`；④断言 **E63**；⑤本轮不迁：TextCatalog（B 段，B13 依赖）、安装器 .iss |
 
 ---
 
@@ -973,6 +974,15 @@
 
 ---
 
+### D-112 界面文案 key 化——translate.json 唯一事实源 + 硬门禁（2026-12-18）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「把界面需要使用的文案，录入到文案表内，界面我们只配置文案 id，这个也需要指定为规则，之后需要强行限制」「好的这个任务你来处理吧，本地存一份 translate.json 文档，只存储 key + value ，然后界面代码替换为对应的 key ，后续的文案新增都使用 key」 |
+| 结论与约束 | **单一事实源**：`ui/assets/translate.json` 扁平 `{key: value}`（UTF-8，`#`+6 位数字，当前 149 条：QML 116 条中文 + 5 条英文/占位串 `#000454`~`#000458` + C++ 界面字 28 条 `#000418`~`#000445`），编译进 qrc `:/assets/translate.json`；`assets.qrc` 补 `OBJECT_DEPENDS translate.json` 防增量构建复用旧 rcc。**唯一运行时入口**：`interfaces/TextBridge`（QObject，仅 QtCore/QFile/QJson/QHash/QMutex，守分层）——QML 经 Bootstrap `engine.rootContext()->setContextProperty("tr", &m_textBridge)`（必须在 `engine.load` 前注入）写 `tr.id("#000001")`；C++ 写 `TextBridge::t("#000001")`（28 处：AppShell 托盘菜单 3、NativeFolderDialog 标题 1、FeatureManual 分类/示例 4、AppCore 6 个工具 title、LocalFilesExtension title/description/examples 8、FeishuCapabilities displayName 3、TodoAdapter 今天/明天/后天/已逾期 4）。**约定**：占位符 `%1` 原样保留由调用方 `.arg()`；`
+` 解码为真换行；`%LOCALAPPDATA%` 是字面文本非占位符；未知 key 返回 key 本身并 `qWarning`（不静默空串）；同一 key 可在多处复用（取消/恢复默认等）。**门禁 T1~T5（`tools/dev/check-text-id.py`，挂 pre-commit / sp.py GATES / selftest.ps1 / CI / sync-github）**：T1 QML 代码零 CJK（豁免须同行/上一行 `text-id-allow: <≥6字理由>`）；T2 `tr.id` 引用的 key 必须存在且非空；T3 translate.json 结构/唯一/占位符 `%1~%9`（字面量 `%%` 或 `%VAR%` 放行）；T4 QML 禁 `qsTr(`；T5 C++ `TextBridge::t` key 可解析。**断言 E63**：qrc 加载 149 条 + 关键 key（按钮/换行/占位/反斜杠路径）解析正确 + `.arg()` 可填充 + 未知 key 回退自身 + 静态 `id()` 一致。**连带修正**：`check-ui-spec.py` R1 扫色值前先摘掉 `tr.id("...")` 实参（`#000001` 与色值 `"#RRGGBB"` 同形，否则 115 处误报）；B14 修复把 `QDir::tempPath()` 自测隔离收进 `platform/DataPaths::enableSelfTestIsolation()`（app 层不直接摸系统 temp）。**本轮不迁**：`interfaces/TextCatalog.*`（B 段 167 条 + C++ 非界面文本，B13 读它）保留不动；B/C/D/E-2/E-3 段（对话回复/系统提示/通知/日志）不在本轮；`installer/DeskMate.iss` 4 条（#000446~#000453）是 Inno 脚本非 C++ 无法走 key，仍为天然例外。 |
+| 关联 | T-995、REQ-995、`ui/assets/translate.json`、`ui/assets/assets.qrc`、`interfaces/TextBridge.h/.cpp`、`app/Bootstrap.h/.cpp`（tr 注入）、`tools/dev/check-text-id.py`、`tools/dev/check-ui-spec.py`（R1 排除文案 key）、`platform/DataPaths.*`+`app/main.cpp`（B14 收口）、`tools/dev/assertion_registry.py`（E63）、app/selftest.cpp（E63）、D-111（B14 存储收口） |
+
 ## 三、现行约束速查
 
 **用法**：开工前只读这一节即可知道不能碰什么。每条都给出处（可回查为什么）与执行点（谁在拦）。
@@ -1009,6 +1019,9 @@
 | 26 | 搜索路由须分清四层语义（全网搜/配置网站搜索/先站内后站外/查AI）+全网开关范围；内部资料绝不拿全网搜冒充；路由表登记决策树 | D-109 | `check-capability-sync.py` B13 + CAPABILITY-ROUTING.md |
 | 27 | 工具 handler 一律在 CapabilityBus worker 线程执行（invokeToolAsync），**禁止 GUI 线程同步 invokeTool 网络工具**；结果回调回 GUI；共享状态（配置/凭据/待办/飞书态/任务表）加锁，HttpClient 多调用方排队，Scheduler 跨线程 marshal 回 GUI | D-110 | E59（handler在worker+回调回GUI+GUI不冻结）+ `core/CapabilityBus.cpp` |
 | 28 | 运行时文件/配置/缓存一律经 DataPaths 进用户配置的保存根（默认 %LOCALAPPDATA%/DeskMate）；**禁自拼 ~/.workbuddy / 系统 temp / QStandardPaths 可写位置**；改保存路径须 relocate 迁移已有内容（新数据不覆盖、**迁成功删旧**）；迁移走后台线程不卡界面+完成通知；凭据只进凭据管理器；跨产品读取须 `storage-allow B14:` ≥6字理由豁免 | D-111 | `check-capability-sync.py` B14 + E60/E61/E62 + `platform/DataPaths.*` |
+| 29 | **界面文案一律走 key**：QML 写 `tr.id("#xxxxxx")`、C++ 写 `TextBridge::t("#xxxxxx")`，文案只录 `ui/assets/translate.json`（`#`+6 位数字、value 非空、占位符 `%1~%9`）；QML 代码零中文、禁 `qsTr(`；新增文案必须先入表再引用；豁免须同行/上一行 `text-id-allow: <≥6字理由>` | D-112 | `check-text-id.py` T1~T5 + E63 + pre-commit/selftest.ps1/CI/sync-github |
+
+> 断言编号范围：**E1~E63**（E63=界面文案 key 化，D-112；E60~E62=存储收口，D-111）。
 
 ### 3.2 判据（做判断时用，不可机械拦）
 

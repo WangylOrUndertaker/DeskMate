@@ -118,14 +118,14 @@ Item {
 
                     Text {
                         width: parent.width
-                        text: qsTr("AI 模型")
+                        text: tr.id("#000088")
                         font.pixelSize: theme.fontSectionSpec
                         font.weight: Font.Medium
                         color: theme.inkPrimary
                     }
                     Text {
                         width: parent.width
-                        text: qsTr("OpenAI 兼容接口：地址、模型名与密钥，填齐即生效；未配置时对话页给引导，输入 / 仍可用本地技能。")
+                        text: tr.id("#000089")
                         font.pixelSize: theme.fontCaptionSpec
                         color: theme.inkSecondary
                         wrapMode: Text.Wrap
@@ -141,7 +141,7 @@ Item {
 
                         Text {
                             Layout.preferredWidth: 84
-                            text: qsTr("接口地址")
+                            text: tr.id("#000090")
                             font.pixelSize: theme.fontOption
                             color: theme.inkSecondary
                         }
@@ -149,7 +149,7 @@ Item {
                             id: urlField
                             objectName: "setBaseUrl"
                             Layout.fillWidth: true
-                            placeholderText: qsTr("https://…/api/v3")
+                            placeholderText: tr.id("#000458")
                             text: conversation ? conversation.apiBaseUrl : ""
                             // T-982：卡片缩短后长网址放不下整行，未聚焦时把光标归零，
                             // 让可见的是「https://域名…」而不是被滚到末尾只剩路径尾巴。
@@ -165,7 +165,7 @@ Item {
 
                         Text {
                             Layout.preferredWidth: 84
-                            text: qsTr("模型名称")
+                            text: tr.id("#000091")
                             font.pixelSize: theme.fontOption
                             color: theme.inkSecondary
                         }
@@ -173,7 +173,7 @@ Item {
                             id: modelField
                             objectName: "setModel"
                             Layout.fillWidth: true
-                            placeholderText: qsTr("如 glm-5-3-flash")
+                            placeholderText: tr.id("#000092")
                             text: conversation ? conversation.apiModel : ""
                             onEditingFinished: if (conversation)
                                 conversation.saveApiConfig(urlField.text, modelField.text, keyField.text)
@@ -186,7 +186,7 @@ Item {
 
                         Text {
                             Layout.preferredWidth: 84
-                            text: qsTr("接口密钥")
+                            text: tr.id("#000093")
                             font.pixelSize: theme.fontOption
                             color: theme.inkSecondary
                         }
@@ -196,7 +196,7 @@ Item {
                             Layout.fillWidth: true
                             echoMode: TextInput.Password
                             placeholderText: conversation && conversation.apiKeySet
-                                             ? qsTr("已保存（留空则不变）") : qsTr("填写接口密钥")
+                                             ? tr.id("#000094") : tr.id("#000095")
                             onEditingFinished: if (conversation && keyField.text.length > 0) {
                                 conversation.saveApiConfig(urlField.text, modelField.text, keyField.text)
                                 keyField.text = ""
@@ -212,7 +212,7 @@ Item {
                         PrimaryButton {
                             objectName: "setTestConnButton"
                             text: conversation && conversation.connChecking
-                                  ? qsTr("检测中…") : qsTr("测试连接")
+                                  ? tr.id("#000096") : tr.id("#000097")
                             Layout.preferredWidth: 96
                             enabled: conversation !== null && conversation !== undefined
                                      && !conversation.connChecking
@@ -262,13 +262,13 @@ Item {
                         Layout.fillWidth: true
                         spacing: 2
                         Text {
-                            text: qsTr("任务通知")
+                            text: tr.id("#000098")
                             font.pixelSize: theme.fontOption
                             color: theme.inkPrimary
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: qsTr("待办到点时弹出系统通知；关闭后只在应用内提醒")
+                            text: tr.id("#000099")
                             font.pixelSize: theme.fontCaptionSpec
                             color: theme.inkSecondary
                             wrapMode: Text.Wrap
@@ -308,13 +308,13 @@ Item {
                         Layout.fillWidth: true
                         spacing: 2
                         Text {
-                            text: qsTr("开机自启")
+                            text: tr.id("#000100")
                             font.pixelSize: theme.fontOption
                             color: theme.inkPrimary
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: qsTr("登录 Windows 后自动启动 DeskMate")
+                            text: tr.id("#000101")
                             font.pixelSize: theme.fontCaptionSpec
                             color: theme.inkSecondary
                             wrapMode: Text.Wrap

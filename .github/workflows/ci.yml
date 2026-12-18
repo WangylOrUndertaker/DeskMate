@@ -13,6 +13,7 @@
 #   check-doc-sync    关联文档同步（断言编号/目录树/任务追溯/门禁启用…）
 #   check-doc-facts   文档事实一致（任务数/代码规模/交付数）
 #   check-ui-spec     UI 规范 R1~R8
+#   check-text-id     文案 key 化（D-112）
 #   check-doc-file-names  文档点名文件存在
 #   check-intent-coverage 意图触发词覆盖（T-932）
 #   check-scripts     脚本可解析+可发现+参数守卫
@@ -63,6 +64,9 @@ jobs:
 
       - name: UI spec R1~R8
         run: python tools/dev/check-ui-spec.py .
+
+      - name: Text key gate (D-112)
+        run: python tools/dev/check-text-id.py .
 
       - name: Doc file names exist
         run: python tools/dev/check-doc-file-names.py .
