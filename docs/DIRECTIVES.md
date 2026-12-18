@@ -50,6 +50,7 @@
 | 联网按钮进输入框+路径选择 | D-105 | 用户反馈：①联网按钮放顶部信息行「有点割裂」→挪进**输入框内部右下角**（发送按钮左侧，输入框rightMargin 96→130让位，不遮文字、不影响chip/贴图/发送）；②保存路径/规则目录「手动输入有点麻烦」→加**「选择」按钮**（platform/NativeFolderDialog 纯Win32 IFileOpenDialog，门禁禁QtQuick.Dialogs；经Bootstrap注入systemDialog上下文；取消返回空串不改配置）。WebSetupCard/J29/README「右上角」文案改「输入框内」 |
 | 登录墙误判+API通用JSON | D-106 | 配GitHub令牌实测发现两真bug：①looksLikeLoginWall裸子串（log in/sso/sign in）命中正常页面（blog in/processor等），GitHub重JS页面带令牌拿200正常内容却误判登录墙→改精确路径段+词边界正则；②fetchSiteApi只认知识库JSON形态（body/results），代码托管平台仓库对象（full_name/description）误报空结果→无body/results时整段JSON交模型（站点无关）。实测GitHub API模板（seg 0起）真读到仓库full_name |
 | 推送可靠性根治 | D-107 | 本次推送反复失败（SSL EOF/non-fast-forward/代理抖动）根治四根因：①find-proxy单次探测撞抖动窗口→多轮重试+动态扫监听端口；②api()单代理无故障转移→代理池轮转(当前→find-proxy活端口→直连)+SSL EOF重试5次；③sync-github影子历史只打印force命令不执行→tree一致自动force-with-lease对齐(零数据丢失)；④find_synced每次扫整链(400条GET)卡几分钟→同步点缓存(.git内)O(1)定位+自检改remote_head比对。**门禁不变**：三条推送路径仍经push_gate同源GATES，门禁在上传前跑没过不写远端。实测30秒完成(旧11分钟) |
+| 隐私门禁+能力路由+通用检索 | D-108 | ①**隐私零入库**：token/密钥等凭据不得出现在代码/测试/文档（含规则文档），门禁 B12（G-SECRET）全仓扫凭据形态串（已知前缀+赋值字面量+Bearer长串）；②**配置存储口径**：需落盘的用户配置/数据一律进设置页「保存路径」目录（write_file 相对名即落该目录），令牌只进凭据管理器，代码不另选路径；③**能力路由规则**：`docs/dev/CAPABILITY-ROUTING.md` 定优先级（用户自配规则文件→已配令牌站点→白名单网页→飞书→本地文件→模型知识），对话上下文注入**真实已配能力清单**（修截图「配了令牌模型却说没有」），门禁 B13（G-ROUTE）守路由表覆盖全部工具+提示词优先级+上下文四源；④**通用站点检索**：search_site 工具+每域「检索模板」（{query} 占位、用户配置、站点无关），任意站点配令牌+模板即可按标题搜→fetch_url 读正文，无需逐站适配；⑤**推送暂停**：用户「先歇一歇」，本轮本地提交为交付终点，待用户发话再推（D-71 交付即推送的本次例外，留痕于此） |
 
 ---
 
@@ -931,6 +932,14 @@
 | 结论与约束 | **四根因四修**：①`find-proxy.py` 单次探测撞代理间歇抖动窗口（实测同端口5次2成功）误报"无代理"→改 PROBE_ROUNDS=3 多轮探测 + listening_ports() 动态扫当前监听端口（不再只信滞后历史表）。②`git_push_history.py api()` 单代理重试3次全打同一抖动端口→改 _proxy_candidates() 代理池（当前HTTPS_PROXY→find-proxy活端口→直连兜底）轮转 + retries=5 + URLError/OSError 故障转移。③`sync-github.ps1` non-fast-forward 影子历史（tree逐个相同）只打印 force-with-lease 命令然后 throw→改自动 Invoke-Git push --force-with-lease（带远端SHA护栏，零数据丢失），对齐失败显式走API回退（不掉末尾throw）。④`find_synced` 每次从远端头逐条GET整链（最多400条）定位同步点，抖动下卡几分钟→改 _read/_write_sync_cache（.git/deskmate-sync-cache-<branch>）缓存优先O(1)，缓存失效才回退链扫描；推完写缓存；自检改 remote_head==final 比对（不再扫链）。**门禁完整保留**：git_push_history 第487行 push_gate.run_push_gate（复用sp.py GATES，与pre-commit/sync-github同源）在API上传前跑，13项门禁没过不写远端；根治只动传输层不碰门禁。**实测**：新代码30秒完成（含门禁25秒+传输5秒），旧代码卡11分钟；缓存引导后 find_synced O(1) 返回末条。 |
 | 关联 | T-990、`tools/dev/find-proxy.py`（多轮+动态扫）、`tools/dev/git_push_history.py`（api故障转移+同步缓存）、`tools/dev/sync-github.ps1`（影子历史自动对齐）、`tools/dev/push_gate.py`（门禁同源不变）、D-71（交付即推送）、T-290（影子历史sha差异）、T-292（代理端口探测） |
 
+### D-108 隐私门禁 + 能力路由 + 通用站点检索（2026-12-18）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「我们隐私信息不要放在代码里面，这个需要添加规则门禁，比如token这些东西，我们规则文档也不要出现」「你需要存储的配置信息，我在软件设置页面配置了保存路径，你可以按需保存进去，后续操作都需要这样」「它怎么知道该匹配哪个里面的内容，这个需要写一套规则，后期开发功能也需要设置门禁，优先我们自己配置的能力去查询」「后期我配置其他网站的token是否都支持连接啊…这个适配工作需要通用，或者有没有其他通用的方案」「对话时候怎么知道访问上面连接，其实我们已经配置了api key但是对话时候没办法查询」（附截图：模型声称没有令牌/检索权限）「上一条推送github反反复复很多次，先歇一歇吧」 |
+| 结论与约束 | **①隐私零入库（B12/G-SECRET）**：凭据形态串（ghp_/github_pat_/glpat-/sk-/xoxb-/AKIA 等已知前缀、token/apiKey/secret/password 赋值≥16位字面量、Bearer/Basic 后≥20位串）在代码/测试/文档/脚本零残留；豁免仅 `secret-allow B12: ≥6字理由` 行内标记（如门禁自身的模式构造）。令牌本体只存 Windows 凭据管理器（R7 既有），配置元数据（host/scheme/模板）非凭据可入库。**②存储口径**：程序需落盘的用户数据/配置一律 write_file 相对名→设置页保存目录（默认 %LOCALAPPDATA%/DeskMate）；AI 密钥与站点令牌只进凭据管理器；不得在代码里另硬编码存储路径。**③能力路由（B13/G-ROUTE）**：`docs/dev/CAPABILITY-ROUTING.md` 为路由唯一事实源，优先级=用户自配规则文件→已配令牌站点（有检索模板先 search_site 再 fetch_url）→白名单网页→飞书→本地文件→模型知识；ConversationExtension.buildContext 注入 kCapabilityCtx（已配令牌域+鉴权方式+有无API/检索模板、白名单、规则目录、飞书连接态、保存目录），模型不得声称「没有配置/没有权限」；路由表必须覆盖全部注册工具，新增工具不补路由表即拒提交。**④通用站点检索**：search_site（取数类 B8，category=web）按用户为该域配置的「检索模板」（{scheme}/{host}/{query} 占位）带只读令牌请求，返回标题+链接列表交模型；模型再 fetch_url 读正文。任意 REST 站点同法适配，代码零站点知识（B11 不变）。设置页 SiteTokenCard 高级选项加检索模板栏；命令 web-search-set 登记协议表。**⑤推送暂停**：用户明示先歇一歇；本轮分支本地提交即交付终点，不 merge 不 push；T-990 两条提交与本轮提交一并待用户发话后推（D-71 例外留痕）。 |
+| 关联 | T-991、REQ-991、`tools/dev/check-capability-sync.py`（B12/B13）、`docs/dev/CAPABILITY-ROUTING.md`（新建）、`features/conversation/ConversationExtension.*`（kCapabilityCtx 注入）、`features/webread/WebReadExtension.*`（search_site+检索模板）、`core/SettingsStore.*`（webSearchTemplate）、`core/CommandChannel.cpp`（web-search-set）、`ui/qml/SiteTokenCard.qml`、`interfaces/TextCatalog.*`、app/selftest.cpp（E55~E57）、D-102（站点无关）、D-103（保存路径）、D-71（本次推送例外） |
+
 ---
 
 ## 三、现行约束速查
@@ -960,6 +969,9 @@
 | 17 | 两份 HTML 必须由数据源生成，数据源变了未重生成则拒绝提交 | D-16 | `gen-html-docs.py --check` |
 | 18 | 带超时的兜底必须从"发出请求"起算，不是从"程序启动"起算 | D-40 | `selftest.ps1` 看门狗 |
 | 19 | 远端是否真收到，唯一判据是查 GitHub API，不是看本地输出 | D-49 | `find-proxy.py` + API 核实 |
+| 20 | 凭据形态串（token/密钥前缀、赋值字面量、Bearer长串）在代码/测试/文档零残留；豁免须 `secret-allow B12:` ≥6字理由 | D-108 | `check-capability-sync.py` B12 |
+| 21 | 路由表覆盖全部注册工具；系统提示含能力优先级；对话上下文注入已配能力四源（令牌站点/白名单/规则目录/飞书） | D-108 | `check-capability-sync.py` B13 |
+| 22 | 需落盘的用户数据一律进设置页保存目录（write_file 相对名）；令牌/密钥只进凭据管理器，代码不另硬编码存储路径 | D-108 | `check-capability-sync.py` B12（硬编码路径审查）+ E53/E56 |
 
 ### 3.2 判据（做判断时用，不可机械拦）
 

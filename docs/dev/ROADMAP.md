@@ -84,6 +84,7 @@
 | REQ-988 | [联网按钮进输入框 + 路径选择对话框](requirements/REQ-988-netbtn-pathpick.md) | P0 | 已交付（T-988，D-105） |
 | REQ-989 | [登录墙误判修复 + 站点API通用JSON](requirements/REQ-989-loginwall-api-json.md) | P0 | 已交付（T-989，D-106） |
 | REQ-990 | [GitHub推送可靠性根治](requirements/REQ-990-push-reliability.md) | P0 | 已交付（T-990，D-107） |
+| REQ-991 | [隐私门禁 + 能力路由 + 通用站点检索](requirements/REQ-991-privacy-route-search.md) | P0 | 开发中（T-991，D-108） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）
