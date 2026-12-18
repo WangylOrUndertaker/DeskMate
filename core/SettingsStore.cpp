@@ -35,7 +35,14 @@ QJsonObject migrateSettingsJson(const QJsonObject &root)
         // v0 → v1：无字段破坏，仅登记版本号。
         out[QStringLiteral("schemaVersion")] = 1;
     }
-    // 未来：if (ver < 2) { ...v1→v2 字段迁移... }
+    if (ver < 2) {
+        // v1 → v2（D-109 / T-992）：去白名单/每日限额/用量计数（保留全网开关 webOpenNet）。
+        // 这些键不再被任何代码读取，留着只会误导（用户以为还有白名单/限制）。读旧写新时清掉。
+        out.remove(QStringLiteral("webAllowlist"));
+        out.remove(QStringLiteral("webDailyLimit"));
+        out.remove(QStringLiteral("webUsage"));
+        out[QStringLiteral("schemaVersion")] = 2;
+    }
     return out;
 }
 
@@ -193,36 +200,10 @@ void SettingsStore::setLlmModel(const QString &model)
     touchAndSave();
 }
 
-// ---- 联网查询（D-101 / T-984，D-104 去掉总开关：白名单恒可访问）----
-
-QStringList SettingsStore::webAllowlist() const
-{
-    QStringList out;
-    const QJsonArray arr = m_root.value("webAllowlist").toArray();
-    for (const QJsonValue &v : arr) {
-        const QString e = v.toString().trimmed();
-        if (!e.isEmpty())
-            out << e;
-    }
-    return out;
-}
-
-void SettingsStore::setWebAllowlist(const QStringList &entries)
-{
-    QJsonArray arr;
-    QStringList seen;
-    for (const QString &raw : entries) {
-        const QString e = raw.trimmed();
-        if (e.isEmpty() || seen.contains(e.toLower()))
-            continue;   // 去空去重（大小写不敏感）
-        seen << e.toLower();
-        arr.append(e);
-    }
-    if (m_root.value("webAllowlist").toArray() == arr)
-        return;
-    m_root["webAllowlist"] = arr;
-    touchAndSave();
-}
+// ---- 联网查询（D-101 / T-984；D-109 / T-992 重构）----
+// D-109：用户拍板去掉白名单/每日限额/白名单卡片，保留全网开关（默认关）。
+// 原 webAllowlist/webDailyLimit/webUsedToday/countWebUse 已移除；
+// 旧 state.json 里残留的这些键随迁移清掉（migrateSettingsJson v2）。
 
 bool SettingsStore::webOpenNet() const
 {
@@ -237,38 +218,34 @@ void SettingsStore::setWebOpenNet(bool on)
     touchAndSave();
 }
 
-int SettingsStore::webDailyLimit() const
+// ---- 全网免费搜索服务（D-109 / T-992）----
+// 搜索服务地址可配，默认百度千帆百度搜索 API（每月 1500 次免费）。
+// API Key 只进凭据管理器（键 web.searchKey），这里只存地址元数据。
+// 默认 endpoint 是唯一内置服务地址；B11 禁词表不含搜索引擎名，但为通用性仍做成可配。
+
+QString SettingsStore::webSearchEndpoint() const
 {
-    const int n = m_root.value("webDailyLimit").toInt(20);
-    return n > 0 ? n : 20;
+    const QString u = m_root.value("webSearchEndpoint").toString().trimmed();
+    return u.isEmpty()
+        ? QStringLiteral("https://qianfan.baidubce.com/v2/ai_search/web_search")
+        : u;
 }
 
-void SettingsStore::setWebDailyLimit(int n)
+void SettingsStore::setWebSearchEndpoint(const QString &url)
 {
-    const int v = qBound(1, n, 500);
-    if (m_root.value("webDailyLimit").toInt(20) == v)
-        return;
-    m_root["webDailyLimit"] = v;
+    const QString u = url.trimmed();
+    // 空=恢复默认（与 saveDir/ruleDir 同口径，不落空路径）
+    const QString cur = m_root.value("webSearchEndpoint").toString();
+    if (u.isEmpty()) {
+        if (!m_root.contains("webSearchEndpoint"))
+            return;
+        m_root.remove("webSearchEndpoint");
+    } else {
+        if (cur == u)
+            return;
+        m_root["webSearchEndpoint"] = u;
+    }
     touchAndSave();
-}
-
-int SettingsStore::webUsedToday() const
-{
-    const QJsonObject u = m_root.value("webUsage").toObject();
-    const QString today = QDate::currentDate().toString(Qt::ISODate);
-    if (u.value("date").toString() != today)
-        return 0;   // 跨天归零（读时判定，不写盘）
-    return u.value("count").toInt(0);
-}
-
-void SettingsStore::countWebUse()
-{
-    const QString today = QDate::currentDate().toString(Qt::ISODate);
-    QJsonObject u;
-    u["date"] = today;
-    u["count"] = webUsedToday() + 1;
-    m_root["webUsage"] = u;
-    save();   // 计数不触发 settingsChanged（与埋点同口径，避免 UI 无谓刷新）
 }
 
 // ---- 站点访问令牌元数据（D-101）----

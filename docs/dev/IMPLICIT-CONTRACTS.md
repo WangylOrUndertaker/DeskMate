@@ -139,12 +139,14 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 | 业务规则外置（D-103） | 工时口径等业务规则不硬编码，从规则目录加载；match_rule 只按目录列表+文件名匹配（不读内容），命中给完整路径供 read_file 解析；未匹配/目录不存在如实报+引导，绝不猜规则。规则目录默认 %LOCALAPPDATA%/DeskMateRule 可配 | features/rules + SettingsStore | E52/E54 + RuleMatch单测 |
 | 本地文件写入（D-103） | write_file 相对名落保存目录（默认 %LOCALAPPDATA%/DeskMate 可配），目录不存在自动创建；QSaveFile 原子写；..逃逸/空内容/超256KB拒绝；动作回执直呈。保存路径设置页可改可恢复默认 | features/localfiles + SettingsStore | E51/E53 |
 | 路径选择对话框（D-105） | 保存路径/规则目录「选择」按钮走 platform/NativeFolderDialog（纯 Win32 IFileOpenDialog，门禁禁 QtQuick.Dialogs）；经 Bootstrap 注入 systemDialog 上下文；取消/失败返回空串，调用方不改配置（绝不把空串当路径写入） | platform/NativeFolderDialog + LocalPathCard | 截图核对 |
-| 网络出口闸门（D-101 B10 / D-104） | features/ 下用 HttpClient 的模块必须经 WebPolicy（白名单/全网限额/私有IP拒绝）；豁免须行内 capability-allow B10 ≥6字。**D-104 去总开关：白名单恒可访问**（host/路径前缀/*.通配子域，子域不越权）；全网（白名单外）由对话页按钮控制默认关+每日上限20（白名单内不计量） | features/webread + integration/WebPolicy | E46/E48 + B10 |
+| 网络出口闸门（D-101 B10；D-109 重构） | features/ 下用 HttpClient 的模块必须经 WebPolicy；豁免须行内 capability-allow B10 ≥6字。**D-109 去白名单/每日限额，保留全网开关（默认关）**：开关关→仅已配令牌host放行（在配置的地方查），开关开→任意公网放行；http/https 协议校验+私有网段 IP 拒绝恒在（防 SSRF） | features/webread + integration/WebPolicy | E46/E48 + B10 |
 | 站点令牌（D-101） | 令牌本体只存凭据管理器（键 web.token.<host>，R7）；元数据 host→scheme 存 SettingsStore；站点个人令牌 只对 REST API 生效（HTML 仍跳登录墙），配令牌的 配置了 API 模板的域走 REST 取正文 | WebReadExtension | 实测 Software Team 页 |
 | 站点无关（D-102 B11） | 全工程禁具体站点名/公司域名；站点 API 适配只能用户配 URL 模板（{scheme}/{host}/{path}/{seg:N}/{title}）；令牌分 read/write（键 web.token.<host>.<access>，抓取只用 read，旧键自动迁移） | 全仓 + WebReadExtension | B11 + E50 |
 | 凭据零入库（D-108 B12） | 凭据形态串（已知前缀+长串/敏感键赋值≥16位/Bearer后≥20位）全仓零残留；豁免行内 `secret-allow B12: ≥6字理由`；令牌/密钥只经 ICredentialStore（R7），上下文注入只含元数据不含令牌值 | 全仓 + AppCore 能力上下文 | B12 + E55 |
-| 能力路由（D-108 B13） | 路由唯一事实源 CAPABILITY-ROUTING.md 覆盖全部注册工具；kSystemPrompt 含优先级句+「不得声称」；buildContext 注入 kCapabilityCtx（四源：令牌站点/白名单/规则目录/飞书 + 保存目录） | ConversationExtension + AppCore | B13 + E55 |
-| 站点检索模板（D-108） | webSearchTemplate（host→{scheme}/{host}/{query} 模板，query 自动编码）；search_site 带只读令牌经 WebPolicy 闸门请求，结果交模型再 fetch_url；web-search-set 命令写模板 | WebReadExtension + SettingsStore + SiteTokenCard | E56/E57 + check-command-table |
+| 能力路由（D-108 B13；D-109 多层语义） | 路由唯一事实源 CAPABILITY-ROUTING.md 覆盖全部注册工具+搜索场景决策树（全网搜/站内搜/先站内后站外/查AI）；kSystemPrompt 含优先级句+「不得声称」+四层语义关键句；buildContext 注入 kCapabilityCtx（源：令牌站点/搜索Key/规则目录/飞书/保存目录/网页口径） | ConversationExtension + AppCore | B13 + E55 |
+| 站点检索默认化（D-108；D-109） | search_site 配只读令牌即可搜：用户 webSearchTemplate 优先，空=内置通用默认模板 {scheme}://{host}/search?q={query}（不再拒绝「未配检索模板」）；带只读令牌经 WebPolicy 闸门，结果交模型再 fetch_url；web-search-set 命令写模板 | WebReadExtension + SettingsStore + SiteTokenCard | E56/E57 + check-command-table |
+| 全网免费搜索（D-109） | web_search 接百度千帆百度搜索 API（每月1500次免费，POST /v2/ai_search/web_search，Bearer Key，search_source=baidu_search_v2）；**须全网开关开+配Key**（开关关拒绝含「全网开关」引导）；Key 只进凭据管理器（web.searchKey）；服务地址可配（webSearchEndpoint 默认千帆）；取数类B8交AI再fetch_url；web-open-net/web-search-key-set/web-search-endpoint-set 命令 | WebReadExtension + SettingsStore + SearchServiceCard | E58 + verify_web_search |
+| 对话打开置底（D-109） | ChatPage msgList settled 标志+Connections(msgRepeater.onCountChanged) 首屏布局阶段补置底+Timer(150ms)锁定；布局完成后静默不打扰读历史（守D-88/D-90）；ScrollArea内置AppScrollBar | ChatPage + ScrollArea | verify_scroll_reply |
 | 本地时间注入（D-101） | buildContext 注入当前本地时间+星期（kTimeCtx），相对时间以本机为准 | ConversationExtension | E49 |
 | 技能菜单非必需（D-98） | / 菜单是**可选浏览入口**，不是使用前置步骤；纯自然语言即可触发全部能力（有AI走function calling，无AI走IntentResolver） | ChatPage / ConversationExtension | E35-E40 + 实测三例 |
 

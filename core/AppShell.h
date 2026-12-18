@@ -50,6 +50,11 @@ class AppShell : public QObject, public QAbstractNativeEventFilter
     // 取值是对外承诺的字符串常量，不要用裸数字——加减页面时数字会错位。
     Q_PROPERTY(QString currentPage READ currentPage WRITE setCurrentPage NOTIFY currentPageChanged)
 
+    // D-109：对话首屏置底是否已完成（会话级，跨切页保持）。
+    // ChatPage 的 Loader 切页会销毁重建，页内 property 会重置；把「首屏已置底」
+    // 标志放在外壳（会话级单例），重建后读到 true 就不再补置底，避免抢用户滚动。
+    Q_PROPERTY(bool chatBottomSettled READ chatBottomSettled WRITE setChatBottomSettled NOTIFY chatBottomSettledChanged)
+
     // 待办列表变化计数：Q_INVOKABLE 不是可绑定属性，QML 靠监听
     // todosChanged 信号重新拉取。这里额外暴露一个计数器是为了让
     // 「列表变了」这件事在 QML 侧可绑定（比监听信号更好写）。
@@ -85,6 +90,10 @@ public:
 
     QString currentPage() const { return m_currentPage; }
     void setCurrentPage(const QString &page);
+
+    // D-109：对话首屏置底完成标志（会话级，跨切页保持）
+    bool chatBottomSettled() const { return m_chatBottomSettled; }
+    void setChatBottomSettled(bool v);
 
     int todosRevision() const { return m_todosRevision; }
 
@@ -251,6 +260,7 @@ public:
 
 signals:
     void currentPageChanged();
+    void chatBottomSettledChanged();   // D-109
     void quitRequested();
     void todosChanged();
     // T-288：业务能力迁入后新增的三个"请求打开"信号
@@ -289,6 +299,7 @@ private:
 
     QWindow *m_window = nullptr;
     QString m_currentPage;
+    bool m_chatBottomSettled = false;   // D-109：对话首屏置底完成（会话级）
 
     // T-288：订阅方指针（不持有所有权，总线与设置归 AppCore）
     CapabilityBus *m_bus = nullptr;

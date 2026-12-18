@@ -284,6 +284,7 @@ void WebReadExtension::unregisterTools()
         return;
     m_bus->unregisterTool(QStringLiteral("fetch_url"));
     m_bus->unregisterTool(QStringLiteral("search_site"));   // D-108
+    m_bus->unregisterTool(QStringLiteral("web_search"));    // D-109
 }
 
 void WebReadExtension::saveWebToken(const QString &host, const QString &scheme,
@@ -311,6 +312,26 @@ void WebReadExtension::removeWebToken(const QString &host)
     m_creds->remove(QStringLiteral("web.token.%1.read").arg(h));
     m_creds->remove(QStringLiteral("web.token.%1.write").arg(h));
     m_settings->removeWebTokenHost(h);
+}
+
+// ---- 全网搜索 Key 管理（D-109 / T-992）----
+void WebReadExtension::saveSearchKey(const QString &key)
+{
+    if (!m_creds)
+        return;
+    const QString k = key.trimmed();
+    if (k.isEmpty())
+        m_creds->remove(QStringLiteral("web.searchKey"));
+    else
+        m_creds->set(QStringLiteral("web.searchKey"), k);
+}
+
+bool WebReadExtension::searchKeySet() const
+{
+    if (!m_creds)
+        return false;
+    const auto k = m_creds->get(QStringLiteral("web.searchKey"));
+    return k.has_value() && !k->isEmpty();
 }
 
 void WebReadExtension::registerTools()
@@ -369,12 +390,11 @@ void WebReadExtension::registerTools()
             return fail(Text::Web::kNeedUrl);
 
         // ---- 安全闸门：全部经 WebPolicy（B10 门禁强制本模块必须调它）----
-        // D-104：无总开关——白名单恒可访问；全网由对话页按钮（webOpenNet）控制。
+        // D-109：全网开关开→任意公网放行；开关关→仅已配令牌host放行；协议+私有IP防护恒在。
+        const QUrl preUrl(url);
         WebPolicyInput in;
-        in.allowlist = settings->webAllowlist();
         in.openNet = settings->webOpenNet();
-        in.dailyLimit = settings->webDailyLimit();
-        in.usedToday = settings->webUsedToday();
+        in.hostConfigured = !settings->webTokenScheme(preUrl.host()).isEmpty();
         const WebDecision d = evaluateWebUrl(url, in);
         if (!d.allowed)
             return fail(d.reason);
@@ -401,8 +421,6 @@ void WebReadExtension::registerTools()
             if (!sr.error.isEmpty())
                 return fail(sr.error);
             const HtmlTextResult t = htmlToText(sr.html);
-            if (d.countsAgainstLimit)
-                settings->countWebUse();
             QString result = Text::Web::kEvidenceHead
                 .arg(d.normalizedUrl,
                      QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd hh:mm")),
@@ -427,7 +445,7 @@ void WebReadExtension::registerTools()
         if (err.startsWith(QLatin1String("HTTP ")))
             status = err.mid(5).trimmed().toInt();
         if (status >= 300 && status < 400) {
-            // Qt5.15 默认不跟随重定向；这里如实报，不偷偷跟到白名单外
+            // Qt5.15 默认不跟随重定向；这里如实报，不偷偷跟到别的地址
             return fail(Text::Web::kRedirect.arg(status));
         }
         if (looksLikeLoginWall(QString::fromUtf8(body), status, d.normalizedUrl)) {
@@ -451,9 +469,6 @@ void WebReadExtension::registerTools()
             return fail(Text::Web::kEmptyPage);
         }
 
-        if (d.countsAgainstLimit)
-            settings->countWebUse();
-
         // 证据头：来源 + 抓取时间 + 截断标记 + 注入防护标注（模型须据此约束回答）
         QString result = Text::Web::kEvidenceHead
             .arg(d.normalizedUrl,
@@ -468,9 +483,11 @@ void WebReadExtension::registerTools()
     };
     m_bus->registerTool(fetch);
 
-    // ---- D-108 / T-991：站点内检索（search_site，取数类 B8）----
-    // 通用方案：任意 REST 站点配「只读令牌 + 检索模板」即可按关键词搜→fetch_url 读。
-    // 代码零站点知识（B11）：搜索接口地址格式由用户模板描述，{query} 自动编码。
+    // ---- D-108 / T-991；D-109 默认化：站点内检索（search_site，取数类 B8）----
+    // 通用方案：任意 REST 站点配「只读令牌」即可按关键词搜→fetch_url 读。
+    // D-109 用户「默认除了写入，其他权限都支持」：**无需手配检索模板**——
+    // 内置通用默认模板 {scheme}://{host}/search?q={query} 兜底，用户模板可覆盖。
+    // 代码零站点知识（B11）：默认模板是通用形态，特殊站点由用户模板描述。
     CapabilityBus::ToolSpec search;
     search.name = QStringLiteral("search_site");
     search.category = QStringLiteral("web");
@@ -495,7 +512,7 @@ void WebReadExtension::registerTools()
     QJsonObject hostProp;
     hostProp.insert(QStringLiteral("type"), QStringLiteral("string"));
     hostProp.insert(QStringLiteral("description"),
-                    QStringLiteral("已配令牌与检索模板的站点域名，如 wiki.example.com"));
+                    QStringLiteral("已配只读令牌的站点域名，如 wiki.example.com"));
     sprops.insert(QStringLiteral("host"), hostProp);
     QJsonObject queryProp;
     queryProp.insert(QStringLiteral("type"), QStringLiteral("string"));
@@ -528,21 +545,20 @@ void WebReadExtension::registerTools()
         const QString token = readSiteToken(host, settings, creds);
         if (scheme.isEmpty() || token.isEmpty())
             return fail(Text::Web::kSearchNoToken.arg(host));
-        const QString tpl = settings->webSearchTemplate(host);
+        // D-109：用户模板优先；未配则用内置通用默认模板（不再拒绝「未配检索模板」）。
+        QString tpl = settings->webSearchTemplate(host);
         if (tpl.isEmpty())
-            return fail(Text::Web::kSearchNoTemplate.arg(host));
+            tpl = QStringLiteral("{scheme}://{host}/search?q={query}");
 
-        // 安全闸门（B10）：检索 URL 同样经 WebPolicy——白名单恒可访问，
-        // 白名单外须全网开关+限额；私有 IP 拒绝（白名单内除外）。
+        // 安全闸门（B10）：检索 URL 同样经 WebPolicy。search_site 的目标 host 已配令牌
+        //（上面已校验），故 hostConfigured=true——即使全网开关关也放行（在配置的地方查）。
         // {scheme} 默认 https；模板自带 http:// 前缀时尊重用户配置（内网站点）。
         const QString sch = tpl.startsWith(QLatin1String("http://"))
                                 ? QStringLiteral("http") : QStringLiteral("https");
         const QString apiUrl = expandSearchTemplate(tpl, sch, host, query);
         WebPolicyInput in;
-        in.allowlist = settings->webAllowlist();
         in.openNet = settings->webOpenNet();
-        in.dailyLimit = settings->webDailyLimit();
-        in.usedToday = settings->webUsedToday();
+        in.hostConfigured = true;   // search_site 只对已配令牌host调用
         const WebDecision d = evaluateWebUrl(apiUrl, in);
         if (!d.allowed)
             return fail(d.reason);
@@ -554,8 +570,6 @@ void WebReadExtension::registerTools()
         const auto resp = http->get(d.normalizedUrl, headers, kFetchTimeoutMs);
         if (!resp.has_value())
             return fail(Text::Web::kSearchFail.arg(http->lastError()));
-        if (d.countsAgainstLimit)
-            settings->countWebUse();
         // 结果整段交模型（站点无关）：JSON 数组/对象/HTML 都不解析成固定形态，
         // 模型从中挑标题与链接再 fetch_url。空响应如实报。
         const QString body = QString::fromUtf8(*resp);
@@ -570,6 +584,106 @@ void WebReadExtension::registerTools()
         return out;
     };
     m_bus->registerTool(search);
+
+    // ---- D-109 / T-992：全网免费搜索（web_search，取数类 B8）----
+    // 接百度千帆百度搜索 API（每月 1500 次免费/按天约 50 次）：不给链接也能按关键词
+    // 查全网实时信息，返回 references（标题+链接+摘要）交模型再 fetch_url 读正文。
+    // API Key 只进凭据管理器（键 web.searchKey，R7/B12）；服务地址可配（webSearchEndpoint）。
+    // 代码零站点名（B11）：默认 endpoint 是唯一内置服务地址，用户可改。
+    CapabilityBus::ToolSpec webSearch;
+    webSearch.name = QStringLiteral("web_search");
+    webSearch.category = QStringLiteral("web");
+    webSearch.title = Text::Web::kWebSearchToolTitle;
+    webSearch.description = Text::Web::kWebSearchToolDesc;
+    webSearch.aliases = QStringList{QStringLiteral("全网搜"), QStringLiteral("搜全网"),
+                                    QStringLiteral("网上搜")};
+    webSearch.synonyms = QStringList{QStringLiteral("搜一下"), QStringLiteral("搜索"),
+                                     QStringLiteral("查一下"), QStringLiteral("最新"),
+                                     QStringLiteral("实时"), QStringLiteral("网上")};
+    webSearch.examples = QStringList{QStringLiteral("/全网搜 今天油价调整"),
+                                     QStringLiteral("搜一下最近的新闻")};
+    QJsonObject wsQuery;
+    wsQuery.insert(QStringLiteral("name"), QStringLiteral("query"));
+    wsQuery.insert(QStringLiteral("kind"), QStringLiteral("nl"));
+    webSearch.params = QJsonArray{wsQuery};
+    QJsonObject wsparams;
+    wsparams.insert(QStringLiteral("type"), QStringLiteral("object"));
+    QJsonObject wsprops;
+    QJsonObject wsQueryProp;
+    wsQueryProp.insert(QStringLiteral("type"), QStringLiteral("string"));
+    wsQueryProp.insert(QStringLiteral("description"), QStringLiteral("搜索关键词/问题"));
+    wsprops.insert(QStringLiteral("query"), wsQueryProp);
+    wsparams.insert(QStringLiteral("properties"), wsprops);
+    wsparams.insert(QStringLiteral("required"), QJsonArray{QStringLiteral("query")});
+    webSearch.paramsJson = wsparams;
+    webSearch.localCallable = true;
+    webSearch.slashUsage = QStringLiteral("/全网搜");
+    webSearch.directResult = false;   // 取数类（B8）：候选列表交 AI 选链接再读正文
+
+    webSearch.handler = [settings, http, creds](const QJsonObject &args) -> QJsonObject {
+        QJsonObject out;
+        auto fail = [&out](const QString &msg) {
+            out.insert(QStringLiteral("ok"), false);
+            out.insert(QStringLiteral("error"), msg);
+            return out;
+        };
+        if (!settings || !http || !creds)
+            return fail(Text::Web::kNotReady);
+        const QString query = args.value(QStringLiteral("query")).toString().trimmed();
+        if (query.isEmpty())
+            return fail(Text::Web::kSearchNeedQuery);
+        const auto key = creds->get(QStringLiteral("web.searchKey"));
+        if (!key.has_value() || key->isEmpty())
+            return fail(Text::Web::kWebSearchNoKey);
+        // D-109：全网搜索须开全网开关（开关关→只在配置的地方查，不全网搜）。
+        if (!settings->webOpenNet())
+            return fail(Text::Web::kWebSearchNetClosed);
+
+        // 安全闸门（B10）：搜索服务地址同样经 WebPolicy。全网搜须开关开（上面已校验），
+        // 搜索服务host非用户配置站点，故 hostConfigured=false，靠 openNet=true 放行。
+        const QString endpoint = settings->webSearchEndpoint();
+        WebPolicyInput in;
+        in.openNet = settings->webOpenNet();
+        in.hostConfigured = false;
+        const WebDecision d = evaluateWebUrl(endpoint, in);
+        if (!d.allowed)
+            return fail(d.reason);
+
+        // 百度千帆百度搜索 API 请求体：messages 单轮 user + search_source v2 +
+        // resource_type_filter web top_k（返回网页结果标题/链接/摘要）。
+        QJsonObject msg;
+        msg.insert(QStringLiteral("role"), QStringLiteral("user"));
+        msg.insert(QStringLiteral("content"), query);
+        QJsonObject filter;
+        filter.insert(QStringLiteral("type"), QStringLiteral("web"));
+        filter.insert(QStringLiteral("top_k"), 5);
+        QJsonObject body;
+        body.insert(QStringLiteral("messages"), QJsonArray{msg});
+        body.insert(QStringLiteral("search_source"), QStringLiteral("baidu_search_v2"));
+        body.insert(QStringLiteral("resource_type_filter"), QJsonArray{filter});
+
+        QMap<QString, QString> headers;
+        headers.insert(QStringLiteral("Authorization"),
+                       QStringLiteral("Bearer %1").arg(*key));
+        headers.insert(QStringLiteral("Content-Type"), QStringLiteral("application/json"));
+        headers.insert(QStringLiteral("User-Agent"), QStringLiteral("DeskMate/0.4"));
+        const auto resp = http->post(d.normalizedUrl,
+                                     QJsonDocument(body).toJson(QJsonDocument::Compact),
+                                     headers, kFetchTimeoutMs);
+        if (!resp.has_value())
+            return fail(Text::Web::kWebSearchFail.arg(http->lastError()));
+        const QString respBody = QString::fromUtf8(*resp);
+        if (respBody.trimmed().isEmpty())
+            return fail(Text::Web::kSearchEmpty.arg(query));
+        // 结果整段交模型（references 标题+链接+摘要），模型挑最相关再 fetch_url。
+        QString result = Text::Web::kWebSearchHead
+            .arg(query, QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd hh:mm")));
+        result += respBody.left(kMaxBodyBytes);
+        out.insert(QStringLiteral("ok"), true);
+        out.insert(QStringLiteral("result"), result);
+        return out;
+    };
+    m_bus->registerTool(webSearch);
 }
 
 } // namespace DeskMate

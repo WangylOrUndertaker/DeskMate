@@ -1,4 +1,4 @@
-﻿# REQ-992 网页放开+默认检索+免费搜索+对话置底
+﻿# REQ-992 全网开关+默认检索+免费搜索+对话置底
 
 > 状态：开发中
 > 优先级：P0（P0~P1000，分级规则见 [ROADMAP](../ROADMAP.md)）
@@ -9,45 +9,47 @@
 
 ## 1. 背景与问题
 
-用户四个诉求一起拍板（D-109）：
-1. **网页限制多余**：「网络白名单我感觉不需要了，和每日上限，这个卡片不需要了，既然是免费的搜索服务」——白名单/每日上限/全网开关/输入框联网按钮/设置页白名单卡片都要去掉，网页随时可访问。
+用户诉求一起拍板（D-109）+澄清：
+1. **去白名单/限额，保留全网开关**：「网络白名单我感觉不需要了，和每日上限，这个卡片不需要了」+澄清「我们要全网开关，只是不要白名单，没有开全网开关，就在我们配置的地方查，如果开了全网开关，就需要按照你说的那套规则」——白名单/每日上限/白名单卡片去掉，**全网开关保留（默认关）**：关→只在配置的地方查（已配令牌站点/规则目录/飞书/本地文件），开→按路由决策树走全网搜/任意网页。
 2. **检索权限默认放开**：截图实证模型称「站点只配了读取模板，没有配检索模板」拒绝搜索。用户明令「我们默认除了写入，其他权限都支持」——配了只读令牌就该能搜，不该再要求手配检索模板。
 3. **免费搜索服务**：用户问「免费搜索引擎站点是否有，是否可以接入」，本轮确认接入（百度千帆百度搜索 API，每月 1500 次免费）。
 4. **对话打开在顶部**：「我们界面一打开就在对话顶部，我们需要在对话底部，然后需要支持滚动条」——首屏历史消息布局未完成时置底落在旧高度，需修复；滚动条 ScrollArea 已内置。
+5. **搜索多层语义**：「什么场景是全网搜，什么场景是配置网站搜索，什么场景是先查站内再查站外，然后什么时候是查ai，你得理解这个多层含义」——路由决策树须区分四场景，内部资料绝不拿全网搜冒充。
 
 另：用户「先不提交了」——T-990/T-991 已合并 main 但未推（远端影子历史分叉），本轮本地提交即交付终点。
 
 ## 2. 目标
 
-网页随时可访问（仅协议+私有IP防护）；配只读令牌即可站内搜索（默认模板兜底）；免费全网搜索可用（Key 自配）；对话打开即在底部且可滚动。
+全网开关决定查询范围（关→配置的地方，开→全网/任意网页）；配只读令牌即可站内搜索（默认模板兜底）；免费全网搜索可用（开关开+Key 自配）；搜索分清四层语义；对话打开即在底部且可滚动。
 
 ## 3. 用户故事
 
-- 作为用户，我希望发任何网页链接都能直接读，不用先配白名单/开联网按钮，以便省事。
+- 作为用户，我希望开全网开关后发任何网页链接都能读，关时只查我配置的地方，以便控制查询范围。
 - 作为用户，我希望给站点配了只读令牌就能按关键词搜文档，不用再去填检索模板，以便「默认除写入外都支持」。
-- 作为用户，我希望不给链接也能全网搜（免费额度），以便查实时信息。
+- 作为用户，我希望开全网开关后不给链接也能全网搜（免费额度），以便查实时信息。
+- 作为用户，我希望模型分清全网搜/站内搜/先站内后站外/查AI，内部资料不拿全网搜冒充，以便结果可信。
 - 作为用户，我希望打开对话就看到最新消息（底部），并能上翻读历史，以便符合聊天直觉。
 
 ## 4. 验收标准（必须可自动化）
 
 | # | 判定条件 | 验证方式 |
 |---|---|---|
-| 1 | WebPolicy 仅 http/https + 私有IP拒绝；无白名单/全网/限额判据 | selftest E46（改判据）+ 代码审查 |
-| 2 | fetch_url 任意公网 URL 闸门放行（不真联网，请求前不拦）；私有IP/非http拒绝 | selftest E48（改判据） |
-| 3 | search_site 配只读令牌即可搜（默认模板兜底），不再因「未配检索模板」拒绝 | selftest E56（改判据）+ verify_web_search.py |
-| 4 | web_search 未配 Key 如实报+引导；配 Key 经闸门请求（取数类B8交AI） | selftest 新增 E58 + verify_web_search.py |
-| 5 | SettingsStore 无 webAllowlist/webOpenNet/webDailyLimit/webUsedToday/countWebUse；webSearchEndpoint 可配 | selftest E57（改）+ 代码审查 |
-| 6 | 设置页无白名单卡片；ChatPage 无 netBtn；输入框 rightMargin 复原 | 代码审查 + UI 门禁 |
-| 7 | 对话打开即在底部（首屏布局完成后 atBottom=true）；读历史不被抢 | verify_scroll_reply.py + verify_chat_scroll.py |
-| 8 | 命令表/路由表/契约/架构/门禁同步；B7/B8/B10/B13 全过 | check-command-table + check-capability-sync |
+| 1 | WebPolicy 开关开任意公网放行/开关关仅已配host放行；http/https+私有IP拒绝恒在；无白名单/限额 | selftest E46（改判据）+ 代码审查 |
+| 2 | fetch_url 开关开公网放行/开关关未配host拒绝含「全网开关」；私有IP/非http/无效URL拒绝 | selftest E48（改判据）+ verify_web_read.py |
+| 3 | search_site 配只读令牌即可搜（默认模板兜底，无论开关），不再因「未配检索模板」拒绝 | selftest E56（改判据）+ verify_web_search.py |
+| 4 | web_search 未配 Key/开关关如实报+引导；配 Key+开关开经闸门（取数类B8交AI） | selftest E58 + verify_web_search.py |
+| 5 | SettingsStore 无 webAllowlist/webDailyLimit/webUsedToday/countWebUse；留 webOpenNet；webSearchEndpoint 可配 | selftest E57（改）+ 代码审查 |
+| 6 | 设置页无白名单卡片；ChatPage netBtn 保留（全网开关）；SearchServiceCard 挂载 | 代码审查 + UI 门禁 |
+| 7 | 对话打开即在底部（首屏布局完成后 atBottom=true）；读历史/切页往返不被抢 | verify_scroll_reply.py |
+| 8 | 路由决策树登记四场景+开关范围；提示词含四层语义+开关关键句；命令表/契约/架构/门禁同步 | check-capability-sync B13 + check-command-table |
 
 ## 5. 架构四问（新功能必答，WORKFLOW §六规则 3）
 
 | 问 | 答 |
 |---|---|
-| 放哪一层？ | features/webread（search_site 默认模板+web_search）；integration/WebPolicy（去限制项）；core/SettingsStore（去 web 限制+webSearchEndpoint）；ui/qml（删卡片/按钮+置底） |
+| 放哪一层？ | features/webread（search_site 默认模板+web_search 须开关开）；integration/WebPolicy（去白名单/限额留开关）；core/SettingsStore（留 webOpenNet+webSearchEndpoint）；core/AppShell（会话级 chatBottomSettled）；ui/qml（删白名单卡片+SearchServiceCard+置底） |
 | 依赖谁？ | features→core/interfaces/integration（WebPolicy/IHttpClient/ICredentialStore）；不反向依赖 |
-| 被谁依赖？ | 组合根 core/AppCore.cpp 接线 WebReadExtension（已有）；对话经 CapabilityBus 调工具 |
+| 被谁依赖？ | 组合根 core/AppCore.cpp 接线 WebReadExtension（已有）；对话经 CapabilityBus 调工具；ChatPage 读 appShell.chatBottomSettled |
 | 如何整体删除？ | web_search 删工具注册+SettingsStore webSearchEndpoint+设置页搜索卡片+凭据键 web.searchKey，全量编译仍通过（search_site/fetch_url 独立） |
 
 > 四问答不全不进开发阶段。纯文档/单测类任务可写「不适用」。
@@ -55,21 +57,22 @@
 ## 6. 范围外
 
 - 不做飞书扩展能力适配（用户「先别逐个适配」，候选已列待您处理第 11 条等挑选）。
-- 不去掉私有网段 IP 拒绝（防 SSRF 安全底线保留，用户未明确要去掉）。
+- 不去掉私有网段 IP 拒绝（防 SSRF 安全底线保留）。
+- 不去掉全网开关（用户明令保留，只去白名单/限额）。
 - 不推送 GitHub（用户「先不提交了」，本地提交即交付终点）。
 - 不写死搜索服务站点名（B11，地址可配；Key 只进凭据管理器）。
 
 ## 7. 依赖
 
-- T-991（search_site/webSearchTemplate/能力上下文，本轮在其上默认化）。
+- T-991（search_site/webSearchTemplate/能力上下文，本轮在其上默认化+开关范围）。
 - 百度千帆百度搜索 API（外部免费服务，Key 用户自配）。
 
 ## 8. 风险
 
-- 去掉白名单后任意公网可抓——私有IP防护仍在，SSRF 风险可控。
+- 开关开后任意公网可抓——私有IP防护仍在，SSRF 风险可控。
 - 默认检索模板对非标准搜索接口站点可能 404——用户可配模板覆盖，如实报不编造。
 - 免费搜索额度有限（约50次/天）——超额如实报，不静默失败。
-- 首屏置底 settled 标志若过早锁定可能漏最后一条——Timer 150ms 兜底，verify_scroll_reply 守读历史不抢。
+- 首屏置底标志放页内会被 Loader 切页重建重置导致抢滚动——放 AppShell 会话级标志，verify_scroll_reply 切页往返判据守。
 
 ## 9. 优先级与理由
 
@@ -81,4 +84,5 @@ P0：用户明令「一起做」，且检索权限拒绝/对话置顶是实证�
 
 | 日期 | 变更 | 说明 |
 |---|---|---|
-| 2026-12-18 | 创建 | D-109 四诉求合并：网页放开+默认检索+免费搜索+对话置底 |
+| 2026-12-18 | 创建 | D-109 诉求合并：全网开关+默认检索+免费搜索+对话置底+搜索多层语义 |
+| 2026-12-18 | 澄清 | 用户「要全网开关只是不要白名单」：保留开关（默认关），关→配置的地方查，开→按路由规则；置底标志改 AppShell 会话级 |

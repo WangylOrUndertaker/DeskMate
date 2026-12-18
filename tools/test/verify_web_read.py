@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""验证网页直读真链路（D-101 / T-984，D-104 重构，外部 IPC）。
+"""验证网页直读真链路（D-101 / T-984；D-109 / T-992 放开，外部 IPC）。
 
-D-104：去掉"允许联网"总开关——白名单恒可访问；全网开关在对话页按钮（webOpenNet）。
-验：① 白名单内真抓到正文（无需任何开关）；② 白名单外+全网关拒绝；
-③ 全网开放行白名单外；④ 无效 URL 拒绝。测后恢复用户原配置（不污染）。
+D-109：网页随时可访问（去白名单/全网开关/每日限额），仅协议+私有IP防护。
+验：① 公网 https 真抓到正文（无需任何开关/白名单）；② 私有 IP 拒绝（防 SSRF）；
+③ 非 http/https 协议拒绝；④ 无效 URL 拒绝。测后不污染用户配置。
 
 用法：python tools/test/verify_web_read.py
 退出码：0 全过；1 有 FAIL。
@@ -47,44 +47,37 @@ def main():
     fails = []
     start()
     try:
-        st = ipc("web-state")
-        saved = dict(st.get("web", {}))
-        # ① 白名单内恒可访问（D-104 无总开关）→ 真抓到正文
-        ipc("web-config www.qq.com|0|20")
+        # ① 公网 https 随时可访问（D-109 无白名单/开关/限额）→ 真抓到正文
         r = tool("fetch_url", {"url": "https://www.qq.com"})
         body = str(r.get("result", ""))
-        check("白名单内恒可访问，真抓 https 站点拿到正文",
+        check("公网 https 随时可访问，真抓到正文",
               r.get("ok") and len(body) > 200, fails, body[:60].replace("\n", " "))
         check("证据头含来源与抓取时间",
               "来源" in body and "抓取时间" in body, fails)
-        # ② 白名单外 + 全网关 → 拒绝
+        # ② 另一个公网域名也放行（不再需要白名单/全网开关）
         r = tool("fetch_url", {"url": "https://www.baidu.com"})
-        check("白名单外+全网关拒绝",
-              not r.get("ok") and "白名单" in str(r.get("error", "")), fails,
-              str(r.get("error", ""))[:40])
-        # ③ 全网开 → 放行（计量）
-        ipc("web-config www.qq.com|1|20")
-        r = tool("fetch_url", {"url": "https://www.baidu.com"})
-        # 百度首页是 SPA 空壳，闸门放行但正文判空壳——两者都算"闸门通过"，
-        # 这里只验闸门不拦（ok 或 error 为空壳提示均算放行）
+        # 百度首页是 SPA 空壳，闸门放行但正文判空壳——两者都算"闸门通过"
         gate_passed = r.get("ok") or "浏览器渲染" in str(r.get("error", ""))
-        check("全网开放行白名单外", gate_passed, fails,
+        check("另一公网域名闸门放行（无白名单限制）", gate_passed, fails,
               str(r.get("error", ""))[:50])
-        # ④ 无效 URL
+        # ③ 私有 IP 拒绝（防 SSRF，请求前拦截）
+        r = tool("fetch_url", {"url": "http://127.0.0.1:1/x"})
+        check("私有IP拒绝（防SSRF）",
+              not r.get("ok") and "内网" in str(r.get("error", "")), fails,
+              str(r.get("error", ""))[:40])
+        # ④ 非 http/https 协议拒绝
+        r = tool("fetch_url", {"url": "file:///c:/x"})
+        check("非http/https协议拒绝", not r.get("ok"), fails)
+        # ⑤ 无效 URL
         r = tool("fetch_url", {"url": "不是网址"})
         check("无效URL拒绝", not r.get("ok"), fails)
-        # 恢复原配置（D-104 三段：allowlist|openNet|dailyLimit）
-        ipc("web-config %s|%d|%d" % (
-            ",".join(saved.get("allowlist", [])),
-            1 if saved.get("openNet") else 0,
-            saved.get("dailyLimit", 20)))
     finally:
         subprocess.run(["taskkill", "/IM", "DeskMate.exe", "/F"], capture_output=True)
     print()
     if fails:
         print(f"❌ {len(fails)} 项未过：{fails}")
         return 1
-    print("✅ 网页直读真链路验证全过")
+    print("✅ 网页直读真链路验证全过（D-109 放开）")
     return 0
 
 

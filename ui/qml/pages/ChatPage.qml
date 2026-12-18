@@ -256,9 +256,41 @@ Item {
                 stickToBottom: true
 
                 // 首屏：用户还没滚动过，处于底部是合理预期。
-                Component.onCompleted: scrollToBottom()
+                // D-109：仅会话首次加载置底；切页往返重建时外壳标志已 true，不再抢滚动。
+                Component.onCompleted: {
+                    if (appShell && !appShell.chatBottomSettled) scrollToBottom()
+                }
+
+                // D-109：打开即在对话底部（用户原话「界面一打开就在对话顶部，
+                // 我们需要在对话底部」）。根因：历史消息在 initialize/load 时已进
+                // m_history，但 Repeater 的 delegate 逐帧创建，Component.onCompleted
+                // 那一刻 contentHeight 还没含全部历史，scrollToBottom 落在旧高度
+                //（≈顶部）。修法：**仅会话首次加载**（appShell.chatBottomSettled=false）
+                // delegate 计数变化时补置底，直到历史全部创建完成（Timer 150ms 无新增
+                // 即把外壳标志置 true）；之后切页往返重建 ChatPage 读到 true 就不再补置底，
+                // 用户上翻读历史不被抢（守 D-88/D-90，verify_scroll_reply 核心判据）。
+                // 标志放外壳（会话级单例）而非页内 property：Loader 切页销毁重建会重置
+                // 页内 property，导致往返后误判"首次加载"又抢滚动。
+                // 新消息到达时的贴底由 stickToBottom + 发送/回复结束置底负责（既有逻辑）。
+                Connections {
+                    target: msgRepeater
+                    function onCountChanged() {
+                        if (appShell && !appShell.chatBottomSettled) {
+                            Qt.callLater(msgList.scrollToBottom)
+                            settleTimer.restart()
+                        }
+                    }
+                }
+                // 首屏加载完成判定：delegate 计数连续 150ms 不再变化即认为历史已
+                // 全部创建，把外壳标志置 true（会话级保持，切页往返不再补置底）。
+                Timer {
+                    id: settleTimer
+                    interval: 150
+                    onTriggered: if (appShell) appShell.chatBottomSettled = true
+                }
 
                 Repeater {
+                    id: msgRepeater
                     model: conversation ? conversation.messages : []
 
                     delegate: Item {
@@ -561,8 +593,8 @@ Item {
                 anchors.top: page.pendingImages.length > 0 ? pendingStrip.bottom : parent.top
                 anchors.margins: 12
                 anchors.leftMargin: cmdChip.visible ? 6 : 12
-                // D-105：联网按钮挪进输入框（发送按钮左侧），rightMargin 让位
-                // 96→130（发送68+间距+联网28+边距），输入文字不被按钮遮住。
+                // D-109：全网开关按钮在输入框内（发送按钮左侧），rightMargin 让位 130
+                //（发送68+间距+联网28+边距），输入文字不被按钮遮住。
                 anchors.rightMargin: 130
                 placeholderText: page.chipCommand !== "" ? page.chipParamHint
                                                          : qsTr("直接说需求就行…（输入 / 可浏览技能，非必需）")
@@ -649,10 +681,10 @@ Item {
                 }
             }
 
-            // ---- D-105：联网按钮（全网开关）挪进输入框内部 ----
-            // 用户反馈：放顶部信息行"有点割裂"，挪进对话框内部、发送按钮左侧，
-            // 与输入区融为一体。不影响主体功能：输入框 rightMargin 让位（不遮文字），
-            // chip/贴图预览/发送停止均不受影响。点一下开/关，默认关，hover 提示"联网"。
+            // ---- D-109：全网开关按钮（保留，默认关）----
+            // 用户明令「我们要全网开关，只是不要白名单」：开关关→只在配置的地方查；
+            // 开关开→按路由决策树走全网搜/任意网页。挪在输入框内部右下角（发送按钮左侧），
+            // 与输入区融为一体。点一下开/关，hover 提示"联网"。
             Item {
                 id: netBtn
                 objectName: "netToggle"

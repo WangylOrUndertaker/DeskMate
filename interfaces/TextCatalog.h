@@ -234,16 +234,22 @@ extern const QString kHttpStatus;       // 站点返回错误（%1=状态码）
 extern const QString kEmptyPage;        // 页面需浏览器渲染，拿不到正文
 extern const QString kEvidenceHead;     // 证据头（%1=url %2=抓取时间 %3=标题）
 extern const QString kTruncatedNote;    // 正文已截断提示
-// ---- 站点内检索（D-108 / T-991，search_site）----
+// ---- 站点内检索（D-108 / T-991；D-109 默认化，search_site）----
 extern const QString kSearchToolTitle;  // "搜站点"
 extern const QString kSearchToolDesc;   // 给模型的能力说明（何时调、参数语义）
 extern const QString kSearchNeedQuery;  // 请给出搜索关键词
 extern const QString kSearchNeedHost;   // 请给出要搜索的站点域名
 extern const QString kSearchNoToken;    // 该域未配令牌（%1=host）+ 引导
-extern const QString kSearchNoTemplate; // 该域未配检索模板（%1=host）+ 引导
 extern const QString kSearchFail;       // 检索请求失败（%1=原因）
 extern const QString kSearchEmpty;      // 检索无结果（%1=关键词）
 extern const QString kSearchHead;       // 检索结果头（%1=host %2=关键词 %3=时间）
+// ---- 全网免费搜索（D-109 / T-992，web_search）----
+extern const QString kWebSearchToolTitle; // "全网搜"
+extern const QString kWebSearchToolDesc;  // 给模型的能力说明
+extern const QString kWebSearchNoKey;     // 未配搜索 Key + 设置页引导
+extern const QString kWebSearchNetClosed; // 全网开关未开 + 引导开开关
+extern const QString kWebSearchFail;      // 搜索请求失败（%1=原因）
+extern const QString kWebSearchHead;      // 搜索结果头（%1=关键词 %2=时间）
 }
 
 } // namespace Text
