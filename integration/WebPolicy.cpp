@@ -76,13 +76,7 @@ WebDecision evaluateWebUrl(const QString &rawUrl, const WebPolicyInput &in)
     }
     d.normalizedUrl = QString::fromLatin1(u.toEncoded());
 
-    if (!in.enabled) {
-        d.reason = QStringLiteral(
-            "联网查询未开启。请到设置页打开「联网查询」开关，"
-            "并把要查的域名加入白名单后再试。");
-        return d;
-    }
-
+    // D-104：去掉"允许联网"总开关——白名单是用户自己配的，配了就是允许，恒可访问。
     const QString host = u.host();
     const QString path = u.path();
     for (const QString &entry : in.allowlist) {
@@ -95,8 +89,8 @@ WebDecision evaluateWebUrl(const QString &rawUrl, const WebPolicyInput &in)
 
     if (!in.openNet) {
         d.reason = QStringLiteral(
-            "%1 不在白名单里。可以到设置页把它加入「允许访问的域名」，"
-            "或打开「允许全网」开关（有每日次数上限）。").arg(host);
+            "%1 不在白名单里。可以到设置页把它加入「网页白名单」，"
+            "或点对话页的联网按钮开启全网（有每日次数上限）。").arg(host);
         return d;
     }
 

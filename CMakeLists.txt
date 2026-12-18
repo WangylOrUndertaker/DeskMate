@@ -245,6 +245,7 @@ set(PET_QML
     ui/qml/pages/SettingsPage.qml
     ui/qml/FeishuSetupCard.qml
     ui/qml/WebSetupCard.qml
+    ui/qml/SiteTokenCard.qml
     ui/qml/LocalPathCard.qml
     ui/qml/ThemeTokens.qml
     ui/qml/ReminderBubble.qml

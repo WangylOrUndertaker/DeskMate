@@ -174,6 +174,7 @@
 | T-984 | 直读网页+域名白名单+分流闸门 | 功能 | P0 | 集成 | 已交付 | **D-101**：用户拍板不接搜索服务——给URL直接抓正文（零API成本）。features/webread 插件 fetch_url（取数类B8）；WebPolicy纯函数闸门（开关默认关/白名单host+路径前缀/通配子域/全网开关默认关+每日上限20/私有IP拒绝）；HtmlToText剥脚本样式+截断12000字符；站点令牌按域名配（bearer/token/private-token/basic/cookie，只存凭据管理器R7）；设置页WebSetupCard（开关+白名单多行+全网限额+令牌管理）；功能页第五类web（cat-web接上）；P1分流：知识题不拒答+取数题守工具+网页注入防护+本地时间注入buildContext。**验收**：E46-E49；B10网络出口闸门负向必红；verify_web_read真抓example.com；selftest E1~E49全PASS；preflight全绿 | — | D-101 |
 | T-985 | 站点无关化+令牌读写分离 | 改进 | P0 | 集成 | 已交付 | **D-102**：用户明令全工程不得含具体站点名。删内置 wiki 产品适配→通用站点 API 模板（用户配置占位符映射）；全仓清站点名与公司域名（示例统一 wiki.example.com）；令牌区分只读/只写（凭据键加 .access 后缀，抓取只用 read，旧键自动迁移）；设置页加读写选择+API模板编辑；门禁 B11 全仓禁站点名；E50 守配置面。**验收**：B11 全绿；E50 PASS；用户站点经通用模板真读到页面；selftest E1~E50 全 PASS；preflight 全绿 | — | D-102 |
 | T-986 | 外部规则配置+本地文件读写 | 功能 | P0 | 集成 | 已交付 | **D-103**：业务规则（工时口径等）不硬编码，从规则目录加载。features/rules 插件 match_rule（取数类，只按目录列表+文件名匹配不读内容，RuleMatch纯函数归一+bigram，命中给完整路径供read_file解析）；localfiles 加 write_file（动作回执直呈，相对名落保存目录、目录不存在自动创建、QSaveFile原子写、..逃逸/空内容/超限拒绝）；SettingsStore saveDir/ruleDir 默认%LOCALAPPDATA%/DeskMate与DeskMateRule可配可恢复默认；设置页LocalPathCard失焦即存+恢复默认；系统提示词加业务规则流程（match_rule→read_file→按规则执行，未匹配如实报不编造）。覆盖目录不存在/读写失败/未匹配三类异常。**验收**：E51-E54；RuleMatch单测；verify_rules_files真链路；B7/B8登记11工具；selftest E1~E54全PASS；preflight全绿 | — | D-103 |
+| T-987 | 联网交互重构（去总开关+全网按钮+卡片拆分） | 体验 | P0 | 表现 | 已交付 | **D-104**：①去掉「允许联网」总开关——白名单恒可访问（WebPolicy去enabled闸门）；②「允许全网」改对话页图标按钮（点一下开/关默认关hover提示联网开启高亮）；③设置页拆「网页白名单」+「站点令牌」两卡片；④令牌列表化支持多个（已配一行一条可移除+添加表单）；⑤API模板折叠进高级选项+大白话解释+示例。web-config改3段；E46/E48改白名单恒放行判据。**验收**：E46/E48新判据；verify_web_read；对话页按钮+两卡片截图零WARN；selftest E1~E54全PASS；preflight全绿 | — | D-104 |
 
 ### 缺陷（AI 内部处理，不单独向用户汇报）
 
@@ -264,7 +265,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 193 |
+| 任务总数 | 194 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。

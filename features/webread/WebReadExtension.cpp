@@ -333,8 +333,8 @@ void WebReadExtension::registerTools()
             return fail(Text::Web::kNeedUrl);
 
         // ---- 安全闸门：全部经 WebPolicy（B10 门禁强制本模块必须调它）----
+        // D-104：无总开关——白名单恒可访问；全网由对话页按钮（webOpenNet）控制。
         WebPolicyInput in;
-        in.enabled = settings->webEnabled();
         in.allowlist = settings->webAllowlist();
         in.openNet = settings->webOpenNet();
         in.dailyLimit = settings->webDailyLimit();

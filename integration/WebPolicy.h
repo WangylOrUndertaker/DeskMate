@@ -13,15 +13,15 @@ namespace DeskMate {
 // "某个 URL 被错误放行/拒绝"。抽成纯函数后 unit-tests 直接固定用例断言，
 // 不需要起进程、不需要真联网。
 //
-// 用户拍板（D-101）：
-//   · 联网开关默认关（数据外发，反向于自研插件的默认放行）；
+// 用户拍板（D-101 / D-104）：
+//   · **白名单恒可访问**（D-104 去掉总开关）：用户自己配的域名，任何时候都能抓，
+//     不需要再开一个"允许联网"开关——配了就是允许；
 //   · 白名单可配多条，支持 host 或 host+路径前缀（内网知识库 子目录）；
-//   · 全网模式独立开关默认关，开启后白名单外可抓但受每日上限；
+//   · 全网模式（白名单外）独立开关默认关，开启后受每日上限；开关在对话页按钮；
 //   · 白名单内不计量（用户自己的站，随便查）。
 struct WebPolicyInput {
-    bool enabled = false;          // 联网总开关
-    QStringList allowlist;         // 白名单条目（host 或 host/path 前缀）
-    bool openNet = false;          // 允许全网（白名单外）
+    QStringList allowlist;         // 白名单条目（host 或 host/path 前缀）——恒可访问
+    bool openNet = false;          // 允许全网（白名单外），对话页按钮控制，默认关
     int dailyLimit = 20;           // 全网模式每日上限
     int usedToday = 0;             // 今日已用（全网计数）
 };

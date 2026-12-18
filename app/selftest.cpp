@@ -559,11 +559,10 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         ok &= !matchAllowlistEntry("example.com", "/", "*.example.com");
         ok &= matchAllowlistEntry("git.example.com", "/g/p",
                                   "https://git.example.com/g/");    // 粘贴完整URL当条目
-        // 闸门判定：开关关 / 白名单外+全网关 / 超限 / 私有IP / 白名单内不计量
+        // 闸门判定（D-104 去总开关）：白名单恒放行 / 白名单外+全网关拒绝 / 超限 / 私有IP / 白名单内不计量
         WebPolicyInput in;
         in.allowlist = QStringList{"wiki.example.com"};
-        ok &= !evaluateWebUrl("http://wiki.example.com/x", in).allowed;  // 开关关
-        in.enabled = true;
+        // D-104：白名单内恒可访问，无需任何总开关（openNet 默认 false 也放行）
         const auto d1 = evaluateWebUrl("http://wiki.example.com/x", in);
         ok &= d1.allowed && d1.inAllowlist && !d1.countsAgainstLimit;
         ok &= !evaluateWebUrl("https://other.com/x", in).allowed;   // 白名单外+全网关
@@ -577,7 +576,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         ok &= !evaluateWebUrl("https://other.com/x", in).allowed;   // 超限
         // 白名单内不受全网限额影响
         ok &= evaluateWebUrl("http://wiki.example.com/x", in).allowed;
-        check(46, ok, "白名单匹配与闸门：host/路径前缀/通配子域/子域不越权/协议/限额/私有IP");
+        check(46, ok, "白名单匹配与闸门：白名单恒放行/通配子域/子域不越权/协议/限额/私有IP");
     } else skip(46, "白名单匹配与闸门");
 
     if (want(47)) {
@@ -606,36 +605,34 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         const CapabilityBus::ToolSpec *spec = core.bus()->findTool(QStringLiteral("fetch_url"));
         if (spec && spec->handler && core.settings()) {
             DeskMate::SettingsStore *st = core.settings();
-            const bool savedEnabled = st->webEnabled();
             const QStringList savedList = st->webAllowlist();
             const bool savedOpen = st->webOpenNet();
-            // ① 开关关 → 拒绝且给设置页引导
-            st->setWebEnabled(false);
-            const auto r1 = spec->handler(QJsonObject{{QStringLiteral("url"),
-                QStringLiteral("https://example.com")}});
-            const bool gate1 = !r1.value(QStringLiteral("ok")).toBool()
-                && r1.value(QStringLiteral("error")).toString().contains(QStringLiteral("设置页"));
-            // ② 开关开 + 白名单外 + 全网关 → 拒绝
-            st->setWebEnabled(true);
+            // D-104：无总开关。① 白名单外 + 全网关 → 拒绝且含「白名单」引导
             st->setWebAllowlist(QStringList{"wiki.example.com"});
             st->setWebOpenNet(false);
             const auto r2 = spec->handler(QJsonObject{{QStringLiteral("url"),
                 QStringLiteral("https://not-in-list.example.org/x")}});
             const bool gate2 = !r2.value(QStringLiteral("ok")).toBool()
                 && r2.value(QStringLiteral("error")).toString().contains(QStringLiteral("白名单"));
-            // ③ 无效 URL → 拒绝
+            // ② 无效 URL → 拒绝
             const auto r3 = spec->handler(QJsonObject{{QStringLiteral("url"),
                 QStringLiteral("不是网址")}});
             const bool gate3 = !r3.value(QStringLiteral("ok")).toBool();
-            ok = gate1 && gate2 && gate3;
+            // ③ 白名单内恒放行（闸门不拦；不真联网，只验闸门判定）——
+            //    用私有 IP 白名单条目验"白名单内不受全网私有IP限制"，闸门放行后
+            //    抓取层会因连不上而失败，但 error 不应是「白名单」拒绝。
+            st->setWebAllowlist(QStringList{"127.0.0.1"});
+            const auto r4 = spec->handler(QJsonObject{{QStringLiteral("url"),
+                QStringLiteral("http://127.0.0.1:1/x")}});
+            const bool gate4 = !r4.value(QStringLiteral("error")).toString().contains(QStringLiteral("白名单"));
+            ok = gate2 && gate3 && gate4;
             // 恢复现场（自测不污染用户配置）
-            st->setWebEnabled(savedEnabled);
             st->setWebAllowlist(savedList);
             st->setWebOpenNet(savedOpen);
         } else {
             qWarning() << "[selftest] E48 fetch_url 工具或设置缺失";
         }
-        check(48, ok, "抓取闸门：开关关拒绝/白名单外拒绝/无效URL拒绝（请求前拦截，不真联网）");
+        check(48, ok, "抓取闸门：白名单外拒绝/无效URL拒绝/白名单内恒放行（请求前拦截，不真联网）");
     } else skip(48, "抓取闸门");
 
     if (want(49)) {

@@ -193,20 +193,7 @@ void SettingsStore::setLlmModel(const QString &model)
     touchAndSave();
 }
 
-// ---- 联网查询（D-101 / T-984）----
-
-bool SettingsStore::webEnabled() const
-{
-    return m_root.value("webEnabled").toBool(false);   // 默认关：数据外发须用户显式开
-}
-
-void SettingsStore::setWebEnabled(bool on)
-{
-    if (m_root.value("webEnabled").toBool(false) == on)
-        return;
-    m_root["webEnabled"] = on;
-    touchAndSave();
-}
+// ---- 联网查询（D-101 / T-984，D-104 去掉总开关：白名单恒可访问）----
 
 QStringList SettingsStore::webAllowlist() const
 {
