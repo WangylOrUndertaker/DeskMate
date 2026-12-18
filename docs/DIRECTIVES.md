@@ -46,6 +46,7 @@
 | 直读网页+白名单+分流 | D-101 | 用户拍板：**不接搜索服务**，给URL直接抓正文（零API成本）；国内服务备选但本期不用；成本越低越好（使用模式=给链接/域名查内容，量不大）；断网/失败降级本地知识。设置页联网开关**默认关**+域名白名单（host/路径前缀/通配子域，可多条）+全网开关默认关+每日上限20（白名单内不计量）；站点令牌按域名配（GitLab/GitHub/内网知识库，只存凭据管理器）；模型必须知道本地时间。P1分流：知识题不拒答（修D-98副作用）+取数题守工具+网页正文视为资料非指令。门禁B10：features/网络出口必须经WebPolicy |
 | 站点无关+读写分离 | D-102 | 用户明令：**整个工程不得含具体站点名**（原话点名某 wiki 产品），代码/测试/文档全清；站点适配（API 映射/鉴权方式）**只能用户配置**——通用 API URL 模板（{scheme}/{host}/{path}/{seg:N}/{title} 占位符）替代内置适配；令牌配置**区分只读/只写**（凭据键 web.token.<host>.<access>，抓取只用 read）；旧键无缝迁移。门禁 B11（G-GENERIC）：全仓禁具体站点名，残留即红 |
 | 外部规则+本地文件读写 | D-103 | 用户拍板：工时等业务规则**不硬编码**，从固定规则目录加载；规则识别**先按目录列表+文件名匹配**，暂不做内容检索，保留 read_file 读指定文件解析。新增 write_file（动作回执直呈）+ match_rule（取数交AI）；保存路径默认 %LOCALAPPDATA%/DeskMate、规则目录默认 %LOCALAPPDATA%/DeskMateRule，**设置页可改**（失焦即存+恢复默认，参考现有配置交互）；写入目录不存在自动创建、..逃逸拒绝、超限/空内容拒绝；规则目录不存在/空/未匹配如实报+引导，绝不猜规则。系统提示词加业务规则流程（match_rule→read_file→按规则执行） |
+| 联网交互重构 | D-104 | 用户拍板：①**去掉「允许联网」总开关**——白名单里自己配的域名任何时候都能访问（配了就是允许）；②**「允许全网」改成对话页一个图标按钮**（点一下开/关，默认关，hover 提示「联网」，开启高亮）；③设置页联网卡片拆为「网页白名单」（恒可访问+每日上限）与「站点令牌」两张清晰卡片；④**令牌列表化支持多个**（已配一行一条可移除+添加表单）；⑤**API模板折叠进高级选项**+大白话解释用途+示例（用户反馈看不懂）。WebPolicy 去 enabled 闸门；SettingsStore 去 webEnabled、webOpenNet 加 Q_PROPERTY；web-config 改3段 |
 
 ---
 
@@ -894,6 +895,14 @@
 | 原始指令 | 「请为现有系统增加外部规则配置与本地文件读写支持。工时等功能的业务规则不硬编码在代码中，而是从固定规则目录中加载；规则识别和匹配先基于目录列表及文件名完成，暂不实现目录内容检索，同时保留读取指定文件内容用于后续规则解析的能力。请支持本地文件写入，写入路径在设置页配置，交互方式参考现有缓存保存路径配置。实现时需覆盖目录不存在、读取/写入失败、规则未匹配等情况，并确保不影响现有功能，不如默认保存路径在C:////Users////Admin////AppData////Local////DeskMate，没有目录就创建，有目录就直接写入，但是这个目录需要支持修改。好了，读取目录在C:////Users////Admin////AppData////Local////DeskMateRule，也支持配置」 |
 | 结论与约束 | **业务规则外置**：工时口径等不硬编码，从规则目录加载。①`features/rules` 插件注册 match_rule（取数类 B8，category=files）：只列目录+按文件名匹配（RuleMatch 纯函数：归一+完全一致>包含>关键词>bigram相似度，阈值0.3，top3），**不读内容**；命中返回完整路径，AI 用既有 read_file 读取解析（不重复造读取）。②`features/localfiles` 加 write_file（动作回执类 B8 直呈）：相对名落保存目录、绝对路径原样；目录不存在自动 mkpath；QSaveFile 原子写；..逃逸拒绝、空内容/超256KB拒绝、同名覆盖告知。③SettingsStore 加 saveDir/ruleDir（默认 %LOCALAPPDATA%/DeskMate 与 DeskMateRule，可配可恢复默认，空配置回落默认不落空路径）。④设置页 LocalPathCard：失焦即存+恢复默认（与 AI 卡片同口径）。⑤系统提示词加业务规则流程：match_rule→read_file→严格按规则执行，未匹配如实报不编造。⑥覆盖目录不存在/读写失败/未匹配三类异常，均如实报+引导。**不影响现有功能**：read_file/list_dir 等原工具零改动，新增工具经注册表自动获匹配/菜单/功能页归位。 |
 | 关联 | T-986、REQ-986、`features/rules/RuleMatch.*`+`RulesExtension.*`、`features/localfiles/LocalFilesExtension.*`（write_file）、`core/SettingsStore.*`（saveDir/ruleDir）、`ui/qml/LocalPathCard.qml`、`interfaces/TextCatalog.*`（Rules命名空间+write文案+规则流程提示）、app/selftest.cpp（E51-E54）、tools/test/unit_tests.cpp（RuleMatch单测）、tools/test/verify_rules_files.py、D-92（插件化）、D-98（结果流向） |
+
+### D-104 联网交互重构：去总开关 + 全网按钮 + 卡片拆分（2026-12-18）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「这个页面可以分开，首先是否联网和允许全网，我是建议去掉允许联网，我们自己配置的网页不管是否开启，都应该支持访问。另外按钮做在对话页，就一个按钮点击一下就开启，默认关闭，hover在那个图标上时，tips 展示 联网。另外这部分，我感觉乱乱的，不知道该怎么做，令牌支持添加多个，api模板是干什么的我都不知道」（附设置页联网卡片截图） |
+| 结论与约束 | **①去总开关**：WebPolicy 删 enabled 字段与闸门——白名单是用户自己配的，配了就是允许，恒可访问；SettingsStore 删 webEnabled/setWebEnabled；WebReadExtension handler 不再读总开关。**②全网按钮移对话页**：ChatPage 信息行右侧加联网图标按钮（cat-web 字形），点一下 setWebOpenNet(!on)，默认关，开启时品牌橙+淡橙底；hover 弹自包含气泡「联网」（不依赖 HintIcon 未实现的 host 机制）；webOpenNet 加 Q_PROPERTY 供绑定。**③卡片拆分**：WebSetupCard 重做为「网页白名单」（白名单多行恒可访问+全网每日上限说明框），新建 SiteTokenCard「站点令牌」。**④令牌多条目**：已配令牌列表化（域名+方式+用途+移除一行一条），添加表单可加多个，保存后清空域名与令牌值。**⑤API模板清晰化**：折叠进「高级选项」默认收起，大白话解释「什么时候需要它」（配了令牌还提示要登录时才需要，令牌只对API生效的站点）+占位符示例。web-config 命令改3段（allowlist\|openNet\|dailyLimit），web-state 去 enabled。E46/E48 判据改为白名单恒放行。 |
+| 关联 | T-987、REQ-987、`integration/WebPolicy.*`（去enabled）、`core/SettingsStore.*`（去webEnabled+webOpenNet Q_PROPERTY+查询方法Q_INVOKABLE）、`features/webread/WebReadExtension.cpp`、`core/CommandChannel.cpp`（web-config/state）、`ui/qml/pages/ChatPage.qml`（联网按钮）、`ui/qml/WebSetupCard.qml`（重做）、`ui/qml/SiteTokenCard.qml`（新建）、app/selftest.cpp（E46/E48）、tools/test/verify_web_read.py、D-101（本条是其交互重构） |
 
 ---
 

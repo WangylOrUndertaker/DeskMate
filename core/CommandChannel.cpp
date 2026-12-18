@@ -425,7 +425,6 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         reply["cmd"] = cmd;
         QJsonObject w;
         if (m_core->m_settings) {
-            w["enabled"] = m_core->m_settings->webEnabled();
             QJsonArray al;
             for (const QString &e : m_core->m_settings->webAllowlist())
                 al.append(e);
@@ -528,7 +527,8 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
-    // web-config <enabled>|<allowlist逗号分隔>|<openNet>|<dailyLimit>：写联网配置（自动化验证用）
+    // web-config <allowlist逗号分隔>|<openNet>|<dailyLimit>：写联网配置（自动化验证用）
+    // D-104：去掉总开关位——白名单恒可访问，全网由 openNet 控制。
     if (cmd == QStringLiteral("web-config")) {
         QJsonObject reply;
         reply["cmd"] = cmd;
@@ -539,22 +539,21 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
             return;
         }
         const QStringList parts = arg.split(QLatin1Char('|'));
-        if (parts.size() < 4) {
+        if (parts.size() < 3) {
             reply["ok"] = false;
-            reply["error"] = QStringLiteral("格式：web-config <0/1>|<域名逗号分隔>|<0/1>|<上限>");
+            reply["error"] = QStringLiteral("格式：web-config <域名逗号分隔>|<0/1>|<上限>");
             m_core->replyTo(reply, client);
             return;
         }
-        m_core->m_settings->setWebEnabled(parts[0].trimmed() == QLatin1String("1"));
         QStringList list;
-        for (const QString &e : parts[1].split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        for (const QString &e : parts[0].split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             const QString t = e.trimmed();
             if (!t.isEmpty())
                 list << t;
         }
         m_core->m_settings->setWebAllowlist(list);
-        m_core->m_settings->setWebOpenNet(parts[2].trimmed() == QLatin1String("1"));
-        m_core->m_settings->setWebDailyLimit(parts[3].trimmed().toInt());
+        m_core->m_settings->setWebOpenNet(parts[1].trimmed() == QLatin1String("1"));
+        m_core->m_settings->setWebDailyLimit(parts[2].trimmed().toInt());
         reply["ok"] = true;
         m_core->replyTo(reply, client);
         return;

@@ -16,3 +16,4 @@ AppScrollBar 1.0 AppScrollBar.qml
 ConfirmDialog 1.0 ConfirmDialog.qml
 WebSetupCard 1.0 WebSetupCard.qml
 LocalPathCard 1.0 LocalPathCard.qml
+SiteTokenCard 1.0 SiteTokenCard.qml

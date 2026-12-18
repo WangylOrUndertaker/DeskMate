@@ -330,9 +330,8 @@ Item {
                 }
             }
 
-            // ---- 联网查询（D-101 / T-984）----
-            // 开关默认关 + 域名白名单 + 全网限额 + 站点令牌。
-            // 组件复用 FeishuSetupCard 的 Loader 模式（implicitHeight 显式接上）。
+            // ---- 网页白名单（D-101 / T-984，D-104 重构）----
+            // 白名单恒可访问（无总开关）+ 全网每日上限。全网开关在对话页按钮。
             Loader {
                 id: webCardLoader
                 Layout.fillWidth: true
@@ -340,6 +339,18 @@ Item {
                 Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
                 Layout.preferredHeight: item ? item.implicitHeight : 0
                 source: "qrc:/qml/WebSetupCard.qml"
+            }
+
+            // ---- 站点令牌（D-104 从联网卡片拆出，多条目列表化）----
+            // 已配令牌一行一条可移除；添加表单可加多个；API 模板折叠进高级选项。
+            Loader {
+                id: siteTokenCardLoader
+                Layout.fillWidth: true
+                Layout.maximumWidth: page.maxCardWidth
+                Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
+                Layout.preferredHeight: item ? item.implicitHeight : 0
+                source: "qrc:/qml/SiteTokenCard.qml"
+                active: typeof webRead !== "undefined" && webRead !== null
             }
 
             // ---- 本地路径（D-103 / T-986）----
