@@ -154,76 +154,6 @@ Item {
                 color: conversation && conversation.configured
                        ? theme.inkTertiary : theme.warning
             }
-
-            // ---- D-104：联网按钮（全网开关）----
-            // 用户拍板：去掉设置页"允许联网/允许全网"两个开关，全网开关做成对话页
-            // 一个图标按钮——点一下开/关，默认关，hover 提示"联网"。
-            // 白名单内的域名恒可访问（不需要这个按钮）；本按钮只控制"白名单外全网"。
-            // 开启时图标变品牌橙 + 淡橙底，一眼看出当前是否允许全网。
-            Item {
-                id: netBtn
-                objectName: "netToggle"
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: theme.iconBtnHitSize
-                height: theme.iconBtnHitSize
-
-                readonly property bool on: petSettings ? petSettings.webOpenNet : false
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: theme.radiusSmall
-                    color: netBtn.on ? theme.accentSoft
-                         : netMouse.containsMouse ? theme.hoverOverlay : "transparent"
-                    Behavior on color { ColorAnimation { duration: theme.animFast } }
-                }
-                IconGlyph {
-                    anchors.centerIn: parent
-                    name: "cat-web"
-                    size: 16
-                    color: netBtn.on ? theme.accent
-                         : netMouse.containsMouse ? theme.inkPrimary : theme.inkTertiary
-                    Behavior on color { ColorAnimation { duration: theme.animFast } }
-                }
-                MouseArea {
-                    id: netMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: if (petSettings) petSettings.setWebOpenNet(!netBtn.on)
-                }
-
-                // hover 提示气泡（自包含，不依赖 HintIcon 的 host 机制——那套宿主未实现）。
-                // 贴纸语言：深底白字 + 2px 硬投影（规范铁律 2），弹在按钮上方右对齐。
-                Rectangle {
-                    id: netTip
-                    visible: netMouse.containsMouse
-                    anchors.right: parent.right
-                    anchors.bottom: parent.top
-                    anchors.bottomMargin: 6
-                    width: tipText.implicitWidth + 16
-                    height: tipText.implicitHeight + 10
-                    radius: theme.radiusSmall
-                    color: theme.surfaceDark
-                    // 硬投影（2px 位移色块，不用模糊）
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: -theme.shadowOffsetSticker
-                        anchors.leftMargin: theme.shadowOffsetSticker
-                        anchors.topMargin: theme.shadowOffsetSticker
-                        radius: theme.radiusSmall
-                        color: theme.shadowSticker
-                        z: -1
-                    }
-                    Text {
-                        id: tipText
-                        anchors.centerIn: parent
-                        text: netBtn.on ? qsTr("联网：已开启全网（再点关闭）") : qsTr("联网")
-                        font.pixelSize: theme.fontHint
-                        color: theme.textOnAccent
-                    }
-                }
-            }
         }
 
         // ---- 错误条（T-923 新增）----
@@ -631,7 +561,9 @@ Item {
                 anchors.top: page.pendingImages.length > 0 ? pendingStrip.bottom : parent.top
                 anchors.margins: 12
                 anchors.leftMargin: cmdChip.visible ? 6 : 12
-                anchors.rightMargin: 96
+                // D-105：联网按钮挪进输入框（发送按钮左侧），rightMargin 让位
+                // 96→130（发送68+间距+联网28+边距），输入文字不被按钮遮住。
+                anchors.rightMargin: 130
                 placeholderText: page.chipCommand !== "" ? page.chipParamHint
                                                          : qsTr("直接说需求就行…（输入 / 可浏览技能，非必需）")
                 font.pixelSize: theme.fontBody
@@ -713,6 +645,75 @@ Item {
                             page.pasteImage()
                         }
                         return
+                    }
+                }
+            }
+
+            // ---- D-105：联网按钮（全网开关）挪进输入框内部 ----
+            // 用户反馈：放顶部信息行"有点割裂"，挪进对话框内部、发送按钮左侧，
+            // 与输入区融为一体。不影响主体功能：输入框 rightMargin 让位（不遮文字），
+            // chip/贴图预览/发送停止均不受影响。点一下开/关，默认关，hover 提示"联网"。
+            Item {
+                id: netBtn
+                objectName: "netToggle"
+                anchors.right: sendBtn.left
+                anchors.bottom: parent.bottom
+                anchors.rightMargin: 6
+                anchors.bottomMargin: 12
+                width: theme.iconBtnHitSize
+                height: 32
+
+                readonly property bool on: petSettings ? petSettings.webOpenNet : false
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: theme.radiusSmall
+                    color: netBtn.on ? theme.accentSoft
+                         : netMouse.containsMouse ? theme.hoverOverlay : "transparent"
+                    Behavior on color { ColorAnimation { duration: theme.animFast } }
+                }
+                IconGlyph {
+                    anchors.centerIn: parent
+                    name: "cat-web"
+                    size: 16
+                    color: netBtn.on ? theme.accent
+                         : netMouse.containsMouse ? theme.inkPrimary : theme.inkTertiary
+                    Behavior on color { ColorAnimation { duration: theme.animFast } }
+                }
+                MouseArea {
+                    id: netMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: if (petSettings) petSettings.setWebOpenNet(!netBtn.on)
+                }
+
+                // hover 提示气泡（自包含）。弹在按钮上方右对齐，不遮输入文字。
+                Rectangle {
+                    id: netTip
+                    visible: netMouse.containsMouse
+                    anchors.right: parent.right
+                    anchors.bottom: parent.top
+                    anchors.bottomMargin: 6
+                    width: tipText.implicitWidth + 16
+                    height: tipText.implicitHeight + 10
+                    radius: theme.radiusSmall
+                    color: theme.surfaceDark
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: -theme.shadowOffsetSticker
+                        anchors.leftMargin: theme.shadowOffsetSticker
+                        anchors.topMargin: theme.shadowOffsetSticker
+                        radius: theme.radiusSmall
+                        color: theme.shadowSticker
+                        z: -1
+                    }
+                    Text {
+                        id: tipText
+                        anchors.centerIn: parent
+                        text: netBtn.on ? qsTr("联网：已开启全网（再点关闭）") : qsTr("联网")
+                        font.pixelSize: theme.fontHint
+                        color: theme.textOnAccent
                     }
                 }
             }

@@ -79,12 +79,14 @@ set(DESKMATE_PLATFORM_SOURCES
     platform/AutoStart.cpp
     platform/SingleInstanceGuard.cpp
     platform/WindowDragHelper.cpp
+    platform/NativeFolderDialog.cpp
 )
 set(DESKMATE_PLATFORM_HEADERS
     platform/SystemIntegrationWin.h
     platform/AutoStart.h
     platform/SingleInstanceGuard.h
     platform/WindowDragHelper.h
+    platform/NativeFolderDialog.h
 )
 set(DESKMATE_INTERFACES_HEADERS
     interfaces/IFeature.h
@@ -196,7 +198,7 @@ if(WIN32)
     # comdlg32：T-240 用纯 Win32 的 GetOpenFileName 弹选图对话框，零新增体积。
     # （Qt5Widgets 方案只多 5.5MB，并非"安装包翻倍"——那句话是 AI 自己在风险表里写的
     #   评估被误当成用户约束引用，已订正。这里选 Win32 是因为它 0 成本，不是因为禁止 Widgets。）
-    target_link_libraries(DeskMate PRIVATE shell32 advapi32 comdlg32 dbghelp)
+    target_link_libraries(DeskMate PRIVATE shell32 advapi32 comdlg32 dbghelp ole32)
 
     # ⚠ T-917 修：**必须显式声明 app.rc 对 deskmate.ico 的依赖**。
     #

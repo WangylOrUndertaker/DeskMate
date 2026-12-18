@@ -108,7 +108,7 @@ Rectangle {
 
                 Text {
                     width: parent.width
-                    text: qsTr("想读白名单外的网页？点对话页右上角的联网按钮开启全网（默认关）。")
+                    text: qsTr("想读白名单外的网页？点对话页输入框内的联网按钮开启全网（默认关）。")
                     font.pixelSize: theme.fontCaptionSpec
                     color: theme.hintWarnText
                     wrapMode: Text.Wrap

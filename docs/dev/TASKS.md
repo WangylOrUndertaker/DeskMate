@@ -175,6 +175,7 @@
 | T-985 | 站点无关化+令牌读写分离 | 改进 | P0 | 集成 | 已交付 | **D-102**：用户明令全工程不得含具体站点名。删内置 wiki 产品适配→通用站点 API 模板（用户配置占位符映射）；全仓清站点名与公司域名（示例统一 wiki.example.com）；令牌区分只读/只写（凭据键加 .access 后缀，抓取只用 read，旧键自动迁移）；设置页加读写选择+API模板编辑；门禁 B11 全仓禁站点名；E50 守配置面。**验收**：B11 全绿；E50 PASS；用户站点经通用模板真读到页面；selftest E1~E50 全 PASS；preflight 全绿 | — | D-102 |
 | T-986 | 外部规则配置+本地文件读写 | 功能 | P0 | 集成 | 已交付 | **D-103**：业务规则（工时口径等）不硬编码，从规则目录加载。features/rules 插件 match_rule（取数类，只按目录列表+文件名匹配不读内容，RuleMatch纯函数归一+bigram，命中给完整路径供read_file解析）；localfiles 加 write_file（动作回执直呈，相对名落保存目录、目录不存在自动创建、QSaveFile原子写、..逃逸/空内容/超限拒绝）；SettingsStore saveDir/ruleDir 默认%LOCALAPPDATA%/DeskMate与DeskMateRule可配可恢复默认；设置页LocalPathCard失焦即存+恢复默认；系统提示词加业务规则流程（match_rule→read_file→按规则执行，未匹配如实报不编造）。覆盖目录不存在/读写失败/未匹配三类异常。**验收**：E51-E54；RuleMatch单测；verify_rules_files真链路；B7/B8登记11工具；selftest E1~E54全PASS；preflight全绿 | — | D-103 |
 | T-987 | 联网交互重构（去总开关+全网按钮+卡片拆分） | 体验 | P0 | 表现 | 已交付 | **D-104**：①去掉「允许联网」总开关——白名单恒可访问（WebPolicy去enabled闸门）；②「允许全网」改对话页图标按钮（点一下开/关默认关hover提示联网开启高亮）；③设置页拆「网页白名单」+「站点令牌」两卡片；④令牌列表化支持多个（已配一行一条可移除+添加表单）；⑤API模板折叠进高级选项+大白话解释+示例。web-config改3段；E46/E48改白名单恒放行判据。**验收**：E46/E48新判据；verify_web_read；对话页按钮+两卡片截图零WARN；selftest E1~E54全PASS；preflight全绿 | — | D-104 |
+| T-988 | 联网按钮进输入框+路径选择对话框 | 体验 | P0 | 表现 | 已交付 | **D-105**：①联网按钮从信息行挪进输入框内部右下角（发送按钮左侧，rightMargin 96→130让位不遮文字）；②保存路径/规则目录加「选择」按钮（platform/NativeFolderDialog 纯Win32 IFileOpenDialog，Bootstrap注入systemDialog，取消空串不改配置）；③右上角文案改输入框内。**验收**：对话页按钮新位置+本地路径选择按钮截图零WARN；selftest E1~E54全PASS；preflight全绿 | — | D-105 |
 
 ### 缺陷（AI 内部处理，不单独向用户汇报）
 
@@ -265,7 +266,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 194 |
+| 任务总数 | 195 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。
