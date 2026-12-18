@@ -111,6 +111,28 @@ extern const QString kDirMore;          // "…（其余 %1 项未列出）"
 extern const QString kDirTag;           // "[目录]"
 extern const QString kFileTag;          // "[文件]"
 extern const QString kDirItem;          // "%1 %2\n"
+// ---- 写入文件（D-103 / T-986）----
+extern const QString kWriteNeedPath;    // 请给出文件名或绝对路径
+extern const QString kWriteNeedContent; // 请给出要写入的内容
+extern const QString kWriteTooLarge;    // 内容超上限（%1 KB > %2 KB）
+extern const QString kWriteMkdirFail;   // 无法创建保存目录（%1）
+extern const QString kWriteFail;        // 写入失败（%1：%2）
+extern const QString kWriteOk;          // 已写入 %1（%2 字节）
+extern const QString kWriteOverwrite;   // （同名文件已存在，已覆盖）
+}
+
+// ---- 外部规则（RulesExtension，D-103 / T-986）----
+namespace Rules {
+extern const QString kManifestName;     // "外部规则"
+extern const QString kToolTitle;        // "匹配规则"
+extern const QString kToolDesc;         // 给模型的能力说明
+extern const QString kNeedQuery;        // 请说明要做什么（如"算工时"）
+extern const QString kDirMissing;       // 规则目录不存在（%1）+ 引导
+extern const QString kDirEmpty;         // 规则目录为空（%1）+ 引导
+extern const QString kNoMatch;          // 未匹配（%1）+ 现有文件列表 + 下一步
+extern const QString kMatchHead;        // 命中头（%1=查询 %2=目录）
+extern const QString kMatchItem;        // 候选行（%1=文件名 %2=完整路径 %3=匹配依据）
+extern const QString kMatchTail;        // 下一步：read_file 读路径解析规则
 }
 
 // ---- 飞书（FeishuExtension）----

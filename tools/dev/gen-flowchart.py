@@ -90,9 +90,9 @@ STAGES = [
     {
         "id": "test", "name": "测试", "role": "AI",
         "input": "代码改动", "output": "自测+测试报告",
-        "steps": ["plan-tests 推导", "selftest 分层", "unit + e2e"],
+        "steps": ["plan-tests 推导", "selftest 分层", "unit + e2e", "外部真链路验证"],
         "gate": "必跑集全 PASS？",
-        "gate_detail": "A核心恒跑·B触发·串行区全量",
+        "gate_detail": "A核心恒跑·B触发·串行区全量·verify脚本",
         "exit": "退出码0+指纹一致",
         "return_to": "修复缺陷",
         "block": "环境拦截→🤖标注",

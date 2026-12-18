@@ -341,6 +341,18 @@ Item {
                 Layout.preferredHeight: item ? item.implicitHeight : 0
                 source: "qrc:/qml/WebSetupCard.qml"
             }
+
+            // ---- 本地路径（D-103 / T-986）----
+            // 保存路径（write_file 落盘目录）+ 规则目录（外部业务规则）。
+            // 交互与 AI 卡片同口径：失焦即存 + 恢复默认。
+            Loader {
+                id: localPathCardLoader
+                Layout.fillWidth: true
+                Layout.maximumWidth: page.maxCardWidth
+                Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
+                Layout.preferredHeight: item ? item.implicitHeight : 0
+                source: "qrc:/qml/LocalPathCard.qml"
+            }
         }
     }
 }

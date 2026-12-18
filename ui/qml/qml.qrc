@@ -11,6 +11,8 @@
         <!-- 飞书配置卡片（T-923 挂回设置页，活文件） -->
         <file>FeishuSetupCard.qml</file>
         <file>WebSetupCard.qml</file>
+        <!-- D-103/T-986：本地路径（保存目录+规则目录） -->
+        <file>LocalPathCard.qml</file>
         <file>ThemeTokens.qml</file>
         <!-- 到点提醒卡片（T-281 卡片化；T-288 起挂在主窗顶部） -->
         <file>ReminderBubble.qml</file>

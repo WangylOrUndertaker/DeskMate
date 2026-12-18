@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E50 断言。
+// 进程内行为自检（--selftest）：E1~E54 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -24,6 +24,9 @@
 #include <QClipboard>
 #include <QImage>
 #include <QMimeData>
+#include <QTemporaryDir>
+#include <QDir>
+#include <QFile>
 #include <algorithm>
 #include <windows.h>
 
@@ -35,6 +38,7 @@
 #include "integration/WebPolicy.h"
 #include "integration/HtmlToText.h"
 #include "features/webread/WebReadExtension.h"
+#include "features/rules/RuleMatch.h"
 #include "core/SettingsStore.h"
 #include "interfaces/TextCatalog.h"
 #include "features/conversation/ConversationExtension.h"
@@ -77,7 +81,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E50 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E54 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -669,6 +673,130 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         }
         check(50, ok, "站点无关配置：令牌用途默认只读/读写可切换/API模板可设可清（代码零站点名）");
     } else skip(50, "站点无关配置");
+
+    // ---- D-103 外部规则 + 本地文件读写（E51~E54，B 档，T-986）----
+    // 用户拍板：业务规则不硬编码，从规则目录按文件名匹配；写入路径可配、
+    // 默认 %LOCALAPPDATA%/DeskMate，目录不存在自动创建；覆盖目录不存在/读写失败/未匹配。
+    if (want(51)) {
+        // E51 路径配置：默认值正确 + 可设可回读 + 空恢复默认 + resetAll 后仍给默认
+        bool ok = false;
+        if (DeskMate::SettingsStore *st = core.settings()) {
+            const QString defSave = DeskMate::SettingsStore::defaultSaveDir();
+            const QString defRule = DeskMate::SettingsStore::defaultRuleDir();
+            ok = defSave.endsWith(QStringLiteral("/DeskMate"))
+                 && defRule.endsWith(QStringLiteral("/DeskMateRule"))
+                 && defSave.contains(QStringLiteral("AppData/Local"));
+            const QString savedSave = st->saveDir();
+            const QString savedRule = st->ruleDir();
+            st->setSaveDir(QStringLiteral("C:/probe_save_dir"));
+            st->setRuleDir(QStringLiteral("C:/probe_rule_dir"));
+            ok &= st->saveDir() == QLatin1String("C:/probe_save_dir");
+            ok &= st->ruleDir() == QLatin1String("C:/probe_rule_dir");
+            st->setSaveDir(QString());   // 空=恢复默认
+            st->setRuleDir(QString());
+            ok &= st->saveDir() == defSave && st->ruleDir() == defRule;
+            st->setSaveDir(savedSave);
+            st->setRuleDir(savedRule);
+        }
+        check(51, ok, "本地路径配置：默认%LOCALAPPDATA%/DeskMate与DeskMateRule、可设可回读、空恢复默认");
+    } else skip(51, "本地路径配置");
+
+    if (want(52)) {
+        // E52 规则文件名匹配纯函数：完全一致>包含>关键词>相似度；未匹配返回空；只按文件名
+        const QStringList files = {
+            QStringLiteral("工时规则.txt"), QStringLiteral("考勤口径.md"),
+            QStringLiteral("报销流程.txt"), QStringLiteral("README.md"),
+        };
+        const auto exact = matchRuleFiles(QStringLiteral("工时规则"), files);
+        const auto contain = matchRuleFiles(QStringLiteral("工时"), files);
+        // 未匹配用纯 ASCII 无共享字符的查询（中文查询与中文文件名总有 bigram 噪声重叠，
+        // 阈值 0.3 下可能非空——那是"弱相关候选"不是 bug；这里验真正零相关返回空）。
+        const auto none = matchRuleFiles(QStringLiteral("zzzz"), files);
+        bool ok = !exact.isEmpty() && exact.first().fileName == QStringLiteral("工时规则.txt")
+                  && exact.first().score >= 0.99;
+        ok &= !contain.isEmpty() && contain.first().fileName == QStringLiteral("工时规则.txt");
+        ok &= none.isEmpty();   // 未匹配返回空（调用方据此如实报，绝不猜规则）
+        // 全角/大小写归一
+        const auto norm = matchRuleFiles(QStringLiteral("工时规则"), files);
+        ok &= !norm.isEmpty();
+        ok &= normalizeRuleText(QStringLiteral("ＡＢＣ 工时")) == QStringLiteral("abc 工时");
+        check(52, ok, "规则文件名匹配：完全一致/包含/未匹配返回空/归一（只按文件名不读内容）");
+    } else skip(52, "规则文件名匹配");
+
+    if (want(53)) {
+        // E53 write_file 真链路：相对名落默认目录(自动创建)+读回一致；..逃逸拒绝；空内容拒绝
+        bool ok = false;
+        const CapabilityBus::ToolSpec *spec = core.bus()->findTool(QStringLiteral("write_file"));
+        if (spec && spec->handler && core.settings()) {
+            DeskMate::SettingsStore *st = core.settings();
+            const QString savedSave = st->saveDir();
+            QTemporaryDir tmp;
+            const bool tmpValid = tmp.isValid();   // 析构前快照（RAII 块尾会删目录）
+            st->setSaveDir(tmp.path());
+            // ① 相对文件名 → 落到配置目录，目录不存在自动创建
+            const QString sub = tmp.path() + QStringLiteral("/auto_created_sub");
+            st->setSaveDir(sub);
+            const auto w = spec->handler(QJsonObject{
+                {QStringLiteral("path"), QStringLiteral("probe.txt")},
+                {QStringLiteral("content"), QStringLiteral("写入探针内容")}});
+            const bool writeOk = w.value(QStringLiteral("ok")).toBool();
+            QFile f(sub + QStringLiteral("/probe.txt"));
+            const bool fileExists = f.exists();   // 析构前快照
+            bool contentOk = false;
+            if (f.open(QIODevice::ReadOnly)) {
+                contentOk = QString::fromUtf8(f.readAll()) == QStringLiteral("写入探针内容");
+                f.close();
+            }
+            // ② .. 逃逸拒绝
+            const auto esc = spec->handler(QJsonObject{
+                {QStringLiteral("path"), QStringLiteral("../escape.txt")},
+                {QStringLiteral("content"), QStringLiteral("x")}});
+            const bool escRejected = !esc.value(QStringLiteral("ok")).toBool();
+            // ③ 空内容拒绝
+            const auto empty = spec->handler(QJsonObject{
+                {QStringLiteral("path"), QStringLiteral("e.txt")},
+                {QStringLiteral("content"), QString()}});
+            const bool emptyRejected = !empty.value(QStringLiteral("ok")).toBool();
+            st->setSaveDir(savedSave);   // 恢复现场
+            ok = tmpValid && writeOk && fileExists && contentOk && escRejected && emptyRejected;
+        } else {
+            qWarning() << "[selftest] E53 write_file 工具或设置缺失";
+        }
+        check(53, ok, "write_file真链路：相对名落配置目录(自动创建)+读回一致/..逃逸拒绝/空内容拒绝");
+    } else skip(53, "write_file真链路");
+
+    if (want(54)) {
+        // E54 match_rule 真链路：目录不存在如实报+引导；有规则命中含完整路径；未匹配列现有文件
+        bool ok = false;
+        const CapabilityBus::ToolSpec *spec = core.bus()->findTool(QStringLiteral("match_rule"));
+        if (spec && spec->handler && core.settings()) {
+            DeskMate::SettingsStore *st = core.settings();
+            const QString savedRule = st->ruleDir();
+            // ① 目录不存在 → 拒绝且含引导
+            st->setRuleDir(QStringLiteral("C:/__no_such_rule_dir_e54__"));
+            const auto miss = spec->handler(QJsonObject{{QStringLiteral("query"), QStringLiteral("工时")}});
+            ok = !miss.value(QStringLiteral("ok")).toBool()
+                 && miss.value(QStringLiteral("error")).toString().contains(QStringLiteral("规则目录"));
+            // ② 有规则 → 命中含完整路径
+            QTemporaryDir tmp;
+            ok &= tmp.isValid();
+            QFile rf(tmp.path() + QStringLiteral("/工时规则.txt"));
+            if (rf.open(QIODevice::WriteOnly)) { rf.write("rule body"); rf.close(); }
+            st->setRuleDir(tmp.path());
+            const auto hit = spec->handler(QJsonObject{{QStringLiteral("query"), QStringLiteral("工时")}});
+            ok &= hit.value(QStringLiteral("ok")).toBool()
+                  && hit.value(QStringLiteral("result")).toString().contains(QStringLiteral("工时规则.txt"))
+                  && hit.value(QStringLiteral("result")).toString().contains(tmp.path());
+            // ③ 未匹配 → 拒绝且列出现有文件
+            const auto no = spec->handler(QJsonObject{{QStringLiteral("query"), QStringLiteral("毫不相关xyz")}});
+            ok &= !no.value(QStringLiteral("ok")).toBool()
+                  && no.value(QStringLiteral("error")).toString().contains(QStringLiteral("工时规则"));
+            st->setRuleDir(savedRule);   // 恢复现场
+        } else {
+            qWarning() << "[selftest] E54 match_rule 工具或设置缺失";
+        }
+        check(54, ok, "match_rule真链路：目录不存在如实报/有规则命中含路径/未匹配列现有文件（不读内容不猜规则）");
+    } else skip(54, "match_rule真链路");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {

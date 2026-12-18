@@ -190,8 +190,8 @@ def check_b8_result_flow(errors):
       · 新工具必须在两张表之一登记，未登记即红（强制表态，不许默认漂过）；
       · 回传给模型的 tool 消息必须是业务正文，不得整体序列化 result 信封。
     """
-    FETCH_TOOLS = {"read_file", "list_dir", "list_tasks", "list_todos", "query_feishu", "fetch_url"}
-    ACTION_TOOLS = {"create_todo", "complete_todo", "remove_todo"}
+    FETCH_TOOLS = {"read_file", "list_dir", "list_tasks", "list_todos", "query_feishu", "fetch_url", "match_rule"}
+    ACTION_TOOLS = {"create_todo", "complete_todo", "remove_todo", "write_file"}
 
     # 扫全仓 ToolSpec 的 name 与 directResult 赋值（按变量名关联）
     specs = {}   # toolName -> (directResult值 or None, 文件, 变量名)
@@ -381,11 +381,12 @@ def check_b7_tool_coverage(errors):
     """
     # 面向用户的能力 → 期望的工具名（None = 该模块豁免，需写明理由）
     CAPABILITY_TOOL_MAP = {
-        "localfiles": ["read_file", "list_dir"],
+        "localfiles": ["read_file", "list_dir", "write_file"],   # D-103 写入
         "todo": ["create_todo", "list_todos", "complete_todo", "remove_todo"],
         "feishu": ["query_feishu"],
         "workbuddy": ["list_tasks"],
         "webread": ["fetch_url"],   # D-101 网页直读
+        "rules": ["match_rule"],   # D-103 外部规则文件名匹配
         # 豁免：只给 QML 提供手册数据，不是用户可对话调用的能力
         "manual": None,
         # 豁免：对话本身是宿主，不是被调用的能力

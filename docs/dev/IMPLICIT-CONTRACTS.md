@@ -136,6 +136,8 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 | 能力必须工具化（D-97 B7） | 面向用户的能力必须 `registerTool`；**能力存在≠模型能用**——buildToolsJson 只声明注册表，没注册=对用户不存在（飞书事故）。新增 features/ 模块须在 CAPABILITY_TOOL_MAP 登记（做工具 or 写 EXEMPT_REASON） | 全插件 | check-capability-sync B7 + E41 |
 | 考勤可查上界（D-97） | 飞书 attendance 接口只收 [2019-07-01, 昨天]；越界整单拒（1220001）。clampAttendanceRange 钳制并**把缺失区间写进 note 随数据交模型**，绝不静默少算 | FeishuExtension | E42 |
 | 结果流向（D-98 B8） | **取数类**（read_file/list_dir/list_tasks/list_todos/query_feishu/fetch_url）directResult=false，结果是给 AI 的原料，禁原样吐给用户；**动作回执类**（create/complete/remove_todo）=true 直呈防编造。tool 消息只传业务正文，不得序列化 {ok,result} 信封（模型会照念） | 全工具 | check-capability-sync B8 + E44 |
+| 业务规则外置（D-103） | 工时口径等业务规则不硬编码，从规则目录加载；match_rule 只按目录列表+文件名匹配（不读内容），命中给完整路径供 read_file 解析；未匹配/目录不存在如实报+引导，绝不猜规则。规则目录默认 %LOCALAPPDATA%/DeskMateRule 可配 | features/rules + SettingsStore | E52/E54 + RuleMatch单测 |
+| 本地文件写入（D-103） | write_file 相对名落保存目录（默认 %LOCALAPPDATA%/DeskMate 可配），目录不存在自动创建；QSaveFile 原子写；..逃逸/空内容/超256KB拒绝；动作回执直呈。保存路径设置页可改可恢复默认 | features/localfiles + SettingsStore | E51/E53 |
 | 网络出口闸门（D-101 B10） | features/ 下用 HttpClient 的模块必须经 WebPolicy（开关/白名单/全网限额/私有IP拒绝）；豁免须行内 capability-allow B10 ≥6字。联网开关默认关；白名单 host/路径前缀/*.通配子域（子域不越权）；全网默认关+每日上限20（白名单内不计量） | features/webread + integration/WebPolicy | E46/E48 + B10 |
 | 站点令牌（D-101） | 令牌本体只存凭据管理器（键 web.token.<host>，R7）；元数据 host→scheme 存 SettingsStore；站点个人令牌 只对 REST API 生效（HTML 仍跳登录墙），配令牌的 配置了 API 模板的域走 REST 取正文 | WebReadExtension | 实测 Software Team 页 |
 | 站点无关（D-102 B11） | 全工程禁具体站点名/公司域名；站点 API 适配只能用户配 URL 模板（{scheme}/{host}/{path}/{seg:N}/{title}）；令牌分 read/write（键 web.token.<host>.<access>，抓取只用 read，旧键自动迁移） | 全仓 + WebReadExtension | B11 + E50 |

@@ -10,6 +10,7 @@
 
 #include "core/SettingsStore.h"
 #include "features/todo/TodoIntent.h"
+#include "features/rules/RuleMatch.h"
 #include "integration/FeishuDateRange.h"
 #include "integration/FeishuCapabilities.h"
 #include "integration/LlmErrorText.h"
@@ -276,6 +277,59 @@ private slots:
         const QByteArray body = "{\"code\":20029}";
         const QString msg = feishuDescribeApiError(body, QStringLiteral("http://127.0.0.1:38217/callback"));
         QVERIFY(msg.contains(QStringLiteral("38217")));   // 回调地址展示
+    }
+
+    // ---- D-103：规则文件名匹配纯函数（T-986，只按文件名不读内容）----
+    void ruleMatchExact()
+    {
+        const QStringList files = {QStringLiteral("工时规则.txt"), QStringLiteral("考勤口径.md")};
+        const auto r = matchRuleFiles(QStringLiteral("工时规则"), files);
+        QVERIFY(!r.isEmpty());
+        QCOMPARE(r.first().fileName, QStringLiteral("工时规则.txt"));
+        QVERIFY(r.first().score >= 0.99);   // 完全一致
+    }
+
+    void ruleMatchContains()
+    {
+        const QStringList files = {QStringLiteral("工时规则.txt"), QStringLiteral("报销流程.txt")};
+        const auto r = matchRuleFiles(QStringLiteral("工时"), files);
+        QVERIFY(!r.isEmpty());
+        QCOMPARE(r.first().fileName, QStringLiteral("工时规则.txt"));
+    }
+
+    void ruleMatchNoneReturnsEmpty()
+    {
+        const QStringList files = {QStringLiteral("工时规则.txt"), QStringLiteral("考勤口径.md")};
+        // 纯 ASCII 无共享字符 → 零相关 → 空列表（调用方据此如实报，绝不猜规则）
+        const auto r = matchRuleFiles(QStringLiteral("zzzz"), files);
+        QVERIFY(r.isEmpty());
+    }
+
+    void ruleMatchNormalize()
+    {
+        // 全角→半角、英文小写、空白折叠
+        QCOMPARE(normalizeRuleText(QStringLiteral("ＡＢＣ 工时")), QStringLiteral("abc 工时"));
+        QCOMPARE(normalizeRuleText(QStringLiteral("  GONGSHI  ")), QStringLiteral("gongshi"));
+    }
+
+    void ruleMatchTopThree()
+    {
+        // 候选最多 3 条
+        QStringList files;
+        for (int i = 0; i < 8; ++i)
+            files << QStringLiteral("工时规则%1.txt").arg(i);
+        const auto r = matchRuleFiles(QStringLiteral("工时规则"), files);
+        QVERIFY(r.size() <= 3);
+    }
+
+    // ---- D-103：本地路径默认值（T-986）----
+    void localPathDefaults()
+    {
+        const QString save = SettingsStore::defaultSaveDir();
+        const QString rule = SettingsStore::defaultRuleDir();
+        QVERIFY(save.endsWith(QStringLiteral("/DeskMate")));
+        QVERIFY(rule.endsWith(QStringLiteral("/DeskMateRule")));
+        QVERIFY(save.contains(QStringLiteral("AppData/Local")));
     }
 };
 

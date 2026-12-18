@@ -142,6 +142,8 @@ set(DESKMATE_FEATURES_SOURCES
     features/feishu/FeishuExtension.cpp
     features/manual/FeatureManual.cpp
     features/localfiles/LocalFilesExtension.cpp
+    features/rules/RuleMatch.cpp
+    features/rules/RulesExtension.cpp
     features/webread/WebReadExtension.cpp
 )
 set(DESKMATE_FEATURES_HEADERS
@@ -154,6 +156,8 @@ set(DESKMATE_FEATURES_HEADERS
     features/feishu/FeishuExtension.h
     features/manual/FeatureManual.h
     features/localfiles/LocalFilesExtension.h
+    features/rules/RuleMatch.h
+    features/rules/RulesExtension.h
     features/webread/WebReadExtension.h
 )
 
@@ -241,6 +245,7 @@ set(PET_QML
     ui/qml/pages/SettingsPage.qml
     ui/qml/FeishuSetupCard.qml
     ui/qml/WebSetupCard.qml
+    ui/qml/LocalPathCard.qml
     ui/qml/ThemeTokens.qml
     ui/qml/ReminderBubble.qml
     ui/qml/ToggleSwitch.qml
@@ -320,6 +325,8 @@ add_executable(unit-tests
     core/SettingsStore.h
     features/todo/TodoIntent.cpp
     features/todo/TodoIntent.h
+    features/rules/RuleMatch.cpp
+    features/rules/RuleMatch.h
     integration/FeishuDateRange.cpp
     integration/LlmErrorText.cpp
     integration/FeishuErrorText.cpp
