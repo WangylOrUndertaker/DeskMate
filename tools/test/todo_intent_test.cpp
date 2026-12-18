@@ -5,7 +5,7 @@
 //   整体 PASS/FAIL，抽错时得翻日志猜是哪条。这里逐条打印实际抽到的
 //   (kind / title / dueAt)，错了立刻看得见。
 //   验证通过后再把关键用例固化进 --selftest 做回归。
-#include "integration/TodoIntent.h"
+#include "features/todo/TodoIntent.h"
 
 #include <QCoreApplication>
 #include <QDateTime>

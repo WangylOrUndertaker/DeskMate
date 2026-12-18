@@ -431,25 +431,21 @@ chip 外参数区是普通文本（R10 复制粘贴保持）+ `fieldPlaceholder`
 > 现在只剩 `ReminderBubble.qml` 一个气泡，且它挂在主窗顶部
 > （`MainWindow.qml:218`），不再是"贴宠物的小浮窗"。下表的令牌要求对它仍然有效。
 
-#### 9.3.1 设置页左分类导航 + 行式设置 + 编辑子窗口（T-1013 / D-123，覆盖 D-99 栅格）
+#### 9.3.1 设置页小卡片栅格（T-982 / D-99）
 
-用户拍板方案 A（参照 WorkBuddy 设置页）：**左分类导航 + 右行式设置 + 编辑进子窗口**。
-D-99 的「一功能一卡」响应式栅格已被覆盖——卡片粒度=功能导致开关也占整卡、密度低、
-扩展=加卡。现改为分类→行两级，`check-ui-spec` R12 禁栅格回潮。处理逻辑不变
-（开关即点即存/凭据零入库/改路径后台迁移/飞书 OAuth）。
+用户定规则：**设置界面都是多个小卡片，每个小卡片一个功能，一行可以根据宽度展示几个小卡片**；
+输入框、按钮按常规尺寸，禁止全宽拉伸。
 
 | 属性 | 规范 |
 |---|---|
-| 左分类栏 | 宽 176（`settingsNav`）；页面宽 < 700 收 44px 图标栏（`iconRail`）；组标题（设置/功能/数据）可折叠，折叠态与当前分类落 settings.json（`settingsNavCollapsed`/`settingsNavCurrent`，重启保持） |
-| 分类条目 | 行高 36、圆角 `radiusControlSpec`；选中 `accentSoft` 底 + `accent` 字；搜索未命中置灰（opacity 0.45） |
-| 搜索 | 栏顶 `settingsSearch`（FormField）；纯 QML 过滤行标题/描述/分类名；命中高亮（`accentSoft`）+ 自动展开命中组；无命中右栏空态文案 |
-| 右栏分区 | 同主题 `surfaceCard` 圆角容器，**内部是行不是卡**：`SettingsRow` 行高 ≥48、1px `borderCard` 分隔线、容器内边距 8 |
-| 行三型 | 开关行（左标题+描述，右 ToggleSwitch，即点即存）；值行（左标题+描述，右值摘要+「编辑/更改」TextButton，密钥只显已配置/未配置）；列表行区（站点令牌每域一行+行内移除+头部添加） |
-| 编辑子窗口 | `SettingsEditDialog`（页内模态 Popup，宽 480、高 ≤560）；草稿态**保存才落盘**、取消/Esc 丢弃；飞书 OAuth「连接」子窗口内即发起（外部浏览器不可草稿化）；测试连接/必填校验在子窗口内 |
-| 破坏性操作 | 移除令牌/断开飞书走共享 `ConfirmDialog` 二次确认（不得手搓 Popup） |
-| 右栏滚动 | 走共享 `ScrollArea`（objectName `settingsScroll` 保留，R9/verify_scroll_unify 契约） |
-| 扩展方式 | 每分类一个 `ui/qml/settings/Section*.qml` 声明式行模型；新增项只改所属 section、新增分类加导航数组一行，不碰框架 |
-| 字段行（子窗口内） | 左标签 84px + 右 `FormField` 占剩余宽；按钮按文字常规宽，不拉满 |
+| 单元 | 一个功能 = 一张卡片（开通飞书 / AI 模型 / 任务通知 / 开机自启） |
+| 卡片最大宽 | 520（`SettingsPage.maxCardWidth`）；内容总宽上限 1056（`520×2 + 16`），超上限水平居中 |
+| 列数 | 可用宽 ≥ 760 两列，否则单列（`GridLayout.columns` 按 `width` 切换；最小窗 820 → 单列，默认 1080 → 两列） |
+| 行/列间距 | 16（`gridGap`） |
+| 卡片对齐 | 顶对齐（`Qt.AlignTop`），高度按自身内容（`implicitHeight = 内容 + cardPadding×2`），不互相拉齐留空 |
+| 字段行 | 左标签固定 84px + 右侧 `FormField` 占卡片剩余宽；标签与输入框同行内联，不整页拉满 |
+| 按钮 | 按文字取常规宽度（`implicitWidth`，不写 `fillWidth`）；操作行贴左，右侧留白由卡片宽度承担 |
+| 长文本 | 设置值（如接口 URL）超过输入框可见宽时，未聚焦显示开头（`cursorPosition = 0`），聚焦后正常编辑滚动 |
 
 #### 9.3.2 确认弹窗（`ConfirmDialog`，T-982 / D-99）
 
@@ -613,9 +609,13 @@ T-250 这一轮靠截图抓到三个自测全绿却真实存在的缺陷：
 > 随宠物形态一起消失，主窗标题现在是 `DeskMate` —— 脚本会**一直等下去**，
 > 不报错也不退出。留着比删掉危险：将来有人跑会以为产品坏了。
 
-> **截图不入库（T-1010 用户拍板删除）。** 界面真图由 `tools/test/capture_shell.py` /
-> `capture_reminder.py` 按需现截，用完即弃，不再把 png 放进仓库——截图会随界面演进
-> 腐化，入库反而暗示"现在长这样"。需要核对界面时现跑脚本截取，不以仓库旧图为依据。
+> **T-292：截图分现役与归档两处，别再混着放。**
+> `docs/design/screenshots/` 下**只放当前界面**（现为 `T-286-shell*.png` 与
+> `T-288-reminder.png`，都能由上面两个脚本重新生成）。
+> 宠物时代与旧品牌名时期的截图已移到 `docs/design/screenshots/history/`，
+> 并在那里附了逐张对照表。原因很直接：一堆写着「灵宠设置」、画着皮肤三色圆点的
+> 窗口图放在现役目录里，就是在暗示"现在的设置页长这样"——而皮肤、宠物、
+> `SettingsPanel` 的实例化点全都不存在了。**看现状只认现役目录，归档目录不作依据。**
 
 ### 10.2 软规则（需人工判断）
 
@@ -662,7 +662,7 @@ T-250 这一轮靠截图抓到三个自测全绿却真实存在的缺陷：
 > **当前有效的等价验收**见本节末「现状对应」。
 
 1. 对话页**没有任何 Qt 原生 `Button`** ✅
-2. 所有按钮 4 种状态肉眼可辨 ✅（`capture_shell.py` 现截核对）
+2. 所有按钮 4 种状态肉眼可辨 ✅（截图见 `docs/design/screenshots/`）
 3. 窗口有 1px 可见描边 + 12px 圆角 ✅
 4. `grep 'color: *"#' ChatPanel.qml` 为空 ✅
 5. **E1~E24 自测全 PASS**（`objectName` 一个不丢）✅ ← ~~编号已失效~~
@@ -673,11 +673,11 @@ T-250 这一轮靠截图抓到三个自测全绿却真实存在的缺陷：
 | 原条目 | 现在怎么验 | 结果 |
 |---|---|---|
 | 1 无原生 `Button` | `python tools/dev/check-ui-spec.py` 的 R3（18 个 QML，含 `pages/` 四页） | ✅ 0 处 |
-| 2 按钮四态可辨 | `capture_shell.py` 现截四页真图核对 | ✅ 可见 |
+| 2 按钮四态可辨 | `docs/design/screenshots/T-286-shell-*.png`（四页真图） | ✅ 可见 |
 | 3 描边 + 圆角 | 同上，主窗 1px 描边在图上可辨；**圆角仍不适用**——主窗保留系统标题栏，四角由 Windows 画 | ⚠ 圆角不适用 |
 | 4 无硬编码色值 | `check-ui-spec.py` 的 R1（含 `pages/` 四页） | ✅ 0 处 |
 | 5 断言全 PASS | `.\tools\dev\selftest.ps1`，当前 **E1~E24** | ✅ 24 PASS / 0 FAIL |
-| 6 截图能看到界面 | `capture_shell.py`/`capture_reminder.py` 现截（截图不入库，T-1010） | ✅ |
+| 6 截图能看到界面 | `T-286-shell{,-chat,-todo,-features,-settings}.png` + `T-288-reminder.png`，均由脚本从真实进程截取 | ✅ |
 
 ---
 

@@ -271,8 +271,6 @@ GATES = (
     ("代码不变量（铁律 4/5/6）", [PY, "tools/dev/check-invariants.py", "."]),
     ("关联文档同步", [PY, "tools/dev/check-doc-sync.py", "."]),
     ("UI 规范 R1~R8", [PY, "tools/dev/check-ui-spec.py", "."]),
-    # D-112 / T-995：文案 key 化（QML 零中文 / 无 qsTr / key 可解析）
-    ("文案 key 化", [PY, "tools/dev/check-text-id.py", "."]),
     ("文档事实一致", [PY, "tools/dev/check-doc-facts.py", "."]),
     # T-293：文档点名的文件名必须真存在。T-292 抓到 ARCHITECTURE.md 举例
     # `NotificationBubble.qml`（从未存在）和 `IPanelProvider`（从未存在），
@@ -289,8 +287,6 @@ GATES = (
     ("HTML 文档最新", [PY, "tools/dev/gen-html-docs.py", "--check"]),
     # T-979/D-96：文档更新四规则（流程图联动/用户面只写结果/任务卡逐项/todo下一步）
     ("文档更新四规则", [PY, "tools/dev/check-doc-rules.py"]),
-    # D-120/T-1002：台账分片标准（归档分类不平铺/主表骨架/长指令已分片/指针可达/溯源/命名）
-    ("台账分片标准", [PY, "tools/dev/check-ledger-shard.py", "."]),
 )
 
 # ⚠ 上面每个参数都是逐个核实过的，**不是照着别的脚本抄的**。
@@ -466,14 +462,11 @@ def cmd_status(_args):
             for line in text.splitlines():
                 s = line.strip()
                 if s.startswith("## "):
-                    # T-1007：精确匹配节标题，排除子串误配
-                    # （"需要您操作" in "需要您知道（…"）曾为 True，把告知 bullets 计进待办）
-                    inside = s[3:].strip().startswith(heading_kw)
+                    inside = (heading_kw in s)
                     continue
                 if not inside:
                     continue
-                # T-1007：条目 = ### 小标题或表格行；- bullets 是条目内的选项列表，不单独计数
-                if s.startswith("### "):
+                if s.startswith("### ") or s.startswith("- ") or s.startswith("* "):
                     items += 1
                 elif s.startswith("|") and not re.match(r"^\|[\s:|-]+\|?$", s):
                     # 表格行也算条目（「需要您决定」那节就是一张表）：
@@ -531,49 +524,25 @@ def _task_rows():
 
 
 def _todo_decisions():
-    """读「需要您决定」节，返回 {编号: (标题, 现状)}。
-
-    T-1007：兼容两种写法——旧表格行（| N | 标题 | 现状 |）与现行 ### 小标题
-    （### N. 标题）。只认「需要您决定」节，不混入「需要您操作/知道」。
-    """
+    """读「需要您决定」表，返回 {编号: (标题, 现状)}。"""
     path = os.path.join(ROOT, "docs", "todo", "待您处理.md")
     if not os.path.isfile(path):
         return {}
     out, inside = {}, False
-    cur = None
     with io.open(path, "r", encoding="utf-8") as f:
         for l in f:
             st = l.strip()
             if st.startswith("## "):
-                inside = ("需要您决定" in st) or ("需要您操作" in st)
-                cur = None
+                inside = "需要您决定" in st
                 continue
             if not inside:
                 continue
             m = DECIDE_ROW.match(st)
             if m:
                 cells = [c.strip() for c in st.strip("|").split("|")]
-                out[int(m.group(1))] = [cells[1] if len(cells) > 1 else "",
-                                        cells[2] if len(cells) > 2 else "", "", ""]
-                cur = None
-                continue
-            mh = re.match(r"^###\s*(\d+)[\.、]?\s*(.*)$", st)
-            if mh:
-                cur = int(mh.group(1))
-                out[cur] = [mh.group(2).strip(), "", "", ""]
-                continue
-            if cur is None:
-                continue
-            if st.startswith("**问题**"):
-                out[cur][1] = st.split("：", 1)[-1].strip()
-            elif st.startswith(">") and "登记" in st:
-                md = re.search(r"登记[：:]\s*([0-9]{4}-[0-9]{2}-[0-9]{2})", st)
-                mb = re.search(r"阻塞[：:]\s*(.+)$", st)
-                if md:
-                    out[cur][2] = md.group(1)
-                if mb:
-                    out[cur][3] = mb.group(1).strip()
-    return {k: tuple(v) for k, v in out.items()}
+                out[int(m.group(1))] = (cells[1] if len(cells) > 1 else "",
+                                        cells[2] if len(cells) > 2 else "")
+    return out
 
 
 def cmd_pending(_args):
@@ -603,32 +572,20 @@ def cmd_pending(_args):
     decisions = _todo_decisions()
     rows = _task_rows()
 
-    print("[pending] 等您拍板的事（含阻塞链，按积压天数降序）")
+    print("[pending] 等您拍板的事")
     if not decisions:
         print("  ✅ 清单里没有待决策项")
     else:
-        import datetime
-        today = datetime.date.today()
-
-        def age_days(reg):
-            try:
-                y, m, d = map(int, reg.split("-"))
-                return (today - datetime.date(y, m, d)).days
-            except Exception:
-                return -1
-
-        for n in sorted(decisions, key=lambda k: -age_days(decisions[k][2])):
-            title, now, reg, block = decisions[n]
-            age = age_days(reg)
-            tag = ("积压 %d 天" % age) if age >= 0 else "未登记日期"
-            print("  #%d  %s  [%s]" % (n, title, tag))
-            if block:
-                print("      阻塞：%s" % block)
+        for n in sorted(decisions):
+            title, now = decisions[n]
+            print("  #%d  %s" % (n, title))
             if now:
+                # 现状可能很长，只取第一句，避免刷屏
                 brief = now.split("。")[0].strip()
                 if len(brief) > 72:
                     brief = brief[:72] + "…"
                 print("      %s" % brief)
+            # 挂上对应任务（该任务的状态列写着「告知#N」）
             linked = [r for r in rows if ("告知#%d" % n) in r[3]]
             for tid, t2, pri, _st, _deps in linked:
                 clean = re.sub(r"[*`]", "", t2)
@@ -676,76 +633,6 @@ def cmd_pending(_args):
     return EXIT_OK
 
 
-def cmd_ledger(args):
-    """按需聚合一条指令/任务的完整内容（D-120/T-1002，减少上下文摄入）。
-
-    ## 为什么需要这个子命令
-
-    分片后主表只留骨架+摘要+指针，历史正文在 docs/archive/ 与任务卡。
-    日常接手读主表骨架即可（省 token）；**追溯某一条**时，不必手动翻归档，
-    一条命令把「主表摘要 + 归档完整正文」聚合现算输出——判据下沉，不占上下文。
-
-    用法：
-      python tools/dev/sp.py ledger D-119    # 指令：主文件结论 + 归档落地过程
-      python tools/dev/sp.py ledger T-1000   # 任务：主表行 + 任务卡完整验收
-    """
-    key = (args.name or "").strip().upper()
-    if not key:
-        print("用法：python tools/dev/sp.py ledger <D-xx|T-###>")
-        return EXIT_USAGE
-    if key.startswith("D-"):
-        return _ledger_directive(key)
-    if key.startswith("T-"):
-        return _ledger_task(key)
-    print("❌ 编号格式应为 D-xx 或 T-###：%s" % key)
-    return EXIT_USAGE
-
-
-def _ledger_directive(did):
-    main = os.path.join(ROOT, "docs", "DIRECTIVES.md")
-    arc = os.path.join(ROOT, "docs", "archive", "directives", did + ".md")
-    found = False
-    if os.path.isfile(main):
-        text = io.open(main, encoding="utf-8").read()
-        m = re.search(r"(?=^###\s+" + re.escape(did) + r"\s)(.*?)(?=^###\s+D-\d+|^##\s|\Z)",
-                      text, re.M | re.S)
-        if m:
-            print("[主表结论] %s" % did)
-            print(m.group(1).strip())
-            found = True
-    if os.path.isfile(arc):
-        print("\n[归档完整落地过程] %s" % os.path.relpath(arc, ROOT).replace("\\", "/"))
-        print(io.open(arc, encoding="utf-8").read().strip())
-        found = True
-    if not found:
-        print("❌ 未找到指令 %s（主表与归档均无）" % did)
-        return EXIT_ERROR
-    return EXIT_OK
-
-
-def _ledger_task(tid):
-    main = os.path.join(ROOT, "docs", "dev", "TASKS.md")
-    card = os.path.join(ROOT, "docs", "dev", "tasks", tid + ".md")
-    arc = os.path.join(ROOT, "docs", "archive", "tasks", tid + ".md")
-    found = False
-    if os.path.isfile(main):
-        for line in io.open(main, encoding="utf-8"):
-            if line.startswith("| " + tid + " "):
-                print("[主表索引行] %s" % tid)
-                print(line.strip())
-                found = True
-                break
-    for p, label in ((card, "任务卡"), (arc, "归档验收")):
-        if os.path.isfile(p):
-            print("\n[%s] %s" % (label, os.path.relpath(p, ROOT).replace("\\", "/")))
-            print(io.open(p, encoding="utf-8").read().strip())
-            found = True
-    if not found:
-        print("❌ 未找到任务 %s（主表/任务卡/归档均无）" % tid)
-        return EXIT_ERROR
-    return EXIT_OK
-
-
 def cmd_doctor(_args):
     """sp.py 自己的自检：扫描到的脚本是否都能解析、入口是否可用。
 
@@ -776,7 +663,6 @@ COMMANDS = {
     "preflight": (cmd_preflight, "提交前一次性核查全部静态门禁"),
     "status": (cmd_status, "现在该做什么：分支/任务分布/自测/待办"),
     "pending": (cmd_pending, "等您拍板的事：清单+任务+需求方案一次看全"),
-    "ledger": (cmd_ledger, "按需聚合一条指令/任务完整内容：ledger <D-xx|T-###>（D-120 分片追溯）"),
     "doctor": (cmd_doctor, "sp.py 自检（扫描是否为真）"),
 }
 

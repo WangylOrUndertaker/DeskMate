@@ -2,7 +2,6 @@
 
 #include "integration/FeishuCapabilities.h"
 #include "core/CapabilityBus.h"
-#include "interfaces/TextBridge.h"
 
 namespace DeskMate {
 
@@ -22,9 +21,9 @@ const QVector<FeatureManual::Category> &buildCategories()
          QStringLiteral("设提醒、查待办、标完成、删待办，输入 / 或直接说即可")},
         {QStringLiteral("files"), QStringLiteral("本地文件"),
          QStringLiteral("读文件、列目录，本地完成，无需配置 AI")},
-        {QStringLiteral("feishu"), TextBridge::t("#000422"),
+        {QStringLiteral("feishu"), QStringLiteral("飞书办公"),
          QStringLiteral("查飞书已授权的能力（考勤/待办/日历等），需要先在设置页开通")},
-        {QStringLiteral("task"), TextBridge::t("#000423"),
+        {QStringLiteral("task"), QStringLiteral("任务进度"),
          QStringLiteral("看当前正在跟踪的任务与进度")},
         // D-101：联网直读（用户给 URL 抓正文）。分类随能力落地而启用，
         // 不再是 D-100 时的"未实现不占位"。
@@ -107,10 +106,10 @@ QVector<FeatureManual::Entry> FeatureManual::feishuEntries() const
         for (const QString &kw : c.keywords) {
             if (kw.isEmpty())
                 continue;
-            e.examples.append(TextBridge::t("#000424").arg(kw));
+            e.examples.append(QStringLiteral("查我的%1").arg(kw));
         }
         if (e.examples.isEmpty())
-            e.examples.append(TextBridge::t("#000424").arg(c.displayName));
+            e.examples.append(QStringLiteral("查我的%1").arg(c.displayName));
         e.needsSetup = true;   // 飞书能力全部要先授权
         e.available = true;    // 能力已实现；是否已连接由设置页/对话侧按真实状态处理
         out.append(e);

@@ -47,7 +47,7 @@ Window {
     // 窗口在 load() 期间就显示了，那时 C++ 还没来得及把图标、flags 设好，
     // 用户会看到一帧"默认图标 + 错误窗口类型"的闪烁。
     visible: false
-    title: tr.id("#000454")
+    title: qsTr("DeskMate")
     color: theme.windowBg
 
     // ---- 窗口类型（T-917 / T-923）----
@@ -132,7 +132,7 @@ Window {
                     }
                 }
                 Text {
-                    text: tr.id("#000454")
+                    text: qsTr("DeskMate")
                     color: theme.textPrimary
                     font.pixelSize: theme.fontSection
                     font.bold: true
@@ -147,10 +147,10 @@ Window {
             // 字体字形是单色矢量，color 直接生效，与选中态配色天然一致。
             Repeater {
                 model: [
-                    { key: "chat",     icon: "nav-chat",     label: tr.id("#000032") },
-                    { key: "todo",     icon: "nav-todo",     label: tr.id("#000033") },
-                    { key: "features", icon: "nav-features", label: tr.id("#000034") },
-                    { key: "settings", icon: "nav-settings", label: tr.id("#000035") }
+                    { key: "chat",     icon: "nav-chat",     label: qsTr("对话") },
+                    { key: "todo",     icon: "nav-todo",     label: qsTr("待办") },
+                    { key: "features", icon: "nav-features", label: qsTr("功能") },
+                    { key: "settings", icon: "nav-settings", label: qsTr("设置") }
                 ]
 
                 delegate: Rectangle {
@@ -337,67 +337,23 @@ Window {
         color: theme.surfaceSunken
         clip: true
 
-        // ── T-916（D-117）：四页常驻（keepAlive）────────────────────────────
-        // 用户反馈"点对话按钮切到对话页前会卡一下"，且清空消息后就不卡——
-        // 根因是旧实现用单个 Loader 按 currentPage 切 source：切走销毁、切回重建，
-        // 每次点「对话」都要重新实例化 ChatPage 并同步创建首屏 30 条富文本 delegate，
-        // 消息越多越卡。现在四页各一个 Loader：首次进入才加载（active 置 true），
-        // 之后保持常驻、切页只改 visible（不销毁、不重建）：
-        //   · 对话页切回不再重建 delegate（切页顺滑）；
-        //   · 天然保留输入草稿与页内状态；
-        //   · 非当前页 visible=false（诊断读数优先当前可见页）。
-        // 数据刷新仍靠各页自己订阅的信号（待办/功能 entriesChanged，设置页属性绑定）。
-        // ⚠ active 用命令式懒激活（ensureLoaded 只置真不回退），**不能**写成
-        //   `active: keep || currentPage === "x"` + `onActiveChanged: keep = true`：
-        //   监听里改 keep 会反向触发 active 绑定重算，QML 报 Binding loop。
-        //   也不能写成 visible 参与 active：首次切到时 keep 还是 false，永不激活。
-        function activatePage(name) {
-            if (name === "chat") chatPageLoader.ensureLoaded()
-            else if (name === "todo") todoPageLoader.ensureLoaded()
-            else if (name === "features") featuresPageLoader.ensureLoaded()
-            else if (name === "settings") settingsPageLoader.ensureLoaded()
-        }
-        Connections {
-            target: appShell
-            function onCurrentPageChanged() { contentArea.activatePage(appShell.currentPage) }
-        }
-        Component.onCompleted: activatePage(appShell ? (appShell.currentPage || "chat") : "chat")
-
+        // 各页用 Loader 按需加载：设置页和功能页都不小，
+        // 一次性全建会让启动变慢且常驻内存。切走时不销毁（keepAlive），
+        // 避免来回切页时丢失滚动位置和输入内容。
         Loader {
-            id: chatPageLoader
+            id: pageLoader
             anchors.fill: parent
             asynchronous: false
-            active: false
-            source: "pages/ChatPage.qml"
-            visible: appShell && appShell.currentPage === "chat"
-            function ensureLoaded() { if (!active) active = true }
-        }
-        Loader {
-            id: todoPageLoader
-            anchors.fill: parent
-            asynchronous: false
-            active: false
-            source: "pages/TodoPage.qml"
-            visible: appShell && appShell.currentPage === "todo"
-            function ensureLoaded() { if (!active) active = true }
-        }
-        Loader {
-            id: featuresPageLoader
-            anchors.fill: parent
-            asynchronous: false
-            active: false
-            source: "pages/FeaturesPage.qml"
-            visible: appShell && appShell.currentPage === "features"
-            function ensureLoaded() { if (!active) active = true }
-        }
-        Loader {
-            id: settingsPageLoader
-            anchors.fill: parent
-            asynchronous: false
-            active: false
-            source: "pages/SettingsPage.qml"
-            visible: appShell && appShell.currentPage === "settings"
-            function ensureLoaded() { if (!active) active = true }
+            source: {
+                if (!appShell) return ""
+                switch (appShell.currentPage) {
+                case "chat":     return "pages/ChatPage.qml"
+                case "todo":     return "pages/TodoPage.qml"
+                case "features": return "pages/FeaturesPage.qml"
+                case "settings": return "pages/SettingsPage.qml"
+                default:         return "pages/ChatPage.qml"
+                }
+            }
         }
     }
 }

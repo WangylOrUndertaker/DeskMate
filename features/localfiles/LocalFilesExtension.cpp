@@ -1,6 +1,5 @@
 #include "LocalFilesExtension.h"
 #include "interfaces/TextCatalog.h"
-#include "interfaces/TextBridge.h"
 #include "core/CapabilityBus.h"
 #include "core/SettingsStore.h"
 
@@ -14,11 +13,9 @@
 namespace DeskMate {
 
 namespace {
-// 单次读取默认字节数（D-119）：未指定 limit 时每次读 256KB；
-// 超出由 offset/limit 分段续读（读结果自带剩余与下一 offset 提示），不再一刀切拒绝大文件。
+// 单文件读取上限：256KB 文本足够覆盖绝大多数办公文档片段，
+// 同时避免把超大文件塞进模型上下文（token 爆炸）或撑爆内存。
 constexpr qint64 kMaxReadBytes = 256 * 1024;
-// 单次读取上限：limit 超过此值按此值截断，防一次把过大内容塞进模型上下文。
-constexpr qint64 kMaxReadChunkBytes = 1024 * 1024;
 // 目录列出上限：防止巨型目录把回复撑到不可读。
 constexpr int kMaxDirEntries = 200;
 // 单文件写入上限（D-103）：与读取同口径 256KB——办公场景的结果/摘要/规则
@@ -29,95 +26,6 @@ constexpr qint64 kMaxWriteBytes = 256 * 1024;
 bool looksBinary(const QByteArray &raw)
 {
     return raw.contains('\0');
-}
-
-// 按扩展名识别暂不支持直接读取的文档格式（D-119）。
-// 返回展示名（空串 = 不在不支持清单里）；命中后 read_file 如实拒绝并指向路径引用。
-QString unsupportedDocKind(const QString &suffixLower)
-{
-    if (suffixLower == QLatin1String("docx") || suffixLower == QLatin1String("doc"))
-        return QStringLiteral("Word 文档");
-    if (suffixLower == QLatin1String("xlsx") || suffixLower == QLatin1String("xls"))
-        return QStringLiteral("Excel 表格");
-    if (suffixLower == QLatin1String("pptx") || suffixLower == QLatin1String("ppt"))
-        return QStringLiteral("PowerPoint 演示");
-    if (suffixLower == QLatin1String("pdf"))
-        return QStringLiteral("PDF 文档");
-    return QString();
-}
-
-// 解析可选的非负整数参数（offset / limit）。
-// 未提供（缺失 / null / 空串）→ 用默认值 *ok=true；提供但非非负整数 → *ok=false。
-qint64 parseNonNegInt(const QJsonObject &args, const QString &key, qint64 def, bool *ok)
-{
-    *ok = true;
-    if (!args.contains(key))
-        return def;
-    const QJsonValue v = args.value(key);
-    if (v.isNull() || v.isUndefined())
-        return def;
-    if (v.isDouble()) {
-        const double d = v.toDouble();
-        if (d < 0 || d != static_cast<double>(static_cast<qint64>(d))) {
-            *ok = false;
-            return def;
-        }
-        return static_cast<qint64>(d);
-    }
-    if (v.isString()) {
-        const QString s = v.toString().trimmed();
-        if (s.isEmpty())
-            return def;
-        bool numOk = false;
-        const qlonglong n = s.toLongLong(&numOk);
-        if (!numOk || n < 0) {
-            *ok = false;
-            return def;
-        }
-        return static_cast<qint64>(n);
-    }
-    *ok = false;
-    return def;
-}
-
-// 去掉尾部不完整的 UTF-8 多字节序列（分段续读时避免分界处出现半个汉字）。
-// 返回可安全解码的前缀长度；完整时原样返回 raw.size()。
-int utf8WholeLen(const QByteArray &raw)
-{
-    const int n = raw.size();
-    for (int back = 1; back <= 3 && back <= n; ++back) {
-        const unsigned char b = static_cast<unsigned char>(raw.at(n - back));
-        if (b < 0x80)
-            return n;                              // 尾部是 ASCII，完整
-        if ((b & 0xC0) == 0x80)                    // 尾部是延续字节，继续往前找 lead
-            continue;
-        int expect = 2;
-        if ((b & 0xF0) == 0xE0)
-            expect = 3;
-        else if ((b & 0xF8) == 0xF0)
-            expect = 4;
-        else if ((b & 0xC0) != 0xC0)
-            return n;                              // 非法字节，不处理
-        return (back < expect) ? (n - back) : n;   // 缺的延续字节在界外 → 截掉这半个字
-    }
-    return n;
-}
-
-// 参数原样展示（错误文案用）：数字/字符串原样，其它 JSON 序列化。
-QString rawArgText(const QJsonObject &args, const QString &key)
-{
-    if (!args.contains(key) || args.value(key).isNull() || args.value(key).isUndefined())
-        return QStringLiteral("0");
-    const QJsonValue v = args.value(key);
-    if (v.isDouble()) {
-        const double d = v.toDouble();
-        if (d == static_cast<double>(static_cast<qint64>(d)))
-            return QString::number(static_cast<qint64>(d));
-        return QString::number(d);
-    }
-    if (v.isString())
-        return v.toString();
-    return QStringLiteral("<invalid>");
 }
 
 // 写入路径解析（D-103 纯函数，供单测）：
@@ -216,17 +124,14 @@ void LocalFilesExtension::registerTools()
     CapabilityBus::ToolSpec readFile;
     readFile.name = QStringLiteral("read_file");
 readFile.category = QStringLiteral("files");
-    readFile.title = TextBridge::t("#000431");
-    readFile.description = QStringLiteral(
-        "读取本地文本文件内容（默认每次 256KB，可用 offset/limit 分段续读，limit 上限 1024KB）。"
-        "path 为绝对路径；docx/xlsx/pptx/pdf 等格式不支持直接读取，会如实报错并只能作为路径引用；"
-        "不存在/二进制如实报错。");
+    readFile.title = QStringLiteral("读取文件");
+    readFile.description = QStringLiteral("读取本地文本文件内容（最大256KB）。path 为绝对路径；不存在/二进制如实报错。");
     readFile.aliases = QStringList{QStringLiteral("读文件"), QStringLiteral("打开文件"), QStringLiteral("看文件")};
     readFile.synonyms = QStringList{QStringLiteral("读"), QStringLiteral("打开"), QStringLiteral("查看"),
                                     QStringLiteral("瞧"), QStringLiteral("看"), QStringLiteral("读一下"),
                                     QStringLiteral("看看"), QStringLiteral("读读"), QStringLiteral("查阅")};
-    readFile.examples = QStringList{TextBridge::t("#000438"),
-                                    TextBridge::t("#000439")};
+    readFile.examples = QStringList{QStringLiteral("/读取文件 C:\\note.txt"),
+                                    QStringLiteral("看看 C:\\note.txt 这个文件")};
     QJsonObject rparam;
     rparam.insert(QStringLiteral("name"), QStringLiteral("path"));
     rparam.insert(QStringLiteral("kind"), QStringLiteral("path"));
@@ -238,16 +143,6 @@ readFile.category = QStringLiteral("files");
     pathProp.insert(QStringLiteral("type"), QStringLiteral("string"));
     pathProp.insert(QStringLiteral("description"), QStringLiteral("文件绝对路径"));
     props.insert(QStringLiteral("path"), pathProp);
-    QJsonObject offsetProp;
-    offsetProp.insert(QStringLiteral("type"), QStringLiteral("integer"));
-    offsetProp.insert(QStringLiteral("description"),
-                      QStringLiteral("可选：起始字节偏移（非负整数，默认 0）"));
-    props.insert(QStringLiteral("offset"), offsetProp);
-    QJsonObject limitProp;
-    limitProp.insert(QStringLiteral("type"), QStringLiteral("integer"));
-    limitProp.insert(QStringLiteral("description"),
-                     QStringLiteral("可选：本次最多读取的字节数（默认 262144，上限 1048576）"));
-    props.insert(QStringLiteral("limit"), limitProp);
     params.insert(QStringLiteral("properties"), props);
     params.insert(QStringLiteral("required"), QJsonArray{QStringLiteral("path")});
     readFile.paramsJson = params;
@@ -256,64 +151,45 @@ readFile.category = QStringLiteral("files");
     readFile.directResult = false;   // 取数工具：模型据真实内容组织答案
     readFile.handler = [](const QJsonObject &args) -> QJsonObject {
         QJsonObject out;
-        auto fail = [&out](const QString &err) {
-            out.insert(QStringLiteral("ok"), false);
-            out.insert(QStringLiteral("error"), err);
-            return out;
-        };
         const QString path = args.value(QStringLiteral("path")).toString().trimmed();
-        if (path.isEmpty())
-            return fail(Text::Local::kReadNeedPath);
+        if (path.isEmpty()) {
+            out.insert(QStringLiteral("ok"), false);
+            out.insert(QStringLiteral("error"), Text::Local::kReadNeedPath);
+            return out;
+        }
         QFileInfo fi(path);
-        if (!fi.isAbsolute())
-            return fail(Text::Local::kNeedAbsolute.arg(path));
-        if (!fi.exists() || !fi.isFile())
-            return fail(Text::Local::kFileMissing.arg(path));
-        // 不支持格式先于大小检查：让模型明确知道「这类格式读不了」，而不是先被大小卡住。
-        const QString suffix = fi.suffix().toLower();
-        const QString docKind = unsupportedDocKind(suffix);
-        if (!docKind.isEmpty())
-            return fail(Text::Local::kFormatUnsupported.arg(docKind, suffix));
-        bool offsetOk = true;
-        bool limitOk = true;
-        const qint64 offset = parseNonNegInt(args, QStringLiteral("offset"), 0, &offsetOk);
-        const qint64 limit = parseNonNegInt(args, QStringLiteral("limit"), kMaxReadBytes, &limitOk);
-        if (!offsetOk || !limitOk || offset < 0) {
-            return fail(Text::Local::kReadBadRange
-                            .arg(rawArgText(args, QStringLiteral("offset")),
-                                 rawArgText(args, QStringLiteral("limit"))));
+        if (!fi.isAbsolute()) {
+            out.insert(QStringLiteral("ok"), false);
+            out.insert(QStringLiteral("error"), Text::Local::kNeedAbsolute.arg(path));
+            return out;
         }
-        const qint64 total = fi.size();
-        if (offset >= total)
-            return fail(Text::Local::kOffsetBeyond.arg(total).arg(offset));
+        if (!fi.exists() || !fi.isFile()) {
+            out.insert(QStringLiteral("ok"), false);
+            out.insert(QStringLiteral("error"), Text::Local::kFileMissing.arg(path));
+            return out;
+        }
+        if (fi.size() > kMaxReadBytes) {
+            out.insert(QStringLiteral("ok"), false);
+            out.insert(QStringLiteral("error"),
+                       Text::Local::kFileTooLarge
+                           .arg(fi.size() / 1024).arg(kMaxReadBytes / 1024));
+            return out;
+        }
         QFile f(path);
-        if (!f.open(QIODevice::ReadOnly))
-            return fail(Text::Local::kFileOpenFail.arg(path));
-        if (!f.seek(offset)) {
-            f.close();
-            return fail(Text::Local::kFileOpenFail.arg(path));
+        if (!f.open(QIODevice::ReadOnly)) {
+            out.insert(QStringLiteral("ok"), false);
+            out.insert(QStringLiteral("error"), Text::Local::kFileOpenFail.arg(path));
+            return out;
         }
-        // limit 缺省或给 0 时按默认单次上限读；超过单次硬上限则压到硬上限。
-        const qint64 want = qMin(limit <= 0 ? kMaxReadBytes : limit, kMaxReadChunkBytes);
-        QByteArray raw = f.read(want);
+        const QByteArray raw = f.readAll();
         f.close();
-        if (looksBinary(raw))
-            return fail(Text::Local::kFileBinary.arg(path));
-        const qint64 reach = offset + raw.size();
-        if (reach < total) {
-            const int whole = utf8WholeLen(raw);
-            if (whole > 0 && whole < raw.size())
-                raw.truncate(whole);
+        if (looksBinary(raw)) {
+            out.insert(QStringLiteral("ok"), false);
+            out.insert(QStringLiteral("error"), Text::Local::kFileBinary.arg(path));
+            return out;
         }
-        const qint64 end = offset + raw.size();
-        QString result;
-        if (offset > 0)
-            result += Text::Local::kReadOffsetNote.arg(offset);
-        result += QString::fromUtf8(raw);
-        if (end < total)
-            result += Text::Local::kReadMoreNote.arg(total).arg(end).arg(end);
         out.insert(QStringLiteral("ok"), true);
-        out.insert(QStringLiteral("result"), result);
+        out.insert(QStringLiteral("result"), QString::fromUtf8(raw));
         return out;
     };
     m_bus->registerTool(readFile);
@@ -322,13 +198,13 @@ readFile.category = QStringLiteral("files");
     CapabilityBus::ToolSpec listDir;
     listDir.name = QStringLiteral("list_dir");
 listDir.category = QStringLiteral("files");
-    listDir.title = TextBridge::t("#000432");
+    listDir.title = QStringLiteral("列出目录");
     listDir.description = QStringLiteral("列出目录下的文件与子目录（最多200条）。path 为绝对路径；不存在如实报错。");
     listDir.aliases = QStringList{QStringLiteral("列目录"), QStringLiteral("看目录"), QStringLiteral("打开目录")};
     listDir.synonyms = QStringList{QStringLiteral("列出"), QStringLiteral("列"), QStringLiteral("目录里有什么"),
                                    QStringLiteral("文件夹"), QStringLiteral("看看目录"), QStringLiteral("有哪些文件")};
-    listDir.examples = QStringList{TextBridge::t("#000440"),
-                                   TextBridge::t("#000441")};
+    listDir.examples = QStringList{QStringLiteral("/列出目录 C:\\Users"),
+                                   QStringLiteral("看看 C:\\Users 里有什么")};
     QJsonObject lparam;
     lparam.insert(QStringLiteral("name"), QStringLiteral("path"));
     lparam.insert(QStringLiteral("kind"), QStringLiteral("path"));
@@ -393,8 +269,11 @@ listDir.category = QStringLiteral("files");
     CapabilityBus::ToolSpec writeFile;
     writeFile.name = QStringLiteral("write_file");
     writeFile.category = QStringLiteral("files");
-    writeFile.title = TextBridge::t("#000433");
-    writeFile.description = TextBridge::t("#000434");
+    writeFile.title = QStringLiteral("写入文件");
+    writeFile.description = QStringLiteral(
+        "把文本内容写入本地文件。path 为文件名（保存到设置页配置的保存目录，默认 "
+        "%LOCALAPPDATA%/DeskMate）或绝对路径；content 为要写入的文本。"
+        "目录不存在会自动创建；同名文件覆盖。写入结果直接回执。");
     writeFile.aliases = QStringList{QStringLiteral("写文件"), QStringLiteral("保存文件"),
                                     QStringLiteral("存文件"), QStringLiteral("导出文件")};
     writeFile.synonyms = QStringList{QStringLiteral("写"), QStringLiteral("保存"), QStringLiteral("存"),

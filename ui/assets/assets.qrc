@@ -21,9 +21,5 @@
              app.rc 供 exe 文件图标与托盘（Win32 HICON），这里的 qrc 副本
              供 Qt 侧 QIcon。两者都指向 ui/assets/deskmate.ico，改一处即可。 -->
         <file>deskmate.ico</file>
-        <!-- D-112/T-995：界面文案 key→value 唯一事实源（只存 key+value）。
-             改文案只改这份 JSON；QML 用 tr.id("#000001")，C++ 用 TextBridge::t("#000418")。
-             check-text-id.py 门禁守：QML 禁中文裸串/qsTr，引用的 key 必须存在。 -->
-        <file>translate.json</file>
     </qresource>
 </RCC>

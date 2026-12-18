@@ -1,52 +1,8 @@
 #include "SingleInstanceGuard.h"
 
 #include <QLocalSocket>
-#ifdef Q_OS_WIN
-#include <windows.h>
-#include <aclapi.h>
-#include <sddl.h>
-#endif
 
 namespace DeskMate {
-
-// T-1011：把已监听管道的 DACL 收紧为「仅当前用户」，堵本机其它进程/低权限进程
-// 连接命令通道改写配置/窃密钥的路径。Qt 默认管道 DACL 较宽，这里显式重建。
-static void restrictPipeToCurrentUser(QLocalServer &server)
-{
-#ifdef Q_OS_WIN
-    const HANDLE h = reinterpret_cast<HANDLE>(server.socketDescriptor());
-    if (h == INVALID_HANDLE_VALUE)
-        return;
-    HANDLE tok = nullptr;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok))
-        return;
-    DWORD len = 0;
-    GetTokenInformation(tok, TokenUser, nullptr, 0, &len);
-    if (len) {
-        QByteArray buf(int(len), Qt::Uninitialized);
-        if (GetTokenInformation(tok, TokenUser, buf.data(), len, &len)) {
-            const auto *tu = reinterpret_cast<const TOKEN_USER *>(buf.constData());
-            PACL dacl = nullptr;
-            EXPLICIT_ACCESSW ea{};
-            ea.grfAccessPermissions = GENERIC_ALL;
-            ea.grfAccessMode = SET_ACCESS;
-            ea.grfInheritance = NO_INHERITANCE;
-            ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
-            ea.Trustee.TrusteeType = TRUSTEE_IS_USER;
-            ea.Trustee.ptstrName = static_cast<LPWSTR>(tu->User.Sid);
-            if (SetEntriesInAclW(1, &ea, nullptr, &dacl) == ERROR_SUCCESS) {
-                SetSecurityInfo(h, SE_KERNEL_OBJECT,
-                                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                                nullptr, nullptr, dacl, nullptr);
-                LocalFree(dacl);
-            }
-        }
-    }
-    CloseHandle(tok);
-#else
-    Q_UNUSED(server);
-#endif
-}
 
 // 单实例管道名（与产品名一致）。
 //
@@ -102,10 +58,8 @@ bool SingleInstanceGuard::tryLock()
         probe.abort();
     }
 
-    if (m_server.listen(serverName())) {
-        restrictPipeToCurrentUser(m_server);   // T-1011：管道仅当前用户可连
+    if (m_server.listen(serverName()))
         return true;    // 本实例为首个实例
-    }
 
     // listen 失败通常是权限问题（极少数是管道名被占），上报原因便于排查
     qWarning() << "[DeskMate] 单实例管道监听失败：" << m_server.errorString();

@@ -1,5 +1,4 @@
 #include "integration/FeishuCapabilities.h"
-#include "interfaces/TextBridge.h"
 
 namespace DeskMate {
 
@@ -18,7 +17,7 @@ const QVector<FeishuCapability> &feishuCapabilities()
     static const QVector<FeishuCapability> table = {
         {
             QStringLiteral("attendance"),
-            TextBridge::t("#000435"),
+            QStringLiteral("考勤打卡"),
             QStringLiteral("查询指定日期范围内每天的真实上下班打卡时间"),
             {QStringLiteral("attendance:task:readonly")},
             // 关键词覆盖用户口语：工时是"拿到打卡后自己算"的诉求，本质仍查考勤。
@@ -30,7 +29,7 @@ const QVector<FeishuCapability> &feishuCapabilities()
         },
         {
             QStringLiteral("todo"),
-            TextBridge::t("#000436"),
+            QStringLiteral("我的待办"),
             QStringLiteral("列出我名下的飞书任务（待办）"),
             {QStringLiteral("task:task:read")},
             // `任务` 是通用词（"我今天的任务好多"），已删。
@@ -41,7 +40,7 @@ const QVector<FeishuCapability> &feishuCapabilities()
         },
         {
             QStringLiteral("calendar"),
-            TextBridge::t("#000437"),
+            QStringLiteral("我的日历"),
             QStringLiteral("列出我的飞书日历"),
             {QStringLiteral("calendar:calendar:read")},
             // `安排` 是通用词（"这个安排挺好"），已删。

@@ -1,6 +1,6 @@
 # 图标系统
 
-> 图标字体 `DeskMate Icons`，25 个字形，`U+E900`–`U+E918`。
+> 图标字体 `DeskMate Icons`，24 个字形，`U+E900`–`U+E917`。
 > **唯一渲染入口是 [`ui/qml/IconGlyph.qml`](../../ui/qml/IconGlyph.qml)**——不要在别处直接写码点。
 
 ---
@@ -45,13 +45,12 @@
 | `U+E90F` | `cat-feishu` | 飞书办公 | 11 | `FeaturesPage.qml`「飞书办公」分类页签（`catIconName` 字面量） |
 | `U+E910` | `cat-ai` | 对话 AI | 11 | **无落点**（D-100 起「对话 AI」分类取消，功能页不展示） |
 | `U+E911` | `brand-mark` | 品牌标记 | 17 | `MainWindow.qml` 左上角方形 logo |
-| `U+E912` | `search` | 搜索 | 14 | `ChatPage.qml` 更多菜单「搜索」项图标（T-916 页内搜索入口） |
+| `U+E912` | `search` | 搜索 | — | **预留**（R-050 全局搜索） |
 | `U+E913` | `calendar` | 日历 | — | `FeaturesPage.qml`「任务进度」分类页签（`catIconName` 字面量，D-100） |
 | `U+E914` | `doc` | 文档 | 14 | `FeaturesPage.qml`「本地文件」分类页签（`catIconName` 字面量，D-100） |
 | `U+E915` | `image` | 图片附件 | — | **预留**（对话发图） |
 | `U+E916` | `retry` | 重试 | — | **预留**（请求失败重发） |
 | `U+E917` | `help` | 帮助 | — | **预留**（关于/帮助入口） |
-| `U+E918` | `more` | 更多（三点） | 14 | `ChatPage.qml` 信息行右上角「更多」按钮（T-916 更多菜单入口） |
 
 「视觉框」是该图标在界面上实际占的像素尺寸，不是画布尺寸——一律按 24×24 设计，渲染时缩放。
 
@@ -101,9 +100,9 @@ IconGlyph {
 
 ### 2. 预留图标暂无落点
 
-`image` / `retry` / `help` 是为需求池里**已明确要做、但代码还没有**的入口预留的。
+`search` / `image` / `retry` / `help` 是为需求池里**已明确要做、但代码还没有**的入口预留的。
 
-「预留」的意义是**风格锚点**，不是提前把活干完：同一套图标分两次画，第二次一定和第一次不像（不是能力问题，是两次的提示词和参考图不一样）。这 3 个覆盖图片/重试/帮助三类最常见语义（`calendar`/`doc` 已由功能页分类页签接上、`search` 已由对话页「更多」入口接上），剩下的等真要做时按同风格补。
+「预留」的意义是**风格锚点**，不是提前把活干完：同一套图标分两次画，第二次一定和第一次不像（不是能力问题，是两次的提示词和参考图不一样）。这 4 个覆盖搜索/图片/重试/帮助四类最常见语义（`calendar`/`doc` 已由功能页分类页签接上），剩下的等真要做时按同风格补。
 
 **不影响任何功能**，用到时直接写名字。
 
@@ -182,9 +181,9 @@ python tools\test\dump_app_icon.py         # 图标图案：把 exe 里的图标
 |---|---|
 | 路径 | `ui/assets/fonts/deskmate-icons.ttf` |
 | 打包方式 | `ui/assets/assets.qrc`（`prefix="/assets"`，QML 侧 `qrc:/assets/fonts/deskmate-icons.ttf`） |
-| 大小 | 14472 B |
+| 大小 | 14316 B |
 | Family name | `DeskMate Icons` |
-| 字形数 | 26（25 图标 + `.notdef`） |
+| 字形数 | 25（24 图标 + `.notdef`） |
 | UPM | 1024 |
 
 **为什么 `assets.qrc` 不并进 `qml.qrc`**：`qml.qrc` 的语义是「QML 源文件清单」，CMake 的 `PET_QML` 变量也逐条列着它们。字体不是 QML，混进去会让「哪些是视图代码、哪些是二进制资产」分不清——而 T-288 删宠物时正是靠 `qml.qrc` 才发现有 QML 还挂着，这个分辨能力值得保住。
@@ -195,7 +194,7 @@ python tools\test\dump_app_icon.py         # 图标图案：把 exe 里的图标
 python -c "import struct;d=open('ui/assets/fonts/deskmate-icons.ttf','rb').read();n=struct.unpack('>H',d[4:6])[0];print('tables',n);print('size',len(d))"
 ```
 
-正常应输出 `tables 10` 与 `size 14472`。
+正常应输出 `tables 10` 与 `size 14316`。
 
 ---
 
@@ -206,4 +205,3 @@ python -c "import struct;d=open('ui/assets/fonts/deskmate-icons.ttf','rb').read(
 | 2026-12-15 | 图标系统落地：字体 + `IconGlyph.qml` + 8 处调用点替换；手绘 `Rectangle` 图标与 emoji 字符全部清除 | T-917 |
 | 2026-12-15 | 应用图标四处统一（桌面/任务栏/标题栏/托盘）；修 `WS_EX_TOOLWINDOW` 与 `QWindow::setIcon` 缺失 | T-917 |
 | 2026-12-15 | 修 `.rc` 图标变更不触发重编（CMake `OBJECT_DEPENDS` + `build.ps1` 扩展名补 `.ico`）；清 Explorer 图标缓存 | T-922 |
-| 2026-12-22 | 字号追加 `more`（U+E918，三点）供对话页「更多」按钮使用；菜单项文案由「更多」改为「搜索」 | T-916 |

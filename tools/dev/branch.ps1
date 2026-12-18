@@ -24,7 +24,7 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 
 # 分支名校验：类型/T-###-slug，slug 仅允许小写字母数字与连字符
-if ($Id -notmatch '^T-\d{3,4}$') { throw "任务 ID 格式错误：$Id（应为 T-### 或 T-####）" }
+if ($Id -notmatch '^T-\d{3}$') { throw "任务 ID 格式错误：$Id（应为 T-###）" }
 if ($Slug -notmatch '^[a-z0-9-]+$') { throw "slug 格式错误：$Slug（仅小写字母/数字/连字符）" }
 $branch = "$Type/$Id-$Slug"
 

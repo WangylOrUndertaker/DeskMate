@@ -11,9 +11,8 @@ import ".."
 // ── 与旧 ChatPanel.qml 的关系（已删，T-935）─────────────────────────
 // 旧 ChatPanel.qml 是独立窗口，T-935 已删除（git 历史可找回）。
 // 本页是**嵌入式**实现：消息列表 + 输入框 + 发送/停止 + 粘贴发图（T-941）。
-// 发图入口 = 输入框 Ctrl+V 贴图（T-1000 起最多 10 张可撤销）+ 拖放文件/文件夹
-//（T-1000/D-119：文本/代码文件嵌内容、文件夹与 docx/xlsx/pptx/pdf 只给路径引用）。
-// 无独立"图片"按钮（D-45）。清空/回到最新消息尚未迁入，需要时参考 git 历史里的旧 ChatPanel 实现。
+// 发图入口 = 输入框 Ctrl+V 贴图（最多 4 张可撤销），无独立"图片"按钮（D-45）。
+// 清空/回到最新消息尚未迁入，需要时参考 git 历史里的旧 ChatPanel 实现。
 //
 // ── T-953：删掉重复的页头 ────────────────────────────────────────────
 // 原页头写着「对话」两个大字，而左侧导航当前选中的也是「对话」——
@@ -36,87 +35,9 @@ Item {
     ThemeTokens { id: theme }
 
     // T-941：待发图片路径列表（Ctrl+V 贴入，发送时随消息带走）。
-    // T-1000（D-119）：上限 4 → 10 张（C++ maxImages() 同一常量）；
-    // 用 JS 数组 + 重新赋值触发 QML 刷新。
+    // 最多 4 张（与旧 ChatPanel 一致）；用 JS 数组 + 重新赋值触发 QML 刷新。
     property var pendingImages: []
-    readonly property int maxImages: 10
-
-    // T-1000（D-119）：待发文件/文件夹附件（拖放加入；[{path,name,kind,size,isDir}]）。
-    // 发送时交 C++ 分类落盘：文本/代码嵌内容，文件夹与文档只给路径引用。
-    property var pendingFiles: []
-    readonly property int maxAttachFiles: 20
-    // 拖入悬停态（拖放高亮覆盖层显隐）；诊断字段 dropActive 也用这个。
-    property bool dropActive: false
-    // 待发区内容是否非空（自适应高度与输入框定位的唯一判据）。
-    readonly property bool hasPending: pendingImages.length > 0 || pendingFiles.length > 0
-    // 待发图片按行折算（56 缩略图 + 8 间距，行宽按窗口 600 估 540 可用宽 → 每行 8 张，留余量）；
-    // 待发文件每项一行（文件名 chip 一行一个，长名省略）。
-    readonly property int pendingImageRows: pendingImages.length > 0
-                                           ? Math.ceil(pendingImages.length / 8) : 0
-    readonly property real stripTopH: page.pendingImageRows > 0
-                                    ? page.pendingImageRows * 64 + 4 : 0
-    readonly property real pendingListH: stripTopH
-                                       + (pendingFiles.length > 0 ? pendingFiles.length * 30 + 4 : 0)
-    readonly property real inputAreaH: 96 + (page.hasPending ? page.pendingListH + 8 : 0)
-
-    // T-1000（D-119）：处理拖入的本地路径（file:// URL 或本地路径统一交 C++ 分类）。
-    // 图片 → 待发图片（受 10 张上限）；文本/文件夹/文档/二进制 → 待发附件（去重、受 20 个上限）。
-    // 缺失/超大等不可用项 → pasteHint 如实提示（不静默丢弃）。
-    function acceptPaths(paths) {
-        if (!conversation || !paths || paths.length === 0) return
-        const metas = conversation.classifyPaths(paths)
-        var imgs = page.pendingImages.slice()
-        var files = page.pendingFiles.slice()
-        var hint = ""
-        for (var i = 0; i < metas.length; i++) {
-            const m = metas[i]
-            if (m.error && m.error.length > 0) {
-                if (hint === "") hint = m.error
-                continue
-            }
-            if (m.kind === "image") {
-                if (imgs.length >= page.maxImages) {
-                    if (hint === "") hint = tr.id("#000066").arg(page.maxImages)
-                    continue
-                }
-                if (imgs.indexOf(m.path) < 0) imgs.push(m.path)
-                continue
-            }
-            if (files.length >= page.maxAttachFiles) {
-                if (hint === "") hint = tr.id("#000510").arg(page.maxAttachFiles)
-                continue
-            }
-            var dup = false
-            for (var j = 0; j < files.length; j++) {
-                if (files[j].path === m.path) { dup = true; break }
-            }
-            if (!dup) files.push({ "path": m.path, "name": m.name, "kind": m.kind,
-                                   "size": m.size || 0, "isDir": !!m.isDir })
-        }
-        page.pendingImages = imgs
-        page.pendingFiles = files
-        page.pasteHint = hint
-    }
-
-    // 拖放事件入口（DropArea 调用；测试钩子 chatDropForTest 也走这里）。
-    // urls 为 QUrl 列表/字符串列表；只取本地文件（http 等非 file 链接忽略）。
-    // file:// URL 由 C++ classifyPaths 统一转成本地路径（QML 不做路径解析）。
-    function dropUrls(urls) {
-        if (!urls) return
-        var list = []
-        for (var i = 0; i < urls.length; i++) {
-            var s = ("" + urls[i])
-            if (s.indexOf("file:") === 0 || (s.length > 0 && s.indexOf("://") < 0))
-                list.push(s)
-        }
-        if (list.length > 0) page.acceptPaths(list)
-    }
-
-    function removeFile(idx) {
-        const arr = page.pendingFiles.slice()
-        arr.splice(idx, 1)
-        page.pendingFiles = arr
-    }
+    readonly property int maxImages: 4
 
     // 粘贴：调 C++ saveClipboardImage 落临时文件，成功则加入待发列表。
     // D-92：免费通道已删，是否支持图片由付费服务端如实报错；
@@ -125,11 +46,11 @@ Item {
     function pasteImage() {
         if (!conversation) return
         if (pendingImages.length >= maxImages) {
-            pasteHint = tr.id("#000066").arg(maxImages)
+            pasteHint = qsTr("最多 %1 张图片").arg(maxImages)
             return
         }
         if (!conversation.supportsImages()) {
-            pasteHint = tr.id("#000067")
+            pasteHint = qsTr("当前接口不支持图片，请改用支持图片的模型")
             return
         }
         pasteHint = ""
@@ -156,109 +77,6 @@ Item {
         Qt.callLater(msgList.scrollToBottom)
     }
 
-    // ---- T-999（D-116）：分页加载更早历史 / 折叠卡片 ----
-    // 每次进入/打开对话页都触发一轮首屏置底（用户拍板：切页往返、重开都置底；
-    // 托盘唤起/隐藏后重新显示主窗时页面不重建，不补触底）。
-    // _initialBottomDone 只在「本次页面实例」的首屏置底期间为 false，
-    // 稳定 150ms 后置 true，本次打开内不再抢滚动（之后由发送/回复结束/手动置底负责）。
-    property bool _initialBottomDone: false
-    property int _initialBottomRetries: 0
-    // 正在向 C++ 要更早一页（防滚动回调重复触发）。
-    property bool loadingOlder: false
-    // T-916 诊断读数：上面还有更早历史（分页提示条显隐判据之一）
-    readonly property bool canLoadOlder: conversation ? conversation.hasMoreOlder : false
-
-    // ---- T-916（D-117）：页内搜索定位 + 高亮 ----
-    // highlightIndex = 被定位消息在全量历史里的下标（-1 表示无高亮），定时自动清除。
-    property int highlightIndex: -1
-    // 当前窗口模型里的行号 = 全量下标 - 窗口起点（分页窗口左移时自动跟着变）。
-    readonly property int highlightRow: (page.highlightIndex >= 0 && conversation)
-                                            ? page.highlightIndex - conversation.loadedStart : -1
-
-    // keepAlive（T-916）：页面不再随切页销毁重建，改由 currentPage/可见性变化触发
-    // "每次进入/打开对话页都触发一轮首屏置底"（保持 D-116 语义：切页往返也置底）。
-    function enterChat() {
-        if (!msgList) return
-        page._initialBottomDone = false
-        page._initialBottomRetries = 0
-        Qt.callLater(msgList.scrollToBottom)
-        settleTimer.restart()
-    }
-
-    // ---- T-916（D-117）：信息行「更多」菜单 / 搜索弹窗 / 定位 ----
-    function openMoreMenu() { moreMenu.popupAt(moreBtn) }
-    function openSearchDialog() { chatSearchDialog.openDialog() }
-    // T-914（D-118）：会话面板入口
-    function openSessionPanel() { chatSessionPanel.openPanel() }
-    // T-914（D-118）：会话切换后的页面态复位（高亮/首屏置底/滚动锚点都按新会话重来）
-    function resetChatForSession() {
-        page.highlightIndex = -1
-        highlightClearTimer.stop()
-        page._initialBottomDone = false
-        page._initialBottomRetries = 0
-        // T-1000（D-119）：待发附件/待发图片属于当前会话草稿，切会话时清空。
-        page.pendingImages = []
-        page.pendingFiles = []
-        page.pasteHint = ""
-        if (page.loadingOlder)
-            page.loadingOlder = false
-        if (msgList) {
-            Qt.callLater(msgList.scrollToBottom)
-            settleTimer.restart()
-        }
-    }
-    function revealFromSearch(msgIndex) {
-        if (!conversation || msgIndex < 0) return
-        const row = conversation.revealMessage(msgIndex)
-        if (row < 0) return
-        page.highlightIndex = msgIndex
-        highlightClearTimer.restart()
-        Qt.callLater(function() {
-            if (page.highlightRow >= 0)
-                msgList.scrollToIndex(page.highlightRow)
-        })
-        locateSettleTimer.restart()
-    }
-    Timer {
-        id: locateSettleTimer
-        interval: 60
-        onTriggered: {
-            if (page.highlightRow >= 0)
-                msgList.scrollToIndex(page.highlightRow)
-        }
-    }
-    Timer {
-        id: highlightClearTimer
-        interval: 2200
-        onTriggered: page.highlightIndex = -1
-    }
-
-    function metaTitle(reasoning, tools) {
-        var parts = []
-        if (reasoning && reasoning.length > 0)
-            parts.push(tr.id("#000465"))
-        if (tools && tools.length > 0)
-            parts.push(tr.id("#000466").arg(tools.length))
-        return parts.join(" · ")
-    }
-
-    // 靠近顶部时向 C++ 扩一页（loadOlder 默认 25 条），插入前记锚点、插入后补回：
-    // 原来看的那条消息在视口里的位置不动（不会一加载就跳到最顶）。
-    function requestLoadOlder() {
-        if (!conversation || page.loadingOlder || !msgList || !page._initialBottomDone)
-            return
-        if (!conversation.hasMoreOlder || msgList.contentY > msgList.nearTopThreshold)
-            return
-        page.loadingOlder = true
-        msgList.beginPrependAnchor()
-        var added = conversation.loadOlder(25)
-        if (added <= 0) {
-            page.loadingOlder = false
-            return
-        }
-        loadSettleTimer.restart()
-    }
-
     // T-967：清空确认状态。用户拍板"彻底清空含历史"，不可撤销 →
     // 必须二次确认（DESIGN-SPEC 的破坏性操作用例）。
     property bool confirmClear: false
@@ -277,57 +95,6 @@ Item {
     property bool skillMenuOpen: false
     property var skillList: []
     property int skillIndex: 0
-
-    // ---- T-996（D-113）：模型回复多格式渲染（Markdown/富文本/代码块/表格/链接…）----
-    // 颜色/字号不写死在 C++：这里把 ThemeTokens 令牌组装成主题对象，传 C++ 纯函数
-    // （integration/MarkdownRender）产出受控 HTML；气泡/流式用 RichText 展示。
-    readonly property var mdTheme: ({
-        "text": theme.textPrimary,
-        "link": theme.mdLink,
-        "codeBg": theme.mdCodeBg,
-        "codeText": theme.mdCodeText,
-        "inlineCodeBg": theme.mdInlineCodeBg,
-        "inlineCodeText": theme.mdInlineCodeText,
-        "quoteText": theme.mdQuoteText,
-        "quoteBg": theme.mdQuoteBg,
-        "tableBorder": theme.mdTableBorder,
-        "tableHeadBg": theme.mdTableHeadBg,
-        "rule": theme.mdRule,
-        "imageLabel": tr.id("#000459"),
-        "bodyPx": theme.fontBody,
-        "headingMaxPx": theme.mdHeadingMaxPx
-    })
-    function messageHtml(content, format) {
-        if (!conversation) return ""
-        return conversation.renderMessageHtml(content, format, page.mdTheme)
-    }
-    function openLink(url) {
-        if (conversation) conversation.openExternalLink(url)
-    }
-
-    // ---- T-996：/技能菜单滚动 + 固定（最大）高度 ----
-    // 原来 height = 条数 * 64（13 条 → 844px，比窗口还高，弹出就被裁）。
-    // 现在最多显示 skillMaxRows 行，超出在菜单内滚动（共享 ScrollArea，D-90/R9）；
-    // 头部说明固定在滚动区上方不随内容滚走。
-    readonly property int skillRowH: 64
-    readonly property int skillMaxRows: 6
-    readonly property int skillPadV: 6
-    readonly property int skillHeadH: 20
-    readonly property int skillVisibleRows: Math.min(Math.max(page.skillList.length, 0), page.skillMaxRows)
-    readonly property real skillListH: page.skillVisibleRows * page.skillRowH
-    readonly property real skillMenuH: page.skillPadV * 2 + page.skillHeadH + 2 + page.skillListH
-    // 键盘上下移动选中项时把该项滚进视口（纯写 ScrollArea 的既有测试接口，不改滚动逻辑）。
-    function ensureSkillVisible(idx) {
-        if (idx < 0 || !skillScroll) return
-        var top = idx * page.skillRowH
-        var bottom = top + page.skillRowH - 2
-        var curY = skillScroll.contentY
-        var vh = skillScroll.viewportHeight
-        if (top < curY)
-            skillScroll.scrollToForTest(top)
-        else if (bottom > curY + vh)
-            skillScroll.scrollToForTest(bottom - vh)
-    }
 
     // ---- D-95 Ph3：富 chip 状态（命令词=原子对象，与普通文本分离）----
     property string chipCommand: ""      // 当前 chip 命令显示名（空=无 chip）
@@ -349,7 +116,7 @@ Item {
         var sk = skillList[idx]
         page.chipCommand = sk.title
         page.chipToolName = sk.name
-        page.chipParamHint = sk.paramHint || tr.id("#000068")
+        page.chipParamHint = sk.paramHint || qsTr("输入参数后发送")
         page.chipMissing = false
         inputArea.text = ""
         closeSkillMenu()
@@ -382,43 +149,10 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: conversation && conversation.configured
                       ? conversation.apiModel
-                      : tr.id("#000069")
+                      : qsTr("未配置模型 · 去设置页填写接口")
                 font.pixelSize: theme.fontHint
                 color: conversation && conversation.configured
                        ? theme.inkTertiary : theme.warning
-            }
-
-            // T-916（D-117）：右侧「更多」按钮 → 菜单（「搜索」；T-914/D-118 增「会话列表」）。
-            // 用户要求「对话窗口有一个更多按钮，比如在右上角，里面有一些功能」。
-            Item {
-                id: moreBtn
-                objectName: "chatMoreBtn"
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: theme.iconBtnHitSize
-                height: theme.iconBtnHitSize
-
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: theme.iconBtnSize
-                    height: theme.iconBtnSize
-                    radius: width / 2
-                    color: moreMouse.containsMouse ? theme.hoverOverlay : "transparent"
-                    Behavior on color { ColorAnimation { duration: theme.animFast } }
-                }
-                IconGlyph {
-                    anchors.centerIn: parent
-                    name: "more"
-                    size: 14
-                    color: moreMouse.containsMouse ? theme.inkPrimary : theme.inkSecondary
-                }
-                MouseArea {
-                    id: moreMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: page.openMoreMenu()
-                }
             }
         }
 
@@ -497,17 +231,19 @@ Item {
                 }
             }
 
-            // ── T-999（D-116）：消息列表（共享 ScrollArea + 增量模型）──────────
-            // 数据源是 conversation.messageModel（QAbstractListModel 增量模型）：
-            //   · 新消息 append 一行 → 已有 delegate 全部保留（不再整列重建）；
-            //   · 分页加载更早历史 prepend N 行 → 视口锚点按高度差补回；
-            //   · 初始只渲染最近 30 条（C++ 窗口），滚到顶再向 C++ 要更早一页。
-            // 滚动行为仍守 D-88/D-90：滚轮交 Flickable 原生处理，无 WheelHandler/定时器抢 contentY。
+            // ── D-90：消息列表改用统一 ScrollArea（Flickable+Column）──────────
+            // 此前是 ListView + WheelHandler + 16ms jumpSync 定时器 + followBottom
+            // 自动跟随。自动跟随与用户滚动抢同一个 contentY，是"发消息后滚轮卡死、
+            // 切页恢复"的根源（D-88：取消竞争，不要调和竞争）。
             //
-            // 置底语义（T-999 用户拍板）：
-            //   · 每次进入/打开对话页都触发一轮首屏置底（页面重建即触发，含切页往返）；
-            //   · 发送 / 对方回复结束（busy true→false）→ scrollToBottom()；
-            //   · 流式增量期间 stickToBottom 仅在用户本就在底部时贴底，读历史不打扰；
+            // 现在：ScrollArea 立即创建全部消息（Column），contentHeight 一次到位，
+            // scrollToBottom() = contentHeight - height 恒对，不再与懒创建搏斗。
+            // 滚轮交给 Flickable 原生处理，**没有任何 WheelHandler/定时器改 contentY**。
+            //
+            // 置底语义（保留 D-88 用户拍板）：
+            //   · 进页 / 发送 / 对方回复结束（busy true→false）→ scrollToBottom()。
+            //   · 流式增量期间：stickToBottom 仅在用户本就在底部时贴底；
+            //     用户上翻读历史 → 不碰 contentY，不打扰。
             //   · 右键菜单「置底」手动触发（常驻项，不随状态显隐）。
             ScrollArea {
                 id: msgList
@@ -519,485 +255,129 @@ Item {
                 spacing: 12
                 stickToBottom: true
 
-                // 每次页面重建（= 每次进入/打开对话页）重置本次打开的首屏置底状态。
+                // 首屏：用户还没滚动过，处于底部是合理预期。
+                // D-109：仅会话首次加载置底；切页往返重建时外壳标志已 true，不再抢滚动。
                 Component.onCompleted: {
-                    page._initialBottomDone = false
-                    page._initialBottomRetries = 0
-                    Qt.callLater(msgList.scrollToBottom)
-                    settleTimer.restart()
+                    if (appShell && !appShell.chatBottomSettled) scrollToBottom()
                 }
 
-                // 首屏：delegate 计数变化（初始 delegate 逐个创建）时补置底，
-                // 直到连续 150ms 不再变化即认定首屏稳定；之后本次打开内不再抢滚动。
+                // D-109：打开即在对话底部（用户原话「界面一打开就在对话顶部，
+                // 我们需要在对话底部」）。根因：历史消息在 initialize/load 时已进
+                // m_history，但 Repeater 的 delegate 逐帧创建，Component.onCompleted
+                // 那一刻 contentHeight 还没含全部历史，scrollToBottom 落在旧高度
+                //（≈顶部）。修法：**仅会话首次加载**（appShell.chatBottomSettled=false）
+                // delegate 计数变化时补置底，直到历史全部创建完成（Timer 150ms 无新增
+                // 即把外壳标志置 true）；之后切页往返重建 ChatPage 读到 true 就不再补置底，
+                // 用户上翻读历史不被抢（守 D-88/D-90，verify_scroll_reply 核心判据）。
+                // 标志放外壳（会话级单例）而非页内 property：Loader 切页销毁重建会重置
+                // 页内 property，导致往返后误判"首次加载"又抢滚动。
+                // 新消息到达时的贴底由 stickToBottom + 发送/回复结束置底负责（既有逻辑）。
                 Connections {
                     target: msgRepeater
                     function onCountChanged() {
-                        if (!page._initialBottomDone) {
+                        if (appShell && !appShell.chatBottomSettled) {
                             Qt.callLater(msgList.scrollToBottom)
                             settleTimer.restart()
                         }
                     }
                 }
-                // 首屏 delegate 的文本/图片陆续算出高度（count 不变、contentHeight 变）时
-                // 同样补置底——只靠 countChanged 会落在中间高度（实测 contentY=5245/12064）。
-                Connections {
-                    target: msgList
-                    function onContentHeightChanged() {
-                        if (!page._initialBottomDone) {
-                            Qt.callLater(msgList.scrollToBottom)
-                            settleTimer.restart()
-                        }
-                    }
-                }
+                // 首屏加载完成判定：delegate 计数连续 150ms 不再变化即认为历史已
+                // 全部创建，把外壳标志置 true（会话级保持，切页往返不再补置底）。
                 Timer {
                     id: settleTimer
                     interval: 150
-                    onTriggered: {
-                        // 首屏置底：delegate 逐帧创建期间反复补置底，直到真的在底部
-                        //（最多重试 10 次 / 1.5s），避免落在中间高度（旧 T-999 实测坑）。
-                        if (!page._initialBottomDone && !msgList.atBottom
-                            && page._initialBottomRetries < 10) {
-                            page._initialBottomRetries += 1
-                            msgList.scrollToBottom()
-                            settleTimer.restart()
-                            return
-                        }
-                        page._initialBottomDone = true
-                        // 初始窗口填不满视口（无滚动条可拖）且上面还有更早历史：
-                        // 继续补页直到可滚或已到最早。
-                        if (msgList.nearTop && conversation && conversation.hasMoreOlder)
-                            Qt.callLater(page.requestLoadOlder)
-                    }
-                }
-
-                // 滚到顶（nearTop）→ 触发分页加载更早历史。
-                // 同时监听 contentY 变化：清空后 contentY 一直停在 0（nearTop 本来就 true，
-                // 不产生 nearTopChanged），之后用户再滚到顶时也必须能触发。
-                Connections {
-                    target: msgList
-                    function onNearTopChanged() {
-                        if (msgList.nearTop)
-                            page.requestLoadOlder()
-                    }
-                    function onContentYChanged() {
-                        if (msgList.nearTop && page._initialBottomDone)
-                            page.requestLoadOlder()
-                    }
-                }
-                // 分页插入后延迟一帧补回锚点（delegate 已创建、contentHeight 已含新内容）。
-                Timer {
-                    id: loadSettleTimer
-                    interval: 80
-                    onTriggered: {
-                        if (!msgList || !conversation)
-                            return
-                        msgList.endPrependAnchor()
-                        page.loadingOlder = false
-                        // 视口仍未被填满 → 继续补一页（否则用户没有滚动条可拖）。
-                        if (msgList.nearTop && conversation.hasMoreOlder)
-                            Qt.callLater(page.requestLoadOlder)
-                    }
+                    onTriggered: if (appShell) appShell.chatBottomSettled = true
                 }
 
                 Repeater {
                     id: msgRepeater
-                    model: conversation ? conversation.messageModel : null
+                    model: conversation ? conversation.messages : []
 
                     delegate: Item {
-                        id: msgRow
                         width: msgList.width
-                        height: msgCol.implicitHeight
+                        // 行高读 bubble.height 结果值（不用 implicitHeight，防循环绑定）。
+                        height: bubble.height
 
-                        readonly property bool isUser: msgRole === "user"
-                        readonly property var imgs: msgImages || []
-                        readonly property var files: msgFiles || []
-                        readonly property bool hasFiles: files.length > 0
-                        readonly property var tools: msgTools || []
-                        readonly property string reasoning: msgReasoning || ""
-                        readonly property bool hasMeta: reasoning.length > 0 || tools.length > 0
-                        // T-916（D-117）：页内搜索定位命中的行（全量下标与当前窗口行号）。
-                        readonly property bool isHighlight: page.highlightIndex >= 0
-                                                            && (page.highlightIndex - conversation.loadedStart) === index
-                        // 折叠卡片展开态（每条消息独立，默认收起）。
-                        property bool cardExpanded: false
+                        Rectangle {
+                            id: bubble
+                            readonly property bool isUser: modelData.role === "user"
+                            readonly property var imgs: modelData.images || []
+                            readonly property bool hasImgs: imgs.length > 0
+                            readonly property real maxBubbleW: msgList.width * 0.78
+                            // 文字可用宽度（单向，唯一算宽度处）。有图时至少给缩略图留宽。
+                            readonly property real textW: Math.min(maxBubbleW - 28,
+                                                                   Math.max(bubbleText.implicitWidth,
+                                                                            hasImgs ? 168 : 0))
 
-                        Column {
-                            id: msgCol
-                            width: parent.width
-                            spacing: 6
+                            x: isUser ? parent.width - width : 0
+                            width: textW + 28
+                            height: bubbleCol.implicitHeight + 24
+                            radius: theme.radiusMedium
+                            color: isUser ? theme.accentSoft : theme.cardBg
+                            border.width: isUser ? 0 : 1
+                            border.color: theme.cardBorder
 
-                            // ── 日期分隔行（今天/昨天/M月d日）：该日第一条消息前显示 ──
-                            // T-999：窗口首行（index===0）即使 dateLabel 为空，也用 dateText 兜底画分隔
-                            //——分页窗口的起点常常不是全量历史里「该日第一条」（否则顶部看起来没分组）。
-                            readonly property string dateShown:
-                                (msgDateLabel && msgDateLabel.length > 0) ? msgDateLabel
-                                : ((index === 0 && msgDateText) ? msgDateText : "")
-                            Item {
-                                width: parent.width
-                                height: visible ? 22 : 0
-                                visible: msgCol.dateShown !== ""
-                                Row {
-                                    anchors.centerIn: parent
-                                    spacing: 8
-                                    Rectangle {
-                                        width: 36
-                                        height: 1
-                                        color: theme.cardBorder
-                                        anchors.verticalCenter: parent.verticalCenter
-                                    }
-                                    Text {
-                                        text: msgCol.dateShown
-                                        font.pixelSize: theme.fontHint
-                                        color: theme.inkTertiary
-                                    }
-                                    Rectangle {
-                                        width: 36
-                                        height: 1
-                                        color: theme.cardBorder
-                                        anchors.verticalCenter: parent.verticalCenter
-                                    }
+                            // 气泡上的右键 = 清空对话（与空白处同一个菜单）。
+                            // 只用 acceptedButtons=RightButton，左键留给拖选文字。
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.RightButton
+                                cursorShape: Qt.ArrowCursor
+                                onClicked: function(mouse) {
+                                    ctxMenu.popupAt(mouse.x, mouse.y, this)
                                 }
                             }
 
-                            // ── 气泡 ──
-                            Item {
-                                width: parent.width
-                                height: bubble.height
+                            // ⚠ 绝不 anchors.fill: parent（会让 implicitWidth 依赖 width 成环，
+                            // QML 静默放弃绑定 → 消息叠在同一点，T-286 实测坑）。
+                            Column {
+                                id: bubbleCol
+                                x: 14
+                                y: 12
+                                width: bubble.textW
+                                spacing: theme.spaceSm
 
-                                Rectangle {
-                                    id: bubble
-                                    readonly property bool isUser: msgRow.isUser
-                                    readonly property var imgs: msgRow.imgs
-                                    readonly property bool hasImgs: imgs.length > 0
-                                    readonly property bool hasFiles: msgRow.hasFiles
-                                    readonly property real maxBubbleW: msgList.width * 0.78
-                                    // 文字可用宽度（单向，唯一算宽度处）。有图/有折叠卡片时给最小宽。
-                                    // T-1000（D-119）：有附件路径引用时给最小宽，避免 chip 被挤成一列。
-                                    readonly property real textW: Math.min(maxBubbleW - 28,
-                                                                           Math.max(bubbleText.implicitWidth,
-                                                                                    hasImgs ? 168 : 0,
-                                                                                    msgRow.hasFiles ? 240 : 0,
-                                                                                    msgRow.hasMeta ? 220 : 0))
-
-                                    x: isUser ? parent.width - width : 0
-                                    width: textW + 28
-                                    height: bubbleCol.implicitHeight + 24
-                                    radius: theme.radiusMedium
-                                    color: isUser ? theme.accentSoft : theme.cardBg
-                                    // T-916：搜索定位命中行加高亮描边（品牌橙，2px）
-                                    border.width: msgRow.isHighlight ? 2 : (isUser ? 0 : 1)
-                                    border.color: msgRow.isHighlight ? theme.accent : theme.cardBorder
-                                    Behavior on border.color { ColorAnimation { duration: theme.animFast } }
-
-                                    // 气泡上的右键 = 清空对话（与空白处同一个菜单）。
-                                    // 只用 acceptedButtons=RightButton，左键留给拖选文字。
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        acceptedButtons: Qt.RightButton
-                                        cursorShape: Qt.ArrowCursor
-                                        z: -1
-                                        onClicked: function(mouse) {
-                                            ctxMenu.popupAt(mouse.x, mouse.y, this)
-                                        }
-                                    }
-
-                                    // ⚠ 绝不 anchors.fill: parent（会让 implicitWidth 依赖 width 成环，
-                                    // QML 静默放弃绑定 → 消息叠在同一点，T-286 实测坑）。
-                                    Column {
-                                        id: bubbleCol
-                                        x: 14
-                                        y: 12
-                                        width: bubble.textW
-                                        spacing: theme.spaceSm
-
-                                        // ── T-999：思考过程 / 工具调用折叠卡片 ──
-                                        // 默认收起：只显示一行标题（思考过程 · 工具调用 N 次），
-                                        // 点标题展开看思考文本与每步工具（名称/参数摘要/结果摘要/成败）。
-                                        // 只是展示元数据，不参与复制正文，也不发回模型。
-                                        Rectangle {
-                                            id: metaCard
-                                            visible: msgRow.hasMeta
-                                            width: parent.width
-                                            height: visible ? metaCol.implicitHeight + 16 : 0
-                                            radius: theme.radiusSmall
-                                            color: theme.surfaceSunken
-                                            border.width: 1
-                                            border.color: theme.cardBorder
-
-                                            Column {
-                                                id: metaCol
-                                                x: 10
-                                                y: 8
-                                                width: parent.width - 20
-                                                spacing: theme.spaceXs
-
-                                                Item {
-                                                    width: parent.width
-                                                    height: 20
-
-                                                    Text {
-                                                        id: metaArrow
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        width: 12
-                                                        text: msgRow.cardExpanded ? "▾" : "▸"
-                                                        font.pixelSize: theme.fontCaptionSpec
-                                                        color: theme.inkSecondary
-                                                    }
-                                                    Text {
-                                                        anchors.left: metaArrow.right
-                                                        anchors.leftMargin: 4
-                                                        anchors.right: parent.right
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        text: page.metaTitle(msgRow.reasoning, msgRow.tools)
-                                                        elide: Text.ElideRight
-                                                        font.pixelSize: theme.fontHint
-                                                        color: theme.inkSecondary
-                                                    }
-                                                    MouseArea {
-                                                        anchors.fill: parent
-                                                        cursorShape: Qt.PointingHandCursor
-                                                        onClicked: msgRow.cardExpanded = !msgRow.cardExpanded
-                                                    }
-                                                }
-
-                                                // 思考过程正文（展开可见）
-                                                Text {
-                                                    visible: msgRow.cardExpanded && msgRow.reasoning.length > 0
-                                                    width: parent.width
-                                                    text: msgRow.reasoning
-                                                    wrapMode: Text.Wrap
-                                                    font.pixelSize: theme.fontCaptionSpec
-                                                    color: theme.inkSecondary
-                                                    lineHeight: 1.4
-                                                }
-
-                                                // 工具调用步骤（展开可见）
-                                                Column {
-                                                    visible: msgRow.cardExpanded && msgRow.tools.length > 0
-                                                    width: parent.width
-                                                    spacing: theme.spaceXs
-                                                    Repeater {
-                                                        model: msgRow.tools
-                                                        Column {
-                                                            width: parent.width
-                                                            spacing: 2
-                                                            Row {
-                                                                spacing: 6
-                                                                Text {
-                                                                    text: modelData.name || ""
-                                                                    font.pixelSize: theme.fontCaptionSpec
-                                                                    color: theme.inkPrimary
-                                                                }
-                                                                Text {
-                                                                    text: modelData.ok ? tr.id("#000472") : tr.id("#000473")
-                                                                    font.pixelSize: theme.fontCaptionSpec
-                                                                    color: modelData.ok ? theme.success : theme.error
-                                                                }
-                                                            }
-                                                            Text {
-                                                                visible: (modelData.args || "").length > 0
-                                                                width: parent.width
-                                                                text: modelData.args || ""
-                                                                elide: Text.ElideRight
-                                                                font.pixelSize: theme.fontMicro
-                                                                color: theme.inkTertiary
-                                                            }
-                                                            Text {
-                                                                visible: (modelData.result || "").length > 0
-                                                                width: parent.width
-                                                                text: modelData.result || ""
-                                                                wrapMode: Text.Wrap
-                                                                font.pixelSize: theme.fontMicro
-                                                                color: theme.inkTertiary
-                                                                lineHeight: 1.3
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        // 可拖选复制（T-967）。TextEdit 基础类型，显式给 height。
-                                        // T-996（D-113）：按消息 format 渲染受控 HTML（assistant=Markdown，
-                                        // user/本地直呈=plain）。渲染结果是安全白名单子集：正文已转义、
-                                        // 链接仅 http(s)、无 img/script/style；纯文本仍是纯文本不丢换行。
-                                        TextEdit {
-                                            id: bubbleText
-                                            objectName: "bubbleText_" + index
-                                            width: parent.width
-                                            text: page.messageHtml(msgContent || "", msgFormat || "")
-                                            textFormat: TextEdit.RichText
-                                            wrapMode: TextEdit.Wrap
-                                            readOnly: true
-                                            selectByMouse: true
-                                            selectionColor: theme.selectionBg
-                                            selectedTextColor: theme.textPrimary
-                                            font.pixelSize: theme.fontBody
-                                            color: theme.textPrimary
-                                            height: contentHeight
-                                            visible: text.length > 0
-                                            activeFocusOnTab: false
-                                            cursorVisible: false
-                                            onLinkActivated: function(link) { page.openLink(link) }
-                                        }
-
-                                        // 用户消息的图片缩略图（T-941）。
-                                        Flow {
-                                            width: parent.width
-                                            spacing: theme.spaceXs
-                                            visible: bubble.hasImgs
-                                            Repeater {
-                                                model: bubble.imgs
-                                                Image {
-                                                    source: "file:///" + modelData
-                                                    width: 80
-                                                    height: 80
-                                                    fillMode: Image.PreserveAspectCrop
-                                                    asynchronous: true
-                                                    clip: true
-                                                }
-                                            }
-                                        }
-
-                                        // T-1000（D-119）：附件路径引用 chip（文件/文件夹只显示路径引用，
-                                        // 不把文本内容落进消息正文；模型读不到时由工具如实说明）。
-                                        Column {
-                                            id: bubbleFiles
-                                            objectName: "bubbleFiles_" + index
-                                            width: parent.width
-                                            spacing: theme.spaceXs
-                                            visible: bubble.hasFiles
-                                            Repeater {
-                                                model: bubble.files
-                                                Rectangle {
-                                                    width: bubbleFiles.width
-                                                    height: 26
-                                                    radius: theme.radiusSmall
-                                                    color: theme.surfaceSunken
-                                                    IconGlyph {
-                                                        id: bfIcon
-                                                        anchors.left: parent.left
-                                                        anchors.leftMargin: 6
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        name: "doc"
-                                                        size: 13
-                                                        color: theme.inkSecondary
-                                                    }
-                                                    Text {
-                                                        anchors.left: bfIcon.right
-                                                        anchors.leftMargin: 6
-                                                        anchors.right: parent.right
-                                                        anchors.rightMargin: 6
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        text: {
-                                                            const it = modelData || {}
-                                                            const kindLabel = it.isDir ? tr.id("#000511") : ""
-                                                            const nm = it.name || it.path || ""
-                                                            const full = it.path || ""
-                                                            return (kindLabel.length > 0 ? kindLabel : "")
-                                                                   + nm + (full.length > nm.length ? "  " + full : "")
-                                                        }
-                                                        font.pixelSize: theme.fontMicro
-                                                        color: theme.inkSecondary
-                                                        elide: Text.ElideMiddle
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+                                // 可拖选复制（T-967）。TextEdit 基础类型，显式给 height。
+                                TextEdit {
+                                    id: bubbleText
+                                    width: parent.width
+                                    text: modelData.content
+                                    textFormat: TextEdit.PlainText
+                                    wrapMode: TextEdit.Wrap
+                                    readOnly: true
+                                    selectByMouse: true
+                                    selectionColor: theme.selectionBg
+                                    selectedTextColor: theme.textPrimary
+                                    font.pixelSize: theme.fontBody
+                                    color: theme.textPrimary
+                                    height: contentHeight
+                                    visible: text.length > 0
+                                    activeFocusOnTab: false
+                                    cursorVisible: false
                                 }
-                            }
 
-                            // ── 消息时间（HH:mm，气泡下方小字）──
-                            Item {
-                                width: parent.width
-                                height: visible ? 14 : 0
-                                visible: (msgTimeLabel || "").length > 0
-                                Text {
-                                    x: msgRow.isUser ? parent.width - width : 0
-                                    text: msgTimeLabel || ""
-                                    font.pixelSize: theme.fontMicro
-                                    color: theme.inkTertiary
+                                // 用户消息的图片缩略图（T-941）。
+                                Flow {
+                                    width: parent.width
+                                    spacing: theme.spaceXs
+                                    visible: bubble.hasImgs
+                                    Repeater {
+                                        model: bubble.imgs
+                                        Image {
+                                            source: "file:///" + modelData
+                                            width: 80
+                                            height: 80
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            clip: true
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-
-            // ── T-916（D-117）：分页加载提示（改版：非常驻、仅接近顶部且还有更早历史时显示）──
-            // 用户原话：「上滑加载更早的消息 UI 太丑了……滚动到消息接近顶部时，才显示加载中，
-            // 按钮不要常驻展示」。旧实现条件里带 hasMoreOlder 恒显示，列表一开就在顶上挂着
-            // 一块「上滑加载更早消息」的常驻条。现在只在两种时刻出现：
-            //   · 内容已填满首屏（_initialBottomDone）且滚到 nearTop 还有更早历史；
-            //   · 正在向 C++ 要更早一页（loadingOlder）。
-            // 视觉：浅色胶囊 + 三点脉动（与 streamHead 同一套脉动语言）+「加载中…」。
-            Rectangle {
-                id: olderHint
-                objectName: "olderHint"
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.top: parent.top
-                anchors.topMargin: 6
-                z: 5
-                width: hintRow.implicitWidth + 28
-                height: 28
-                radius: theme.radiusPillSpec
-                color: theme.hintInfoSurface
-                border.width: 1
-                border.color: theme.hintInfoBorder
-                opacity: visible ? 1.0 : 0.0
-                visible: page.loadingOlder
-                         || (conversation && conversation.hasMoreOlder
-                             && msgList.nearTop && page._initialBottomDone)
-                Behavior on opacity { NumberAnimation { duration: theme.animFast } }
-
-                Row {
-                    id: hintRow
-                    anchors.centerIn: parent
-                    spacing: 8
-
-                    Row {
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 3
-                        Repeater {
-                            model: 3
-                            Rectangle {
-                                width: 4
-                                height: 4
-                                radius: width / 2
-                                color: theme.hintInfoText
-                                opacity: 0.35
-                                y: 0
-                                SequentialAnimation on y {
-                                    running: olderHint.visible
-                                    loops: Animation.Infinite
-                                    PauseAnimation { duration: index * 140 }
-                                    NumberAnimation { to: -3; duration: 320; easing.type: Easing.InOutQuad }
-                                    NumberAnimation { to: 0;  duration: 320; easing.type: Easing.InOutQuad }
-                                    PauseAnimation { duration: 420 }
-                                }
-                                SequentialAnimation on opacity {
-                                    running: olderHint.visible
-                                    loops: Animation.Infinite
-                                    PauseAnimation { duration: index * 140 }
-                                    NumberAnimation { to: 0.9; duration: 320 }
-                                    NumberAnimation { to: 0.35; duration: 320 }
-                                    PauseAnimation { duration: 420 }
-                                }
-                            }
-                        }
-                    }
-
-                    Text {
-                        id: hintText
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: tr.id("#000470")
-                        font.pixelSize: theme.fontHint
-                        color: theme.hintInfoText
-                    }
-                }
-            }
-
 
             // ── D-90：对方回复结束（busy true→false）自动置底 ──────────────────
             // 用户原话：「对方完整回复后，你自己调用下置底接口」「回复完成消息后，
@@ -1094,112 +474,41 @@ Item {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: conversation && conversation.busy
-                          ? tr.id("#000070") : tr.id("#000071")
+                          ? qsTr("正在响应…") : qsTr("已停止")
                     font.pixelSize: theme.fontHint
                     color: theme.inkTertiary
                 }
             }
 
-            // T-996（D-113）：流式回复是模型输出（Markdown），每次增量重算整段受控 HTML
-            // 用 RichText 展示（标题/加粗/列表/代码块/链接与最终消息一致，不再"流式纯文本、
-            // 落盘后变富文本"闪一下）。Text 的 RichText 支持 linkActivated。
             Text {
                 id: streamText
-                objectName: "streamingText"
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: streamHead.bottom
                 anchors.topMargin: 4
-                text: {
-                    if (!conversation || conversation.streamingText === "")
-                        return ""
-                    return conversation.renderStreamingHtml(conversation.streamingText, page.mdTheme)
-                }
-                textFormat: Text.RichText
+                text: conversation ? conversation.streamingText : ""
                 font.pixelSize: theme.fontBody
                 color: theme.inkSecondary
                 wrapMode: Text.Wrap
                 lineHeight: 1.5
                 visible: text.length > 0
-                onLinkActivated: function(link) { page.openLink(link) }
-            }
-        }
-
-        // ---- T-916（D-117）：工具循环达上限提示条 ----
-        // 撞上限（kMaxToolRounds=20）不是错误：不弹红条、不丢上下文，暂停等用户选
-        // 「继续」（保留上下文续问模型）/「停止」（已读到的工具结果直呈为回复）。
-        Rectangle {
-            id: toolLimitBar
-            objectName: "toolLimitBar"
-            Layout.fillWidth: true
-            Layout.leftMargin: 20
-            Layout.rightMargin: 20
-            Layout.bottomMargin: 8
-            Layout.preferredHeight: visible ? toolLimitCol.implicitHeight + 20 : 0
-            visible: conversation && conversation.toolLimitReached
-            radius: theme.radiusControlSpec
-            color: theme.hintWarnBg
-            border.width: 1
-            border.color: theme.hintWarnBorder
-
-            Column {
-                id: toolLimitCol
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                spacing: 6
-
-                Text {
-                    id: toolLimitTitle
-                    objectName: "toolLimitText"
-                    width: parent.width
-                    text: tr.id("#000482").arg(conversation ? conversation.maxToolRounds : 0)
-                    font.pixelSize: theme.fontHint
-                    color: theme.hintWarnText
-                    wrapMode: Text.Wrap
-                }
-                Text {
-                    width: parent.width
-                    text: tr.id("#000484")
-                    font.pixelSize: theme.fontHint
-                    color: theme.inkTertiary
-                    wrapMode: Text.Wrap
-                }
-                Row {
-                    spacing: theme.spaceSm
-                    PrimaryButton {
-                        objectName: "toolLimitContinueBtn"
-                        text: tr.id("#000483")
-                        onClicked: if (conversation) conversation.continueToolLoop()
-                    }
-                    SecondaryButton {
-                        objectName: "toolLimitStopBtn"
-                        text: tr.id("#000075")
-                        onClicked: if (conversation) conversation.stopToolLoop()
-                    }
-                }
             }
         }
 
         // ---- 输入区 ----
         Rectangle {
-            objectName: "chatInputArea"
             Layout.fillWidth: true
-            // T-1000（D-119）：高度自适应——待发图片按行数折算 + 待发文件 chip 逐项；
-            // 无待发项时回到 96（与旧版一致）。
-            Layout.preferredHeight: page.inputAreaH
+            // 有待发图时加高容纳预览条（T-941）
+            Layout.preferredHeight: page.pendingImages.length > 0 ? 168 : 96
             Layout.margins: 16
             radius: theme.radiusMedium
             color: theme.cardBg
             border.width: 1
             border.color: inputArea.activeFocus ? theme.fieldBorderFocus : theme.fieldBorder
 
-            // T-941：待发图片预览条（Ctrl+V 贴入/拖入，点 × 撤销，最多 10 张）
+            // T-941：待发图片预览条（Ctrl+V 贴入，点 × 撤销，最多 4 张）
             Flow {
                 id: pendingStrip
-                objectName: "pendingStrip"
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
@@ -1242,88 +551,18 @@ Item {
                 }
             }
 
-            // T-1000（D-119）：待发文件/文件夹附件 chip 列表（每项一行，带 × 撤销）。
-            // 显示文件名；文件夹带「目录」小标，docx/xlsx/pptx/pdf 等按原扩展名显示。
-            Column {
-                id: pendingFileList
-                objectName: "pendingFileList"
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: pendingStrip.visible ? pendingStrip.bottom : parent.top
-                anchors.leftMargin: 12
-                anchors.rightMargin: 12
-                anchors.topMargin: pendingStrip.visible ? 4 : 12
-                spacing: 4
-                visible: page.pendingFiles.length > 0
-                Repeater {
-                    model: page.pendingFiles
-                    Rectangle {
-                        width: pendingFileList.width
-                        height: 26
-                        radius: theme.radiusSmall
-                        color: theme.surfaceSunken
-                        IconGlyph {
-                            id: fileIcon
-                            anchors.left: parent.left
-                            anchors.leftMargin: 6
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: "doc"
-                            size: 13
-                            color: theme.inkSecondary
-                        }
-                        Text {
-                            anchors.left: fileIcon.right
-                            anchors.leftMargin: 6
-                            anchors.right: fileClose.left
-                            anchors.rightMargin: 6
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: {
-                                const it = modelData || {}
-                                const kindLabel = it.isDir ? tr.id("#000511") : ""
-                                return (kindLabel.length > 0 ? kindLabel : "") + (it.name || it.path || "")
-                            }
-                            font.pixelSize: theme.fontHint
-                            color: theme.textPrimary
-                            elide: Text.ElideMiddle
-                        }
-                        Item {
-                            id: fileClose
-                            anchors.right: parent.right
-                            anchors.rightMargin: 4
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 18
-                            height: 18
-                            IconGlyph {
-                                anchors.centerIn: parent
-                                name: "win-close"
-                                size: 10
-                                color: theme.inkTertiary
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: page.removeFile(index)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 粘贴/拖放提示（超 10 张/超附件上限/文件不可用等）
+            // 粘贴提示（免费通道不支持/超 4 张等）
             Text {
                 id: pasteHintText
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.top: page.hasPending
-                             ? (pendingFileList.visible ? pendingFileList.bottom : pendingStrip.bottom)
-                             : parent.top
+                anchors.top: parent.top
                 anchors.margins: 12
-                anchors.topMargin: page.hasPending ? 4 : 12
                 text: page.pasteHint
                 font.pixelSize: theme.fontHint
                 color: theme.hintErrorText
                 wrapMode: Text.Wrap
-                visible: page.pasteHint.length > 0
+                visible: page.pasteHint.length > 0 && page.pendingImages.length === 0
             }
 
             // D-95 Ph3：命令 chip（原子对象）显示在输入区左侧。
@@ -1351,19 +590,14 @@ Item {
                 anchors.left: cmdChip.visible ? cmdChip.right : parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                // T-1000（D-119）：输入框顶边跟随待发区（图片缩略图 + 文件 chip + 提示）
-                anchors.top: page.hasPending
-                             ? (pendingFileList.visible ? pendingFileList.bottom
-                                                        : pendingStrip.visible ? pendingStrip.bottom
-                                                                               : parent.top)
-                             : (pasteHintText.visible ? pasteHintText.bottom : parent.top)
+                anchors.top: page.pendingImages.length > 0 ? pendingStrip.bottom : parent.top
                 anchors.margins: 12
                 anchors.leftMargin: cmdChip.visible ? 6 : 12
                 // D-109：全网开关按钮在输入框内（发送按钮左侧），rightMargin 让位 130
                 //（发送68+间距+联网28+边距），输入文字不被按钮遮住。
                 anchors.rightMargin: 130
                 placeholderText: page.chipCommand !== "" ? page.chipParamHint
-                                                         : tr.id("#000072")
+                                                         : qsTr("直接说需求就行…（输入 / 可浏览技能，非必需）")
                 font.pixelSize: theme.fontBody
                 color: theme.fieldText
                 wrapMode: TextArea.Wrap
@@ -1405,13 +639,11 @@ Item {
                         if (ev.key === Qt.Key_Down) {
                             ev.accepted = true
                             page.skillIndex = (page.skillIndex + 1) % page.skillList.length
-                            page.ensureSkillVisible(page.skillIndex)
                             return
                         }
                         if (ev.key === Qt.Key_Up) {
                             ev.accepted = true
                             page.skillIndex = (page.skillIndex - 1 + page.skillList.length) % page.skillList.length
-                            page.ensureSkillVisible(page.skillIndex)
                             return
                         }
                         if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) {
@@ -1511,7 +743,7 @@ Item {
                     Text {
                         id: tipText
                         anchors.centerIn: parent
-                        text: netBtn.on ? tr.id("#000073") : tr.id("#000074")
+                        text: netBtn.on ? qsTr("联网：已开启全网（再点关闭）") : qsTr("联网")
                         font.pixelSize: theme.fontHint
                         color: theme.textOnAccent
                     }
@@ -1529,7 +761,7 @@ Item {
                 height: 32
                 radius: theme.radiusSmall
                 color: sendHover.hovered ? theme.accentHover : theme.accent
-                opacity: inputArea.text.trim() !== "" || page.hasPending || (conversation && conversation.busy) ? 1.0 : 0.45
+                opacity: inputArea.text.trim() !== "" || page.pendingImages.length > 0 || (conversation && conversation.busy) ? 1.0 : 0.45
 
                 HoverHandler { id: sendHover; cursorShape: Qt.PointingHandCursor }
 
@@ -1550,7 +782,7 @@ Item {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: conversation && conversation.busy ? tr.id("#000075") : tr.id("#000076")
+                        text: conversation && conversation.busy ? qsTr("停止") : qsTr("发送")
                         font.pixelSize: theme.fontOption
                         color: theme.textOnAccent
                     }
@@ -1573,7 +805,6 @@ Item {
         if (!conversation) return
         const text = inputArea.text.trim()
         const imgs = page.pendingImages
-        const files = page.pendingFiles.map(function(it) { return it.path })
         // D-95 Ph3：有 chip 时，组合 "/命令 参数" 发送（结构化→文本，
         // 后端 runSlashCommand 按命令词识别+extractArgs 提取参数）。
         var fullText = text
@@ -1585,18 +816,14 @@ Item {
             }
             fullText = "/" + page.chipCommand + (text !== "" ? " " + text : "")
         }
-        if ((fullText === "" && imgs.length === 0 && files.length === 0) || conversation.busy) return
-        var ok = false
-        // T-1000（D-119）：有附件走统一带附件发送；只有图片走原多模态通路；纯文字走原入口。
-        if (files.length > 0 || imgs.length > 0)
-            ok = conversation.sendMessageWithAttachments(fullText, imgs, files)
-        else
-            ok = conversation.sendMessage(fullText)
+        if ((fullText === "" && imgs.length === 0) || conversation.busy) return
+        const ok = imgs.length > 0
+                   ? conversation.sendMessageWithImages(fullText, imgs)
+                   : conversation.sendMessage(fullText)
         if (ok) {
             inputArea.text = ""
             page.clearChip()
             page.pendingImages = []
-            page.pendingFiles = []
             page.pasteHint = ""
             page.jumpToBottom()
         }
@@ -1706,7 +933,7 @@ Item {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: tr.id("#000077")
+                        text: qsTr("置底")
                         font.pixelSize: theme.fontBody
                         color: theme.textPrimary
                     }
@@ -1752,7 +979,7 @@ Item {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: tr.id("#000078")
+                        text: qsTr("清空对话")
                         font.pixelSize: theme.fontBody
                         color: theme.textPrimary
                     }
@@ -1770,162 +997,21 @@ Item {
         }
     }
 
-    // ---- T-916（D-117）：信息行「更多」菜单（搜索；T-914/D-118 增会话列表）----
-    // 自绘 Popup（与 ctxMenu 同一套尺寸/圆角/描边语言）；尺寸常量给死
-    //（T-969 教训：background.implicitWidth 反推 contentItem 会成环缩成 12×12）。
-    Popup {
-        id: moreMenu
-        objectName: "chatMoreMenu"
-        readonly property int menuW: 132
-        width: menuW
-        // 高度 = 上下内边距 6+6 + 两项 32×2 + 间距 2 = 78（改项数必须同步）
-        height: 78
-        padding: 0
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        parent: Overlay.overlay
-
-        // 相对「更多」按钮定位：弹在按钮正下方、右对齐（夹进窗口内）。
-        function popupAt(item) {
-            var ov = parent
-            var p = item.mapToItem(ov, 0, 0)
-            var ow = ov ? ov.width : 0
-            var oh = ov ? ov.height : 0
-            var gx = Math.max(4, Math.min(p.x + item.width - width, ow - width - 4))
-            var gy = Math.max(4, Math.min(p.y + item.height + 4, oh - height - 4))
-            x = gx
-            y = gy
-            open()
-        }
-
-        background: Rectangle {
-            radius: theme.radiusControlSpec
-            color: theme.cardBg
-            border.width: 1
-            border.color: theme.cardBorder
-        }
-
-        contentItem: Column {
-            spacing: 2
-            topPadding: 6
-            bottomPadding: 6
-            leftPadding: 6
-            rightPadding: 6
-
-            Rectangle {
-                id: moreSearchItem
-                objectName: "moreSearchItem"
-                width: moreMenu.menuW - 12
-                height: 32
-                radius: theme.radiusSmall
-                color: moreSearchHover.hovered ? theme.btnSecondaryHover : "transparent"
-
-                HoverHandler {
-                    id: moreSearchHover
-                    cursorShape: Qt.PointingHandCursor
-                }
-
-                Row {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 10
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 8
-
-                    IconGlyph {
-                        objectName: "moreSearchItemIcon"
-                        anchors.verticalCenter: parent.verticalCenter
-                        name: "search"
-                        size: 14
-                        color: theme.inkSecondary
-                    }
-                    Text {
-                        objectName: "moreSearchItemText"
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: tr.id("#000474")
-                        font.pixelSize: theme.fontBody
-                        color: theme.textPrimary
-                    }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        moreMenu.close()
-                        page.openSearchDialog()
-                    }
-                }
-            }
-
-            // T-914（D-118）：「会话列表」项——左侧滑出多会话面板（方案 A）。
-            Rectangle {
-                id: moreSessionsItem
-                objectName: "moreSessionsItem"
-                width: moreMenu.menuW - 12
-                height: 32
-                radius: theme.radiusSmall
-                color: moreSessionsHover.hovered ? theme.btnSecondaryHover : "transparent"
-
-                HoverHandler {
-                    id: moreSessionsHover
-                    cursorShape: Qt.PointingHandCursor
-                }
-
-                Row {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 10
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 8
-
-                    IconGlyph {
-                        objectName: "moreSessionsItemIcon"
-                        anchors.verticalCenter: parent.verticalCenter
-                        name: "doc"
-                        size: 14
-                        color: theme.inkSecondary
-                    }
-                    Text {
-                        objectName: "moreSessionsItemText"
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: tr.id("#000490")
-                        font.pixelSize: theme.fontBody
-                        color: theme.textPrimary
-                    }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        moreMenu.close()
-                        page.openSessionPanel()
-                    }
-                }
-            }
-        }
-    }
-
-    // ---- D-92：/技能菜单；T-996：固定（最大）高度 + 内部滚动 ----
+    // ---- D-92：/技能菜单 ----
     // 输入 / 弹出，列出可本地执行的技能（无 AI 也能用）。
     // 尺寸给死值（T-969 教训：background.implicitWidth 反推 contentItem 会成环，
-    // 菜单静默缩成 12×12）。
-    //
-    // T-996 用户原话："这个技能列表，你需要支持滚动啊，然后固定高度，现在这个太长了"。
-    // 之前 height = 条数 * 64（13 条 = 844px，比 760px 窗口还高，超窗部分直接看不见）。
-    // 现在：高度只跟可见行数走（最多 skillMaxRows 行，13 条 → 6 行，约 420px），
-    // 头部说明固定在上方，列表放进共享 ScrollArea（D-90/R9：统一滚动条/边界/滚轮），
-    // 键盘上下键选中项超出视口时由 page.ensureSkillVisible 滚进可见区。
+    // 菜单静默缩成 12×12）。行高 44，高度按行数算。
     Popup {
         id: skillMenu
-        objectName: "skillMenuPopup"
         visible: page.skillMenuOpen
         padding: 0
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         parent: Overlay.overlay
 
         readonly property int menuW: 300
-        readonly property int rowH: page.skillRowH   // D-95 Ph3：三行卡片（命令+标签/说明/示例）
+        readonly property int rowH: 64   // D-95 Ph3：三行卡片（命令+标签/说明/示例）
         width: menuW
-        height: page.skillMenuH
+        height: Math.max(1, page.skillList.length) * rowH + 12
 
         // 弹在输入框正上方（左对齐输入区）。mapToItem 到 overlay 再夹进窗口。
         onVisibleChanged: {
@@ -1947,8 +1033,8 @@ Item {
         contentItem: Column {
             id: skillCol
             spacing: 2
-            topPadding: page.skillPadV
-            bottomPadding: page.skillPadV
+            topPadding: 6
+            bottomPadding: 6
             leftPadding: 6
             rightPadding: 6
 
@@ -1957,92 +1043,80 @@ Item {
             // 菜单只是帮你发现有哪些能力、看真实示例。
             Text {
                 width: skillMenu.menuW - 12
-                height: page.skillHeadH
-                text: tr.id("#000079")
+                text: qsTr("直接说需求就行，这里只是浏览")
                 font.pixelSize: theme.fontHint
                 color: theme.inkTertiary
                 leftPadding: 4
                 bottomPadding: 2
-                elide: Text.ElideRight
             }
 
-            // 列表滚动区：高度 = 可见行数 * 行高（由 page.skillMenuH 约定），
-            // 条目全部塞进共享 ScrollArea 的 Column（D-90：立即创建、无懒加载高度漂移）。
-            ScrollArea {
-                id: skillScroll
-                objectName: "skillMenuScroll"
-                width: skillMenu.menuW - 12
-                height: page.skillListH
-                spacing: 2
+            Repeater {
+                model: page.skillList
+                delegate: Rectangle {
+                    width: skillMenu.menuW - 12
+                    height: skillMenu.rowH - 2
+                    radius: theme.radiusSmall
+                    // 键盘高亮项与悬停项同一套语言（选中=浅橙底）
+                    color: (index === page.skillIndex || skillHover.hovered)
+                           ? theme.accentSoft : "transparent"
 
-                Repeater {
-                    model: page.skillList
-                    delegate: Rectangle {
-                        width: skillScroll.width
-                        height: page.skillRowH - 2
-                        radius: theme.radiusSmall
-                        // 键盘高亮项与悬停项同一套语言（选中=浅橙底）
-                        color: (index === page.skillIndex || skillHover.hovered)
-                               ? theme.accentSoft : "transparent"
+                    HoverHandler { id: skillHover; cursorShape: Qt.PointingHandCursor }
 
-                        HoverHandler { id: skillHover; cursorShape: Qt.PointingHandCursor }
+                    Column {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
 
-                        Column {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 2
-
-                            // D-95 Ph3：结构化卡片——命令名 + 分类标签。
-                            Row {
-                                spacing: 6
+                        // D-95 Ph3：结构化卡片——命令名 + 分类标签。
+                        Row {
+                            spacing: 6
+                            Text {
+                                text: "/" + modelData.title
+                                font.pixelSize: theme.fontBody
+                                font.bold: true
+                                color: theme.textPrimary
+                            }
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: tagText.implicitWidth + 8
+                                height: 16
+                                radius: theme.radiusSmall
+                                color: theme.accentSoft
                                 Text {
-                                    text: "/" + modelData.title
-                                    font.pixelSize: theme.fontBody
-                                    font.bold: true
-                                    color: theme.textPrimary
+                                    id: tagText
+                                    anchors.centerIn: parent
+                                    text: qsTr("本地技能")
+                                    font.pixelSize: theme.fontHint
+                                    color: theme.accent
                                 }
-                                Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: tagText.implicitWidth + 8
-                                    height: 16
-                                    radius: theme.radiusSmall
-                                    color: theme.accentSoft
-                                    Text {
-                                        id: tagText
-                                        anchors.centerIn: parent
-                                        text: tr.id("#000080")
-                                        font.pixelSize: theme.fontHint
-                                        color: theme.accent
-                                    }
-                                }
-                            }
-                            // 一句话说明（description，精炼）。
-                            Text {
-                                width: parent.width
-                                text: modelData.description
-                                font.pixelSize: theme.fontHint
-                                color: theme.inkTertiary
-                                elide: Text.ElideRight
-                            }
-                            // D-95：真实示例（examples 派生，G-SRC 同源）。
-                            Text {
-                                width: parent.width
-                                text: modelData.example ? tr.id("#000081") + modelData.example : ""
-                                font.pixelSize: theme.fontHint
-                                color: theme.fieldPlaceholder
-                                elide: Text.ElideRight
-                                visible: (modelData.example || "") !== ""
                             }
                         }
+                        // 一句话说明（description，精炼）。
+                        Text {
+                            width: parent.width
+                            text: modelData.description
+                            font.pixelSize: theme.fontHint
+                            color: theme.inkTertiary
+                            elide: Text.ElideRight
+                        }
+                        // D-95：真实示例（examples 派生，G-SRC 同源）。
+                        Text {
+                            width: parent.width
+                            text: modelData.example ? qsTr("例：") + modelData.example : ""
+                            font.pixelSize: theme.fontHint
+                            color: theme.fieldPlaceholder
+                            elide: Text.ElideRight
+                            visible: (modelData.example || "") !== ""
+                        }
+                    }
 
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: page.pickSkill(index)
-                        }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: page.pickSkill(index)
                     }
                 }
             }
@@ -2054,10 +1128,10 @@ Item {
     ConfirmDialog {
         id: confirmDialog
         objectName: "chatClearConfirm"
-        title: tr.id("#000082")
-        message: tr.id("#000083")
-        confirmText: tr.id("#000084")
-        cancelText: tr.id("#000002")
+        title: qsTr("清空聊天列表？")
+        message: qsTr("所有消息和对话上下文都会被删除，无法恢复。")
+        confirmText: qsTr("清空")
+        cancelText: qsTr("取消")
         danger: true
         onConfirmed: page.doClear()
         onCancelled: page.confirmClear = false
@@ -2070,84 +1144,5 @@ Item {
     }
     Component.onCompleted: {
         if (page.confirmClear) confirmDialog.open()
-    }
-
-    // ---- T-916（D-117）：页内搜索弹窗（独立 modal 窗口，支持关键词 + 日期）----
-    ChatSearchDialog {
-        id: chatSearchDialog
-        objectName: "chatSearchDialog"
-        onSearchActivated: function(msgIndex) {
-            page.revealFromSearch(msgIndex)
-        }
-    }
-
-    // ---- T-914（D-118）：会话面板（左侧滑出；新建/列表/切换/重命名/删除/搜索）----
-    ChatSessionPanel {
-        id: chatSessionPanel
-        objectName: "chatSessionPanel"
-        onSessionActivated: function(id, revealIndex) {
-            page.resetChatForSession()
-            if (revealIndex >= 0)
-                page.revealFromSearch(revealIndex)
-        }
-    }
-
-    // ---- T-1000（D-119）：拖放文件/文件夹到对话页 → 加入待发区 ----
-    // DropArea 覆盖整页（含消息区与输入区）：拖入本地文件/文件夹，图片进待发图片（≤10），
-    // 文本/代码/文件夹/doc 类进待发附件（≤20）。拖入悬停时显示高亮层提示可松开。
-    DropArea {
-        id: chatDropArea
-        objectName: "chatDropArea"
-        anchors.fill: parent
-        z: 50
-        onEntered: function(drag) {
-            if (drag && drag.urls && drag.urls.length > 0)
-                page.dropActive = true
-        }
-        onExited: page.dropActive = false
-        onDropped: function(drop) {
-            page.dropActive = false
-            if (drop && drop.urls && drop.urls.length > 0)
-                page.dropUrls(drop.urls)
-            if (drop)
-                drop.acceptProposedAction()
-        }
-    }
-
-    // 拖入悬停高亮层（只做视觉提示，不吃鼠标事件）
-    Rectangle {
-        objectName: "dropOverlay"
-        anchors.fill: parent
-        z: 49
-        visible: page.dropActive
-        color: theme.accentSoft
-        opacity: 0.6
-        border.width: 2
-        border.color: theme.accent
-        Text {
-            anchors.centerIn: parent
-            text: tr.id("#000512")
-            font.pixelSize: theme.fontSection
-            color: theme.accent
-        }
-    }
-
-    // 会话切换/新建/删除导致激活会话变化：页面态（高亮/首屏置底/滚动锚点）按新会话重来
-    Connections {
-        target: conversation
-        function onActiveSessionChanged() {
-            page.resetChatForSession()
-        }
-    }
-
-    // ---- T-916（D-117）：四页常驻（keepAlive）后，进入对话页的置底改由切页信号触发 ----
-    // D-116 语义不变：每次进入/打开对话页（切页往返）触发一轮首屏置底；
-    // 托盘唤起/隐藏主窗不改 currentPage → 不补触底（与 T-999 拍板一致）。
-    Connections {
-        target: appShell
-        function onCurrentPageChanged() {
-            if (appShell.currentPage === "chat")
-                page.enterChat()
-        }
     }
 }

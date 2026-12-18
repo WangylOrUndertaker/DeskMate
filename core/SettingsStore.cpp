@@ -1,7 +1,6 @@
-﻿#include "SettingsStore.h"
+#include "SettingsStore.h"
 
 #include "platform/DataPaths.h"   // D-111：存储根唯一事实源
-#include "core/SiteTemplateDoc.h"   // D-115：站点模板规则文档（规则目录）
 
 #include <QMutexLocker>
 #include <QtConcurrent/QtConcurrent>
@@ -14,71 +13,8 @@
 #include <QJsonArray>
 #include <QSaveFile>
 #include <QDateTime>
-#include <QUrl>
-#include <QSet>
-#include <QDebug>
 
 namespace DeskMate {
-
-// T-997 / D-114：站点键规范化（全域共用口径：SettingsStore 站点元数据、
-// WebReadExtension 凭据键、检索/API 模板、QML 输入框经 setter 均走这里）。
-QString normalizeWebHost(const QString &raw)
-{
-    QString s = raw.trimmed();
-    if (s.isEmpty())
-        return QString();
-    // 没写协议时按「裸域名/ host:port / host/path」补一个临时协议再解析
-    if (!s.contains(QLatin1String("://")))
-        s.prepend(QStringLiteral("http://"));
-    const QUrl u(s, QUrl::StrictMode);
-    if (!u.isValid())
-        return QString();
-    const QString host = u.host().trimmed().toLower();
-    if (host.isEmpty())
-        return QString();
-    // 非默认端口保留（同机多端口站点视为不同站点）；默认端口归一为不带端口
-    const int port = u.port();
-    if (port > 0) {
-        const bool defaultPort = (u.scheme().toLower() == QLatin1String("http") && port == 80)
-            || (u.scheme().toLower() == QLatin1String("https") && port == 443);
-        if (!defaultPort)
-            return QStringLiteral("%1:%2").arg(host).arg(port);
-    }
-    return host;
-}
-
-namespace {
-
-// 用户输入里显式写的协议（http/https）；没写返回空串。
-QString explicitSchemeOf(const QString &raw)
-{
-    const QString s = raw.trimmed().toLower();
-    if (s.startsWith(QLatin1String("http://")))
-        return QStringLiteral("http");
-    if (s.startsWith(QLatin1String("https://")))
-        return QStringLiteral("https");
-    return QString();
-}
-
-// 规范化一个 host→值 映射的键，并把原始键→规范键记录到 legacy（不同才记）。
-QJsonObject normalizeHostMap(const QJsonObject &src, const QString &what,
-                             QJsonObject *legacy)
-{
-    QJsonObject out;
-    for (auto it = src.constBegin(); it != src.constEnd(); ++it) {
-        const QString rawKey = it.key();
-        const QString norm = normalizeWebHost(rawKey);
-        if (norm.isEmpty())
-            continue;
-        if (norm != rawKey && legacy)
-            (*legacy)[what + QLatin1Char('\n') + rawKey] = norm;
-        if (!out.contains(norm) || norm == rawKey)
-            out[norm] = it.value();
-    }
-    return out;
-}
-
-} // namespace
 
 SettingsStore::SettingsStore(QObject *parent)
     : QObject(parent)
@@ -111,65 +47,6 @@ QJsonObject migrateSettingsJson(const QJsonObject &root)
         out.remove(QStringLiteral("webDailyLimit"));
         out.remove(QStringLiteral("webUsage"));
         out[QStringLiteral("schemaVersion")] = 2;
-    }
-    if (ver < 3) {
-        // v2 → v3（D-114 / T-997）：站点键规范化——旧配置里用户可能把站点填成
-        // 「http://host/」「https://host/path」等完整网址，而读写侧一律按 host 精确查找，
-        // 导致「配了令牌却报没配」。迁移把 webTokenHosts / webTokenAccess /
-        // webApiTemplates / webSearchTemplates / webSiteSchemes 的键统一成 normalizeWebHost 口径；
-        // 用户显式写的 http/https 记进 webSiteSchemes（内网 http 站默认模板也用对协议）。
-        // 原样键 → 规范键 记进 webLegacyCredentialHosts（凭据键迁移备忘，完成即清），
-        // 元数据键清掉不残留（凭据本体只进凭据管理器，不落设置）。
-        QJsonObject legacy = out.value(QStringLiteral("webLegacyCredentialHosts")).toObject();
-        const QStringList maps = {
-            QStringLiteral("webTokenHosts"), QStringLiteral("webTokenAccess"),
-            QStringLiteral("webApiTemplates"), QStringLiteral("webSearchTemplates"),
-        };
-        for (const QString &k : maps) {
-            if (!out.value(k).isObject())
-                continue;
-            out[k] = normalizeHostMap(out.value(k).toObject(), k, &legacy);
-        }
-        // 显式协议：从原样的 host 键（令牌/模板/协议记录）里提取 http/https
-        QJsonObject schemes = out.value(QStringLiteral("webSiteSchemes")).toObject();
-        const QStringList srcKeys = {
-            QStringLiteral("webTokenHosts"), QStringLiteral("webTokenAccess"),
-            QStringLiteral("webApiTemplates"), QStringLiteral("webSearchTemplates"),
-            QStringLiteral("webSiteSchemes"),
-        };
-        for (const QString &k : srcKeys) {
-            const QJsonObject src = root.value(k).toObject();
-            for (auto it = src.constBegin(); it != src.constEnd(); ++it) {
-                const QString sch = explicitSchemeOf(it.key());
-                const QString norm = normalizeWebHost(it.key());
-                if (sch.isEmpty() || norm.isEmpty())
-                    continue;
-                if (!schemes.contains(norm) || normalizeWebHost(it.key()) == it.key())
-                    schemes[norm] = sch;
-            }
-        }
-        // 已有 webSiteSchemes 的键也规范化
-        QJsonObject normSchemes;
-        for (auto it = schemes.constBegin(); it != schemes.constEnd(); ++it) {
-            const QString norm = normalizeWebHost(it.key());
-            if (!norm.isEmpty())
-                normSchemes[norm] = it.value();
-        }
-        if (!normSchemes.isEmpty())
-            out[QStringLiteral("webSiteSchemes")] = normSchemes;
-        if (!legacy.isEmpty())
-            out[QStringLiteral("webLegacyCredentialHosts")] = legacy;
-        out[QStringLiteral("schemaVersion")] = 3;
-    }
-    if (ver < 4) {
-        // v3 → v4（D-115 / T-998）：站点模板改由规则目录规则文档配置（界面不再有高级选项）。
-        // 设置里的旧模板键不再被任何代码读取，迁移时清掉避免留下死配置（只配令牌即可用的
-        // 站点请在规则目录的「站点模板规则.md」里配置模板）。
-        out.remove(QStringLiteral("webApiTemplates"));
-        out.remove(QStringLiteral("webSearchTemplates"));
-        // 协议元数据保留（webSiteSchemes：配令牌时填的完整网址协议仍用于默认模板/API 回退）；
-        // 规则文档里的 scheme 优先于它（webSiteScheme 先读元数据再回退规则文档）。
-        out[QStringLiteral("schemaVersion")] = 4;
     }
     return out;
 }
@@ -315,45 +192,6 @@ void SettingsStore::setTaskNotification(bool on)
     touchAndSave();
 }
 
-// ---- 设置页导航状态（D-123 / T-1013）----
-
-QStringList SettingsStore::settingsNavCollapsed() const
-{
-    QMutexLocker lk(&m_mutex);
-    QStringList out;
-    const QJsonArray arr = m_root.value("settingsNavCollapsed").toArray();
-    for (const QJsonValue &v : arr)
-        if (v.isString()) out << v.toString();
-    return out;
-}
-
-void SettingsStore::setSettingsNavCollapsed(const QStringList &groups)
-{
-    QMutexLocker lk(&m_mutex);
-    if (settingsNavCollapsed() == groups)
-        return;
-    QJsonArray arr;
-    for (const QString &g : groups)
-        arr.append(g);
-    m_root["settingsNavCollapsed"] = arr;
-    touchAndSave();
-}
-
-QString SettingsStore::settingsNavCurrent() const
-{
-    QMutexLocker lk(&m_mutex);
-    return m_root.value("settingsNavCurrent").toString(QStringLiteral("general"));
-}
-
-void SettingsStore::setSettingsNavCurrent(const QString &key)
-{
-    QMutexLocker lk(&m_mutex);
-    if (m_root.value("settingsNavCurrent").toString(QStringLiteral("general")) == key)
-        return;
-    m_root["settingsNavCurrent"] = key;
-    touchAndSave();
-}
-
 // ---- AI 对话配置（T-205）----
 
 QString SettingsStore::llmBaseUrl() const
@@ -456,78 +294,49 @@ QVariantMap SettingsStore::webTokenHosts() const
 QString SettingsStore::webTokenScheme(const QString &host) const
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString h = normalizeWebHost(host);
-    if (h.isEmpty())
-        return QString();
     const QJsonObject o = m_root.value("webTokenHosts").toObject();
-    return o.value(h).toString();
+    return o.value(host.trimmed().toLower()).toString();
 }
 
 void SettingsStore::setWebTokenHost(const QString &host, const QString &scheme)
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString h = normalizeWebHost(host);
+    const QString h = host.trimmed().toLower();
     const QString sc = scheme.trimmed().toLower();
     if (h.isEmpty() || sc.isEmpty())
         return;
-    const QString explicitSch = explicitSchemeOf(host);
-    QJsonObject schemes = m_root.value("webSiteSchemes").toObject();
-    bool touched = false;
-    if (!explicitSch.isEmpty() && schemes.value(h).toString() != explicitSch) {
-        schemes[h] = explicitSch;
-        m_root["webSiteSchemes"] = schemes;
-        touched = true;
-    }
     QJsonObject o = m_root.value("webTokenHosts").toObject();
-    if (o.value(h).toString() != sc) {
-        o[h] = sc;
-        m_root["webTokenHosts"] = o;
-        touched = true;
-    }
-    if (touched)
-        touchAndSave();
+    if (o.value(h).toString() == sc)
+        return;
+    o[h] = sc;
+    m_root["webTokenHosts"] = o;
+    touchAndSave();
 }
 
 void SettingsStore::removeWebTokenHost(const QString &host)
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString h = normalizeWebHost(host);
-    if (h.isEmpty())
-        return;
+    const QString h = host.trimmed().toLower();
     QJsonObject o = m_root.value("webTokenHosts").toObject();
     if (!o.contains(h))
         return;
     o.remove(h);
     m_root["webTokenHosts"] = o;
-    // 令牌没了，同键的用途/协议元数据一并清掉，不留死配置
-    QJsonObject acc = m_root.value("webTokenAccess").toObject();
-    if (acc.contains(h)) {
-        acc.remove(h);
-        m_root["webTokenAccess"] = acc;
-    }
-    QJsonObject schemes = m_root.value("webSiteSchemes").toObject();
-    if (schemes.contains(h)) {
-        schemes.remove(h);
-        m_root["webSiteSchemes"] = schemes;
-    }
     touchAndSave();
 }
 
 QString SettingsStore::webTokenAccess(const QString &host) const
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString h = normalizeWebHost(host);
-    if (h.isEmpty())
-        return QStringLiteral("read");
     const QJsonObject o = m_root.value("webTokenAccess").toObject();
-    const QString a = o.value(h).toString();
+    const QString a = o.value(host.trimmed().toLower()).toString();
     return a.isEmpty() ? QStringLiteral("read") : a;
 }
 
 void SettingsStore::setWebTokenAccess(const QString &host, const QString &access)
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString h = normalizeWebHost(host);
+    const QString h = host.trimmed().toLower();
     const QString a = (access.trimmed().toLower() == QLatin1String("write"))
                           ? QStringLiteral("write") : QStringLiteral("read");
     if (h.isEmpty())
@@ -540,127 +349,52 @@ void SettingsStore::setWebTokenAccess(const QString &host, const QString &access
     touchAndSave();
 }
 
-QString SettingsStore::webSiteScheme(const QString &host) const
-{
-    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString h = normalizeWebHost(host);
-    if (h.isEmpty())
-        return QString();
-    const QJsonObject o = m_root.value("webSiteSchemes").toObject();
-    const QString fromSettings = o.value(h).toString();
-    if (!fromSettings.isEmpty())
-        return fromSettings;
-    // D-115：令牌元数据没记协议时，回落到规则目录规则文档里该域的 scheme（http|https）。
-    loadSiteTemplateDocLocked();
-    const auto it = m_siteDocSites.constFind(h);
-    return it == m_siteDocSites.constEnd() ? QString() : it->scheme;
-}
-
-void SettingsStore::setWebSiteScheme(const QString &host, const QString &scheme)
-{
-    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString h = normalizeWebHost(host);
-    const QString sc = scheme.trimmed().toLower();
-    if (h.isEmpty())
-        return;
-    QJsonObject o = m_root.value("webSiteSchemes").toObject();
-    if (sc != QLatin1String("http") && sc != QLatin1String("https")) {
-        if (!o.contains(h))
-            return;
-        o.remove(h);
-    } else {
-        if (o.value(h).toString() == sc)
-            return;
-        o[h] = sc;
-    }
-    m_root["webSiteSchemes"] = o;
-    touchAndSave();
-}
-
-QVariantMap SettingsStore::webLegacyCredentialHosts() const
-{
-    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    QVariantMap out;
-    const QJsonObject o = m_root.value("webLegacyCredentialHosts").toObject();
-    for (auto it = o.constBegin(); it != o.constEnd(); ++it)
-        out.insert(it.key(), it.value().toString());
-    return out;
-}
-
-void SettingsStore::clearWebLegacyCredentialHosts()
-{
-    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    if (!m_root.contains(QStringLiteral("webLegacyCredentialHosts")))
-        return;
-    m_root.remove(QStringLiteral("webLegacyCredentialHosts"));
-    touchAndSave();
-}
-
-// ---- 站点模板（D-115 / T-998）：只来自规则目录里的规则文档 ----
-// 文件约定名「站点模板规则.md」；启动 initialize 时加载一次，之后每次查询按
-// 规则目录/mtime 惰性重读（规则目录改了或文档改了自动生效）。worker 线程安全。
-void SettingsStore::loadSiteTemplateDocLocked() const
-{
-    const QString dirPath = ruleDir();
-    const QString path = findSiteTemplateDocPath(dirPath);
-    qint64 mtimeMs = 0;
-    qint64 size = -1;
-    if (!path.isEmpty()) {
-        const QFileInfo fi(path);
-        mtimeMs = fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : 0;
-        size = fi.exists() ? fi.size() : -1;
-    }
-    if (m_siteDocLoaded && path == m_siteDocPath && mtimeMs == m_siteDocMtimeMs
-        && size == m_siteDocSize)
-        return;
-    m_siteDocPath = path;
-    m_siteDocMtimeMs = mtimeMs;
-    m_siteDocSize = size;
-    m_siteDocLoaded = true;
-    if (path.isEmpty()) {
-        m_siteDocSites.clear();
-        m_siteDocError.clear();
-        return;
-    }
-    const SiteTemplateDocResult r = loadSiteTemplateDoc(dirPath);
-    m_siteDocSites = r.sites;
-    m_siteDocError = r.error;
-    if (!r.error.isEmpty())
-        qWarning().noquote() << QStringLiteral("[settings] ") << r.error;
-}
-
 QString SettingsStore::webApiTemplate(const QString &host) const
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString h = normalizeWebHost(host);
-    if (h.isEmpty())
-        return QString();
-    loadSiteTemplateDocLocked();
-    const auto it = m_siteDocSites.constFind(h);
-    return it == m_siteDocSites.constEnd() ? QString() : it->apiTemplate;
+    const QJsonObject o = m_root.value("webApiTemplates").toObject();
+    return o.value(host.trimmed().toLower()).toString();
 }
 
-// ---- 站点检索模板（D-108 / D-115）：同结构，来自规则文档；空=用内置默认模板 ----
+void SettingsStore::setWebApiTemplate(const QString &host, const QString &tpl)
+{
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
+    const QString h = host.trimmed().toLower();
+    if (h.isEmpty())
+        return;
+    QJsonObject o = m_root.value("webApiTemplates").toObject();
+    const QString t = tpl.trimmed();
+    if (t.isEmpty())
+        o.remove(h);
+    else
+        o[h] = t;
+    m_root["webApiTemplates"] = o;
+    touchAndSave();
+}
+
+// ---- 站点检索模板（D-108 / T-991）----
+// 与 webApiTemplate 同结构：host→模板字符串，空模板=清除。代码零站点知识。
 QString SettingsStore::webSearchTemplate(const QString &host) const
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString h = normalizeWebHost(host);
-    if (h.isEmpty())
-        return QString();
-    loadSiteTemplateDocLocked();
-    const auto it = m_siteDocSites.constFind(h);
-    return it == m_siteDocSites.constEnd() ? QString() : it->searchTemplate;
+    const QJsonObject o = m_root.value("webSearchTemplates").toObject();
+    return o.value(host.trimmed().toLower()).toString();
 }
 
-QVariantMap SettingsStore::siteTemplateDocState()
+void SettingsStore::setWebSearchTemplate(const QString &host, const QString &tpl)
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    loadSiteTemplateDocLocked();
-    QVariantMap m;
-    m.insert(QStringLiteral("path"), m_siteDocPath);
-    m.insert(QStringLiteral("error"), m_siteDocError);
-    m.insert(QStringLiteral("sites"), m_siteDocSites.size());
-    return m;
+    const QString h = host.trimmed().toLower();
+    if (h.isEmpty())
+        return;
+    QJsonObject o = m_root.value("webSearchTemplates").toObject();
+    const QString t = tpl.trimmed();
+    if (t.isEmpty())
+        o.remove(h);
+    else
+        o[h] = t;
+    m_root["webSearchTemplates"] = o;
+    touchAndSave();
 }
 
 // ---- 本地路径（D-103 / T-986；D-111 / T-994 收口到保存根）----
@@ -703,46 +437,19 @@ void SettingsStore::setSaveDirAsync(const QString &path)
 {
     // D-111：QML 设置页改保存路径——relocate 在后台线程跑（不卡界面），
     // 完成后回 GUI 应用新根+落设置+发 saveDirChanged（AppCore 发迁移成功提示）。
-    // 空串=误触（失焦/清空），不迁移——恢复默认走 setSaveDir("") 专用入口。
-    QString target = QDir::fromNativeSeparators(path.trimmed());
-    while (target.endsWith(QLatin1Char('/')))
-        target.chop(1);   // 去尾斜杠，防「F:/x/」与「F:/x」被当两个目录
-    if (target.isEmpty())
-        return;
-    // 串行化：同时只一个迁移在跑，其余排队按序处理。防快速连续切换时
-    // 两个 relocate 并发读 oldRoot 竞态→内容漏迁（用户实测「切换后内容没迁」）。
-    {
-        QMutexLocker lk(&m_mutex);
-        if (!m_pendingSaveDirs.isEmpty() && m_pendingSaveDirs.last() == target)
-            return;   // 已在队尾，去重
-        m_pendingSaveDirs.append(target);
-    }
-    startNextSaveDirSwitch();
-}
-
-void SettingsStore::startNextSaveDirSwitch()
-{
-    QString target;
-    {
-        QMutexLocker lk(&m_mutex);
-        if (m_saveDirSwitchBusy || m_pendingSaveDirs.isEmpty())
-            return;
-        target = m_pendingSaveDirs.takeFirst();
-        m_saveDirSwitchBusy = true;
-    }
+    const QString target = path.trimmed().isEmpty() ? DataPaths::bootstrapDir() : path.trimmed();
+    if (target == saveDir())
+        return;   // 没变化不迁移
     QtConcurrent::run([this, target]() {
-        // relocate 内部读旧根→复制→删旧，全程 g_mutex 保护。
         const int moved = DataPaths::relocate(target);
         QMetaObject::invokeMethod(this, [this, target, moved]() {
             DataPaths::setSaveRoot(target);
             {
                 QMutexLocker lk(&m_mutex);
                 m_root.remove("saveDir");
-                m_saveDirSwitchBusy = false;
             }
             touchAndSave();
             emit saveDirChanged(moved);
-            startNextSaveDirSwitch();   // 处理排队中的下一次切换
         }, Qt::QueuedConnection);
     });
 }

@@ -76,18 +76,6 @@ else
     fail=1
 fi
 
-# [2b-2] 文案 key 化（D-112 / T-995）：界面文案一律走 translate.json 的 key
-# 真实欠账：QML 里 116 条中文文案曾散落硬编码/qsTr（不装翻译器=写死），改文案
-# 要翻遍 12 个文件。D-112 拍板 key 化后，靠这条门禁守住不回退：
-#   QML 代码零中文、无 qsTr、tr.id / TextBridge::t 引用的 key 必须能解析。
-if python tools/dev/check-text-id.py >/tmp/deskmate-gate-textid.log 2>&1; then
-    grep -E '✅' /tmp/deskmate-gate-textid.log | tail -1 | sed 's/^ */  /'
-else
-    echo "  ❌ 文案 key 化违规（D-112）："
-    grep -E '❌|   - ' /tmp/deskmate-gate-textid.log | sed 's/^ */     /' | head -12
-    fail=1
-fi
-
 # [2c] 脚本"能被解析" + "能被发现、能被正确调用"（T-260 / T-265 / D-50）
 # 真实事故一（T-260）：把 `-SkipGateReason \"<至少 6 字>\"` 写进 sync-github.ps1，
 # PowerShell 双引号字符串不支持反斜杠转义 → 字符串提前结束 → `<` 变成重定向符
@@ -161,16 +149,6 @@ if python tools/dev/check-doc-rules.py --staged >/tmp/deskmate-gate-docrules.log
 else
     echo "  ❌ 文档更新四规则未过："
     sed 's/^/     /' /tmp/deskmate-gate-docrules.log | head -20
-    fail=1
-fi
-
-# [4c] 台账分片标准（D-120 / T-1002）：历史正文进归档分类目录、主表保骨架+指针、内容不散开。
-# 用户要求「后期所有 AI 按此标准执行，需要门禁」。六条机械判据 S1~S6，违反即拒。
-if python tools/dev/check-ledger-shard.py . >/tmp/deskmate-gate-shard.log 2>&1; then
-    grep -E '✅' /tmp/deskmate-gate-shard.log | tail -1 | sed 's/^ */  /'
-else
-    echo "  ❌ 台账分片标准未满足（D-120）："
-    grep -E '❌|   - ' /tmp/deskmate-gate-shard.log | sed 's/^ */     /' | head -12
     fail=1
 fi
 

@@ -33,8 +33,8 @@ Popup {
 
     property string title: ""
     property string message: ""
-    property string confirmText: tr.id("#000001")
-    property string cancelText: tr.id("#000002")
+    property string confirmText: qsTr("确认")
+    property string cancelText: qsTr("取消")
 
     // 破坏性操作语义标记：仅标识用途。
     // 视觉上确认按钮**保持品牌橙**（D-99 用户拍板），不为 danger 另造红色按钮。

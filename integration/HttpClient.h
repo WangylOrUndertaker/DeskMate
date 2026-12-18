@@ -8,7 +8,6 @@
 #include <QWaitCondition>
 #include <QQueue>
 #include <atomic>
-#include <functional>
 #include "integration/IHttpClient.h"
 
 namespace DeskMate {
@@ -41,11 +40,6 @@ public:
                                    int timeoutMs = 10000) override;
     QString lastError() const override;
 
-    // T-1009：网络出口统一策略钩子（组合根注入）。每个请求 hop（含重定向逐跳）
-    // 发送前强制评估，返回非空=拒绝原因。安全边界从"features 自觉调用"变"结构强制"，
-    // 新插件不可能忘记过闸门。未注入时不做策略评估（自测/无网络环境）。
-    void setUrlPolicy(std::function<QString(const QString &url)> policy);
-
 private:
     std::optional<QByteArray> send(const QNetworkRequest &request, const QByteArray *body, int timeoutMs);
     void workerLoop();   // worker 线程主循环：取请求→执行→通知
@@ -69,7 +63,6 @@ private:
     QQueue<Pending *> m_queue;        // 待执行请求（m_mutex 保护）
     std::atomic<bool> m_stop{false};
     QString m_lastError;              // m_mutex 保护
-    std::function<QString(const QString &)> m_urlPolicy;   // m_mutex 保护（启动期注入）
 };
 
 } // namespace DeskMate

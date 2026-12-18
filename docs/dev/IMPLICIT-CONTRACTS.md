@@ -19,8 +19,8 @@
 | 属性名 | C++ 类型 | 消费方（QML） | 守护断言 | 备注 |
 |---|---|---|---|---|
 | `petSettings` | SettingsStore | SettingsPage.qml（4 处：任务通知/开机自启开关） | E15（开关两态） | **pet 前缀刻意保留**（D-79/D-80）：改名风险=设置页静默失效，不为美观承担 |
-| `conversation` | ConversationExtension | ChatPage.qml（消息/发送/配置）+ ChatSessionPanel.qml（会话列表/切换/重命名/删除/搜索：`sessionList`/`activeSessionId`/`activeSessionTitle`、`newSession/switchSession/renameSession/deleteSession/searchSessions`） | E7/E8（对话页加载）+ conv-send 真链路 + E70（多会话） | 必须在 engine.load() 前注入；只常驻元数据，激活会话正文懒加载 |
-| `feishu` | FeishuExtension | SettingsEditDialog.qml（feishu 子窗口）+ SectionFeishu.qml + FeaturesPage.qml | feishu-status 命令 + E6 | T-923 挂回设置页（D-78 追认） |
+| `conversation` | ConversationExtension | ChatPage.qml（消息/发送/配置） | E7/E8（对话页加载）+ conv-send 真链路 | 必须在 engine.load() 前注入 |
+| `feishu` | FeishuExtension | FeishuSetupCard.qml + FeaturesPage.qml | feishu-status 命令 + E6 | T-923 挂回设置页（D-78 追认） |
 | `featureManualModel` | FeatureManual | FeaturesPage.qml（分类条目） | E6（功能页加载）+ E45（五类固定/工具按 category 归位） | 名字不用 featureManual（与 QML 根窗口 id 冲突，会读到自己）；订阅 `entriesChanged` 刷新（D-100） |
 | `appShell` | AppShell | MainWindow.qml + 四页（导航/待办/提醒） | E1~E14/E16~E24 | 外壳唯一业务宿主 |
 
@@ -37,30 +37,10 @@
 | `todoInput` / `todoInputHint` / `todoList` | TodoPage.qml | 待办输入/提示/列表 |
 | `navPane` / `contentArea` / `reminderBanner` | MainWindow.qml | 导航/内容区/提醒横幅 |
 | `featureEntryList` | FeaturesPage.qml | 功能条目列表 |
-| `setBaseUrl` / `setModel` / `setApiKey` / `setTestConnButton` | SettingsEditDialog.qml（ai 子窗口） | AI 模型编辑控件（D-123 宿主从主页面移入子窗口，原名保留；`setTestConnButton` 测试连接主按钮） |
-| `setAutoStart` / `setTaskNotification` | settings/SectionGeneral.qml（SettingsRow 开关） | 通用开关行（D-123 行式，原名保留，即点即存） |
-| `setSaveDir` / `setRuleDir` / `saveDirPick` / `ruleDirPick` | SettingsEditDialog.qml（saveDir/ruleDir 子窗口） | 路径编辑控件（D-123 移入子窗口，原名保留；保存才调 setSaveDirAsync/setRuleDir） |
-| `setSearchEndpoint` / `setSearchKey` | SettingsEditDialog.qml（search 子窗口） | 搜索服务编辑控件（D-123 移入子窗口，原名保留） |
-| `webTokenHost` / `webTokenScheme` / `webTokenAccess` / `webTokenValue` | SettingsEditDialog.qml（token 子窗口） | 站点令牌添加控件（D-123 移入子窗口，原名保留） |
-| `webTokenRemove` / `webTokenAdd` | settings/SectionWeb.qml | 令牌列表行内移除 / 分区头部添加（D-123 行式） |
-| `feishuAppIdField` / `feishuAppSecretField` / `feishuConnectButton` / `feishuDisconnectButton` / `feishuStateText` / `feishuErrorText` / `feishuRedirectHint` / `feishuAppReadyText` | SettingsEditDialog.qml（feishu 子窗口） | 飞书配置控件（D-123 宿主从 FeishuSetupCard 移入子窗口，原名保留；OAuth 连接子窗口内即发起） |
-| `feishuLastOk` | settings/SectionFeishu.qml | 飞书上次连接成功行（D-123 行式摘要） |
-| `settingsPage` / `settingsNav` / `settingsSearch` / `settingsScroll` | pages/SettingsPage.qml | 设置页根/左分类栏/搜索框/右栏 ScrollArea（D-123；settingsScroll 供 verify_scroll_unify） |
-| `settingsEditDialog` / `settingsEditSave` / `settingsEditCancel` / `settingsEditClose` | SettingsEditDialog.qml | 编辑子窗口与保存/取消/关闭（D-123；草稿态保存才落盘） |
-| `settingsTokenConfirm` | pages/SettingsPage.qml（ConfirmDialog） | 移除令牌二次确认（D-123 共享组件） |
+| `setBaseUrl` / `setModel` / `setApiKey` / `setAutoStart` / `setTaskNotification` / `setTestConnButton` | SettingsPage.qml | 设置项控件（T-982 保持原名；`setTestConnButton` 测试连接主按钮） |
+| `feishuAppIdField` / `feishuAppSecretField` / `feishuConnectButton` / `feishuDisconnectButton` / `feishuStateText` / `feishuLastOk` / `feishuErrorText` / `feishuRedirectHint` / `feishuAppReadyText` / `hintFeishu*` | FeishuSetupCard.qml | 飞书配置卡片控件（E2E 与真机验证已过，原名保留；T-982 删除 `feishuSaveAppButton`，凭证失焦自动保存） |
 | `todoDeleteConfirm` / `todoDeleteConfirmOk` / `todoDeleteConfirmCancel` | TodoPage.qml（ConfirmDialog） | 待办删除确认弹窗与确认/取消子按钮（T-982 改共享组件） |
 | `chatClearConfirm` / `chatClearConfirmOk` / `chatClearConfirmCancel` | ChatPage.qml（ConfirmDialog） | 聊天清空确认弹窗与确认/取消子按钮（T-982 改共享组件） |
-| `bubbleText_<index>` / `streamingText` | ChatPage.qml | 消息气泡（TextEdit RichText）与流式回复文本（Text RichText）（T-996 多格式渲染） |
-| `skillMenuPopup` | ChatPage.qml（Popup） | / 技能菜单弹窗（T-996 固定高度：`skillRowH:64`、`skillMaxRows:6`，高 `skillMenuH`）；**Popup 是 QObject 非 QQuickItem**，查找用 `findChildren<QObject*>()` |
-| `skillMenuScroll` | ChatPage.qml（ScrollArea） | / 技能菜单内部滚动区（T-996）；`skill-scroll <y>` 经 `ScrollArea.scrollToForTest` 驱动 |
-| `moreSessionsItem` / `moreSessionsItemIcon` / `moreSessionsItemText` | ChatPage.qml（更多菜单） | 更多菜单「会话列表」项（T-914/D-118）；菜单 132×78 |
-| `chatSessionPanel` | ChatSessionPanel.qml（Popup） | 会话面板（T-914/D-118）：`openPanel()/close()`、`searchForTest(kw)`、`activateRow(rowIndex)`、`createNewSession()`、`openRename(id,title)/commitRename()`、`askDelete(id,title,count)/confirmDelete()`；诊断 `sessionPanelVisible` 等 |
-| `chatSessionNew` / `chatSessionSearch` / `chatSessionList` / `chatSessionResultLine` / `chatSessionEmpty` | ChatSessionPanel.qml | 面板内新建按钮 / 搜索框（FormField）/ 会话列表（ScrollArea，行内含重命名/删除小按钮）/ 搜索结果计数行 / 空态文案 |
-| `chatSessionRenameDialog` / `chatSessionRenameField` / `chatSessionRenameSave` / `chatSessionRenameCancel` | ChatSessionPanel.qml（Popup） | 重命名弹窗与输入框/保存/取消（T-914） |
-| `chatSessionDeleteConfirm` / `chatSessionDeleteConfirmOk` / `chatSessionDeleteConfirmCancel` | ChatSessionPanel.qml（ConfirmDialog） | 删除会话确认弹窗与确认/取消（T-914） |
-| `chatInputArea` / `pendingStrip` / `pendingFileList` | ChatPage.qml | 对话输入区容器（高度 `inputAreaH` 随待发区自适应）/ 待发区（图片与附件预览、可单个移除）/ 待发附件列表（T-1000/D-119） |
-| `chatDropArea` / `dropOverlay` | ChatPage.qml | 拖放区（接收本地文件/文件夹，拖入高亮 `dropActive`）/ 拖入时的遮罩提示（T-1000/D-119）；`findByObjectName(..., false)` 只查 QObject 树即可找到 |
-| `bubbleFiles_<index>` | ChatPage.qml（Repeater delegate 内） | 气泡附件 chip 容器（T-1000/D-119）；**Repeater delegate 只挂在视觉树（`QQuickItem::childItems()`），不在 window 的 QObject 子树**——`findChildren<QObject*>` 找不到，须用 `AppShell` 的 `findVisualByObjectName(quickWin->contentItem(), ...)` 递归视觉树 |
 
 ---
 
@@ -72,10 +52,7 @@
 - 请求/响应均单行 JSON，`\n` 结尾。
 - 未知命令回 `{"ok":false,"cmd":"<原命令>","error":"未知命令"}`（不再假成功）。
 - 关键命令：`status` / `quit`（两条退出路径之一，必须真退出）/ `todo-say` / `tasks-say`（T-946）/
-  `conv-send` / `conv-send-images` / `feishu-query` / `feishu-status` / `open-chat|todo|features|settings` /
-  `conv-inject`（`\n` 转义解码为真换行，T-996）/ `conv-html <index>`（只读诊断：返回消息 format 与渲染 HTML，T-996）/
-  `skill-menu-state`（含固定高度与内部滚动几何，T-996）/ `skill-scroll <y>`（菜单滚动区滚到指定 contentY，T-996）。
-- **多会话命令（T-914/D-118，14 条）**：`conv-session-state`（会话总览+分页窗口口径）/ `conv-session-list`（只元数据）/ `conv-session-new` / `conv-session-switch <id>` / `conv-session-rename <id>|<title>` / `conv-session-delete <id>` / `conv-session-search <keyword>`；UI 驱动：`chat-sessions-open <1|0>` / `chat-session-pick <row>` / `chat-session-new` / `chat-session-search <keyword>` / `chat-session-rename <row>|<title>` / `chat-session-delete-ask <row>` / `chat-session-delete-do <1|0>`。详情见 TESTING.md §5 协议表。
+  `conv-send` / `conv-send-images` / `feishu-query` / `feishu-status` / `open-chat|todo|features|settings`。
 - **quit 信号接线**：`AppCore::quitRequested` → `app.quit()`（Bootstrap.cpp）。
   T-288 曾漏接这条 → quit 回 ok=true 但进程不退（e2e C3 表现为超时）。**两条退出路径分别接线**。
 
@@ -96,24 +73,17 @@
 
 ## 五、持久化文件格式（用户机器上的状态）
 
-**存储收口（D-111/T-994）**：运行时文件一律落 `<保存根>`（`DataPaths::saveRoot()`，默认 `%LOCALAPPDATA%/DeskMate`，设置页可改），文件名已去 pet 旧前缀。旧 `~/.workbuddy/pet*.json` 仅作首次启动一次性迁移源（`migrateLegacy`），不再是当前落盘位置。唯一事实源 `platform/DataPaths`。
+**pet 前缀刻意保留**（D-79/D-80）：兼容老用户数据，不属品牌残留。改名须含数据迁移。
 
 | 文件 | 内容 | 版本策略 | 守护 |
 |---|---|---|---|
-| `<保存根>/settings.json` | 设置（开关/AI 配置/保存路径/站点令牌域等） | schemaVersion=4 + 前向迁移（v1 补版本号/v2 去白名单限额/v3 站点键规范化/v4 站点模板迁入规则文档） | unit-tests settingsLoadLegacyFile（旧文件可读、save 后写 v4） |
-| `<保存根>/todos.json` | 待办列表 | 无版本号（字段稳定） | E10~E14（待办往返）+ I5（跨进程持久） |
-| `<保存根>/intent-learn.json` | 意图学习表（确认过的说法） | 无版本号 | E35~E40（意图匹配） |
-| `<保存根>/conn-state.json` | 模型连通性自检结论 | 无版本号 | verify_conn_state.py（跨重启保留） |
-| `<保存根>/feishu-session.json` | 飞书连接状态快照 | 无版本号 | verify_auth_snapshot.py |
-| `<保存根>/logs/DeskMate.log` | 默认滚动日志（T-948） | 2MB 上限滚一代（.1），会话头带版本 | E26 + crash_probe.py |
-| `<保存根>/crash/DeskMate-<版本>-<时间>.dmp` | 崩溃 minidump（T-948） | 文件名带版本+时间 | crash_probe.py |
-| `~/.workbuddy/desk-pet-progress.json` | WorkBuddy 进度快照（**跨产品**，B14 豁免） | 外部写入，只读 | F2/F5 |
-| `~/.workbuddy/pet-task-snapshot.db` | WorkBuddy 任务快照库（**跨产品**，B14 豁免） | 外部写入，只读 URI（mode=ro&immutable=1） | F2/F5 |
-| Windows 凭据管理器 | 飞书 token / AI apiKey / 站点令牌 / 搜索 Key | 不落明文（ICredentialStore） | cred-probe / feishu-cred-selftest |
-| `<保存根>/conversation.json` | AI 配置（baseUrl/model/sessionStorage=conversations）；旧单会话数据（含 `messages`/`baseUrl`）作为首次启动迁移源 | T-914：无 index 且含 `messages`/`baseUrl` → 先备份 `conversation.json.bak` 再迁为 `default` 会话（幂等）；`storagePath()` 兼容 E60/E61 | E60/E61/E70 |
-| `<保存根>/conversations/index.json` | 会话元数据索引（`{activeId,sessions:[{id,title,createdAt,updatedAt,count}]}`，只存元数据不存正文） | T-914 新格式 | E70 |
-| `<保存根>/conversations/sessions/<id>.json` | 单会话正文（`{id,title,createdAt,updatedAt,messages:[...]}`）；**仅激活会话载入内存**，切换先存当前再按需读目标；非激活会话搜索逐个读后即释放 | T-914 新格式；`<id>` 白名单校验（防路径穿越） | E70 |
-| `<保存根>/conversations/...`（迁移） | `DataPaths::relocate` ② 段递归搬 `logs/crash/images/cache/conversations`（含子目录，目标不覆盖、迁成功删旧） | T-914 更新 | E61/E70 |
+| `~/.workbuddy/pet3d-state.json` | 设置（开关/AI 配置/位置） | schemaVersion=1 + migrateSettingsJson 前向迁移（T-938/T-950） | unit-tests settingsLoadLegacyFile（旧文件可读） |
+| `~/.workbuddy/pet-todos.json` | 待办列表 | 无版本号（字段稳定） | E10~E14（待办往返）+ I5（跨进程持久） |
+| `~/.workbuddy/pet-conversation.json` | 对话历史 | 无版本号 | conv-send 真链路 |
+| `~/.workbuddy/pet-progress.json` | WorkBuddy 进度快照 | 外部写入，只读 | F2/F5 |
+| `~/.workbuddy/logs/DeskMate.log` | 默认滚动日志（T-948） | 2MB 上限滚一代，会话头带版本 | E26 + crash_probe.py |
+| `~/.workbuddy/crash/*.dmp` | 崩溃 minidump（T-948） | 文件名带版本+时间 | crash_probe.py |
+| Windows 凭据管理器 | 飞书 token / AI apiKey | 不落明文（ICredentialStore） | cred-probe / feishu-cred-selftest |
 
 ---
 
@@ -168,52 +138,23 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 | 结果流向（D-98 B8） | **取数类**（read_file/list_dir/list_tasks/list_todos/query_feishu/fetch_url）directResult=false，结果是给 AI 的原料，禁原样吐给用户；**动作回执类**（create/complete/remove_todo）=true 直呈防编造。tool 消息只传业务正文，不得序列化 {ok,result} 信封（模型会照念） | 全工具 | check-capability-sync B8 + E44 |
 | 业务规则外置（D-103） | 工时口径等业务规则不硬编码，从规则目录加载；match_rule 只按目录列表+文件名匹配（不读内容），命中给完整路径供 read_file 解析；未匹配/目录不存在如实报+引导，绝不猜规则。规则目录默认 %LOCALAPPDATA%/DeskMateRule 可配 | features/rules + SettingsStore | E52/E54 + RuleMatch单测 |
 | 本地文件写入（D-103） | write_file 相对名落保存目录（默认 %LOCALAPPDATA%/DeskMate 可配），目录不存在自动创建；QSaveFile 原子写；..逃逸/空内容/超256KB拒绝；动作回执直呈。保存路径设置页可改可恢复默认 | features/localfiles + SettingsStore | E51/E53 |
-| 路径选择对话框（D-105） | 保存路径/规则目录「选择」按钮走 platform/NativeFolderDialog（纯 Win32 IFileOpenDialog，门禁禁 QtQuick.Dialogs）；经 Bootstrap 注入 systemDialog 上下文；取消/失败返回空串，调用方不改配置（绝不把空串当路径写入） | platform/NativeFolderDialog + SettingsEditDialog（saveDir/ruleDir 子窗口） | 截图核对 |
+| 路径选择对话框（D-105） | 保存路径/规则目录「选择」按钮走 platform/NativeFolderDialog（纯 Win32 IFileOpenDialog，门禁禁 QtQuick.Dialogs）；经 Bootstrap 注入 systemDialog 上下文；取消/失败返回空串，调用方不改配置（绝不把空串当路径写入） | platform/NativeFolderDialog + LocalPathCard | 截图核对 |
 | 网络出口闸门（D-101 B10；D-109 重构） | features/ 下用 HttpClient 的模块必须经 WebPolicy；豁免须行内 capability-allow B10 ≥6字。**D-109 去白名单/每日限额，保留全网开关（默认关）**：开关关→仅已配令牌host放行（在配置的地方查），开关开→任意公网放行；http/https 协议校验+私有网段 IP 拒绝恒在（防 SSRF） | features/webread + integration/WebPolicy | E46/E48 + B10 |
 | 站点令牌（D-101） | 令牌本体只存凭据管理器（键 web.token.<host>，R7）；元数据 host→scheme 存 SettingsStore；站点个人令牌 只对 REST API 生效（HTML 仍跳登录墙），配令牌的 配置了 API 模板的域走 REST 取正文 | WebReadExtension | 实测 Software Team 页 |
 | 站点无关（D-102 B11） | 全工程禁具体站点名/公司域名；站点 API 适配只能用户配 URL 模板（{scheme}/{host}/{path}/{seg:N}/{title}）；令牌分 read/write（键 web.token.<host>.<access>，抓取只用 read，旧键自动迁移） | 全仓 + WebReadExtension | B11 + E50 |
 | 凭据零入库（D-108 B12） | 凭据形态串（已知前缀+长串/敏感键赋值≥16位/Bearer后≥20位）全仓零残留；豁免行内 `secret-allow B12: ≥6字理由`；令牌/密钥只经 ICredentialStore（R7），上下文注入只含元数据不含令牌值 | 全仓 + AppCore 能力上下文 | B12 + E55 |
 | 能力路由（D-108 B13；D-109 多层语义） | 路由唯一事实源 CAPABILITY-ROUTING.md 覆盖全部注册工具+搜索场景决策树（全网搜/站内搜/先站内后站外/查AI）；kSystemPrompt 含优先级句+「不得声称」+四层语义关键句；buildContext 注入 kCapabilityCtx（源：令牌站点/搜索Key/规则目录/飞书/保存目录/网页口径） | ConversationExtension + AppCore | B13 + E55 |
-| 站点检索默认化（D-108；D-109；D-115 模板来源） | search_site 配只读令牌即可搜：规则目录站点模板规则文档里的 webSearchTemplate 优先，空=内置通用默认模板 {scheme}://{host}/search?q={query}（不再拒绝「未配检索模板」）；带只读令牌经 WebPolicy 闸门，结果交模型再 fetch_url；检索模板只在规则目录规则文档里配（web-search-set 已无），命令通道不再提供写模板命令 | WebReadExtension + SettingsStore + SiteTemplateDoc | E56/E57/E66 + check-command-table |
-| 全网免费搜索（D-109） | web_search 接百度千帆百度搜索 API（每月1500次免费，POST /v2/ai_search/web_search，Bearer Key，search_source=baidu_search_v2）；**须全网开关开+配Key**（开关关拒绝含「全网开关」引导）；Key 只进凭据管理器（web.searchKey）；服务地址可配（webSearchEndpoint 默认千帆）；取数类B8交AI再fetch_url；web-open-net/web-search-key-set/web-search-endpoint-set 命令 | WebReadExtension + SettingsStore + SectionWeb/SettingsEditDialog | E58 + verify_web_search |
+| 站点检索默认化（D-108；D-109） | search_site 配只读令牌即可搜：用户 webSearchTemplate 优先，空=内置通用默认模板 {scheme}://{host}/search?q={query}（不再拒绝「未配检索模板」）；带只读令牌经 WebPolicy 闸门，结果交模型再 fetch_url；web-search-set 命令写模板 | WebReadExtension + SettingsStore + SiteTokenCard | E56/E57 + check-command-table |
+| 全网免费搜索（D-109） | web_search 接百度千帆百度搜索 API（每月1500次免费，POST /v2/ai_search/web_search，Bearer Key，search_source=baidu_search_v2）；**须全网开关开+配Key**（开关关拒绝含「全网开关」引导）；Key 只进凭据管理器（web.searchKey）；服务地址可配（webSearchEndpoint 默认千帆）；取数类B8交AI再fetch_url；web-open-net/web-search-key-set/web-search-endpoint-set 命令 | WebReadExtension + SettingsStore + SearchServiceCard | E58 + verify_web_search |
 | 对话打开置底（D-109） | ChatPage msgList settled 标志+Connections(msgRepeater.onCountChanged) 首屏布局阶段补置底+Timer(150ms)锁定；布局完成后静默不打扰读历史（守D-88/D-90）；ScrollArea内置AppScrollBar | ChatPage + ScrollArea | verify_scroll_reply |
 | 本地时间注入（D-101） | buildContext 注入当前本地时间+星期（kTimeCtx），相对时间以本机为准 | ConversationExtension | E49 |
 | 工具执行线程模型（D-110） | 工具 handler 一律经 CapabilityBus.invokeToolAsync 在专属 worker 线程执行（禁 GUI 同步 invokeTool 网络工具）；结果 QueuedConnection 回调用方线程；投递目标须 moveToThread 到 worker 的上下文对象（QThread 对象本身在 GUI）；共享状态（配置/凭据/待办/飞书态/任务表）递归锁；HttpClient 请求队列多调用方排队；Scheduler 跨线程 BlockingQueuedConnection marshal 回 GUI；cancel 自增代号作废迟到回调；bus 析构先 join worker | CapabilityBus + ConversationExtension + CommandChannel + HttpClient + Scheduler | E59 + 约束27 |
 | 存储收口（D-111） | 运行时路径一律经 DataPaths（saveRoot 读引导文件 data-root.json，唯一固定锚点）；禁自拼 ~/.workbuddy/系统temp/QStandardPaths 可写位置；改保存路径 relocate 迁移已有内容（新数据不覆盖、**迁成功删旧**）再写引导文件；迁移走后台线程（启动 std::thread+waitMigration，改路径 QtConcurrent）不卡界面+完成系统通知；QML 缓存经 QML_DISK_CACHE_PATH 落 cache/；凭据只进凭据管理器；跨产品读取须 storage-allow B14 ≥6字理由；迁移幂等（.legacy-migrated 标记）只动 DeskMate 前缀文件（logs 与 WorkBuddy 共用不整搬）；integration 回复图目录经组合根注入（不依赖 platform） | DataPaths + SettingsStore + AppCore + Bootstrap + main + 各 features | E60/E61/E62 + B14 + 约束28 |
-| 界面文案 key 化（D-112） | `ui/assets/translate.json` 扁平 `{key:value}`（`#`+6 位数字，141 条）为界面文案唯一事实源，编译进 qrc `:/assets/translate.json`；QML 用上下文属性 `tr`（TextBridge，Bootstrap 在 engine.load 前注入）`tr.id("#xxxxxx")`，C++ 用 `TextBridge::t("#xxxxxx")`；占位符 `%1` 原样保留由调用方 `.arg()`，`\n` 为真换行；未知 key 返回 key 本身并 warn；QML 代码零 CJK、禁 `qsTr(`；`text-id-allow: <≥6字理由>` 可豁免；TextCatalog/安装器 .iss 不在此范围 | TextBridge + Bootstrap + translate.json + QML | E63 + check-text-id T1~T5 + 约束29 |
-| 对话列表分页与置底（D-116） | 历史保留上限 500（FIFO），首屏窗口 30、分页 25；QML 只绑定 `conversation.visibleMessages`/`messageModel`，`messages()` 仍全量（诊断/持久化/上下文用全量）；`ScrollArea` `nearTop` 触发 `loadOlder()`（`loadingOlder` 防重入、`_initialBottomDone` 前不触发），头部插数据记锚点+`contentY` 补偿；每次进入/打开对话页（页面重建）触发一轮首屏置底，托盘唤起/重新显示主窗不补触底；滚动条空闲可见（`thumbOpacity>0`） | ConversationExtension + ConversationMessageModel + ScrollArea + AppScrollBar + ChatPage | E67 + 约束33 |
-| 思考/工具元数据（D-116） | 消息对象可选字段 `time`（ISO）/`timeLabel`/`dateLabel`/`dateText`；assistant 消息带 `reasoning`（思考过程）与 `tools`（`{name,args,result,ok}`）——不进入正文、不参与上下文拼装，落盘后清空本轮元数据不跨轮残留；旧历史缺字段按空处理；`dateLabel` 只在跨天首条出现、`dateText` 每条带时间消息都有（分页窗口首行兜底分隔） | ConversationExtension + ChatPage | E67 + 约束33 |
-| 模型回复多格式渲染（D-113） | 消息结构 `{role, content, format, images?}`：`format` 只认 `markdown`/`plain`，assistant 缺省 markdown、其余 plain，未知非空值 warn 回退 plain，旧历史 `messages()` 现算兼容，渲染不落盘，复制/上下文用原文；渲染走 `integration/MarkdownRender` 纯函数（仅 QtCore，白名单标签、原始 HTML 全转义、永不 `<img>`、链接仅 http/https 经 `isSafeExternalUrl`、6000 行截断、坏输入降级记 `warnings`）；`ConversationExtension::renderMessageHtml/renderStreamingHtml/openExternalLink`（拒 `javascript:`/`file:`/`data:`/`//`）；ChatPage 气泡/流式 RichText + `onLinkActivated`；诊断 `skill-menu-state` 增几何字段、`skill-scroll <y>`；`translate.json` `#000459`=「[图片]」 | MarkdownRender + ConversationExtension + ChatPage + ThemeTokens | E64 + unit_tests(46) + verify_markdown_render + 约束30 |
-| 站点读搜能力增强（D-114 / T-997） | 站点键/凭据键/检索 host 一律 `normalizeWebHost`（trim、无协议补 http、取 host 小写、默认端口不带、非默认 `host:port`）；设置 v2→v3 迁移规范化四个站点映射键、提取显式协议入 `webSiteSchemes`、旧凭据键记入 `webLegacyCredentialHosts`（幂等）；`WebReadExtension::initialize` 调 `migrateLegacyCredentialKeys` 把旧键搬到 `web.token.<规范host>.<access>`（新键已有值不覆盖）；`integration/SiteSearchFormat` 纯函数（`cleanSiteText`/`formatSiteSearchJson`/`siteSearchHitsToText`/`resolveSiteScheme`/`expandSearchUrl`/`expandSiteApiTemplate` 含 `{param:name}`）；API 模板支持 `{scheme}/{host}/{path}/{query}/{param:name}/{seg:N}/{title}`；`results[].content` 包装识别；`fetch_url` 撞 302/登录墙/登录外壳空壳页且已配令牌无模板时追加「配置读取 API 模板」引导；`web-state` 增 `tokenHosts`（规范 host→scheme/access/siteScheme/apiTemplateSet/searchTemplateSet，绝不含令牌值） | SettingsStore + SiteSearchFormat + WebReadExtension + CommandChannel | E65 + unit_tests(56) + verify_site_search + 约束31 |
-| 站点模板规则文档（D-115） | 模板唯一来源=规则目录（`SettingsStore::ruleDir()`）下固定文件 `站点模板规则.md`，每次启动读取（`WebReadExtension::initialize()` 调 `siteTemplateDocState()`），按规则目录+文件 mtime+大小惰性重读；`core/SiteTemplateDoc` 纯函数：`<!-- -->`/独立行 `//`、`#` 注释剥离、```` ```json ```` 围栏或裸写 JSON、顶层 `sites` 包装或直接 host 映射、对象项（`apiTemplate`/`searchTemplate`/`scheme`，简写 `api`/`search`，未知键/空项忽略）或字符串简写（=检索模板）、host 同 `normalizeWebHost` 口径；坏 JSON/结构不完整→空映射+error（`siteTemplateDocState` 报 `{path,error,sites}`）；`SettingsStore` 删除模板 setter、`webApiTemplate`/`webSearchTemplate` 只来自规则文档、`webSiteScheme` settings 优先空则回落文档 `scheme`、`kSchemaVersion=4` 迁移删旧 `webApiTemplates`/`webSearchTemplates`（保留 `webSiteSchemes`）；`CommandChannel` 删 `web-api-set`/`web-search-set`、`web-state` 增 `siteTemplateDoc`；`RulesExtension::match_rule` 排除 `站点模板规则.md`；界面只配令牌（`SectionWeb` 无高级选项，D-123）、`translate.json` 141 条；规则目录没配模板只配令牌读不了/检索走默认模板属预期 | SettingsStore + SiteTemplateDoc + WebReadExtension + RulesExtension + CommandChannel + SectionWeb | E66 + unit_tests(62) + verify_site_search + verify_web_search + 约束32 |
 | 技能菜单非必需（D-98） | / 菜单是**可选浏览入口**，不是使用前置步骤；纯自然语言即可触发全部能力（有AI走function calling，无AI走IntentResolver） | ChatPage / ConversationExtension | E35-E40 + 实测三例 |
 
 **免费通道已彻底删除**：仅付费 OpenAI 兼容接口；configured=customReady（地址+模型+密钥齐全）；未配置给引导，/技能仍可用。defaultBaseUrl/customEnabled/usingDefault/authOptional/conv-custom 不得复活。
 
 ---
-
-## 五点八、多会话接口契约（T-914 / D-118）
-
-`ConversationExtension` QML 面新增（QML 只读 `sessionList/activeSessionId/activeSessionTitle`，调用 `Q_INVOKABLE`）：
-
-- 属性：`sessionList`（`QVariantList`，每项 `{id,title,createdAt,updatedAt,count,updatedLabel,active}`）、`activeSessionId`、`activeSessionTitle`。
-- 方法：`newSession()`（新建并激活，返新 id）、`switchSession(id)`（先存当前再懒加载目标，返 bool）、`renameSession(id,title)`、`deleteSession(id)`（删唯一会话自动建空默认会话）、`searchSessions(keyword)`（返 `[{id,title,titleMatch,matchCount,firstIndex,snippet,count,updatedLabel}]`，摘要≤74；非激活会话逐个读文件不驻留）、`sessionState()`（诊断用）。
-- 信号：`sessionsChanged()`（元数据变化）、`activeSessionChanged()`（激活会话变化；ChatPage 监听并复位页面态）。
-- 诊断（`AppShell::chatUxStateJson` 新增）：`moreSessionItemFound/Text`、`sessionPanelFound/Visible/Width/Height/X`、`sessionListCount/Empty`、`sessionEmptyText`、`sessionSearching`、`sessionKeyword`、`sessionRenameOpen/Text/TargetId`、`sessionDeleteTargetId/Title/Count/ConfirmVisible`、`sessionActiveId/Title`、`sessionListItems`（按 `searching` 取搜索结果或列表项）。
-- 测试钩子（`AppShell`）：`chatSessionsOpenForTest`、`chatSessionPickForTest`、`chatSessionNewForTest`、`chatSessionSearchForTest`、`chatSessionRenameForTest`、`chatSessionDeleteAskForTest`、`chatSessionDeleteDoForTest`。
-- `DataPaths` 新增：`conversationsDir()`、`conversationsIndexFile()`、`conversationSessionsDir()`；`relocate` 递归搬 `conversations`。
-
----
-
-## 五点九、对话附件与时间角标契约（T-1000 / D-119）
-
-- **消息字段**：每条消息可带 `files`（`QList<QVariantMap>`，每项 `{path,name,kind,size,isDir}`，`kind∈text/folder/doc/binary/image/missing`）落盘；图片仍走 `images`（不进 `files`）；附件文本内容不落盘，`ConversationExtension::buildContext()` 现读现拼；`LocalFilesExtension::read_file` 新增 `offset/limit` 参数与 `kReadOffsetNote/kReadMoreNote/kFormatUnsupported/kReadBadRange/kOffsetBeyond` 文案。
-- **模型角色**：`ConversationMessageModel` 新增 `MsgFilesRole`（角色名 `msgFiles`，`QVariantList`，无附件为空列表）；气泡绑定 `model.msgFiles` 渲染 `bubbleFiles_<index>` chip。
-- **`ConversationExtension` QML 面新增**：`kMaxImageCount=10`、`kMaxAttachFiles=20`、`kMaxAttachTextBytes=64*1024`；`Q_INVOKABLE sendMessageWithAttachments(text, imagePaths, filePaths)`（带附件发送；本地自然语言/意图否决分支要求 `filePaths.isEmpty()` 才走）、`classifyPaths(paths)`（返 `[{path,name,kind,size,isDir,error}]`，`kind∈missing/folder/image/doc/binary/text`，去重；不可用时 `error` 为原因文案，图片 >10MB 记 `kImgTooLarge`）、`maxImages()`、`maxAttachFiles()`；`timeLabel` 改由 `timeBadgeLabel` 生成（今日 `HH:mm`／昨天 `昨天 HH:mm`／同年更早 `M月d日 HH:mm`／跨年 `yyyy年M月d日 HH:mm`）。
-- **`TextCatalog` 新增常量**：`Conv::kImgTooMany/kAttachPlaceholder/kAttachTooMany/kAttachMissing/kAttachIntro/kAttachTextHeader/kAttachTextTruncated/kAttachTextBinary/kAttachTextMissing/kAttachFolder/kAttachDoc`、`Local::kFormatUnsupported/kReadBadRange/kOffsetBeyond/kReadOffsetNote/kReadMoreNote`；`translate.json` 新增 `#000510/#000511/#000512`（185 条）并改 `#000066`。
-- **诊断（`AppShell::chatUxStateJson` 新增）**：`pendingImageCount/pendingImagePaths/pendingFileCount/pendingFiles/pendingHasFiles/maxImages/maxAttachFiles/dropActive/pasteHint/inputAreaHeight/pendingStripVisible/inputAreaFound/inputAreaActualHeight/dropAreaFound/dropAreaWidth/dropAreaHeight/bubbleFilesFound`。
-- **测试钩子（`AppShell`）**：`chatDropForTest(QStringList urlsOrPaths)`、`chatPasteImageForTest()`、`chatRemovePendingImageForTest(int index)`、`chatRemovePendingFileForTest(int index)`、`chatSendForTest()`。
-- **视觉树查找**：`Repeater` delegate 上的 `objectName` 只能沿 `QQuickItem::childItems()` 找；`findVisualByObjectName` 为本契约专用递归（见 §二 `bubbleFiles_<index>`）。
 
 ## 六、维护规则
 

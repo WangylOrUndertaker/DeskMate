@@ -6,37 +6,8 @@
 #include <QEventLoop>
 #include <QMutexLocker>
 #include <QCoreApplication>
-#include <QHostInfo>
-#include <QHostAddress>
-#include <QElapsedTimer>
-#include <QDateTime>
-#include <QHash>
-#include <QPair>
-#include "integration/WebPolicy.h"
 
 namespace DeskMate {
-
-// T-1009：解析后私网复核（防 DNS rebinding）。域名→IP 后逐个判私网；
-// 解析失败放行（后续连接自会失败），解析到私网一律拒绝。带 60s 缓存避免重复 DNS。
-static bool resolvesToPrivate(const QString &host)
-{
-    static QMutex cacheMutex;
-    static QHash<QString, QPair<qint64, bool>> cache;
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    {
-        QMutexLocker lk(&cacheMutex);
-        auto it = cache.constFind(host);
-        if (it != cache.constEnd() && now - it->first < 60000)
-            return it->second;
-    }
-    const QHostInfo info = QHostInfo::fromName(host);
-    bool priv = false;
-    for (const QHostAddress &a : info.addresses())
-        if (isPrivateAddress(a.toString())) { priv = true; break; }
-    QMutexLocker lk(&cacheMutex);
-    cache[host] = qMakePair(now, priv);
-    return priv;
-}
 
 // T-949：请求在专属 worker 线程执行，调用线程条件变量等待。
 // worker 线程内部仍用一个**局部** QEventLoop 等 QNetworkReply::finished——
@@ -84,79 +55,34 @@ void HttpClient::workerLoop()
             p = m_queue.dequeue();   // D-110：队列取请求（支持多调用方并发排队）
         }
 
-        // T-1009：手动重定向 + 逐跳闸门。每个 hop 发送前先过策略钩子 + 解析后私网复核，
-        // 重定向不自动跟随（NoLessSafeRedirectPolicy 手动实现），逐跳重新评估，
-        // 防 DNS rebinding / 重定向到内网绕过。总时长仍受 p->timeoutMs 约束。
-        std::function<QString(const QString &)> policy;
-        {
-            QMutexLocker lk(&m_mutex);
-            policy = m_urlPolicy;
-        }
-        QElapsedTimer clock;
-        clock.start();
-        QNetworkRequest req = p->request;
-        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::ManualRedirectPolicy);
-        QByteArray body = p->body;
-        bool isPost = p->isPost;
+        // 在 worker 线程发请求，用 worker 自己的事件循环等完成。
+        QNetworkReply *reply = p->isPost
+            ? nam.post(p->request, p->body)
+            : nam.get(p->request);
+
+        QEventLoop loop;   // worker 局部循环，非嵌套于调用线程
+        QTimer timeout;
+        timeout.setSingleShot(true);
+        QObject::connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
+        QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+        timeout.start(p->timeoutMs);
+        loop.exec();
 
         QByteArray data;
         QString error;
         bool hasBody = false;   // 错误时是否仍保留响应体（交上层解析业务错误码）
-        int redirects = 0;
-        forever {
-            const QString url = req.url().toString();
-            const QString host = req.url().host();
-            // 逐跳安全底线：私网 IP 字面量 + 解析后私网（防 rebinding），无论有无策略钩子。
-            if (isPrivateAddress(host) || resolvesToPrivate(host)) {
-                error = QStringLiteral("出于安全考虑，不允许直连内网/本机地址（%1）").arg(host);
-                break;
-            }
-            if (policy) {
-                const QString reason = policy(url);
-                if (!reason.isEmpty()) { error = reason; break; }
-            }
-            const int remain = p->timeoutMs - int(clock.elapsed());
-            if (remain <= 0) {
-                error = QStringLiteral("timeout after %1 ms: %2").arg(p->timeoutMs).arg(url);
-                break;
-            }
-            QNetworkReply *reply = isPost ? nam.post(req, body) : nam.get(req);
-            QEventLoop loop;   // worker 局部循环，非嵌套于调用线程
-            QTimer timeout;
-            timeout.setSingleShot(true);
-            QObject::connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
-            QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-            timeout.start(remain);
-            loop.exec();
-            if (!reply->isFinished()) {
-                reply->abort();
-                reply->deleteLater();
-                error = QStringLiteral("timeout after %1 ms: %2").arg(p->timeoutMs).arg(url);
-                break;
-            }
+        if (!reply->isFinished()) {
+            reply->abort();
+            error = QStringLiteral("timeout after %1 ms: %2")
+                        .arg(p->timeoutMs).arg(p->request.url().toString());
+        } else {
+            // 先读响应体再判错误：飞书/OpenAI 在 4xx 时返回带业务错误码的 JSON 体，
+            // 丢弃它会让上层只看到笼统网络错误（T-924 教训，保留原语义）。
             data = reply->readAll();
             const int httpStatus =
                 reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            const QVariant redir = reply->attribute(QNetworkRequest::RedirectionTargetAttribute);
             const QString netErr = reply->errorString();
-            const QNetworkReply::NetworkError netCode = reply->error();
-            reply->deleteLater();
-            // 重定向：逐跳重新过闸门（303/POST→GET 按 RFC；其余保持方法）
-            if (redir.isValid() && !redir.toUrl().isEmpty()
-                && (httpStatus == 301 || httpStatus == 302 || httpStatus == 303
-                    || httpStatus == 307 || httpStatus == 308)) {
-                if (++redirects > 5) { error = QStringLiteral("重定向次数过多"); break; }
-                QUrl next = req.url().resolved(redir.toUrl());
-                req.setUrl(next);
-                if (httpStatus == 303 || ((httpStatus == 301 || httpStatus == 302) && isPost)) {
-                    isPost = false;
-                    body.clear();
-                }
-                data.clear();
-                continue;
-            }
-            if (netCode != QNetworkReply::NoError) {
+            if (reply->error() != QNetworkReply::NoError) {
                 if (!data.isEmpty()) {
                     error = QStringLiteral("HTTP %1").arg(httpStatus);
                     hasBody = true;   // 有响应体：保留 data
@@ -164,8 +90,8 @@ void HttpClient::workerLoop()
                     error = netErr;
                 }
             }
-            break;
         }
+        reply->deleteLater();
 
         {
             QMutexLocker lk(&m_mutex);
@@ -226,12 +152,6 @@ QString HttpClient::lastError() const
 {
     QMutexLocker lk(&const_cast<HttpClient *>(this)->m_mutex);
     return m_lastError;
-}
-
-void HttpClient::setUrlPolicy(std::function<QString(const QString &)> policy)
-{
-    QMutexLocker lk(&m_mutex);
-    m_urlPolicy = std::move(policy);
 }
 
 } // namespace DeskMate

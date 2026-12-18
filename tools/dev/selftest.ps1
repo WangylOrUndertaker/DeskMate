@@ -16,7 +16,7 @@
 #
 # 用法：
 #   .\tools\dev\selftest.ps1                 # 自动定向（按 git 改动推导必跑集）+ 环境当日复用
-#   .\tools\dev\selftest.ps1 -Full           # 全量 E1~E74 + 环境实跑（串行区/发版/架构变更）
+#   .\tools\dev\selftest.ps1 -Full           # 全量 E1~E62 + 环境实跑（串行区/发版/架构变更）
 #   .\tools\dev\selftest.ps1 -Only E28,E29   # 真定向：core 恒跑 + 指定断言（跳过环境）
 #   .\tools\dev\selftest.ps1 -Quick          # 自动定向但跳过环境检查（日常改完就测）
 #   python tools/dev/plan-tests.py           # 让它告诉你该跑哪几条
@@ -89,13 +89,10 @@ if ($Full) {
     $scopeLabel = if ($isSerial) { 'FULL' } else { ($runEs | ForEach-Object { "E$_" }) -join ',' }
 }
 
-# D-120/T-1003：构建独立自测 exe（deskmate-selftest），不再构建产品 DeskMate 来跑自测。
-& (Join-Path $PSScriptRoot 'build.ps1') -Config $Config -Target deskmate-selftest
+& (Join-Path $PSScriptRoot 'build.ps1') -Config $Config
 
-# D-120/T-1003：selftest 独立成 deskmate-selftest.exe（产品 exe 不再含测试代码）。
-# 独立 exe 始终走自测路径，不再需要 --selftest 参数；--log/--only 契约不变。
-$exe = if ($Config -eq 'Debug') { 'build-debug\bin\deskmate-selftest.exe' } else { 'build-ninja\bin\deskmate-selftest.exe' }
-if (-not (Test-Path $exe)) { throw "未找到可执行文件：$exe（先构建 deskmate-selftest 目标）" }
+$exe = if ($Config -eq 'Debug') { 'build-debug\bin\DeskMate.exe' } else { 'build-ninja\bin\DeskMate.exe' }
+if (-not (Test-Path $exe)) { throw "未找到可执行文件：$exe" }
 
 $logFile = Join-Path $env:TEMP ('deskmate-selftest-' + $PID + '.log')
 if (Test-Path $logFile) { Remove-Item $logFile -Force -Confirm:$false }
@@ -103,7 +100,7 @@ if (Test-Path $logFile) { Remove-Item $logFile -Force -Confirm:$false }
 $env:QT_FORCE_STDERR_LOGGING = '1'
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
-$exeArgs = @('--log', $logFile)
+$exeArgs = @('--selftest', '--log', $logFile)
 # 真定向：传 --only 让 C++ 真跳过非选中断言（core 恒跑）。全量不传。
 # 只传 B 档部分（core 由 C++ 恒跑）；B 档为空则不传 --only（C++ 跑 core，等价）。
 if (-not $Full) {
@@ -157,8 +154,6 @@ python (Join-Path $PSScriptRoot 'check-doc-sync.py') $root
 if ($LASTEXITCODE -ne 0) { throw "关联文档失同步，见上方 check-doc-sync 输出" }
 python (Join-Path $PSScriptRoot 'check-ui-spec.py') $root
 if ($LASTEXITCODE -ne 0) { throw "UI 设计规范违规，见上方 check-ui-spec 输出" }
-python (Join-Path $PSScriptRoot 'check-text-id.py') $root
-if ($LASTEXITCODE -ne 0) { throw "文案 key 化违规（D-112），见上方 check-text-id 输出" }
 python (Join-Path $PSScriptRoot 'check-scripts.py') --quiet
 if ($LASTEXITCODE -ne 0) { throw "脚本检查未通过（语法/摘要/参数守卫），见上方 check-scripts 输出" }
 python (Join-Path $PSScriptRoot 'check-intent-coverage.py')

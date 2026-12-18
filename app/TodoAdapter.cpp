@@ -1,5 +1,4 @@
 #include "TodoAdapter.h"
-#include "interfaces/TextBridge.h"
 
 #include <QDateTime>
 #include <QJsonArray>
@@ -10,7 +9,7 @@
 #include "core/AppCore.h"
 #include "core/AppShell.h"
 #include "features/todo/TodoExtension.h"
-#include "integration/TodoIntent.h"
+#include "features/todo/TodoIntent.h"
 
 namespace DeskMate {
 
@@ -39,10 +38,10 @@ void attachTodoAdapter(AppCore &core, AppShell *shell)
                 if (due.isValid()) {
                     const int days = now.date().daysTo(due.date());
                     QString when;
-                    if (days == 0)       when = TextBridge::t("#000442") + QStringLiteral(" ");
-                    else if (days == 1)  when = TextBridge::t("#000443") + QStringLiteral(" ");
-                    else if (days == 2)  when = TextBridge::t("#000444") + QStringLiteral(" ");
-                    else if (days < 0)   when = TextBridge::t("#000445") + QStringLiteral(" ");
+                    if (days == 0)       when = QStringLiteral("今天 ");
+                    else if (days == 1)  when = QStringLiteral("明天 ");
+                    else if (days == 2)  when = QStringLiteral("后天 ");
+                    else if (days < 0)   when = QStringLiteral("已逾期 ");
                     else                 when = QStringLiteral("%1月%2日 ")
                              .arg(due.date().month()).arg(due.date().day());
                     m.insert(QStringLiteral("dueText"),

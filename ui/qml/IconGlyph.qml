@@ -24,7 +24,7 @@ import QtQuick 2.15
 //
 // ## 码点表（与 ui/assets/fonts/deskmate-icons.ttf 严格对应）
 //
-// 字体 U+E900–U+E918 连续 25 个字形。**这张表是唯一事实源**，
+// 字体 U+E900–U+E917 连续 24 个字形。**这张表是唯一事实源**，
 // 改字形顺序必须同时改这里，否则图标会串位（而串位看起来"只是图标变了个样"，
 // 不会报错——这类静默错误已经在本项目出现过多次）。
 //
@@ -43,7 +43,6 @@ import QtQuick 2.15
 // | action-send     | U+E90A   | | image             | U+E915  |
 // |                 |          | | retry             | U+E916  |
 // |                 |          | | help              | U+E917  |
-// |                 |          | | more              | U+E918  |
 //
 // ## 字体加载
 //
@@ -80,8 +79,8 @@ Item {
             return ""
         var cp = root.codepoint()
         if (cp === "")
-            console.warn(tr.id("#000022"), name,
-                         tr.id("#000023"))
+            console.warn("[IconGlyph] 未知图标名：", name,
+                         "—— 可用名见 IconGlyph.qml 顶部码点表")
         return cp
     }
 
@@ -124,7 +123,6 @@ Item {
         case "image":              return "\ue915"
         case "retry":              return "\ue916"
         case "help":               return "\ue917"
-        case "more":               return "\ue918"
         default:                   return ""
         }
     }

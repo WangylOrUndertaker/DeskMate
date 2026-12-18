@@ -89,10 +89,10 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: page.items.length > 0
                       ? (todoHeader.selecting
-                         ? tr.id("#000102") + page.selectedIds.length + tr.id("#000103")
-                           + page.items.length + tr.id("#000104")
-                         : page.items.length + tr.id("#000105"))
-                      : tr.id("#000106")
+                         ? qsTr("已选 ") + page.selectedIds.length + qsTr(" 项，共 ")
+                           + page.items.length + qsTr(" 项")
+                         : page.items.length + qsTr(" 项待办"))
+                      : qsTr("暂无待办")
                 font.pixelSize: theme.fontHint
                 color: theme.inkTertiary
             }
@@ -116,7 +116,7 @@ Item {
 
                     Text {
                         anchors.centerIn: parent
-                        text: todoHeader.selecting ? tr.id("#000002") : tr.id("#000107")
+                        text: todoHeader.selecting ? qsTr("取消") : qsTr("管理")
                         font.pixelSize: theme.fontOption
                         color: theme.btnSecondaryText
                     }
@@ -147,7 +147,7 @@ Item {
 
                     Text {
                         anchors.centerIn: parent
-                        text: todoHeader.allSelected ? tr.id("#000108") : tr.id("#000109")
+                        text: todoHeader.allSelected ? qsTr("取消全选") : qsTr("全选")
                         font.pixelSize: theme.fontOption
                         color: theme.btnSecondaryText
                     }
@@ -182,7 +182,7 @@ Item {
 
                     Text {
                         anchors.centerIn: parent
-                        text: tr.id("#000110")
+                        text: qsTr("删除所选")
                         font.pixelSize: theme.fontOption
                         color: parent.armed ? theme.textOnAccent : theme.inkTertiary
                     }
@@ -345,7 +345,7 @@ Item {
                             elide: Text.ElideRight
                         }
                         Text {
-                            text: modelData.dueText || tr.id("#000111")
+                            text: modelData.dueText || qsTr("无期限")
                             font.pixelSize: theme.fontHint
                             color: modelData.overdue ? theme.error : theme.textTertiary
                         }
@@ -386,7 +386,7 @@ Item {
             visible: page.items.length === 0
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            text: tr.id("#000112")
+            text: qsTr("还没有待办。\n在对话里说「明天九点提醒我交周报」试试。")
             font.pixelSize: theme.fontBody
             color: theme.textTertiary
             lineHeight: 1.6
@@ -439,7 +439,7 @@ Item {
                 visible: newInput.text === ""
                 // T-925：把用法写在占位符里。以前这里是"添加待办，回车确认…"，
                 // 用户根本不知道可以带时间，于是默认值（固定 1 小时）就成了唯一结果。
-                text: tr.id("#000113")
+                text: qsTr("说件事，带上时间，如「1分钟后下班」…")
                 font.pixelSize: theme.fontBody
                 color: theme.fieldPlaceholder
             }
@@ -457,7 +457,7 @@ Item {
 
                 Text {
                     anchors.centerIn: parent
-                    text: tr.id("#000058")
+                    text: qsTr("添加")
                     font.pixelSize: theme.fontOption
                     color: theme.textOnAccent
                 }
@@ -498,10 +498,10 @@ Item {
     ConfirmDialog {
         id: delSelDialog
         objectName: "todoDeleteConfirm"
-        title: tr.id("#000114")
-        message: tr.id("#000115").arg(page.selectedIds.length)
-        confirmText: tr.id("#000116")
-        cancelText: tr.id("#000002")
+        title: qsTr("删除所选待办？")
+        message: qsTr("将删除 %1 项待办，无法恢复。").arg(page.selectedIds.length)
+        confirmText: qsTr("删除")
+        cancelText: qsTr("取消")
         danger: true
         onConfirmed: page.deleteSelected()
         onCancelled: page.confirmDeleteSelected = false

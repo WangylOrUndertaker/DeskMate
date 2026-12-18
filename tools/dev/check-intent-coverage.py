@@ -41,7 +41,7 @@ def read(rel):
 
 def todo_action_words():
     """从 TodoIntent.cpp 的 actionWords() 提取动作词。"""
-    src = read("integration/TodoIntent.cpp")   # T-1012 下沉 integration
+    src = read("features/todo/TodoIntent.cpp")
     # 定位 actionWords 函数体里的 QStringLiteral("...") 列表
     m = re.search(r"actionWords\(\)\s*\{(.*?)\}", src, re.S)
     if not m:

@@ -111,7 +111,7 @@ def split_md_row(line):
 #   handoff/      —— 交接书，由 TASKS.md / DIRECTIVES.md 按任务号索引
 #   tasks/        —— 任务卡，由 TASKS.md 按任务号索引（T-962/D-83 强制生成，
 #                    每任务一张，不需在主手册逐条链接——同需求单/交接书逻辑）
-DOC_INDEXED_BY_LEDGER = {"requirements", "handoff", "tasks", "archive"}
+DOC_INDEXED_BY_LEDGER = {"requirements", "handoff", "tasks"}
 
 # 主手册 = "AI 只读这几份就知道该干什么"的那几份。新增 md 必须至少被其中一个链接引用，
 # 否则下一个接手的 AI 不会知道它存在（T-252：UI-DESIGN-SPEC.md 就漏在这条上）。
@@ -674,16 +674,6 @@ def check_doc_orphans(root, errors):
             fail(errors, f"主手册不存在：{rel}")
             continue
         corpus += read(path) + "\n"
-    # D-120/T-1002：归档区（docs/archive/）是台账的延伸，由 DIRECTIVES/TASKS 按编号索引。
-    # 长指令落地过程迁归档后，其中的文档链接（如 PLAN-D-xx）引用关系仍在，只是载体移到归档。
-    # 把归档内容一并纳入 corpus，避免「正文搬归档→主手册失链接→误报孤儿」。
-    arc_dir = os.path.join(root, "docs", "archive")
-    if os.path.isdir(arc_dir):
-        for dirpath, dirnames, filenames in os.walk(arc_dir):
-            dirnames[:] = [d for d in dirnames if d not in IGNORED_DIRS]
-            for fn in filenames:
-                if fn.endswith(".md"):
-                    corpus += read(os.path.join(dirpath, fn)) + "\n"
     if not corpus:
         fail(errors, "无法读取任何主手册，孤儿文档检查无法进行")
         return

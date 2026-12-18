@@ -76,46 +76,6 @@ TRIGGERS = {
          "app/Diagnostics", "integration/OpenAiLlmClient"],  # 存储收口进保存根（D-111）
     61: ["platform/DataPaths", "core/SettingsStore", "ui/qml/LocalPathCard.qml"],  # 改保存路径迁移内容+迁成功删旧（D-111）
     62: ["platform/DataPaths", "core/SettingsStore", "core/AppCore", "app/Bootstrap.cpp"],  # 迁移后台线程不卡界面+完成通知（D-111）
-    63: ["interfaces/TextBridge", "app/Bootstrap.cpp", "ui/assets/translate.json",
-         "ui/qml/", "core/AppShell.cpp", "features/manual/", "features/localfiles/",
-         "integration/FeishuCapabilities", "app/TodoAdapter.cpp", "platform/NativeFolderDialog.cpp",
-         "core/AppCore.cpp"],  # 界面文案 key 化（D-112）
-    64: ["integration/MarkdownRender", "features/conversation/", "ui/qml/pages/ChatPage.qml",
-         "ui/qml/ThemeTokens.qml", "ui/assets/translate.json", "core/AppShell", "core/CommandChannel",
-         "tools/test/unit_tests.cpp"],  # 模型回复多格式渲染+技能菜单滚动固定高度（D-113）
-    65: ["integration/SiteSearchFormat", "features/webread/", "core/SettingsStore",
-         "ui/qml/SiteTokenCard.qml", "ui/assets/translate.json", "interfaces/TextCatalog",
-         "tools/test/unit_tests.cpp"],  # 站点读搜能力增强：地址规范化+通用响应净化（D-114）
-    66: ["core/SiteTemplateDoc", "core/SettingsStore", "features/webread/", "features/rules/",
-         "core/CommandChannel", "core/AppCore", "interfaces/TextCatalog",
-         "integration/SiteSearchFormat", "ui/qml/SiteTokenCard.qml", "ui/assets/translate.json",
-         "tools/test/unit_tests.cpp"],  # 站点模板规则文档：模板只在规则目录规则文档里配（D-115）
-    67: ["features/conversation/", "ui/qml/pages/ChatPage.qml", "ui/qml/AppScrollBar.qml",
-         "ui/qml/ScrollArea.qml", "ui/qml/ThemeTokens.qml", "ui/assets/translate.json",
-         "core/AppShell", "core/CommandChannel", "integration/OpenAiLlmClient",
-         "integration/ILlmClient.h", "tools/test/unit_tests.cpp"],  # 对话列表性能/分页/时间分隔/折叠卡片/滚动条/打开置底（D-116）
-    68: ["features/conversation/", "ui/qml/pages/ChatPage.qml", "ui/qml/ChatSearchDialog.qml",
-         "ui/qml/ScrollArea.qml", "ui/qml/MainWindow.qml", "ui/qml/IconGlyph.qml",
-         "ui/assets/translate.json", "ui/assets/fonts/", "core/AppShell", "core/CommandChannel",
-         "integration/ILlmClient.h", "tools/test/unit_tests.cpp"],  # 对话页体验：更早提示显隐+页内搜索(关键词/日期/定位)+更多菜单(三点图标/搜索文案)+keepAlive 不卡顿（D-117）
-    69: ["features/conversation/", "ui/qml/pages/ChatPage.qml", "ui/assets/translate.json",
-         "core/AppShell", "core/CommandChannel", "integration/ILlmClient.h",
-         "tools/test/unit_tests.cpp"],  # 工具循环上限 20 轮 + 达上限提示条 + 继续/停止（D-117）
-    70: ["features/conversation/", "platform/DataPaths", "ui/qml/pages/ChatPage.qml",
-         "ui/qml/ChatSessionPanel.qml", "ui/assets/translate.json", "core/AppShell",
-         "core/CommandChannel", "integration/ILlmClient.h", "tools/test/unit_tests.cpp"],
-        # 多会话管理：CRUD/切换隔离/旧数据迁移/会话列表只常驻元数据+正文懒加载/搜索/真实 QML 面板（D-118）
-    71: ["features/conversation/", "features/localfiles/", "ui/qml/pages/ChatPage.qml",
-         "ui/assets/translate.json", "interfaces/TextCatalog", "core/AppShell",
-         "core/CommandChannel", "tools/test/unit_tests.cpp"],
-        # 对话附件拖放/粘贴、图片上限10张、时间角标与日期分隔同规则、read_file 分段与不支持格式如实拒绝（D-119）
-    72: ["integration/HttpClient", "integration/WebPolicy", "app/Bootstrap.cpp"],
-        # SSRF 补全+网络出口统一策略钩子：私网IP/解析后私网/重定向逐跳闸门/策略钩子强制（T-1009）
-    73: ["core/CommandChannel", "platform/SingleInstanceGuard"],
-    74: ["ui/qml/pages/SettingsPage.qml", "ui/qml/settings/", "ui/qml/SettingsEditDialog.qml",
-         "ui/qml/SettingsRow.qml", "core/SettingsStore", "core/AppShell"],
-        # 设置页改版：左分类导航+组折叠持久化+搜索过滤+行式三型+编辑子窗口草稿/保存/取消语义（D-123）
-        # 命令通道注册表+生产鉴权：只读默认开放/写命令需握手/错误token拒/正确token放行（T-1011）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

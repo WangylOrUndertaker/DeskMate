@@ -4,15 +4,10 @@
 #include <QObject>
 #include <QJsonObject>
 #include <QJsonArray>
-#include <QVariantMap>
 #include <QDateTime>
-#include <QHash>
-#include <QTimer>
 
 #include "interfaces/IFeature.h"
-#include "features/conversation/ConversationMessageModel.h"
 #include "integration/ILlmClient.h"
-#include "integration/MarkdownRender.h"   // D-113：模型回复多格式渲染
 #include "core/CapabilityBus.h"
 #include "core/IntentResolver.h"
 
@@ -42,22 +37,7 @@ class ConversationExtension : public QObject, public IFeature
     Q_PROPERTY(QString streamingText READ streamingText NOTIFY streamingChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY errorChanged)
     Q_PROPERTY(bool configured READ configured NOTIFY configChanged)
-    Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged)   // 全部历史（每项含 role/content/format/images/time/tools/reasoning）
-    // T-999（D-116）：分页窗口——QML 只渲染最近一段，滚动到顶再经 loadOlder() 往前扩页。
-    // 为什么单独一个属性而不让 QML 切 messages：全量列表最多 500 条，QML 侧 slice 会
-    // 每次消息变化全量重建 delegate（T-999 卡顿根因之一）；窗口从 C++ 出、只给要画的那些。
-    Q_PROPERTY(QVariantList visibleMessages READ visibleMessages NOTIFY visibleMessagesChanged)
-    // T-999：可见窗口的增量模型（QML Repeater 的 model；append/prepend 走 insertRows，不重建已有 delegate）
-    Q_PROPERTY(QObject* messageModel READ messageModel CONSTANT)
-    Q_PROPERTY(int loadedStart READ loadedStart NOTIFY pageChanged)
-    Q_PROPERTY(int loadedCount READ loadedCount NOTIFY pageChanged)
-    Q_PROPERTY(int totalCount READ totalCount NOTIFY pageChanged)
-    Q_PROPERTY(bool hasMoreOlder READ hasMoreOlder NOTIFY pageChanged)
-    // T-916（D-117）：工具循环达上限（kMaxToolRounds）时暂停并等用户确认是否继续。
-    // 与 lastError 分开：这不是错误，是"已拿到部分结果、需要用户拍板"的状态。
-    Q_PROPERTY(bool toolLimitReached READ toolLimitReached NOTIFY toolLimitChanged)
-    // 单轮连续工具调用上限（QML 提示文案用同一常量，避免两处各写一个数）。
-    Q_PROPERTY(int maxToolRounds READ maxToolRounds CONSTANT)
+    Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged)   // 每项 {role, content}
     Q_PROPERTY(QString apiBaseUrl READ apiBaseUrl NOTIFY configChanged)
     Q_PROPERTY(QString apiModel READ apiModel NOTIFY configChanged)
     Q_PROPERTY(bool apiKeySet READ apiKeySet NOTIFY configChanged)
@@ -71,11 +51,6 @@ class ConversationExtension : public QObject, public IFeature
     Q_PROPERTY(QString lastModelFailReason READ lastModelFailReason NOTIFY connCheckChanged)
     Q_PROPERTY(QString connCheckText READ connCheckText NOTIFY connCheckChanged)
     Q_PROPERTY(bool connChecking READ connChecking NOTIFY connCheckChanged)
-    // T-914（D-118）：多会话管理——会话列表只常驻元数据（id/标题/时间/条数），
-    // 消息正文只加载当前激活会话（切换时先存后载，其他会话文件按需读后释放）。
-    Q_PROPERTY(QVariantList sessionList READ sessionList NOTIFY sessionsChanged)
-    Q_PROPERTY(QString activeSessionId READ activeSessionId NOTIFY activeSessionChanged)
-    Q_PROPERTY(QString activeSessionTitle READ activeSessionTitle NOTIFY activeSessionChanged)
     // T-237：importError / customDirty 已删除——拖放导入功能按用户要求砍掉，
     // 只剩手动输入（输入即保存，"待保存"这个中间态不再存在）。
 
@@ -139,22 +114,6 @@ public:
     // imagePaths 为本地绝对路径；内部会过滤不存在的文件与超大图片，
     // 并在免费通道下明确拒绝（该通道实测不支持图片输入）。
     Q_INVOKABLE bool sendMessageWithImages(const QString &text, const QStringList &imagePaths);
-    // T-1000（D-119）常量：单条消息最多 10 张图片（用户拍板 4 → 10）；附件最多 20 个；
-    // 文本/代码附件嵌入上下文的软上限 64KB（超出只嵌入前 64KB 并附 read_file 续读 offset）。
-    static constexpr int kMaxImageCount = 10;
-    static constexpr int kMaxAttachFiles = 20;
-    static constexpr qint64 kMaxAttachTextBytes = 64 * 1024;
-    // T-1000（D-119）：带附件发送（文本/代码文件嵌内容、文件夹与文档只给路径引用）。
-    // filePaths 为拖入/粘贴加入待发区的本地路径；内部按当下文件状态重新分类并落盘 files 字段。
-    Q_INVOKABLE bool sendMessageWithAttachments(const QString &text, const QStringList &imagePaths,
-                                                const QStringList &filePaths);
-    // T-1000（D-119）：把拖入的路径按扩展名/存在性分类（图片/文本/文件夹/文档/二进制/缺失/超大），
-    // 返回 [{path,name,kind,size,isDir,error}]，同批去重。QML 据此分流到待发图片或待发附件。
-    Q_INVOKABLE QVariantList classifyPaths(const QStringList &paths) const;
-    // 单条消息最多图片数（QML 待发列表与 C++ 校验同一常量）
-    Q_INVOKABLE int maxImages() const { return kMaxImageCount; }
-    // 单条消息最多文件/文件夹附件数
-    Q_INVOKABLE int maxAttachFiles() const { return kMaxAttachFiles; }
     // 当前通道是否支持图片输入（QML 据此决定粘贴时是否放行，避免用户粘了才被拒）
     Q_INVOKABLE bool supportsImages() const;
     // 2026-12-14 删除了 pickImageFile()（原生选图对话框）：发图入口改成输入框
@@ -178,38 +137,6 @@ public:
     Q_INVOKABLE bool copyMessageToClipboard(int index);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void clearHistory();
-    // T-999（D-116）：分页加载更早历史——把可见窗口往前扩 count 条（默认 kPageSize），
-    // 返回本次实际新加载的条数（0 = 已到最早）。数据已在内存（最多 kMaxMessages 条），
-    // 所谓"加载"是把窗口往前移，让 QML 少建 delegate；滚动锚点补偿由页面负责。
-    Q_INVOKABLE int loadOlder(int count = 25);
-    // T-916（D-117）：工具循环撞上限后的两个分支——继续（保留上下文续问模型）/ 停止（部分结果直呈）。
-    Q_INVOKABLE bool continueToolLoop();
-    Q_INVOKABLE void stopToolLoop();
-    // T-916（D-117）：页内搜索——在全部历史里按关键词 + 日期起止筛选。
-    // 返回 {dateInvalid: bool, results: [{index, role, time, timeLabel, dateText, snippet}]}；
-    // 关键词为空只按日期筛；起止都空返回空；日期格式非法或起止反转 → dateInvalid=true 且 results 空。
-    Q_INVOKABLE QVariantMap searchMessages(const QString &keyword, const QString &fromDate,
-                                           const QString &toDate) const;
-    // T-916（D-117）：定位到第 index 条消息（全量历史下标）——窗口扩到包含它，
-    // 返回它在当前窗口模型中的行号；越界返回 -1。
-    Q_INVOKABLE int revealMessage(int index);
-
-    // ---- T-914（D-118）：多会话管理 ----
-    // 新建会话并切换为激活会话（先保存当前会话）；返回新会话 id，失败返回空串。
-    Q_INVOKABLE QString newSession();
-    // 切换激活会话：先保存当前会话（生成中则按「中途关闭」口径停止并保留已得部分），
-    // 再按需载入目标会话消息（重置分页窗口/高亮/工具循环/思考与工具元数据）。
-    Q_INVOKABLE bool switchSession(const QString &id);
-    // 重命名会话（空标题拒绝）；激活会话同步刷新标题。
-    Q_INVOKABLE bool renameSession(const QString &id, const QString &title);
-    // 删除会话（删除文件与元数据）；删激活会话则切到其它会话，删最后一个则新建空默认会话。
-    Q_INVOKABLE bool deleteSession(const QString &id);
-    // 会话搜索：关键词匹配标题 + 各会话消息（大小写不敏感）。非激活会话逐个读文件、
-    // 本地解析后立即释放（不驻留内存）；返回 [{id,title,snippet,matchCount,firstIndex,
-    // count,updatedAt,updatedLabel,titleMatch}]，按最近更新排序；空关键词返回空。
-    Q_INVOKABLE QVariantList searchSessions(const QString &keyword) const;
-    // 刷新并返回只读诊断（memory/懒加载自检用）：只返回元数据与激活会话几何，不含其它会话正文。
-    Q_INVOKABLE QVariantMap sessionState() const;
 
     // 配置保存（设置面板调用）：apiKey 非空时才写入凭据管理器（空 = 保持原值）
     Q_INVOKABLE void saveApiConfig(const QString &baseUrl, const QString &model, const QString &apiKey);
@@ -224,22 +151,11 @@ public:
     QString lastError() const { return m_lastError; }
     bool configured() const;
     QJsonArray messagesJson() const;    // 原始 JSON 数组（命令通道/持久化用）
-    QVariantList messages() const;      // 全部历史（兼容诊断/测试；每项 QVariantMap）
-    QVariantList visibleMessages() const;   // 当前分页窗口（QML 渲染用）
-    QObject *messageModel() const { return m_model; }
-    int loadedStart() const { return m_history.size() - (m_model ? m_model->count() : 0); }
-    int loadedCount() const { return m_model ? m_model->count() : 0; }
-    int totalCount() const { return m_history.size(); }
-    bool hasMoreOlder() const { return loadedStart() > 0; }
-    bool toolLimitReached() const { return m_toolLimitReached; }
-    int maxToolRounds() const { return kMaxToolRounds; }
+    QVariantList messages() const;      // QML ListView 可直接使用的数组（每项 QVariantMap）
     QString apiBaseUrl() const;
     QString apiModel() const;
     bool apiKeySet() const;
     bool customReady() const { return !m_baseUrlCache.isEmpty() && !m_modelCache.isEmpty() && m_apiKeySet; }
-    QVariantList sessionList() const;
-    QString activeSessionId() const { return m_activeSessionId; }
-    QString activeSessionTitle() const;
 
     // ---- 模型连通性自检（T-243）----
     // 用户诉求："设置页面能直观知道是否连接成功模型，比如上一次连接成功模型"。
@@ -283,7 +199,6 @@ public:
     Q_INVOKABLE void simulateFinishedForTest(const QString &fullText);
 
     // T-254：把消息正文转成"链接可点、其余照旧"的安全富文本（供 QML 的 StyledText 用）。
-    // T-996（D-113）：保留签名但转调统一纯文本渲染 renderPlainTextHtml（逻辑只有一份）。
     //
     // 为什么放在 C++ 而不是 QML 的 JS 函数：
     //   ① **可被断言覆盖**。安全边界放在 QML 里，C++ 自测够不着，只能靠人肉看——
@@ -297,56 +212,12 @@ public:
     //     模型回复里的段落分隔会全部消失（T-254 自查实测：176 字回复少 2 行）
     Q_INVOKABLE QString renderMessageBody(const QString &raw) const;
 
-    // ---- T-996（D-113）：模型回复多格式渲染 ----
-    // 消息项字段语义（messages() 每项）：
-    //   role:    "user" | "assistant"
-    //   content: 原文（持久化/复制/上下文只认它；渲染结果不落盘，渲染期派生）
-    //   format:  "markdown" | "plain"（可选；缺省按角色补：assistant→markdown，其余→plain；
-    //            未知值回退 "plain"，保证旧历史与未来的新值都能稳定显示）
-    //   images:  本地图片路径数组（可选）
-    //
-    // renderMessageHtml：按 format 选渲染器（markdown→MarkdownRender；plain→转义+换行+裸链），
-    //   输出"安全受控 HTML 子集"（无 img/script/style，链接仅 http/https）。
-    // theme：QML 从 ThemeTokens 传主题对象（键：text/link/codeBg/codeText/inlineCodeBg/
-    //   inlineCodeText/quoteText/quoteBg/tableBorder/tableHeadBg/ruleColor/imageLabel/bodyPx/
-    //   headingMaxPx）；空对象用 C++ 默认兜底。
-    Q_INVOKABLE QString renderMessageHtml(const QString &content, const QString &format,
-                                          const QVariantMap &theme) const;
-    // 流式回复（模型输出）按 Markdown 渲染；同上 theme。
-    Q_INVOKABLE QString renderStreamingHtml(const QString &text, const QVariantMap &theme) const;
-    // 外链点击入口（QML onLinkActivated 调用）：先过 isSafeExternalUrl（仅 http/https 且有 host），
-    // 通过才交 QDesktopServices 打开系统浏览器；返回是否已发起打开。危险协议一律拒绝并返回 false。
-    Q_INVOKABLE bool openExternalLink(const QString &url);
-    // 测试钩子：按指定 format 注入一条消息（验证 markdown/plain 两条渲染路径）。
-    Q_INVOKABLE int injectMessageWithFormatForTest(const QString &role, const QString &content,
-                                                   const QString &format);
-    // T-999：带指定时间的注入（验证日期分隔/消息时间）；isoTime 空 = 当前时间。
-    Q_INVOKABLE int injectMessageWithTimeForTest(const QString &role, const QString &content,
-                                                 const QString &isoTime);
-    // T-999：模拟本轮回答的思考过程增量（与 OpenAiLlmClient 的 reasoningReceived 同一累积路径）。
-    Q_INVOKABLE void simulateReasoningForTest(const QString &text);
-    // T-999：模拟本轮一次工具调用记录（名称/参数/结果/是否成功）。
-    Q_INVOKABLE void simulateToolStepForTest(const QString &name, const QString &args,
-                                             const QString &result, bool ok);
-    // T-916（D-117）：测试钩子——模拟/清除「工具循环已达上限暂停」态，
-    // 供 QML 侧验证提示条显隐与「停止」按钮链路（不依赖真实模型/网络）。
-    Q_INVOKABLE void injectToolLimitForTest(bool reached);
-    // T-916（D-117）：测试钩子——临时换入 LLM 替身（脱离网络驱动工具循环与「继续/停止」续问）；
-    // 收尾用 llmClient() 取回原客户端再传回恢复。
-    void setLlmForTest(ILlmClient *llm);
-    ILlmClient *llmClient() const { return m_llm; }
-
 signals:
     void busyChanged();
     void streamingChanged();
     void errorChanged();
     void configChanged();
     void messagesChanged();
-    void visibleMessagesChanged();   // T-999：分页窗口内容变化
-    void pageChanged();              // T-999：窗口边界/总数变化（loadedStart/loadedCount/hasMoreOlder）
-    void toolLimitChanged();         // T-916：工具循环暂停/恢复状态变化
-    void sessionsChanged();          // T-914：会话元数据列表变化（增删改/条数/排序）
-    void activeSessionChanged();     // T-914：当前激活会话变化（切换/新建/重命名/删除）
     // 连通性自检结果变化（设置页据此刷新"上次成功 …"那一行）
     void connCheckChanged();
     // 请求用户打开对话卡片（点击宠物时；由 main.cpp 创建/显示 ChatPanel 窗口）
@@ -371,8 +242,6 @@ private:
     void startToolBatch(int requestId, const QList<ToolCall> &calls);
     void runNextTool();                 // 取队首工具投 worker；队列空则收尾
     void onToolResult(const QJsonObject &result);   // worker 结果回 GUI（QueuedConnection）
-    // T-999：模型推理过程增量（OpenAiLlmClient reasoningReceived）→ 累积到本轮待落盘。
-    void onReasoning(int requestId, const QString &text);
     void finishToolBatch();             // 全部工具完成：续问模型或直呈
     // /技能命令与自然语言本地执行的异步收尾（结果直呈/续问），与 AI 工具循环分开。
     void finishLocalTool(const QString &userText, const QJsonObject &result,
@@ -389,68 +258,12 @@ private:
     void save();
     void applyConfigToClient();
     void refreshApiKeyFlag();                 // 从凭据管理器刷新 m_apiKeySet
-    // T-996（D-113）：format 可选，空=按角色补默认（assistant→markdown，其余→plain）；
-    // 本地工具结果/错误直呈显式传 "plain"，避免把工具原文当 Markdown 解析。
-    void appendMessage(const QString &role, const QString &content, const QString &format = QString());
+    void appendMessage(const QString &role, const QString &content);
     // 带图片的消息（图片只存路径，base64 只在真正发请求时才生成）
-    void appendMessage(const QString &role, const QString &content, const QStringList &imagePaths,
-                       const QString &format = QString());
-    // T-999：完整落盘入口（时间/思考过程/工具步骤显式传入；旧调用方走上面两个重载）。
-    // T-1000（D-119）：files 可选（附件路径引用只落元数据，不落文本内容）。
-    void appendMessageFull(const QString &role, const QString &content, const QStringList &imagePaths,
-                           const QString &format, const QString &isoTime,
-                           const QString &reasoning, const QJsonArray &tools,
-                           const QJsonArray &files = QJsonArray());
-    // T-1000（D-119）：附件路径的现有文件分类结果（不含 error 字段的纯元数据数组）。
-    QJsonArray classifyFileMeta(const QStringList &paths, QStringList *errorsOut) const;
-    // T-999：构造消息项（含 time/timeLabel/dateLabel/reasoning/tools）
-    QVariantList buildMessageList(int from, int to) const;
-    // T-999：按消息对象构造一行（prevDate 用于决定 dateLabel：与上一条同一天则不插分隔）
-    QVariantMap makeRow(const QJsonObject &o, QDate *prevDate) const;
-    // T-999：从 m_history 全量重建 m_allRows（时间/日期分隔以全量历史为基准）
-    void rebuildAllRows();
-    // T-999：调用 reset 把模型重置为当前可见窗口
-    void resetModelToWindow();
-    // T-999：把一轮的思考/工具步骤清空（落盘后/取消/失败时调用）
-    void clearTurnMeta();
-    // T-916（D-117）：把本轮已成功的 tool 结果拼成可直呈文本（停止/超限时用）。
-    QString collectToolPartial() const;
-    // T-916（D-117）：清工具循环暂停态并 emit（仅状态变化时）。
-    void clearToolLimit();
-    // T-916（D-117）：清整轮工具循环状态（上下文/轮数/暂停标志/元数据）。
-    void resetToolLoop();
-    // D-113：消息格式归一化（"markdown"/"plain"；空值按角色补默认；未知值回退 plain）
-    static QString normalizeFormat(const QString &role, const QString &format);
-    // D-113：QML 主题对象 → MarkdownTheme（缺键用 C++ 默认兜底）
-    static MarkdownTheme themeFromMap(const QVariantMap &map);
+    void appendMessage(const QString &role, const QString &content, const QStringList &imagePaths);
     // D-92：把注册表工具声明转成 OpenAI tools 数组；组装 system+历史上下文
     QJsonArray buildToolsJson() const;
-    // T-916（D-117）：把 m_llm 的五条信号接到本扩展（initialize 与 setLlmForTest 共用）
-    void connectLlm();
     QList<ChatMessage> buildContext() const;
-
-    // ---- T-914（D-118）：多会话存储（只常驻元数据；激活会话消息在 m_history）----
-    struct SessionMeta {
-        QString id;
-        QString title;
-        QString createdAt;
-        QString updatedAt;
-        int count = 0;
-    };
-    void saveIndex();
-    void writeConfigFile();
-    void saveSessionFile(const SessionMeta &meta, const QJsonArray &messages) const;
-    QJsonArray readSessionMessages(const QString &id) const;
-    void migrateLegacyConversation(const QJsonObject &oldRoot);
-    void createDefaultSession();
-    void setActiveHistory(const QJsonArray &messages);
-    void resetSessionTransientState();
-    QString newSessionId() const;
-    QString newSessionTitle() const;
-    int metaIndex(const QString &id) const;
-    QList<int> sortedMetaIndices() const;
-    static QString sessionFilePath(const QString &id);
-    static bool isSafeSessionId(const QString &id);
 
     ILlmClient *m_llm = nullptr;
     ICredentialStore *m_creds = nullptr;
@@ -465,11 +278,7 @@ private:
     // ---- D-92：工具循环状态 ----
     QList<ChatMessage> m_toolContext;   // 本轮工具循环的完整上下文（含 tool 结果）
     int m_toolRound = 0;                // 已执行的工具轮数（防无限循环）
-    // T-916（D-117）：用户拍板「5 轮太少，改成 20 次；超过要给提示问是否继续」。
-    static constexpr int kMaxToolRounds = 20;
-    bool m_toolLimitReached = false;    // 达上限已暂停，等用户选继续/停止
-    // T-916（D-117）：本轮已成功执行的工具结果（toolCallId, 正文），停止时直呈用。
-    QList<QPair<QString, QString>> m_toolDoneResults;
+    static constexpr int kMaxToolRounds = 5;
 
     // ---- D-110：异步工具批处理状态（仅 GUI 线程读写）----
     QList<ToolCall> m_pendingCalls;     // 本轮待执行工具队列（逐条投 worker）
@@ -482,23 +291,7 @@ private:
     // D-110：飞书桥异步取数代号（cancel 时自增作废迟到回调）。
     int m_feishuBridgeGen = 0;
 
-    // T-914（D-118）：会话元数据列表（id/标题/创建与更新时间/条数）与当前激活会话 id。
-    // 消息正文不常驻：只加载激活会话到 m_history，其余会话按需读文件后立即释放。
-    QList<SessionMeta> m_sessions;
-    QString m_activeSessionId;
-    bool m_sessionDirty = false;  // 激活会话消息有增删改（save 时刷新 updatedAt 并通知列表重排）
-    QJsonArray m_history;         // [{role, content, images?, files?, time?, reasoning?, tools?}]，最多 kMaxMessages 条（激活会话）
-    // T-999：可见窗口（尾部窗口：模型始终持有最近 min(size, m_loadedCount) 条）。
-    // 新消息到来时窗口不自动纳入更早消息（只滑一格），loadOlder() 才往前扩。
-    QVariantList m_allRows;       // 与 m_history 下标对齐的全量行缓存
-    ConversationMessageModel *m_model = nullptr;
-    int m_loadedCount = kInitialWindow;
-    // T-999：本轮（一条用户消息触发的一整轮工具循环）累积的思考过程与工具步骤，
-    // 最终随 assistant 消息一起落盘，供气泡渲染可折叠卡片；取消/失败/落盘后清空。
-    QString m_pendingReasoning;
-    QJsonArray m_pendingToolSteps;
-    QTimer *m_streamTimer = nullptr;   // T-999：流式渲染节流（60ms 合并 streamingChanged）
-    mutable QHash<QString, QString> m_htmlCache;   // T-999：消息 HTML 渲染缓存（按内容+格式+主题）
+    QJsonArray m_history;         // [{role, content, images?}]，只保留最近 kMaxMessages 条
     QString m_baseUrlCache;       // 本扩展私有的接口配置（随对话历史一起持久化）
     QString m_modelCache;
     QString m_streamingText;      // 正在生成的回复（逐字增长）
@@ -524,10 +317,7 @@ private:
     void loadConnState();
     static QString connStatePath();
 
-    // T-999（D-116）：历史保留上限 50 → 500（分页窗口渲染，不再全量建 delegate）。
-    static constexpr int kMaxMessages = 500;
-    static constexpr int kInitialWindow = 30;   // 首屏只渲染最近 30 条
-    static constexpr int kPageSize = 25;        // 每次上滑多加载 25 条
+    static constexpr int kMaxMessages = 50;
     // 单张图片上限（T-240）。10MB 足够覆盖截图/照片，同时避免把请求体撑到离谱，
     // 也防止误选一个巨大文件把内存吃满（base64 后体积约 ×1.37）。
     static constexpr qint64 kMaxImageBytes = 10 * 1024 * 1024;

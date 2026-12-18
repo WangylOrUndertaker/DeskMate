@@ -46,7 +46,7 @@ public:
 
     // 保存根变更迁移（D-111 用户确认「改了保存路径，目录下内容要迁到新目录，
     // 新增内容也存新目录」+「迁移完成旧路径内容删掉」）：把旧根的全部运行时
-    // 内容（六文件+logs/crash/images/cache/conversations）搬到新根，**复制成功后删除旧文件**。
+    // 内容（六文件+logs/crash/images/cache）搬到新根，**复制成功后删除旧文件**。
     // 目标已存在（新数据）不覆盖、旧文件保留（避免丢新数据）。
     // 返回搬动的文件数。须在 setSaveRoot 写引导文件**之前**调（此时 saveRoot()
     // 仍指旧根）。旧根==新根时直接返回 0。
@@ -63,11 +63,6 @@ public:
     static QString crashDir();          // crash/
     static QString imagesDir();         // images/（贴图/回复图临时文件，原系统 temp）
     static QString cacheDir();          // cache/（QML 编译缓存等运行时缓存，原 Qt 默认系统缓存目录）
-    // 多会话存储（D-118 / T-914）：conversations/ 目录下 index.json 只存会话元数据，
-    // sessions/<id>.json 存单个会话的消息（只加载当前激活会话，其余按需读后释放）。
-    static QString conversationsDir();       // conversations/
-    static QString conversationsIndexFile(); // conversations/index.json
-    static QString conversationSessionsDir();// conversations/sessions/
 
     // 规则目录默认值：saveRoot() 的**同级** DeskMateRule（用户可在设置页单独改）。
     // 与保存根分开（规则是用户放入的业务文件，不是程序运行时生成），但默认同地盘。
@@ -85,17 +80,6 @@ public:
     static void waitMigration();
     // 最近一次 migrateLegacy 搬动的文件数（供启动迁移完成通知）。
     static int lastMigrationMoved();
-
-    // 测试模式（--selftest 专用）：bootstrapDir 改指临时目录，自测的
-    // setSaveRoot/relocate/migrateLegacy 全部与用户真实引导文件隔离——
-    // 修「自测中途被杀→真实引导留空→用户下次启动回落默认C盘」。
-    // 须在 AppCore::initialize 之前调（main.cpp selfTest 分支）。
-    static void setTestMode(const QString &testBootstrapDir);
-
-    // 自测隔离入口（--selftest 专用）：在系统 temp 下建按进程号区分的隔离
-    // 引导目录并进入测试模式。QDir::tempPath() 只出现在本文件（B14 整文件
-    // 豁免），app/main.cpp 不直接摸系统 temp（D-112 随 T-995 修 B14）。
-    static void enableSelfTestIsolation();
 
     // 旧目录（仅迁移用，产品代码不得再往这里写）：~/.workbuddy
     static QString legacyDir();

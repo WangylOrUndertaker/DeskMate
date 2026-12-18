@@ -1,7 +1,6 @@
 #include "AppCore.h"
 
-#include "platform/DataPaths.h"
-#include "interfaces/TextBridge.h"   // D-111：存储根收口+一次性迁移
+#include "platform/DataPaths.h"   // D-111：存储根收口+一次性迁移
 #include "SettingsStore.h"
 #include "CapabilityBus.h"
 #include "ExtensionManager.h"
@@ -18,7 +17,7 @@
 
 #include "features/workbuddy/WorkBuddyLinkExtension.h"
 #include "features/todo/TodoExtension.h"
-#include "integration/TodoIntent.h"
+#include "features/todo/TodoIntent.h"
 #include "features/conversation/ConversationExtension.h"
 #include "features/feishu/FeishuExtension.h"
 #include "features/manual/FeatureManual.h"
@@ -205,7 +204,7 @@ void AppCore::setupExtensions()
         ICredentialStore *cs = m_credentialStore;
         m_conversation->setCapabilityContextProvider([st, f, cs]() -> QString {
             QStringList lines;
-            // ① 站点令牌（host→鉴权方式 + 规则文档里的模板有无；D-109 检索默认即可搜）
+            // ① 站点令牌（host→鉴权方式 + 读取API模板有无；D-109 检索默认即可搜）
             const QVariantMap hosts = st->webTokenHosts();
             if (hosts.isEmpty()) {
                 lines << QStringLiteral("- 站点令牌：未配置（需登录站点须先在设置页配令牌）");
@@ -216,14 +215,13 @@ void AppCore::setupExtensions()
                         .arg(h, st->webTokenAccess(h) == QLatin1String("write")
                                   ? QStringLiteral("只写") : QStringLiteral("只读"),
                              it.value().toString());
-                    // T-998 / D-115：模板来自规则目录的站点模板规则文档；未配时读网页可能撞登录墙。
                     if (!st->webApiTemplate(h).isEmpty())
-                        line += QStringLiteral("，规则文档已配读取API模板（fetch_url 自动走API）");
-                    // D-109：配只读令牌即可 search_site 搜（默认通用模板）；规则文档模板可覆盖。
+                        line += QStringLiteral("，已配读取API模板（fetch_url 自动走API）");
+                    // D-109：配只读令牌即可 search_site 搜（默认通用模板）；用户模板可覆盖。
                     if (st->webTokenAccess(h) != QLatin1String("write")) {
                         line += st->webSearchTemplate(h).isEmpty()
                             ? QStringLiteral("，可 search_site 按关键词搜（默认检索模板）")
-                            : QStringLiteral("，可 search_site 按关键词搜（规则文档已配自定义检索模板）");
+                            : QStringLiteral("，可 search_site 按关键词搜（已配自定义检索模板）");
                     }
                     lines << line;
                 }
@@ -262,7 +260,7 @@ void AppCore::setupExtensions()
         CapabilityBus::ToolSpec createTodo;
         createTodo.name = QStringLiteral("create_todo");
 createTodo.category = QStringLiteral("todo");
-        createTodo.title = TextBridge::t("#000425");
+        createTodo.title = QStringLiteral("设提醒");
         createTodo.description = QStringLiteral("创建待办提醒。事由+时间齐全才建；缺时间必须追问，不得假设。");
         createTodo.aliases = QStringList{QStringLiteral("提醒"), QStringLiteral("设待办"), QStringLiteral("加提醒")};
         createTodo.synonyms = QStringList{QStringLiteral("提醒我"), QStringLiteral("记得"), QStringLiteral("别忘"),
@@ -361,7 +359,7 @@ createTodo.category = QStringLiteral("todo");
         CapabilityBus::ToolSpec listTasks;
         listTasks.name = QStringLiteral("list_tasks");
 listTasks.category = QStringLiteral("task");
-        listTasks.title = TextBridge::t("#000426");
+        listTasks.title = QStringLiteral("查任务");
         listTasks.description = QStringLiteral("列出当前跟踪的任务及进度。");
         listTasks.aliases = QStringList{QStringLiteral("看任务"), QStringLiteral("任务列表")};
         listTasks.synonyms = QStringList{QStringLiteral("任务"), QStringLiteral("进度"), QStringLiteral("在做什么"),
@@ -413,7 +411,7 @@ listTasks.category = QStringLiteral("task");
         CapabilityBus::ToolSpec listTodos;
         listTodos.name = QStringLiteral("list_todos");
 listTodos.category = QStringLiteral("todo");
-        listTodos.title = TextBridge::t("#000427");
+        listTodos.title = QStringLiteral("查待办");
         listTodos.description = QStringLiteral("列出当前全部待办提醒（含时间）。程序直呈真实数据，不经模型转述。");
         // D-98：取数类→交 AI 加工（可能跟着问「哪条快到点了」）。
         listTodos.directResult = false;
@@ -452,7 +450,7 @@ listTodos.category = QStringLiteral("todo");
         CapabilityBus::ToolSpec completeTodo;
         completeTodo.name = QStringLiteral("complete_todo");
 completeTodo.category = QStringLiteral("todo");
-        completeTodo.title = TextBridge::t("#000428");
+        completeTodo.title = QStringLiteral("完成待办");
         completeTodo.description = QStringLiteral("把指定待办标记为已完成。需要待办 id（先用 list_todos 查）。");
         // D-98：**动作回执**类保持直呈——做没做成是确定事实，
         // 不经模型转述防编造（与取数类相反）。
@@ -498,7 +496,7 @@ completeTodo.category = QStringLiteral("todo");
         CapabilityBus::ToolSpec removeTodo;
         removeTodo.name = QStringLiteral("remove_todo");
 removeTodo.category = QStringLiteral("todo");
-        removeTodo.title = TextBridge::t("#000429");
+        removeTodo.title = QStringLiteral("删待办");
         removeTodo.description = QStringLiteral("删除指定待办（不是标记完成）。需要待办 id。");
         // D-98：**动作回执**类保持直呈——做没做成是确定事实，
         // 不经模型转述防编造（与取数类相反）。
@@ -548,7 +546,7 @@ removeTodo.category = QStringLiteral("todo");
         CapabilityBus::ToolSpec queryFeishu;
         queryFeishu.name = QStringLiteral("query_feishu");
 queryFeishu.category = QStringLiteral("feishu");
-        queryFeishu.title = TextBridge::t("#000430");
+        queryFeishu.title = QStringLiteral("查飞书");
         queryFeishu.description = QStringLiteral(
             "查询飞书真实数据：用户已授权的能力（考勤打卡/待办/日历等表内能力，工时需自行按规则计算）。"
             "必须先在设置页完成飞书授权；未授权时如实返回引导，不得编造数据。");
@@ -715,10 +713,7 @@ QJsonObject AppCore::handleCommandForTest(const QString &cmd, const QString &arg
     // 那两条命令已删，而 tool-run 协议本身用 '|' 分隔 name/args——再用 '|' 拼
     // 会出现双 '|'（"tool-run|list_tasks|{}"），cmd 被解析成整串 → 未知命令。
     const QString line = arg.isEmpty() ? cmd : cmd + QLatin1Char(' ') + arg;
-    // T-1011：进程内断言无 socket 客户端，临时信任以放行写命令（验真实分发链路）。
-    if (m_channel) m_channel->setTrusted(true);
     handleCommand(line, nullptr);
-    if (m_channel) m_channel->setTrusted(false);
     m_testCaptureReply = false;
 
     const QByteArray raw = m_testReplySink;
@@ -726,11 +721,6 @@ QJsonObject AppCore::handleCommandForTest(const QString &cmd, const QString &arg
     if (raw.isEmpty())
         return QJsonObject();
     return QJsonDocument::fromJson(raw.trimmed()).object();
-}
-
-void AppCore::setCommandChannelTrusted(bool trusted)
-{
-    if (m_channel) m_channel->setTrusted(trusted);
 }
 
 void AppCore::setCredentialProbe(std::function<std::optional<QString>(const QString &)> probe)

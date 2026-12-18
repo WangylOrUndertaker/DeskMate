@@ -1,5 +1,4 @@
 #include "NativeFolderDialog.h"
-#include "interfaces/TextBridge.h"
 
 #include <QDir>
 
@@ -29,7 +28,7 @@ QString NativeFolderDialog::pickFolder(const QString &initialDir)
         DWORD options = 0;
         dialog->GetOptions(&options);
         dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
-        dialog->SetTitle(TextBridge::t("#000421").toStdWString().c_str());
+        dialog->SetTitle(L"选择文件夹");
 
         // 初始目录（存在才设，避免无效路径导致对话框报错）
         if (!initialDir.isEmpty()) {

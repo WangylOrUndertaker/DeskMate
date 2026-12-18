@@ -50,9 +50,10 @@ class AppShell : public QObject, public QAbstractNativeEventFilter
     // 取值是对外承诺的字符串常量，不要用裸数字——加减页面时数字会错位。
     Q_PROPERTY(QString currentPage READ currentPage WRITE setCurrentPage NOTIFY currentPageChanged)
 
-    // T-999（D-116）：原 D-109 的会话级 chatBottomSettled 标志已删除——
-    // 用户拍板「每次进入/打开对话页都触发一轮首屏置底」，置底改成页内
-    // 每次重建都触发（Loader 重建 ChatPage 即重新置底，切页往返/重开都成立）。
+    // D-109：对话首屏置底是否已完成（会话级，跨切页保持）。
+    // ChatPage 的 Loader 切页会销毁重建，页内 property 会重置；把「首屏已置底」
+    // 标志放在外壳（会话级单例），重建后读到 true 就不再补置底，避免抢用户滚动。
+    Q_PROPERTY(bool chatBottomSettled READ chatBottomSettled WRITE setChatBottomSettled NOTIFY chatBottomSettledChanged)
 
     // 待办列表变化计数：Q_INVOKABLE 不是可绑定属性，QML 靠监听
     // todosChanged 信号重新拉取。这里额外暴露一个计数器是为了让
@@ -89,6 +90,10 @@ public:
 
     QString currentPage() const { return m_currentPage; }
     void setCurrentPage(const QString &page);
+
+    // D-109：对话首屏置底完成标志（会话级，跨切页保持）
+    bool chatBottomSettled() const { return m_chatBottomSettled; }
+    void setChatBottomSettled(bool v);
 
     int todosRevision() const { return m_todosRevision; }
 
@@ -176,68 +181,7 @@ public:
     QJsonObject chipStateJson() const;
     // 读对话页 /技能菜单状态（skillMenuOpen/skillList 长度/输入框文本），
     // 供断言"输入 / 真的弹出了菜单"。规则仍在 QML，这里只读结果。
-    // T-996 追加：固定高度/滚动只读快照（skillRowH/skillMaxRows/skillVisibleRows/
-    // skillListH/skillMenuH + popupHeight/popupWidth + scrollAvailable/scrollContentY/
-    // scrollContentHeight/scrollViewportHeight/scrollScrollable）。
     QJsonObject skillMenuStateJson() const;
-    // T-996：测试用，把 /技能菜单滚动区滚到指定 contentY（复用 ScrollArea.scrollToForTest）。
-    // 供 verify_markdown_render.py / E64 断言"长菜单能滚动、能滚到底"。返回是否成功。
-    bool skillScrollToForTest(double y);
-
-    // ---- T-916（D-117）：对话页体验诊断（更多菜单 / 搜索弹窗 / 分页提示 / 定位高亮）----
-    // 只读快照：分页提示条是否可见、更多菜单弹出态、搜索弹窗打开态与结果/错误、
-    // 定位高亮行与滚动位置。规则仍在 QML，这里只读结果（优先当前可见页实例——
-    // 四页常驻后旧/隐藏页对象仍在对象树里）。
-    QJsonObject chatUxStateJson() const;
-
-    // ---- D-123 / T-1013：设置页改版诊断与测试驱动 ----
-    // 只读快照：分类/折叠/搜索/子窗口/行式结构。规则仍在 QML，这里只读结果。
-    QJsonObject settingsUxStateJson() const;
-    // 测试用：设置页分类切换/组折叠/搜索/开子窗口/草稿/保存/取消（等价用户操作）。
-    bool settingsNavForTest(const QString &category);
-    bool settingsToggleGroupForTest(const QString &group);
-    bool settingsSearchForTest(const QString &keyword);
-    bool settingsOpenEditForTest(const QString &kind);
-    bool settingsEditDraftForTest(const QString &field, const QString &value);
-    bool settingsEditSaveForTest();
-    bool settingsEditCancelForTest();
-    // 关于页「打开日志目录」：资源管理器定位（平台行为收在 core，QML 零 IO）。
-    Q_INVOKABLE void openLogsDir();
-    // 测试用：往搜索弹窗输入框写关键字并触发搜索（等价用户输入后点「搜索」）。
-    bool chatSearchForTest(const QString &keyword, const QString &fromDate, const QString &toDate);
-    // 测试用：打开/关闭搜索弹窗（等价点「更多」→「搜索」/ 点「关闭」）。
-    bool chatSearchOpenForTest(bool open);
-    // 测试用：按结果下标触发定位（等价点结果行：关闭弹窗 → 对话页 revealFromSearch）。
-    bool chatSearchPickForTest(int resultIndex);
-    // 测试用：打开/关闭「更多」菜单（等价点 chatMoreBtn / 点空白收起；T-916）。
-    bool chatMoreOpenForTest(bool open);
-
-    // ---- T-914（D-118）：多会话面板测试钩子 ----
-    // 打开/关闭会话面板（等价点「更多」→「会话列表」/ 点空白收起）。
-    bool chatSessionsOpenForTest(bool open);
-    // 按当前显示列表下标点击一行（搜索态取搜索结果，否则取会话列表）。
-    bool chatSessionPickForTest(int rowIndex);
-    // 点「新建会话」。
-    bool chatSessionNewForTest();
-    // 往面板搜索框写关键词并立即搜索（空关键词回到会话列表）。
-    bool chatSessionSearchForTest(const QString &keyword);
-    // 对列表第 rowIndex 项执行重命名（打开重命名框 → 写新标题 → 保存）。
-    bool chatSessionRenameForTest(int rowIndex, const QString &newTitle);
-    // 对列表第 rowIndex 项发起删除（弹出确认框）。
-    bool chatSessionDeleteAskForTest(int rowIndex);
-    // 确认/取消删除确认框（accept → confirmed；reject → cancelled）。
-    bool chatSessionDeleteDoForTest(bool confirm);
-
-    // ---- T-1000（D-119）：对话附件拖放/待发区测试钩子 ----
-    // 模拟把一组本地路径拖进对话页（等价系统拖放 drop.urls → ChatPage.dropUrls）。
-    bool chatDropForTest(const QStringList &urlsOrPaths);
-    // 模拟 Ctrl+V 贴图（等价 ChatPage.pasteImage，剪贴板需先放图）。
-    bool chatPasteImageForTest();
-    // 移除待发图片/附件（等价点预览条或 chip 上的 ×）。
-    bool chatRemovePendingImageForTest(int index);
-    bool chatRemovePendingFileForTest(int index);
-    // 模拟点击发送（等价 page.send()），返回是否调用成功（无返回值语义，只表示已执行）。
-    bool chatSendForTest();
 
     // ---- 任务完成通知出口（T-934 接通；原 T-288 半成品）--------------
     // 链路：扩展（待办完成 / WorkBuddy 任务完成）→ CapabilityBus::notify()
@@ -316,6 +260,7 @@ public:
 
 signals:
     void currentPageChanged();
+    void chatBottomSettledChanged();   // D-109
     void quitRequested();
     void todosChanged();
     // T-288：业务能力迁入后新增的三个"请求打开"信号
@@ -354,6 +299,7 @@ private:
 
     QWindow *m_window = nullptr;
     QString m_currentPage;
+    bool m_chatBottomSettled = false;   // D-109：对话首屏置底完成（会话级）
 
     // T-288：订阅方指针（不持有所有权，总线与设置归 AppCore）
     CapabilityBus *m_bus = nullptr;

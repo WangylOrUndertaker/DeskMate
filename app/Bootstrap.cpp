@@ -17,7 +17,6 @@
 #include "integration/FeishuConnector.h"
 #include "integration/FeishuOAuthBackend.h"
 #include "integration/IFeishuBackend.h"
-#include "integration/WebPolicy.h"   // T-1009：网络出口统一策略钩子
 #include "platform/DataPaths.h"   // D-111：组合根注入回复图落盘目录
 
 namespace DeskMate {
@@ -43,18 +42,6 @@ bool AppBootstrap::initialize()
     m_llmClient.setImagesDirProvider([]() { return DataPaths::imagesDir(); });
     m_core.setCredentialStore(&m_credentialStore);
     m_core.setHttpClient(&m_httpClient);   // D-101：网页直读复用同一 HTTP 基建
-    // T-1009：网络出口统一策略钩子——HttpClient 每个 hop（含重定向）强制过 WebPolicy，
-    // 安全边界从"features 自觉调用"变"结构强制"，新插件不可能忘记过闸门。
-    m_httpClient.setUrlPolicy([this](const QString &url) -> QString {
-        SettingsStore *s = m_core.settings();
-        if (!s)
-            return QString();   // 设置未就绪（自测早期）不做策略评估
-        WebPolicyInput in;
-        in.openNet = s->webOpenNet();
-        in.hostConfigured = !s->webTokenScheme(QUrl(url).host()).isEmpty();
-        const WebDecision d = evaluateWebUrl(url, in);
-        return d.allowed ? QString() : d.reason;
-    });
     m_core.setFeishuConnector(feishuConnector);
     return m_core.initialize();
 }
@@ -86,9 +73,6 @@ QWindow *AppBootstrap::setupUi(QQmlApplicationEngine &engine, bool selfTest)
         engine.rootContext()->setContextProperty(QStringLiteral("webRead"), web);
     // D-105：原生选目录对话框（设置页本地路径卡片「选择」按钮用）。
     engine.rootContext()->setContextProperty(QStringLiteral("systemDialog"), &m_folderDialog);
-    // D-112：界面文案桥（QML 用 tr.id("#000001") 取 translate.json 的值）。
-    // 必须也在 engine.load() 之前注入，否则 QML 解析 tr 时得到 undefined。
-    engine.rootContext()->setContextProperty(QStringLiteral("tr"), &m_textBridge);
 
     // ---- 主窗外壳（T-288 起唯一形态）----
     m_shell = new AppShell(qApp);

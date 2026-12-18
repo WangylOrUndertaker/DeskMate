@@ -1,4 +1,4 @@
-﻿cmake_minimum_required(VERSION 3.21)
+cmake_minimum_required(VERSION 3.21)
 
 # 版本号与 README.md 的「版本」行必须一致（T-291）。
 # 改名前是 SpiritPet 0.3.0；T-288 删宠物后 README 已写 v0.4.0，这里却停在 0.3.0，
@@ -45,25 +45,12 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
 set(DESKMATE_APP_SOURCES
     app/main.cpp
-    app/Bootstrap.cpp
-    app/TodoAdapter.cpp
-    app/Diagnostics.cpp
-)
-set(DESKMATE_APP_HEADERS
-    app/Bootstrap.h
-    app/TodoAdapter.h
-    app/Diagnostics.h
-)
-# D-120/T-1003：selftest 移出产品 exe——测试代码物理隔离到 deskmate-selftest.exe。
-# selftest.cpp/selftest.h 不再编进 DeskMate，改由独立自测 exe 编译（链接同套静态库）。
-set(DESKMATE_SELFTEST_SOURCES
-    app/selftest_main.cpp
     app/selftest.cpp
     app/Bootstrap.cpp
     app/TodoAdapter.cpp
     app/Diagnostics.cpp
 )
-set(DESKMATE_SELFTEST_HEADERS
+set(DESKMATE_APP_HEADERS
     app/selftest.h
     app/Bootstrap.h
     app/TodoAdapter.h
@@ -74,7 +61,6 @@ set(DESKMATE_CORE_SOURCES
     core/CommandChannel.cpp
     core/AppShell.cpp
     core/SettingsStore.cpp
-    core/SiteTemplateDoc.cpp
     core/CapabilityBus.cpp
     core/ExtensionManager.cpp
     core/IntentResolver.cpp
@@ -84,7 +70,6 @@ set(DESKMATE_CORE_HEADERS
     core/CommandChannel.h
     core/AppShell.h
     core/SettingsStore.h
-    core/SiteTemplateDoc.h
     core/CapabilityBus.h
     core/ExtensionManager.h
     core/IntentResolver.h
@@ -109,12 +94,10 @@ set(DESKMATE_INTERFACES_HEADERS
     interfaces/IFeature.h
     interfaces/ITaskSource.h
     interfaces/TextCatalog.h
-    interfaces/TextBridge.h
 )
 # D-92：用户可见话术唯一事实源（纯数据，零依赖，放最底层供各层引用）
 set(DESKMATE_INTERFACES_SOURCES
     interfaces/TextCatalog.cpp
-    interfaces/TextBridge.cpp
 )
 set(DESKMATE_INTEGRATION_SOURCES
     integration/Scheduler.cpp
@@ -130,10 +113,6 @@ set(DESKMATE_INTEGRATION_SOURCES
     integration/FeishuConnector.cpp
     integration/WebPolicy.cpp
     integration/HtmlToText.cpp
-    integration/MarkdownRender.cpp
-    integration/SiteSearchFormat.cpp
-    integration/ConversationFormat.cpp
-    integration/TodoIntent.cpp
 )
 set(DESKMATE_INTEGRATION_HEADERS
     integration/IConnector.h
@@ -154,10 +133,6 @@ set(DESKMATE_INTEGRATION_HEADERS
     integration/FeishuOAuthBackend.h
     integration/WebPolicy.h
     integration/HtmlToText.h
-    integration/MarkdownRender.h
-    integration/SiteSearchFormat.h
-    integration/ConversationFormat.h
-    integration/TodoIntent.h
     integration/FeishuConnector.h
 )
 set(DESKMATE_FEATURES_SOURCES
@@ -166,8 +141,8 @@ set(DESKMATE_FEATURES_SOURCES
     features/workbuddy/DatabaseSnapshotReader.cpp
     features/workbuddy/IpcClient.cpp
     features/todo/TodoExtension.cpp
+    features/todo/TodoIntent.cpp
     features/conversation/ConversationExtension.cpp
-    features/conversation/ConversationMessageModel.cpp
     features/feishu/FeishuExtension.cpp
     features/manual/FeatureManual.cpp
     features/localfiles/LocalFilesExtension.cpp
@@ -182,7 +157,6 @@ set(DESKMATE_FEATURES_HEADERS
     features/workbuddy/IpcClient.h
     features/todo/TodoExtension.h
     features/conversation/ConversationExtension.h
-    features/conversation/ConversationMessageModel.h
     features/feishu/FeishuExtension.h
     features/manual/FeatureManual.h
     features/localfiles/LocalFilesExtension.h
@@ -273,6 +247,10 @@ set(PET_QML
     ui/qml/pages/TodoPage.qml
     ui/qml/pages/FeaturesPage.qml
     ui/qml/pages/SettingsPage.qml
+    ui/qml/FeishuSetupCard.qml
+    ui/qml/WebSetupCard.qml
+    ui/qml/SiteTokenCard.qml
+    ui/qml/LocalPathCard.qml
     ui/qml/ThemeTokens.qml
     ui/qml/ReminderBubble.qml
     ui/qml/ToggleSwitch.qml
@@ -286,16 +264,6 @@ set(PET_QML
     ui/qml/ScrollArea.qml
     ui/qml/AppScrollBar.qml
     ui/qml/ConfirmDialog.qml
-    ui/qml/ChatSearchDialog.qml
-    ui/qml/ChatSessionPanel.qml
-    ui/qml/SettingsRow.qml
-    ui/qml/SettingsEditDialog.qml
-    ui/qml/settings/SectionGeneral.qml
-    ui/qml/settings/SectionAi.qml
-    ui/qml/settings/SectionFeishu.qml
-    ui/qml/settings/SectionWeb.qml
-    ui/qml/settings/SectionStorage.qml
-    ui/qml/settings/SectionAbout.qml
     ui/qml/qmldir
 )
 
@@ -317,50 +285,10 @@ set_source_files_properties(ui/qml/qml.qrc PROPERTIES
 # 混进 qml.qrc 会让"哪些是视图代码、哪些是二进制资产"分不清。
 qt5_add_resources(ASSETS_QRC_SOURCES "ui/assets/assets.qrc")
 target_sources(DeskMate PRIVATE ${ASSETS_QRC_SOURCES})
-# D-112：translate.json 是界面文案的唯一事实源，改了它必须重跑 rcc——
-# assets.qrc 若不声明对条目的显式依赖，增量构建会复用旧 assets_qrc.cpp，
-# 导致改了文案表但二进制里还是旧值（与 qml.qrc 同款问题，照抄 OBJECT_DEPENDS 修法）。
-set_property(SOURCE ui/assets/assets.qrc APPEND PROPERTY OBJECT_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/ui/assets/translate.json")
 
 # ============ 模拟进度工具 ============
 add_executable(mock-progress tools/test/mock-progress.cpp)
 target_link_libraries(mock-progress PRIVATE Qt5::Core)
-
-# ============ 独立自测 exe（D-120 / T-1003）============
-# selftest 移出产品 DeskMate.exe：测试代码物理隔离到 deskmate-selftest.exe。
-# 链接同套静态库 + 共享 Bootstrap/Diagnostics/selftest 实现，断言对象是真实组合根，
-# E1~E71 进程内断言能力与 CLI 契约（--log/--only，日志行 E<n>+PASS，退出码）不变。
-add_executable(deskmate-selftest ${DESKMATE_SELFTEST_SOURCES} ${DESKMATE_SELFTEST_HEADERS})
-target_link_libraries(deskmate-selftest PRIVATE
-    dm_features dm_integration dm_core dm_platform dm_interfaces
-    Qt5::Core Qt5::Gui Qt5::Quick Qt5::QuickControls2 Qt5::Qml Qt5::Sql Qt5::Network Qt5::Concurrent
-)
-target_include_directories(deskmate-selftest PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}/core
-    ${CMAKE_CURRENT_SOURCE_DIR}/platform
-    ${CMAKE_CURRENT_SOURCE_DIR}/interfaces
-    ${CMAKE_CURRENT_SOURCE_DIR}/integration
-)
-# QML 资源（setupUi 建真实主窗，断言走真实 QML 路径，与产品同源）
-qt5_add_resources(SELFTEST_QRC_SOURCES "ui/qml/qml.qrc")
-target_sources(deskmate-selftest PRIVATE ${SELFTEST_QRC_SOURCES})
-qt5_add_resources(SELFTEST_ASSETS_QRC_SOURCES "ui/assets/assets.qrc")
-target_sources(deskmate-selftest PRIVATE ${SELFTEST_ASSETS_QRC_SOURCES})
-if(WIN32)
-    target_link_libraries(deskmate-selftest PRIVATE shell32 advapi32 comdlg32 dbghelp ole32)
-    target_compile_definitions(deskmate-selftest PRIVATE
-        WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
-    # GUI 子系统（与产品一致）：日志经 --log 落盘，无控制台
-    set_target_properties(deskmate-selftest PROPERTIES WIN32_EXECUTABLE TRUE)
-    # 内嵌品牌图标（与产品同源 app.rc）：E4/E24 断言查 exe 内嵌图标可加载与托盘尺寸，
-    # 独立 exe 必须带同一图标资源，否则这两条断言失败（T-1003 实测）。
-    target_sources(deskmate-selftest PRIVATE ui/assets/app.rc)
-endif()
-set_target_properties(deskmate-selftest PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
-)
 
 # T-276：待办解析层的独立验证程序。
 # 解析是纯函数，缺陷形态是"某句话抽错槽"——写进 --selftest 只能看到整体
@@ -368,14 +296,10 @@ set_target_properties(deskmate-selftest PROPERTIES
 # 一眼看出错在哪句。关键用例另固化进 --selftest 做回归。
 add_executable(todo-intent-test
     tools/test/todo_intent_test.cpp
-    integration/TodoIntent.cpp
-    integration/TodoIntent.h
+    features/todo/TodoIntent.cpp
+    features/todo/TodoIntent.h
 )
 target_link_libraries(todo-intent-test PRIVATE Qt5::Core)
-
-# T-1007：版本号单一事实源 = project(VERSION)，经编译定义注入，禁止手写副本
-target_compile_definitions(DeskMate PRIVATE DESKMATE_VERSION="${PROJECT_VERSION}")
-target_compile_definitions(deskmate-selftest PRIVATE DESKMATE_VERSION="${PROJECT_VERSION}")
 
 # Windows 特有设置
 if(WIN32)
@@ -402,14 +326,10 @@ set_target_properties(todo-intent-test PROPERTIES
 # 纯逻辑无头可跑，不依赖 GUI/单实例——CI 与日常快速反馈的第一级。
 add_executable(unit-tests
     tools/test/unit_tests.cpp
-    features/conversation/ConversationMessageModel.cpp
-    features/conversation/ConversationMessageModel.h
     core/SettingsStore.cpp
     core/SettingsStore.h
-    core/SiteTemplateDoc.cpp
-    core/SiteTemplateDoc.h
-    integration/TodoIntent.cpp
-    integration/TodoIntent.h
+    features/todo/TodoIntent.cpp
+    features/todo/TodoIntent.h
     features/rules/RuleMatch.cpp
     features/rules/RuleMatch.h
     integration/FeishuDateRange.cpp
@@ -424,18 +344,6 @@ add_executable(unit-tests
     integration/LlmErrorText.h
     integration/FeishuErrorText.cpp
     integration/FeishuErrorText.h
-    integration/MarkdownRender.cpp
-    integration/MarkdownRender.h
-    integration/SiteSearchFormat.cpp
-    integration/SiteSearchFormat.h
-    integration/ConversationFormat.cpp
-    integration/ConversationFormat.h
-    platform/DataPaths.cpp
-    platform/DataPaths.h
-    interfaces/TextCatalog.cpp
-    interfaces/TextBridge.cpp
-    interfaces/TextBridge.h
-    interfaces/TextCatalog.h
 )
 target_link_libraries(unit-tests PRIVATE Qt5::Core Qt5::Test)
 target_include_directories(unit-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

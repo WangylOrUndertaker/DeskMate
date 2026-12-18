@@ -331,8 +331,7 @@ def fact_md_files(root):
         for _, dirnames, files in os.walk(docs):
             # tasks/ 是任务卡（每任务一张，门禁产物，随任务增长），不计入"项目文档份数"
             # ——那份数描述的是"接手要读的文档"，任务卡不是阅读文档（T-962/D-83）。
-            # archive/ 是冷内容归档（D-120/T-1002），追溯时才读，同样不计入接手阅读份数。
-            dirnames[:] = [d for d in dirnames if d not in ("__pycache__", "tasks", "archive")]
+            dirnames[:] = [d for d in dirnames if d not in ("__pycache__", "tasks")]
             n += sum(1 for f in files if f.endswith(".md"))
     # 根目录一层（不递归）：AI_WORK_GUIDE.md、README.md 在这里
     for f in os.listdir(root):
@@ -533,23 +532,6 @@ def check_version(root, errors):
                      f"与当前版本 {actual} 不一致（旧产物应标注为历史）")
             else:
                 ok(f"{rel} 安装包名 = Setup-{ver}.exe")
-
-    # T-1007：版本单一事实源闭环——C++ 不得手写版本副本，必须经 DESKMATE_VERSION 宏注入。
-    for rel in ("app/main.cpp", "app/selftest_main.cpp"):
-        path = os.path.join(root, rel)
-        if not os.path.isfile(path):
-            continue
-        src = read(path)
-        if re.search(r'setApplicationVersion\(QStringLiteral\("\d', src):
-            fail(errors, f"{rel} 手写版本副本（必须用 DESKMATE_VERSION 宏，事实源 project(VERSION)）")
-        elif "DESKMATE_VERSION" not in src:
-            fail(errors, f"{rel} 未使用 DESKMATE_VERSION 宏注入版本")
-        else:
-            ok(f"{rel} 版本经 DESKMATE_VERSION 注入")
-    if 'DESKMATE_VERSION="${PROJECT_VERSION}"' not in read(cmake):
-        fail(errors, "CMakeLists.txt 缺 DESKMATE_VERSION=\"${PROJECT_VERSION}\" 编译定义（版本单源断裂）")
-    else:
-        ok("CMake 经 PROJECT_VERSION 注入 DESKMATE_VERSION")
 
 
 def check_read_order(root, errors):

@@ -1,25 +1,18 @@
 #include "ConversationExtension.h"
-#include "integration/ConversationFormat.h"   // T-1012 纯函数层
 #include "interfaces/TextCatalog.h"
-#include "interfaces/TextBridge.h"   // T-999：日期分隔（今天/昨天）走文案表
-#include <QCryptographicHash>
-#include <algorithm>
 
 #include "platform/DataPaths.h"   // D-111：运行时文件一律进保存根
 #include "integration/ICredentialStore.h"
 #include "integration/FeishuDateRange.h"   // T-943：飞书缺日期反问文案（程序直接回复）
-#include "integration/TodoIntent.h"      // D-92：/提醒 本地解析（与待办页同一解析器）
+#include "features/todo/TodoIntent.h"      // D-92：/提醒 本地解析（与待办页同一解析器）
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QJsonDocument>
-#include <QSet>
 #include <QUuid>
 #include <QRegularExpression>
-// T-996（D-113）：外链点击走系统浏览器（先过 isSafeExternalUrl 白名单）
-#include <QDesktopServices>
 // T-253：粘贴发图需要读剪贴板与转码图片
 #include <QClipboard>
 #include <QGuiApplication>
@@ -33,20 +26,28 @@
 
 namespace DeskMate {
 
-// T-1012：纯函数层下沉 integration/ConversationFormat（可单测），经 using 引入保持行为不变。
-using DeskMate::prettyTime;
-using DeskMate::dateGroupLabel;
-using DeskMate::timeBadgeLabel;
-using DeskMate::imageExts;
-using DeskMate::docExts;
-using DeskMate::binaryExts;
-using DeskMate::looksLikeTextExt;
-using DeskMate::normalizeLocalPath;
-using DeskMate::classifyOnePath;
-using DeskMate::utf8PrefixLen;
-using DeskMate::clipSummary;
-using DeskMate::searchSnippet;
-
+namespace {
+// 把 ISO 时间转成用户看得懂的相对说法（T-243）。
+// 为什么不用绝对时间：用户关心的是"刚才/今天/三天前"，而不是精确到秒的时间戳。
+QString prettyTime(const QString &iso)
+{
+    const QDateTime t = QDateTime::fromString(iso, Qt::ISODate);
+    if (!t.isValid())
+        return iso;
+    const qint64 secs = t.secsTo(QDateTime::currentDateTime());
+    if (secs < 0)
+        return t.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+    if (secs < 60)
+        return Text::Conv::kJustNow;
+    if (secs < 3600)
+        return Text::Conv::kMinutesAgo.arg(secs / 60);
+    if (secs < 86400)
+        return Text::Conv::kHoursAgo.arg(secs / 3600);
+    if (secs < 86400 * 30)
+        return Text::Conv::kDaysAgo.arg(secs / 86400);
+    return t.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+}
+} // namespace
 
 ConversationExtension::ConversationExtension(ILlmClient *llm, ICredentialStore *creds,
                                              CapabilityBus *bus, QObject *parent)
@@ -60,14 +61,6 @@ ConversationExtension::ConversationExtension(ILlmClient *llm, ICredentialStore *
         m_intent = new IntentResolver(m_bus);
         m_intent->loadLearned(DataPaths::intentLearnFile());   // D-111
     }
-    // T-999（D-116）：流式渲染节流定时器（合并 streamingChanged，避免每个 token 重算 HTML）。
-    m_streamTimer = new QTimer(this);
-    m_streamTimer->setSingleShot(true);
-    m_streamTimer->setInterval(60);
-    connect(m_streamTimer, &QTimer::timeout, this, [this]() { emit streamingChanged(); });
-    // T-999（D-116）：可见窗口增量模型（QML Repeater 的数据源）。
-    // 构造即建好，保证 QML 首次绑定 messageModel 时非空（CONSTANT 属性不会变更通知）。
-    m_model = new ConversationMessageModel(this);
 }
 
 ConversationExtension::~ConversationExtension()
@@ -102,29 +95,20 @@ void ConversationExtension::initialize()
     loadConnState();
     refreshApiKeyFlag();
     applyConfigToClient();
-    connectLlm();
-}
-
-// T-916（D-117）：把当前 m_llm 的五条信号接到本扩展（initialize 与测试替身交换共用）。
-void ConversationExtension::connectLlm()
-{
-    if (!m_llm)
-        return;
-    disconnect(m_llm, nullptr, this, nullptr);
-    connect(m_llm, &ILlmClient::deltaReceived, this, &ConversationExtension::onDelta);
-    connect(m_llm, &ILlmClient::finished, this, &ConversationExtension::onFinished);
-    connect(m_llm, &ILlmClient::failed, this, &ConversationExtension::onFailed);
-    // D-92：模型调用工具 → 执行 → 回传续问
-    connect(m_llm, &ILlmClient::toolCallsReceived, this, &ConversationExtension::onToolCalls);
-    // T-999（D-116）：模型思考过程增量（reasoning / reasoning_content）→ 折叠卡片
-    connect(m_llm, &ILlmClient::reasoningReceived, this, &ConversationExtension::onReasoning);
-    // T-255：模型回复里带的图片（多模态数组形式）。先攒着，finished 时随消息一起落盘——
-    // 边流式边追加消息会让气泡闪烁，且半张图配半句话的中间态没有意义。
-    connect(m_llm, &ILlmClient::imageReceived, this,
-            [this](int requestId, const QString &path) {
-                if (requestId == m_activeRequest && !path.isEmpty())
-                    m_pendingReplyImages.append(path);
-            });
+    if (m_llm) {
+        connect(m_llm, &ILlmClient::deltaReceived, this, &ConversationExtension::onDelta);
+        connect(m_llm, &ILlmClient::finished, this, &ConversationExtension::onFinished);
+        connect(m_llm, &ILlmClient::failed, this, &ConversationExtension::onFailed);
+        // D-92：模型调用工具 → 执行 → 回传续问
+        connect(m_llm, &ILlmClient::toolCallsReceived, this, &ConversationExtension::onToolCalls);
+        // T-255：模型回复里带的图片（多模态数组形式）。先攒着，finished 时随消息一起落盘——
+        // 边流式边追加消息会让气泡闪烁，且半张图配半句话的中间态没有意义。
+        connect(m_llm, &ILlmClient::imageReceived, this,
+                [this](int requestId, const QString &path) {
+                    if (requestId == m_activeRequest && !path.isEmpty())
+                        m_pendingReplyImages.append(path);
+                });
+    }
 }
 
 void ConversationExtension::setEnabled(bool enabled)
@@ -168,7 +152,7 @@ bool ConversationExtension::runSlashCommand(const QString &text)
     const QString name = m_bus->resolveCommand(word);
     if (name.isEmpty()) {
         appendMessage(QStringLiteral("user"), trimmed);
-        appendMessage(QStringLiteral("assistant"), Text::Conv::kNoSkill.arg(word), QStringLiteral("plain"));
+        appendMessage(QStringLiteral("assistant"), Text::Conv::kNoSkill.arg(word));
         save();
         emit messagesChanged();
         return true;
@@ -205,8 +189,7 @@ void ConversationExtension::finishLocalTool(const QString &userText, const QJson
     Q_UNUSED(userText)   // 用户消息已在发起时记录
     if (!result.value(QStringLiteral("ok")).toBool()) {
         appendMessage(QStringLiteral("assistant"),
-                      Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString()),
-                      QStringLiteral("plain"));
+                      Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString()));
         save();
         emit messagesChanged();
         return;
@@ -217,7 +200,7 @@ void ConversationExtension::finishLocalTool(const QString &userText, const QJson
     // D-93 ③ 问句路由：提取后剩余自然语言（"这个文件是什么"）不丢弃。
     // 有 AI 且为取数工具 → 工具结果+问句交模型续答；否则直呈结果（附问句提示）。
     if (!leftover.isEmpty() && !directResult && m_llm && m_llm->isConfigured()) {
-        appendMessage(QStringLiteral("assistant"), resultText, QStringLiteral("plain"));
+        appendMessage(QStringLiteral("assistant"), resultText);
         save();
         emit messagesChanged();
         // 复用发送管线：问句进历史，工具结果已在上下文（assistant 消息）。
@@ -225,10 +208,9 @@ void ConversationExtension::finishLocalTool(const QString &userText, const QJson
         return;
     }
 
-    appendMessage(QStringLiteral("assistant"), resultText, QStringLiteral("plain"));
+    appendMessage(QStringLiteral("assistant"), resultText);
     if (!leftover.isEmpty())
-        appendMessage(QStringLiteral("assistant"), Text::Conv::kLeftoverHint.arg(leftover),
-                      QStringLiteral("plain"));
+        appendMessage(QStringLiteral("assistant"), Text::Conv::kLeftoverHint.arg(leftover));
     save();
     emit messagesChanged();
 }
@@ -254,7 +236,7 @@ bool ConversationExtension::tryLocalNaturalLanguage(const QString &text)
             m_intent->correct(trimmed, m_lastLocalTool);
             saveLearned();
             appendMessage(QStringLiteral("user"), trimmed);
-            appendMessage(QStringLiteral("assistant"), Text::Conv::kCorrected, QStringLiteral("plain"));
+            appendMessage(QStringLiteral("assistant"), Text::Conv::kCorrected);
             save();
             emit messagesChanged();
             return true;
@@ -267,7 +249,7 @@ bool ConversationExtension::tryLocalNaturalLanguage(const QString &text)
     if (r.blocked) {
         appendMessage(QStringLiteral("user"), trimmed);
         appendMessage(QStringLiteral("assistant"),
-                      Text::Conv::kBlocked.arg(r.blockReason), QStringLiteral("plain"));
+                      Text::Conv::kBlocked.arg(r.blockReason));
         save();
         emit messagesChanged();
         return true;
@@ -289,7 +271,7 @@ bool ConversationExtension::tryLocalNaturalLanguage(const QString &text)
                     return;   // 已被 cancel/清历史作废
                 if (result.value(QStringLiteral("ok")).toBool()) {
                     appendMessage(QStringLiteral("assistant"),
-                                  result.value(QStringLiteral("result")).toString(), QStringLiteral("plain"));
+                                  result.value(QStringLiteral("result")).toString());
                     m_intent->remember(toolName, toolArgs);
                     m_lastLocalTool = toolName;
                     m_lastLocalUtterance = trimmed;
@@ -301,8 +283,7 @@ bool ConversationExtension::tryLocalNaturalLanguage(const QString &text)
                 } else {
                     appendMessage(QStringLiteral("assistant"),
                                   Text::Conv::kExecFailed.arg(
-                                      result.value(QStringLiteral("error")).toString()),
-                                  QStringLiteral("plain"));
+                                      result.value(QStringLiteral("error")).toString()));
                 }
                 save();
                 emit messagesChanged();
@@ -312,7 +293,7 @@ bool ConversationExtension::tryLocalNaturalLanguage(const QString &text)
 
     // 中/低置信或未命中 → 候选推荐（top1-3 + 真实示例），不瞎执行。
     appendMessage(QStringLiteral("user"), trimmed);
-    appendMessage(QStringLiteral("assistant"), buildCandidateReply(r), QStringLiteral("plain"));
+    appendMessage(QStringLiteral("assistant"), buildCandidateReply(r));
     save();
     emit messagesChanged();
     return true;
@@ -510,518 +491,38 @@ void ConversationExtension::restoreModelConnectionOnStartup()
     checkModelConnection();
 }
 
-QString ConversationExtension::sessionFilePath(const QString &id)
+void ConversationExtension::load()
 {
-    return DataPaths::conversationSessionsDir() + QLatin1Char('/') + id + QStringLiteral(".json");
-}
+    m_history = QJsonArray();
+    m_baseUrlCache.clear();
+    m_modelCache.clear();
 
-bool ConversationExtension::isSafeSessionId(const QString &id)
-{
-    if (id.isEmpty() || id.size() > 64)
-        return false;
-    for (const QChar c : id) {
-        const ushort u = c.unicode();
-        const bool ok = (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z')
-            || (u >= '0' && u <= '9') || u == '-' || u == '_';
-        if (!ok)
-            return false;
-    }
-    return true;
-}
-
-QString ConversationExtension::newSessionId() const
-{
-    for (int n = 0; n < 8; ++n) {
-        const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        if (isSafeSessionId(id) && metaIndex(id) < 0)
-            return id;
-    }
-    return QStringLiteral("s") + QString::number(QDateTime::currentMSecsSinceEpoch());
-}
-
-int ConversationExtension::metaIndex(const QString &id) const
-{
-    for (int i = 0; i < m_sessions.size(); ++i)
-        if (m_sessions.at(i).id == id)
-            return i;
-    return -1;
-}
-
-QList<int> ConversationExtension::sortedMetaIndices() const
-{
-    QList<int> order;
-    order.reserve(m_sessions.size());
-    for (int i = 0; i < m_sessions.size(); ++i)
-        order.append(i);
-    std::sort(order.begin(), order.end(), [this](int a, int b) {
-        const QString ta = m_sessions.at(a).updatedAt;
-        const QString tb = m_sessions.at(b).updatedAt;
-        if (ta != tb)
-            return ta > tb;
-        return a < b;
-    });
-    return order;
-}
-
-QString ConversationExtension::newSessionTitle() const
-{
-    const QString base = TextBridge::t("#000505");
-    bool used = false;
-    for (const SessionMeta &m : m_sessions)
-        if (m.title == base) { used = true; break; }
-    if (!used)
-        return base;
-    for (int n = 2; n < 10000; ++n) {
-        const QString cand = TextBridge::t("#000506").arg(n);
-        bool taken = false;
-        for (const SessionMeta &m : m_sessions)
-            if (m.title == cand) { taken = true; break; }
-        if (!taken)
-            return cand;
-    }
-    return base;
-}
-
-QJsonArray ConversationExtension::readSessionMessages(const QString &id) const
-{
-    if (!isSafeSessionId(id))
-        return QJsonArray();
-    QFile f(sessionFilePath(id));
+    QFile f(storagePath());
     if (!f.open(QIODevice::ReadOnly))
-        return QJsonArray();
+        return;
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
     if (!doc.isObject())
-        return QJsonArray();
-    QJsonArray msgs = doc.object().value(QStringLiteral("messages")).toArray();
-    while (msgs.size() > kMaxMessages)
-        msgs.removeAt(0);
-    return msgs;
+        return;
+    const QJsonObject root = doc.object();
+    m_baseUrlCache = root.value(QStringLiteral("baseUrl")).toString();
+    m_modelCache = root.value(QStringLiteral("model")).toString();
+    // D-92：customEnabled 键不再读取（免费通道已删，配置齐全即生效）。
+    // 旧文件里残留的该键随下次 save() 自然消失，无需迁移逻辑。
+    m_history = root.value(QStringLiteral("messages")).toArray();
 }
 
-void ConversationExtension::saveSessionFile(const SessionMeta &meta, const QJsonArray &messages) const
-{
-    if (!isSafeSessionId(meta.id))
-        return;
-    QJsonObject root;
-    root.insert(QStringLiteral("version"), 1);
-    root.insert(QStringLiteral("id"), meta.id);
-    root.insert(QStringLiteral("createdAt"), meta.createdAt);
-    root.insert(QStringLiteral("updatedAt"), meta.updatedAt);
-    root.insert(QStringLiteral("messages"), messages);
-    QDir().mkpath(DataPaths::conversationSessionsDir());
-    QSaveFile out(sessionFilePath(meta.id));
-    if (!out.open(QIODevice::WriteOnly))
-        return;
-    out.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
-    out.commit();
-}
-
-void ConversationExtension::writeConfigFile()
+void ConversationExtension::save()
 {
     QJsonObject root;
     root.insert(QStringLiteral("baseUrl"), m_baseUrlCache);
     root.insert(QStringLiteral("model"), m_modelCache);
-    root.insert(QStringLiteral("sessionStorage"), QStringLiteral("conversations"));
+    root.insert(QStringLiteral("messages"), m_history);
     QDir().mkpath(QFileInfo(storagePath()).absolutePath());
     QSaveFile out(storagePath());
     if (!out.open(QIODevice::WriteOnly))
         return;
     out.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
     out.commit();
-}
-
-void ConversationExtension::saveIndex()
-{
-    QJsonArray arr;
-    for (const SessionMeta &m : m_sessions) {
-        QJsonObject o;
-        o.insert(QStringLiteral("id"), m.id);
-        o.insert(QStringLiteral("title"), m.title);
-        o.insert(QStringLiteral("createdAt"), m.createdAt);
-        o.insert(QStringLiteral("updatedAt"), m.updatedAt);
-        o.insert(QStringLiteral("count"), m.count);
-        arr.append(o);
-    }
-    QJsonObject root;
-    root.insert(QStringLiteral("version"), 1);
-    root.insert(QStringLiteral("activeSessionId"), m_activeSessionId);
-    root.insert(QStringLiteral("sessions"), arr);
-    QDir().mkpath(DataPaths::conversationsDir());
-    QSaveFile out(DataPaths::conversationsIndexFile());
-    if (!out.open(QIODevice::WriteOnly))
-        return;
-    out.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    out.commit();
-}
-
-void ConversationExtension::setActiveHistory(const QJsonArray &messages)
-{
-    QJsonArray h = messages;
-    while (h.size() > kMaxMessages)
-        h.removeAt(0);
-    m_history = h;
-    m_loadedCount = kInitialWindow;
-    rebuildAllRows();
-    resetModelToWindow();
-    m_htmlCache.clear();
-}
-
-void ConversationExtension::resetSessionTransientState()
-{
-    if (m_streamTimer)
-        m_streamTimer->stop();
-    m_streamingText.clear();
-    m_pendingReplyImages.clear();
-    clearTurnMeta();
-    resetToolLoop();
-    m_lastContext.clear();
-    m_suppressTools = false;
-    m_htmlCache.clear();
-    if (!m_lastError.isEmpty()) {
-        m_lastError.clear();
-        emit errorChanged();
-    }
-    emit streamingChanged();
-}
-
-void ConversationExtension::createDefaultSession()
-{
-    SessionMeta m;
-    m.id = QStringLiteral("default");
-    m.title = TextBridge::t("#000496");
-    m.createdAt = m.updatedAt = QDateTime::currentDateTime().toString(Qt::ISODate);
-    m.count = 0;
-    m_sessions.append(m);
-    m_activeSessionId = m.id;
-    saveSessionFile(m, QJsonArray());
-    saveIndex();
-}
-
-void ConversationExtension::migrateLegacyConversation(const QJsonObject &oldRoot)
-{
-    const QString legacyPath = storagePath();
-    const QString bakPath = legacyPath + QStringLiteral(".bak");
-    if (QFile::exists(legacyPath) && !QFile::exists(bakPath))
-        QFile::copy(legacyPath, bakPath);
-    QJsonArray msgs = oldRoot.value(QStringLiteral("messages")).toArray();
-    while (msgs.size() > kMaxMessages)
-        msgs.removeAt(0);
-    SessionMeta m;
-    m.id = QStringLiteral("default");
-    m.title = TextBridge::t("#000496");
-    QString firstIso, lastIso;
-    for (const QJsonValue &v : msgs) {
-        const QString t = v.toObject().value(QStringLiteral("time")).toString();
-        if (!t.isEmpty()) {
-            if (firstIso.isEmpty())
-                firstIso = t;
-            lastIso = t;
-        }
-    }
-    m.createdAt = firstIso.isEmpty() ? QDateTime::currentDateTime().toString(Qt::ISODate) : firstIso;
-    m.updatedAt = lastIso.isEmpty() ? m.createdAt : lastIso;
-    m.count = msgs.size();
-    m_sessions.append(m);
-    m_activeSessionId = m.id;
-    saveSessionFile(m, msgs);
-    saveIndex();
-}
-
-void ConversationExtension::load()
-{
-    m_history = QJsonArray();
-    m_baseUrlCache.clear();
-    m_modelCache.clear();
-    m_sessions.clear();
-    m_activeSessionId.clear();
-    m_sessionDirty = false;
-
-    QJsonObject legacyRoot;
-    bool hasLegacy = false;
-    {
-        QFile f(storagePath());
-        if (f.open(QIODevice::ReadOnly)) {
-            const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-            if (doc.isObject()) {
-                legacyRoot = doc.object();
-                hasLegacy = true;
-            }
-        }
-    }
-    m_baseUrlCache = legacyRoot.value(QStringLiteral("baseUrl")).toString();
-    m_modelCache = legacyRoot.value(QStringLiteral("model")).toString();
-
-    bool hasIndex = false;
-    QJsonObject idx;
-    {
-        QFile f(DataPaths::conversationsIndexFile());
-        if (f.open(QIODevice::ReadOnly)) {
-            const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-            if (doc.isObject()) {
-                idx = doc.object();
-                hasIndex = true;
-            }
-        }
-    }
-    if (hasIndex) {
-        const QJsonArray arr = idx.value(QStringLiteral("sessions")).toArray();
-        for (const QJsonValue &v : arr) {
-            const QJsonObject o = v.toObject();
-            const QString id = o.value(QStringLiteral("id")).toString();
-            if (!isSafeSessionId(id) || metaIndex(id) >= 0)
-                continue;
-            SessionMeta m;
-            m.id = id;
-            m.title = o.value(QStringLiteral("title")).toString().trimmed();
-            if (m.title.isEmpty())
-                m.title = TextBridge::t("#000505");
-            m.createdAt = o.value(QStringLiteral("createdAt")).toString();
-            m.updatedAt = o.value(QStringLiteral("updatedAt")).toString();
-            if (m.updatedAt.isEmpty())
-                m.updatedAt = m.createdAt;
-            m.count = o.value(QStringLiteral("count")).toInt();
-            m_sessions.append(m);
-        }
-    }
-
-    if (m_sessions.isEmpty()) {
-        const bool legacyHasMessages = hasLegacy
-            && (legacyRoot.contains(QStringLiteral("messages"))
-                || legacyRoot.contains(QStringLiteral("baseUrl")));
-        if (!hasIndex && legacyHasMessages)
-            migrateLegacyConversation(legacyRoot);
-        else
-            createDefaultSession();
-    }
-
-    QString active = idx.value(QStringLiteral("activeSessionId")).toString();
-    if (metaIndex(active) < 0) {
-        const QList<int> order = sortedMetaIndices();
-        active = order.isEmpty() ? QString() : m_sessions.at(order.first()).id;
-    }
-    m_activeSessionId = active;
-    m_loadedCount = kInitialWindow;
-    setActiveHistory(readSessionMessages(m_activeSessionId));
-    emit sessionsChanged();
-    emit activeSessionChanged();
-    emit messagesChanged();
-    emit visibleMessagesChanged();
-    emit pageChanged();
-}
-
-void ConversationExtension::save()
-{
-    writeConfigFile();
-    if (m_activeSessionId.isEmpty())
-        return;
-    const int i = metaIndex(m_activeSessionId);
-    if (i < 0)
-        return;
-    bool metaChanged = false;
-    if (m_sessionDirty) {
-        m_sessions[i].updatedAt = QDateTime::currentDateTime().toString(Qt::ISODate);
-        m_sessionDirty = false;
-        metaChanged = true;
-    }
-    if (m_sessions[i].count != m_history.size()) {
-        m_sessions[i].count = m_history.size();
-        metaChanged = true;
-    }
-    saveSessionFile(m_sessions.at(i), m_history);
-    saveIndex();
-    if (metaChanged)
-        emit sessionsChanged();
-}
-
-QVariantList ConversationExtension::sessionList() const
-{
-    QVariantList out;
-    const QList<int> order = sortedMetaIndices();
-    out.reserve(order.size());
-    for (int i : order) {
-        const SessionMeta &m = m_sessions.at(i);
-        QVariantMap item;
-        item.insert(QStringLiteral("id"), m.id);
-        item.insert(QStringLiteral("title"), m.title);
-        item.insert(QStringLiteral("createdAt"), m.createdAt);
-        item.insert(QStringLiteral("updatedAt"), m.updatedAt);
-        item.insert(QStringLiteral("updatedLabel"), prettyTime(m.updatedAt));
-        item.insert(QStringLiteral("count"), m.id == m_activeSessionId ? m_history.size() : m.count);
-        item.insert(QStringLiteral("active"), m.id == m_activeSessionId);
-        out.append(item);
-    }
-    return out;
-}
-
-QString ConversationExtension::activeSessionTitle() const
-{
-    const int i = metaIndex(m_activeSessionId);
-    return i >= 0 ? m_sessions.at(i).title : QString();
-}
-
-QString ConversationExtension::newSession()
-{
-    if (m_busy)
-        cancel();
-    save();
-    SessionMeta m;
-    m.id = newSessionId();
-    m.title = newSessionTitle();
-    m.createdAt = m.updatedAt = QDateTime::currentDateTime().toString(Qt::ISODate);
-    m.count = 0;
-    m_sessions.append(m);
-    m_activeSessionId = m.id;
-    saveSessionFile(m, QJsonArray());
-    saveIndex();
-    setActiveHistory(QJsonArray());
-    resetSessionTransientState();
-    emit activeSessionChanged();
-    emit sessionsChanged();
-    emit messagesChanged();
-    emit visibleMessagesChanged();
-    emit pageChanged();
-    return m.id;
-}
-
-bool ConversationExtension::switchSession(const QString &id)
-{
-    if (!isSafeSessionId(id) || metaIndex(id) < 0)
-        return false;
-    if (id == m_activeSessionId)
-        return true;
-    if (m_busy)
-        cancel();
-    save();
-    m_activeSessionId = id;
-    setActiveHistory(readSessionMessages(id));
-    resetSessionTransientState();
-    emit activeSessionChanged();
-    emit sessionsChanged();
-    emit messagesChanged();
-    emit visibleMessagesChanged();
-    emit pageChanged();
-    return true;
-}
-
-bool ConversationExtension::renameSession(const QString &id, const QString &title)
-{
-    const int i = metaIndex(id);
-    if (i < 0)
-        return false;
-    const QString t = title.trimmed();
-    if (t.isEmpty() || t.size() > 80)
-        return false;
-    if (m_sessions[i].title == t)
-        return true;
-    m_sessions[i].title = t;
-    saveIndex();
-    emit sessionsChanged();
-    if (id == m_activeSessionId)
-        emit activeSessionChanged();
-    return true;
-}
-
-bool ConversationExtension::deleteSession(const QString &id)
-{
-    const int i = metaIndex(id);
-    if (i < 0)
-        return false;
-    const bool wasActive = (id == m_activeSessionId);
-    if (wasActive && m_busy)
-        cancel();
-    m_sessions.removeAt(i);
-    QFile::remove(sessionFilePath(id));
-    if (m_sessions.isEmpty()) {
-        createDefaultSession();
-        setActiveHistory(QJsonArray());
-        resetSessionTransientState();
-        emit activeSessionChanged();
-        emit sessionsChanged();
-        emit messagesChanged();
-        emit visibleMessagesChanged();
-        emit pageChanged();
-        return true;
-    }
-    if (wasActive) {
-        const QList<int> order = sortedMetaIndices();
-        m_activeSessionId = m_sessions.at(order.first()).id;
-        setActiveHistory(readSessionMessages(m_activeSessionId));
-        resetSessionTransientState();
-    }
-    saveIndex();
-    if (wasActive) {
-        emit activeSessionChanged();
-        emit messagesChanged();
-        emit visibleMessagesChanged();
-        emit pageChanged();
-    }
-    emit sessionsChanged();
-    return true;
-}
-
-QVariantList ConversationExtension::searchSessions(const QString &keyword) const
-{
-    const QString kw = keyword.trimmed();
-    QVariantList out;
-    if (kw.isEmpty())
-        return out;
-    const QList<int> order = sortedMetaIndices();
-    for (int idx : order) {
-        const SessionMeta &m = m_sessions.at(idx);
-        const bool titleMatch = m.title.contains(kw, Qt::CaseInsensitive);
-        QString snippet;
-        int matchCount = 0;
-        int firstIndex = -1;
-        QJsonArray msgs;
-        const QJsonArray *scan = nullptr;
-        if (m.id == m_activeSessionId) {
-            scan = &m_history;
-        } else {
-            msgs = readSessionMessages(m.id);
-            scan = &msgs;
-        }
-        for (int i = 0; i < scan->size(); ++i) {
-            const QString content =
-                scan->at(i).toObject().value(QStringLiteral("content")).toString();
-            if (content.contains(kw, Qt::CaseInsensitive)) {
-                if (firstIndex < 0) {
-                    firstIndex = i;
-                    snippet = searchSnippet(content, kw);
-                }
-                ++matchCount;
-            }
-        }
-        if (!titleMatch && matchCount == 0)
-            continue;
-        QVariantMap item;
-        item.insert(QStringLiteral("id"), m.id);
-        item.insert(QStringLiteral("title"), m.title);
-        item.insert(QStringLiteral("titleMatch"), titleMatch);
-        item.insert(QStringLiteral("matchCount"), matchCount);
-        item.insert(QStringLiteral("firstIndex"), firstIndex);
-        item.insert(QStringLiteral("snippet"), snippet);
-        item.insert(QStringLiteral("count"),
-                    m.id == m_activeSessionId ? m_history.size() : m.count);
-        item.insert(QStringLiteral("updatedAt"), m.updatedAt);
-        item.insert(QStringLiteral("updatedLabel"), prettyTime(m.updatedAt));
-        out.append(item);
-    }
-    return out;
-}
-
-QVariantMap ConversationExtension::sessionState() const
-{
-    QVariantMap out;
-    out.insert(QStringLiteral("activeId"), m_activeSessionId);
-    out.insert(QStringLiteral("activeTitle"), activeSessionTitle());
-    out.insert(QStringLiteral("sessionCount"), m_sessions.size());
-    out.insert(QStringLiteral("activeMessageCount"), m_history.size());
-    out.insert(QStringLiteral("activeLoadedCount"), loadedCount());
-    out.insert(QStringLiteral("activeLoadedStart"), loadedStart());
-    out.insert(QStringLiteral("activeRowCount"), m_allRows.size());
-    out.insert(QStringLiteral("activeRowsInModel"), m_model ? m_model->count() : 0);
-    out.insert(QStringLiteral("sessions"), sessionList());
-    return out;
 }
 
 QString ConversationExtension::apiBaseUrl() const
@@ -1053,103 +554,26 @@ QJsonArray ConversationExtension::messagesJson() const
 // 必须转成 QVariantList —— 每个元素是 QVariantMap，QML 里用 modelData.role 访问。
 QVariantList ConversationExtension::messages() const
 {
-    // T-999：全量行缓存由 rebuildAllRows()/appendMessageFull 维护，直接返回（含日期分隔）。
-    return m_allRows;
-}
-
-QVariantList ConversationExtension::visibleMessages() const
-{
-    // T-999：可见窗口 = 全量行缓存的尾部切片（窗口大小由模型行数派生）。
-    return m_allRows.mid(qBound(0, loadedStart(), m_allRows.size()));
-}
-
-QVariantList ConversationExtension::buildMessageList(int from, int to) const
-{
     QVariantList list;
-    const int lo = qBound(0, from, m_history.size());
-    const int hi = qBound(lo, to, m_history.size());
-    list.reserve(hi - lo);
-    QDate prevDate;
-    for (int i = lo; i < hi; ++i)
-        list.append(makeRow(m_history.at(i).toObject(), &prevDate));
-    return list;
-}
-
-QVariantMap ConversationExtension::makeRow(const QJsonObject &o, QDate *prevDate) const
-{
-    const QString role = o.value(QStringLiteral("role")).toString();
-    QVariantMap item;
-    item.insert(QStringLiteral("role"), role);
-    item.insert(QStringLiteral("content"), o.value(QStringLiteral("content")).toString());
-    // T-996（D-113）：format 字段——缺省按角色补默认（旧历史没有该字段），
-    // 未知值回退 plain；渲染结果不落盘，QML 用 format+content 现算。
-    item.insert(QStringLiteral("format"),
-                normalizeFormat(role, o.value(QStringLiteral("format")).toString()));
-    // T-240：把图片路径交给 QML 渲染缩略图。
-    // QML 侧用 file:// 前缀交给 Image 直接读本地文件，不需要额外接口。
-    QStringList imgs;
-    const QJsonArray arr = o.value(QStringLiteral("images")).toArray();
-    for (const QJsonValue &iv : arr) {
-        const QString p = iv.toString();
-        if (!p.isEmpty())
-            imgs.append(p);
-    }
-    item.insert(QStringLiteral("images"), imgs);
-    // T-1000（D-119）：附件路径引用（不落文本内容），QML 气泡渲染路径引用 chip。
-    item.insert(QStringLiteral("files"), o.value(QStringLiteral("files")).toArray().toVariantList());
-
-    // ---- T-999（D-116）：时间与日期分隔 ----
-    // time 为 ISO 字符串（旧历史没有该字段 → 空串，QML 不显示时间也不插日期分隔）；
-    // timeLabel 是展示用时间角标（T-1000/D-119：今天 HH:mm、昨天 昨天 HH:mm、
-    // 同年 M月d日 HH:mm、跨年 yyyy年M月d日 HH:mm，与日期分隔行同一规则）；
-    // dateLabel 非空表示这条是该日期的第一条（渲染日期分隔行：今天/昨天/日期）。
-    // 用 C++ 格式化而不是 QML 的 new Date() 解析 ISO——QML 对带时区的 ISO 串解析
-    // 在各 Qt 版本上行为不一致。
-    const QString iso = o.value(QStringLiteral("time")).toString();
-    QString timeLabel, dateLabel, dateText;
-    if (!iso.isEmpty()) {
-        const QDateTime dt = QDateTime::fromString(iso, Qt::ISODate);
-        if (dt.isValid()) {
-            const QDateTime local = dt.toLocalTime();
-            timeLabel = timeBadgeLabel(local);
-            const QDate d = local.date();
-            dateText = dateGroupLabel(d);
-            if (prevDate && d != *prevDate) {
-                dateLabel = dateText;
-                *prevDate = d;
-            }
+    list.reserve(m_history.size());
+    for (const QJsonValue &v : m_history) {
+        const QJsonObject o = v.toObject();
+        QVariantMap item;
+        item.insert(QStringLiteral("role"), o.value(QStringLiteral("role")).toString());
+        item.insert(QStringLiteral("content"), o.value(QStringLiteral("content")).toString());
+        // T-240：把图片路径交给 QML 渲染缩略图。
+        // QML 侧用 file:// 前缀交给 Image 直接读本地文件，不需要额外接口。
+        QStringList imgs;
+        const QJsonArray arr = o.value(QStringLiteral("images")).toArray();
+        for (const QJsonValue &iv : arr) {
+            const QString p = iv.toString();
+            if (!p.isEmpty())
+                imgs.append(p);
         }
+        item.insert(QStringLiteral("images"), imgs);
+        list.append(item);
     }
-    item.insert(QStringLiteral("time"), iso);
-    item.insert(QStringLiteral("timeLabel"), timeLabel);
-    item.insert(QStringLiteral("dateLabel"), dateLabel);
-    // T-999：dateText 是该条所属日期组文案（始终有值）——分页窗口的首行即使不是
-    // 全量历史里的「该日第一条」（dateLabel 为空），QML 也用它在窗口顶部兜底画分隔行。
-    item.insert(QStringLiteral("dateText"), dateText);
-
-    // ---- T-999（D-116）：思考过程与工具调用步骤（折叠卡片）----
-    item.insert(QStringLiteral("reasoning"), o.value(QStringLiteral("reasoning")).toString());
-    item.insert(QStringLiteral("tools"), o.value(QStringLiteral("tools")).toArray().toVariantList());
-    return item;
-}
-
-void ConversationExtension::rebuildAllRows()
-{
-    // T-999：日期分隔依赖"上一条的日期"，所以全量行缓存必须从 0 连续构建——
-    // 分页窗口切到任意起点，取到的 dateLabel 都与全量历史一致（不会因窗口起点误插分隔）。
-    m_allRows = QVariantList();
-    m_allRows.reserve(m_history.size());
-    QDate prevDate;
-    for (int i = 0; i < m_history.size(); ++i)
-        m_allRows.append(makeRow(m_history.at(i).toObject(), &prevDate));
-}
-
-void ConversationExtension::resetModelToWindow()
-{
-    if (!m_model)
-        return;
-    const int start = qBound(0, m_history.size() - m_loadedCount, m_history.size());
-    m_model->resetRows(m_allRows.mid(start));
+    return list;
 }
 
 bool ConversationExtension::supportsImages() const
@@ -1336,18 +760,8 @@ bool ConversationExtension::sendMessage(const QString &text)
 //      由模型 function calling 调用（选项①）；本地解析保留给 /提醒 与待办页。
 bool ConversationExtension::sendMessageWithImages(const QString &text, const QStringList &imagePaths)
 {
-    return sendMessageWithAttachments(text, imagePaths, QStringList());
-}
-
-// T-1000（D-119）：带附件发送。imagePaths 走原多模态通路；filePaths 为拖入/粘贴的
-// 文件/文件夹路径——文本/代码类嵌内容进上下文（64KB 软上限），文件夹与文档只给路径引用。
-// 落盘只记录 files 元数据（path/name/kind/size/isDir），不落文本内容（历史保持轻量）。
-bool ConversationExtension::sendMessageWithAttachments(const QString &text,
-                                                       const QStringList &imagePaths,
-                                                       const QStringList &filePaths)
-{
     const QString trimmed = text.trimmed();
-    if (trimmed.isEmpty() && imagePaths.isEmpty() && filePaths.isEmpty())
+    if (trimmed.isEmpty() && imagePaths.isEmpty())
         return false;
     if (m_busy)
         return false;
@@ -1358,7 +772,7 @@ bool ConversationExtension::sendMessageWithAttachments(const QString &text,
 
     // D-93 ④ 无 / 自然语言 + 无 AI：意图命中→本地执行；不命中→候选兜底（不瞎猜）。
     // 有 AI 时不走这里（交 function calling 语义理解，最智能）。
-    if (!trimmed.isEmpty() && imagePaths.isEmpty() && filePaths.isEmpty() && m_bus
+    if (!trimmed.isEmpty() && imagePaths.isEmpty() && m_bus
         && (!m_llm || !m_llm->isConfigured())) {
         if (tryLocalNaturalLanguage(trimmed))
             return true;
@@ -1368,7 +782,7 @@ bool ConversationExtension::sendMessageWithAttachments(const QString &text,
     // 否定/询问句（"我不想读文件""读文件是什么意思"）不送模型去执行工具，
     // 避免模型误判调用。规则否决先于语义，治 P2 误匹配。
     // 注意：只否决"明确否定/询问"，其余仍交模型语义理解（不拦截正常请求）。
-    if (!trimmed.isEmpty() && imagePaths.isEmpty() && filePaths.isEmpty() && m_intent
+    if (!trimmed.isEmpty() && imagePaths.isEmpty() && m_intent
         && m_llm && m_llm->isConfigured()) {
         QString blockReason;
         if (IntentResolver::isNegationOrQuery(trimmed, &blockReason)) {
@@ -1382,11 +796,6 @@ bool ConversationExtension::sendMessageWithAttachments(const QString &text,
     }
 
     // 只保留真实存在且体积合理的图片，避免发出一堆读不到/超大的路径
-    if (imagePaths.size() > kMaxImageCount) {
-        m_lastError = Text::Conv::kImgTooMany.arg(kMaxImageCount);
-        emit errorChanged();
-        return false;
-    }
     QStringList validImages;
     for (const QString &p : imagePaths) {
         QFileInfo fi(p);
@@ -1408,30 +817,6 @@ bool ConversationExtension::sendMessageWithAttachments(const QString &text,
         validImages.append(fi.absoluteFilePath());
     }
 
-    // T-1000（D-119）：附件路径分类与校验（最多 kMaxAttachFiles 个，去重）。
-    // 缺失的路径明确拒绝并指出是哪一项，不静默丢弃。
-    QJsonArray attachFiles;
-    if (!filePaths.isEmpty()) {
-        QStringList uniq;
-        for (const QString &p : filePaths) {
-            const QString c = normalizeLocalPath(p);
-            if (!c.isEmpty() && !uniq.contains(c))
-                uniq.append(c);
-        }
-        if (uniq.size() > kMaxAttachFiles) {
-            m_lastError = Text::Conv::kAttachTooMany.arg(kMaxAttachFiles);
-            emit errorChanged();
-            return false;
-        }
-        QStringList errs;
-        attachFiles = classifyFileMeta(uniq, &errs);
-        if (!errs.isEmpty()) {
-            m_lastError = errs.first();
-            emit errorChanged();
-            return false;
-        }
-    }
-
     if (!m_enabled || !m_llm || !m_llm->isConfigured()) {
         // D-92：未配置引导（用户拍板"含未配置引导"）。/技能仍可用。
         m_lastError = Text::Conv::kNotConfigured;
@@ -1442,16 +827,9 @@ bool ConversationExtension::sendMessageWithAttachments(const QString &text,
     m_lastError.clear();
     emit errorChanged();
 
-    // 只有附件/图片没有文字时给一句占位文本：多数模型要求 content 非空
-    QString userText = trimmed;
-    if (userText.isEmpty()) {
-        if (!validImages.isEmpty())
-            userText = Text::Conv::kImgPlaceholder;
-        else
-            userText = Text::Conv::kAttachPlaceholder;
-    }
-    appendMessageFull(QStringLiteral("user"), userText, validImages, QString(),
-                      QString(), QString(), QJsonArray(), attachFiles);
+    // 只有图片没有文字时给一句占位文本：多数模型要求 content 非空
+    const QString userText = trimmed.isEmpty() ? Text::Conv::kImgPlaceholder : trimmed;
+    appendMessage(QStringLiteral("user"), userText, validImages);
     save();
 
     // D-92：上下文 = system 提示 + 最近历史（工具能力由 tools 声明告知模型，
@@ -1470,49 +848,6 @@ bool ConversationExtension::sendMessageWithAttachments(const QString &text,
     return dispatchChat(context);
 }
 
-// T-1000（D-119）：拖入/粘贴路径分类——QML 待发区据此分流到图片或附件。
-// 同批去重；每项含 {path,name,kind,size,isDir,error}；error 非空表示该项不可用（缺失/超限）。
-QVariantList ConversationExtension::classifyPaths(const QStringList &paths) const
-{
-    QVariantList out;
-    QStringList seen;
-    for (const QString &raw : paths) {
-        const QString path = normalizeLocalPath(raw);
-        if (path.isEmpty() || seen.contains(path))
-            continue;
-        seen.append(path);
-        bool isImg = false;
-        QString err;
-        QJsonObject meta = classifyOnePath(path, &isImg, &err);
-        meta.insert(QStringLiteral("error"), err);
-        out.append(meta.toVariantMap());
-    }
-    return out;
-}
-
-// T-1000（D-119）：落盘用附件元数据（去掉 error 字段）；errorsOut 收不可用原因。
-QJsonArray ConversationExtension::classifyFileMeta(const QStringList &paths, QStringList *errorsOut) const
-{
-    QJsonArray arr;
-    for (const QString &raw : paths) {
-        const QString path = normalizeLocalPath(raw);
-        if (path.isEmpty())
-            continue;
-        bool isImg = false;
-        QString err;
-        QJsonObject meta = classifyOnePath(path, &isImg, &err);
-        if (isImg)
-            continue;   // 图片走 images 通路，不进 files
-        if (!err.isEmpty()) {
-            if (errorsOut)
-                errorsOut->append(err);
-            continue;
-        }
-        arr.append(meta);
-    }
-    return arr;
-}
-
 // D-110：发送管线收尾（原 sendMessage 尾部）。上下文备好 → 置 busy → 续问模型。
 bool ConversationExtension::dispatchChat(const QList<ChatMessage> &context)
 {
@@ -1522,10 +857,8 @@ bool ConversationExtension::dispatchChat(const QList<ChatMessage> &context)
     emit streamingChanged();
 
     // D-92：工具循环状态初始化（本轮上下文随 tool 结果增长）
-    // T-916（D-117）：新一轮发送先清上一轮的工具循环/暂停态（用户没点继续/停止直接发新消息）。
-    resetToolLoop();
     m_toolContext = context;
-    clearTurnMeta();   // T-999：新一轮开始，清上一轮（若残留）的思考/工具元数据
+    m_toolRound = 0;
 
     m_lastContext = context;
     m_activeRequest = m_llm->chat(context, buildToolsJson());
@@ -1560,7 +893,7 @@ void ConversationExtension::startFeishuBridgeAsync(const QString &trimmed,
             if (!cap.isEmpty()) {
                 // T-943 / D-79：缺日期反问是程序给出的确定事实，直接回复不走模型。
                 if (feishuErr == feishuDateClarification()) {
-                    appendMessage(QStringLiteral("assistant"), feishuErr, QStringList(), QStringLiteral("plain"));
+                    appendMessage(QStringLiteral("assistant"), feishuErr, QStringList());
                     save();
                     emit streamingChanged();
                     emit messagesChanged();
@@ -1653,12 +986,6 @@ QList<ChatMessage> ConversationExtension::buildContext() const
                 if (!p.isEmpty())
                     m.imagePaths.append(p);
             }
-            // T-1000（D-119）：附件内容现读现拼进上下文（不落盘历史 JSON）。
-            // 历史里的附件与发送同一套规则；读不到/不存在按附件文案如实标注。
-            const QString attachCtx =
-                attachmentContextFor(o.value(QStringLiteral("files")).toArray(), kMaxAttachTextBytes);
-            if (!attachCtx.isEmpty())
-                m.content += QLatin1Char('\n') + attachCtx;
         }
         if ((m.role == QLatin1String("user") || m.role == QLatin1String("assistant"))
             && (!m.content.isEmpty() || m.hasImages()))
@@ -1669,10 +996,9 @@ QList<ChatMessage> ConversationExtension::buildContext() const
 
 void ConversationExtension::cancel()
 {
-    const int cancelId = m_activeRequest;
-    m_activeRequest = 0;
-    if (cancelId > 0 && m_llm)
+    if (m_activeRequest > 0 && m_llm)
         m_llm->cancel();
+    m_activeRequest = 0;
     // D-110：中断异步工具批——清队列+置 inactive，worker 迟到结果按 batchReq 失配丢弃。
     // worker 里正在跑的那条网络请求无法立即中止（IHttpClient 同步语义），但它完成后
     // 回调发现 m_toolBatchActive=false 直接 return，不会续问模型/写历史。
@@ -1681,18 +1007,13 @@ void ConversationExtension::cancel()
     m_toolBatchRequest = 0;
     ++m_localToolGen;       // D-110：作废 /技能/自然语言本地工具的迟到回调
     ++m_feishuBridgeGen;    // D-110：作废飞书桥的迟到回调
-    // D-92：取消须中断工具循环；T-916（D-117）：同时清「达上限暂停」态（含 emit）。
-    resetToolLoop();
+    m_toolContext.clear();   // D-92：取消须中断工具循环
+    m_toolRound = 0;
     if (!m_streamingText.isEmpty()) {
         // 已生成的部分内容落为一条 assistant 消息，不丢弃
-        appendMessageFull(QStringLiteral("assistant"), m_streamingText, m_pendingReplyImages,
-                          QStringLiteral("markdown"), QString(), m_pendingReasoning,
-                          m_pendingToolSteps);
+        appendMessage(QStringLiteral("assistant"), m_streamingText, m_pendingReplyImages);
         save();
     }
-    clearTurnMeta();
-    if (m_streamTimer)
-        m_streamTimer->stop();
     m_streamingText.clear();
     m_pendingReplyImages.clear();   // T-255：取消后必须清，否则图会挂到下一轮回复上
     if (m_busy) {
@@ -1709,14 +1030,7 @@ void ConversationExtension::onDelta(int requestId, const QString &text)
     if (requestId != m_activeRequest)
         return;
     m_streamingText += text;
-    // T-999（D-116）：流式渲染节流——逐 token 触发 streamingChanged 会让 QML 每帧
-    // 整段重算 Markdown HTML（卡顿来源之一）；合并到 60ms 一次，肉眼仍连续。
-    if (m_streamTimer) {
-        if (!m_streamTimer->isActive())
-            m_streamTimer->start();
-    } else {
-        emit streamingChanged();
-    }
+    emit streamingChanged();
 }
 
 void ConversationExtension::onFinished(int requestId, const QString &fullText)
@@ -1752,10 +1066,6 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
     //   这里再加一道闸：任何来源的空回复都不写进历史。
     if (fullText.trimmed().isEmpty()) {
         m_pendingReplyImages.clear();
-        // T-916（D-117）：空回复同属本轮收尾——顺手清工具循环上下文/轮数/暂停态/思考工具元数据，
-        // 避免残留到下一轮（旧实现只清图，工具态与元数据会串轮）。
-        resetToolLoop();
-        clearTurnMeta();
         m_lastError = Text::Conv::kEmptyReply;
         emit busyChanged();
         emit streamingChanged();
@@ -1765,15 +1075,10 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
     // T-255：把这一轮收到的图片挂到 assistant 消息上。
     // 用成员列表而不是从 fullText 里挖——图片是流式过程中由 imageReceived 单独收下的，
     // 落盘时机与文字无关（图可能先到）。
-    // T-999（D-116）：本轮思考过程与工具步骤一并随消息落盘（折叠卡片数据源）。
-    appendMessageFull(QStringLiteral("assistant"), fullText, m_pendingReplyImages,
-                      QStringLiteral("markdown"), QString(), m_pendingReasoning,
-                      m_pendingToolSteps);
+    appendMessage(QStringLiteral("assistant"), fullText, m_pendingReplyImages);
     m_pendingReplyImages.clear();
-    clearTurnMeta();
-    if (m_streamTimer)
-        m_streamTimer->stop();
-    resetToolLoop();   // D-92：本轮结束，清工具循环状态（T-916：含暂停态）
+    m_toolContext.clear();   // D-92：本轮结束，清工具循环状态
+    m_toolRound = 0;
     // D-94：**正常回复必须清除旧错误**。否则上一轮撞工具上限/空回复设的红条
     // 会残留到这一轮——模型明明正常答了，界面还挂着"工具调用次数过多"（用户截图误报）。
     // 错误条只应反映"当前这次交互"的状态，不该跨轮累积。
@@ -1797,16 +1102,31 @@ void ConversationExtension::onToolCalls(int requestId, const QList<ToolCall> &ca
     emit streamingChanged();
 
     if (m_toolRound >= kMaxToolRounds) {
-        // T-916（D-117）：用户拍板「5 轮太少，改成 20 次；超过要给提示问是否继续」。
-        // 撞上限**不直接终止**：暂停并保留本轮上下文/已收工具结果/思考与步骤元数据，
-        // 置 toolLimitReached 等用户选「继续」（保留上下文续问模型）或「停止」（部分结果直呈）。
-        // 注意这里不写 lastError（这不是错误，不该弹红条）、不落盘、不直呈——都交给用户决定。
-        m_busy = false;
-        if (!m_toolLimitReached) {
-            m_toolLimitReached = true;
-            emit toolLimitChanged();
+        // D-94：撞上限不等于"全失败"——把本轮已取得的工具结果直呈给用户，
+        // 不浪费已读到的内容；提示精炼说明"已达上限+可换个更具体的说法"。
+        QString partial;
+        for (const ChatMessage &m : m_toolContext) {
+            if (m.role == QLatin1String("tool")) {
+                const QJsonObject r = QJsonDocument::fromJson(m.content.toUtf8()).object();
+                if (r.value(QStringLiteral("ok")).toBool()) {
+                    const QString t = r.value(QStringLiteral("result")).toString();
+                    if (!t.isEmpty())
+                        partial += t + QLatin1Char('\n');
+                }
+            }
         }
+        m_busy = false;
+        m_toolContext.clear();
+        m_toolRound = 0;
+        if (!partial.isEmpty())
+            appendMessage(QStringLiteral("assistant"), partial.trimmed());
+        m_lastError = Text::Conv::kToolLoopLimit;
         emit busyChanged();
+        emit errorChanged();
+        if (!partial.isEmpty()) {
+            save();
+            emit messagesChanged();
+        }
         return;
     }
     ++m_toolRound;
@@ -1851,31 +1171,14 @@ void ConversationExtension::runNextTool()
         [this, tc, batchReq](const QJsonObject &result) {
             if (!m_toolBatchActive || batchReq != m_toolBatchRequest)
                 return;   // 已取消或已换批：丢弃迟到结果
-            // T-916（D-117）：记下本次成功结果（用于「停止」时直呈，见 collectToolPartial）。
             // 记录工具结果消息（与同步版同语义，D-98 业务正文回传）
             ChatMessage toolMsg;
             toolMsg.role = QStringLiteral("tool");
             toolMsg.toolCallId = tc.id;
-            const bool ok = result.value(QStringLiteral("ok")).toBool();
-            toolMsg.content = ok
+            toolMsg.content = result.value(QStringLiteral("ok")).toBool()
                 ? result.value(QStringLiteral("result")).toString()
                 : Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString());
-            if (ok) {
-                const QString doneText = result.value(QStringLiteral("result")).toString();
-                if (!doneText.isEmpty())
-                    m_toolDoneResults.append(qMakePair(tc.id, doneText));
-            }
             m_toolContext.append(toolMsg);
-            // T-999（D-116）：工具步骤摘要随消息落盘（名称/参数/结果/是否成功），
-            // 气泡里渲染成可折叠卡片；参数与结果截断，避免把整篇文件写进历史。
-            {
-                QJsonObject step;
-                step.insert(QStringLiteral("name"), tc.name);
-                step.insert(QStringLiteral("args"), clipSummary(tc.arguments, 200));
-                step.insert(QStringLiteral("result"), clipSummary(toolMsg.content, 300));
-                step.insert(QStringLiteral("ok"), ok);
-                m_pendingToolSteps.append(step);
-            }
 
             const CapabilityBus::ToolSpec *spec = m_bus->findTool(tc.name);
             if (spec && spec->directResult) {
@@ -1895,12 +1198,9 @@ void ConversationExtension::finishToolBatch()
     m_toolBatchActive = false;
     if (m_batchAllDirect && !m_batchDirectReply.isEmpty()) {
         // 全部是直呈工具：结果直接给用户，不再续问模型。
-        // T-999：工具步骤与思考过程随这条直呈消息落盘（折叠卡片可回看）。
-        appendMessageFull(QStringLiteral("assistant"), m_batchDirectReply.trimmed(),
-                          QStringList(), QStringLiteral("plain"), QString(),
-                          m_pendingReasoning, m_pendingToolSteps);
-        clearTurnMeta();
-        resetToolLoop();
+        appendMessage(QStringLiteral("assistant"), m_batchDirectReply.trimmed());
+        m_toolContext.clear();
+        m_toolRound = 0;
         m_busy = false;
         save();
         emit busyChanged();
@@ -1917,105 +1217,11 @@ void ConversationExtension::finishToolBatch()
     m_activeRequest = m_llm->chat(m_toolContext, buildToolsJson());
     if (m_activeRequest == 0) {
         m_busy = false;
-        resetToolLoop();   // T-916：续问失败同属收尾，清上下文/轮数/暂停态
+        m_toolContext.clear();
         m_lastError = Text::Conv::kToolRelayFail;
         emit busyChanged();
         emit errorChanged();
     }
-}
-
-// T-916（D-117）：工具循环撞上限（kMaxToolRounds）后，用户选「继续」——
-// 保留本轮上下文（含前 20 轮 tool 结果），轮数归零再续问模型。
-bool ConversationExtension::continueToolLoop()
-{
-    if (!m_toolLimitReached || m_busy || !m_llm)
-        return false;
-    m_toolRound = 0;
-    clearToolLimit();
-    m_busy = true;
-    emit busyChanged();
-    m_activeRequest = m_llm->chat(m_toolContext, buildToolsJson());
-    if (m_activeRequest == 0) {
-        m_busy = false;
-        resetToolLoop();
-        m_lastError = Text::Conv::kToolRelayFail;
-        emit busyChanged();
-        emit errorChanged();
-        return false;
-    }
-    return true;
-}
-
-// T-916（D-117）：工具循环撞上限后，用户选「停止」——把本轮已成功的工具结果
-// 直呈给用户（不浪费已读到的内容），思考过程与工具步骤随消息落盘，清整轮状态。
-void ConversationExtension::stopToolLoop()
-{
-    if (!m_toolLimitReached)
-        return;
-    const QString partial = collectToolPartial();
-    if (!partial.isEmpty()) {
-        appendMessageFull(QStringLiteral("assistant"), partial.trimmed(),
-                          QStringList(), QStringLiteral("plain"), QString(),
-                          m_pendingReasoning, m_pendingToolSteps);
-        save();
-    }
-    clearTurnMeta();
-    resetToolLoop();
-    if (m_streamTimer)
-        m_streamTimer->stop();
-    m_streamingText.clear();
-    m_busy = false;
-    emit busyChanged();
-    emit streamingChanged();
-    if (!partial.isEmpty())
-        emit messagesChanged();
-}
-
-// T-916（D-117）：把本轮已成功执行的工具结果拼成可直呈文本（按调用顺序、去重）。
-QString ConversationExtension::collectToolPartial() const
-{
-    QString partial;
-    QSet<QString> seen;
-    for (const QPair<QString, QString> &p : m_toolDoneResults) {
-        if (seen.contains(p.first))
-            continue;
-        seen.insert(p.first);
-        if (!p.second.isEmpty())
-            partial += p.second + QLatin1Char('\n');
-    }
-    if (!partial.isEmpty())
-        return partial;
-    // 兜底：启动前/旧数据没有 m_toolDoneResults 时，从 tool 消息里提取（兼容旧语义：
-    // content 是 JSON 信封且 ok=true 才取 result）。
-    for (const ChatMessage &m : m_toolContext) {
-        if (m.role == QLatin1String("tool") && !m.toolCallId.isEmpty()
-            && !seen.contains(m.toolCallId)) {
-            seen.insert(m.toolCallId);
-            const QJsonObject r = QJsonDocument::fromJson(m.content.toUtf8()).object();
-            if (r.value(QStringLiteral("ok")).toBool()) {
-                const QString t = r.value(QStringLiteral("result")).toString();
-                if (!t.isEmpty())
-                    partial += t + QLatin1Char('\n');
-            }
-        }
-    }
-    return partial;
-}
-
-void ConversationExtension::clearToolLimit()
-{
-    if (!m_toolLimitReached)
-        return;
-    m_toolLimitReached = false;
-    emit toolLimitChanged();
-}
-
-void ConversationExtension::resetToolLoop()
-{
-    m_toolContext.clear();
-    m_toolRound = 0;
-    m_toolDoneResults.clear();
-    clearToolLimit();
 }
 
 void ConversationExtension::onFailed(int requestId, const QString &message)
@@ -2033,12 +1239,10 @@ void ConversationExtension::onFailed(int requestId, const QString &message)
     m_activeRequest = 0;
 
     m_streamingText.clear();
-    if (m_streamTimer)
-        m_streamTimer->stop();
     // T-255：失败时图片也不该留下——这条回复根本没成，图挂上去等于凭空多一张来源不明的图
     m_pendingReplyImages.clear();
-    clearTurnMeta();
-    resetToolLoop();   // D-92：失败须中断工具循环（T-916：含暂停态）
+    m_toolContext.clear();   // D-92：失败须中断工具循环
+    m_toolRound = 0;
     m_busy = false;
     m_lastError = message;
     emit busyChanged();
@@ -2057,13 +1261,8 @@ void ConversationExtension::truncateHistoryForTest(int length)
 {
     while (m_history.size() > length)
         m_history.removeAt(m_history.size() - 1);
-    m_sessionDirty = true;
-    rebuildAllRows();
-    resetModelToWindow();
     save();
     emit messagesChanged();
-    emit visibleMessagesChanged();
-    emit pageChanged();
 }
 
 void ConversationExtension::injectErrorForTest(const QString &msg)
@@ -2081,200 +1280,60 @@ void ConversationExtension::simulateFinishedForTest(const QString &fullText)
     onFinished(999999, fullText);
 }
 
-// ---- T-996（D-113）：模型回复多格式渲染 ----
-
-QString ConversationExtension::normalizeFormat(const QString &role, const QString &format)
-{
-    const QString f = format.trimmed().toLower();
-    if (f == QLatin1String("markdown") || f == QLatin1String("md"))
-        return QStringLiteral("markdown");
-    if (f == QLatin1String("plain") || f == QLatin1String("text"))
-        return QStringLiteral("plain");
-    if (!f.isEmpty()) {
-        // 未知格式值：回退纯文本并留痕（渲染仍稳定，不影响对话流程）
-        qWarning().noquote() << "[DeskMate][conversation] 未知消息格式，回退 plain：" << format;
-        return QStringLiteral("plain");
-    }
-    // 缺省（旧历史没有 format 字段）：模型回复按 markdown（用户原话"他们返回的好像是md格式的"），
-    // 用户消息与本地直呈按 plain（不把用户的 * 号/中文标点当 Markdown 语法解析）。
-    return role == QLatin1String("assistant") ? QStringLiteral("markdown")
-                                               : QStringLiteral("plain");
-}
-
-MarkdownTheme ConversationExtension::themeFromMap(const QVariantMap &map)
-{
-    MarkdownTheme t;   // C++ 默认兜底
-    auto str = [&map](const QString &key, QString *out) {
-        if (!map.contains(key))
-            return;
-        const QString v = map.value(key).toString().trimmed();
-        if (!v.isEmpty())
-            *out = v;
-    };
-    str(QStringLiteral("text"), &t.textColor);
-    str(QStringLiteral("link"), &t.linkColor);
-    str(QStringLiteral("codeBg"), &t.codeBg);
-    str(QStringLiteral("codeText"), &t.codeText);
-    str(QStringLiteral("inlineCodeBg"), &t.inlineCodeBg);
-    str(QStringLiteral("inlineCodeText"), &t.inlineCodeText);
-    str(QStringLiteral("quoteText"), &t.quoteText);
-    str(QStringLiteral("quoteBg"), &t.quoteBg);
-    str(QStringLiteral("tableBorder"), &t.tableBorder);
-    str(QStringLiteral("tableHeadBg"), &t.tableHeadBg);
-    str(QStringLiteral("rule"), &t.ruleColor);
-    str(QStringLiteral("imageLabel"), &t.imageLabel);
-    if (map.contains(QStringLiteral("bodyPx"))) {
-        const int v = map.value(QStringLiteral("bodyPx")).toInt();
-        if (v > 0)
-            t.bodyPx = v;
-    }
-    if (map.contains(QStringLiteral("headingMaxPx"))) {
-        const int v = map.value(QStringLiteral("headingMaxPx")).toInt();
-        if (v > 0)
-            t.headingMaxPx = v;
-    }
-    return t;
-}
-
-QString ConversationExtension::renderMessageHtml(const QString &content, const QString &format,
-                                                 const QVariantMap &theme) const
-{
-    // T-999（D-116）：渲染缓存——同一条消息（内容/格式/主题不变）只解析一次。
-    // 卡顿根因之一：QML 每次绑定重算都跨 C++ 全量解析 Markdown；缓存键含主题，
-    // 主题变（换令牌/改配置重载）自然失效，无需显式清理。
-    QCryptographicHash h(QCryptographicHash::Sha1);
-    h.addData(content.toUtf8());
-    h.addData("\n#fmt=");
-    h.addData(format.toUtf8());
-    h.addData("\n#theme=");
-    QStringList keys = theme.keys();
-    std::sort(keys.begin(), keys.end());
-    for (const QString &k : keys) {
-        h.addData(k.toUtf8());
-        h.addData("=");
-        h.addData(theme.value(k).toString().toUtf8());
-        h.addData(";");
-    }
-    const QString cacheKey = QString::fromLatin1(h.result().toHex());
-    const auto hit = m_htmlCache.constFind(cacheKey);
-    if (hit != m_htmlCache.constEnd())
-        return hit.value();
-
-    const MarkdownTheme t = themeFromMap(theme);
-    QString html;
-    if (normalizeFormat(QStringLiteral("assistant"), format) == QLatin1String("markdown"))
-        html = markdownToHtml(content, t);
-    else   // plain：用户消息/本地直呈/未知格式——转义 + 换行 → <br> + http(s) 裸链
-        html = renderPlainTextHtml(content, t);
-    if (m_htmlCache.size() > 600)
-        m_htmlCache.clear();
-    m_htmlCache.insert(cacheKey, html);
-    return html;
-}
-
-QString ConversationExtension::renderStreamingHtml(const QString &text, const QVariantMap &theme) const
-{
-    // 流式回复是模型输出（Markdown），每次增量都重算整段（输入有上限、纯函数足够快）。
-    return markdownToHtml(text, themeFromMap(theme));
-}
-
-bool ConversationExtension::openExternalLink(const QString &url)
-{
-    const QString u = url.trimmed();
-    if (!isSafeExternalUrl(u)) {
-        qWarning().noquote() << "[DeskMate][conversation] 拒绝打开非 http(s) 链接：" << u.left(80);
-        return false;
-    }
-    return QDesktopServices::openUrl(QUrl(u));
-}
-
-int ConversationExtension::injectMessageWithFormatForTest(const QString &role, const QString &content,
-                                                          const QString &format)
-{
-    const int before = m_history.size();
-    appendMessage(role, content, QStringList(), format);
-    return before;
-}
-
-int ConversationExtension::injectMessageWithTimeForTest(const QString &role, const QString &content,
-                                                        const QString &isoTime)
-{
-    const int before = m_history.size();
-    appendMessageFull(role, content, QStringList(), QString(), isoTime, QString(), QJsonArray());
-    return before;
-}
-
-void ConversationExtension::simulateReasoningForTest(const QString &text)
-{
-    m_pendingReasoning += text;
-}
-
-void ConversationExtension::injectToolLimitForTest(bool reached)
-{
-    if (m_toolLimitReached == reached)
-        return;
-    m_toolLimitReached = reached;
-    emit toolLimitChanged();
-}
-
-// T-916（D-117）：测试钩子——临时把 LLM 替身换进来（脱离网络驱动工具循环/续问链路）。
-// 先解绑旧连接、再接替身五条信号；传 nullptr 恢复（自测结束必须恢复，避免影响后续断言）。
-void ConversationExtension::setLlmForTest(ILlmClient *llm)
-{
-    if (m_llm)
-        disconnect(m_llm, nullptr, this, nullptr);
-    m_llm = llm;
-    if (m_llm) {
-        connectLlm();
-        // 替身自带配置（isConfigured 恒真），不再走凭据管理器重算。
-        m_lastError.clear();
-        m_busy = false;
-        m_activeRequest = 0;
-        m_suppressTools = false;
-    }
-}
-
-void ConversationExtension::simulateToolStepForTest(const QString &name, const QString &args,
-                                                    const QString &result, bool ok)
-{
-    QJsonObject step;
-    step.insert(QStringLiteral("name"), name);
-    step.insert(QStringLiteral("args"), clipSummary(args, 200));
-    step.insert(QStringLiteral("result"), clipSummary(result, 300));
-    step.insert(QStringLiteral("ok"), ok);
-    m_pendingToolSteps.append(step);
-}
-
 QString ConversationExtension::renderMessageBody(const QString &raw) const
 {
-    // T-996（D-113）：逻辑收口到 MarkdownRender::renderPlainTextHtml（转义→换行<br>→
-    // 仅 http(s) 裸链自动成 <a>），保留本签名兼容旧调用点与 E23 断言。
-    return renderPlainTextHtml(raw, MarkdownTheme());
+    // 见头文件里的安全契约。三个步骤的顺序不可调换：
+    //   转义 → 换行 → 链接。若先插 <a> 再转义，标签自己会被转义成文字；
+    //   若先转义再换行没问题，但换行必须在链接之前，否则 URL 里若含 \n 会被误插 <br>。
+    QString s = raw;
+
+    // 1) 转义（& 必须第一个，否则会把后面 &lt; 的 & 再转一次）
+    s.replace(QLatin1Char('&'), QLatin1String("&amp;"));
+    s.replace(QLatin1Char('<'), QLatin1String("&lt;"));
+    s.replace(QLatin1Char('>'), QLatin1String("&gt;"));
+
+    // 2) 换行 → <br>。StyledText 是富文本排版，裸 \n 会被当普通空白折叠。
+    s.replace(QLatin1String("\r\n"), QLatin1String("\n"));
+    s.replace(QLatin1Char('\n'), QLatin1String("<br>"));
+
+    // 3) 链接。只认 http(s)：模型被诱导输出 file:///C:/... 时不能变成可点链接，
+    //    否则等于给模型一个"让用户点开本地文件"的能力。
+    static const QRegularExpression urlRe(
+        QStringLiteral("\\b(https?://[^\\s<>\"'&]+)"));
+    QString out;
+    out.reserve(s.size() + 32);
+    int last = 0;
+    auto it = urlRe.globalMatch(s);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();
+        out += s.mid(last, m.capturedStart() - last);
+        QString url = m.captured(1);
+        // 句末标点不吞进链接："看这里 https://x.com。" 的句号留作正文。
+        // **必须包含中文标点**：模型用中文回答，句末是"。"而不是"."，
+        // 只剥 ASCII 会把句号粘进 href，链接直接打不开（E23 负向验证抓到的）。
+        while (!url.isEmpty()
+               && QStringLiteral(".,;:!?)]}。，；：！？、）】》\"'").contains(url.back()))
+            url.chop(1);
+        out += QStringLiteral("<a href=\"%1\">%1</a>").arg(url);
+        // 被切掉的标点原样补回
+        out += m.captured(1).mid(url.size());
+        last = m.capturedEnd();
+    }
+    out += s.mid(last);
+    return out;
+}
+
+void ConversationExtension::appendMessage(const QString &role, const QString &content)
+{
+    appendMessage(role, content, QStringList());
 }
 
 void ConversationExtension::appendMessage(const QString &role, const QString &content,
-                                          const QString &format)
-{
-    appendMessageFull(role, content, QStringList(), format, QString(), QString(), QJsonArray());
-}
-
-void ConversationExtension::appendMessage(const QString &role, const QString &content,
-                                          const QStringList &imagePaths, const QString &format)
-{
-    appendMessageFull(role, content, imagePaths, format, QString(), QString(), QJsonArray());
-}
-
-void ConversationExtension::appendMessageFull(const QString &role, const QString &content,
-                                              const QStringList &imagePaths, const QString &format,
-                                              const QString &isoTime, const QString &reasoning,
-                                              const QJsonArray &tools, const QJsonArray &files)
+                                          const QStringList &imagePaths)
 {
     QJsonObject o;
     o.insert(QStringLiteral("role"), role);
     o.insert(QStringLiteral("content"), content);
-    // T-996（D-113）：只落原始 content + format 标记，不落渲染 HTML（历史文件保持轻量、
-    // 主题变了也能按当下主题重渲染）；旧历史缺 format 时 messages() 按角色补默认。
-    o.insert(QStringLiteral("format"), normalizeFormat(role, format));
     if (!imagePaths.isEmpty()) {
         // 只存路径不存 base64：图片可能几 MB，存进来会让对话历史文件膨胀、
         // 且每次请求都重新序列化。渲染时按路径直接读缩略图。
@@ -2283,204 +1342,18 @@ void ConversationExtension::appendMessageFull(const QString &role, const QString
             arr.append(p);
         o.insert(QStringLiteral("images"), arr);
     }
-    // T-1000（D-119）：附件只落路径引用元数据（path/name/kind/size/isDir），
-    // 不落文本内容（历史保持轻量；上下文在 buildContext 现读现拼）。
-    if (!files.isEmpty())
-        o.insert(QStringLiteral("files"), files);
-    // T-999（D-116）：时间戳随消息落盘；旧历史缺该字段时 QML 不显示时间也不插分隔。
-    o.insert(QStringLiteral("time"), isoTime.isEmpty()
-        ? QDateTime::currentDateTime().toString(Qt::ISODate) : isoTime);
-    // T-999：思考过程与工具调用步骤随 assistant 消息落盘，供气泡渲染可折叠卡片；
-    // 不参与 buildContext 发回模型（只是展示元数据，不是回答正文）。
-    if (!reasoning.isEmpty())
-        o.insert(QStringLiteral("reasoning"), reasoning);
-    if (!tools.isEmpty())
-        o.insert(QStringLiteral("tools"), tools);
-    // 窗口语义：m_loadedCount = 可见窗口条数（尾部窗口），不变式：
-    //   model.count() == min(m_loadedCount, m_history.size()) 且 model 行 == m_allRows 尾部切片。
     m_history.append(o);
-    m_sessionDirty = true;
-    // T-999（D-116）：增量维护全量行缓存与可见窗口模型——
-    // 新消息只 append 一行（已有 delegate 全部保留，不重建），窗口满/ FIFO 截断才丢头部。
-    // dateLabel 按全量历史最后一条有效日期算，与 rebuildAllRows() 的口径一致。
-    QDate prevDate;
-    for (int i = m_history.size() - 2; i >= 0; --i) {
-        const QString iso = m_history.at(i).toObject().value(QStringLiteral("time")).toString();
-        const QDateTime dt = QDateTime::fromString(iso, Qt::ISODate);
-        if (dt.isValid()) {
-            prevDate = dt.toLocalTime().date();
-            break;
-        }
-    }
-    const QVariantMap row = makeRow(o, &prevDate);
-    m_allRows.append(row);
-    int dropped = 0;
-    while (m_history.size() > kMaxMessages) {
+    while (m_history.size() > kMaxMessages)
         m_history.removeAt(0);
-        if (!m_allRows.isEmpty())
-            m_allRows.removeFirst();
-        ++dropped;
-    }
-    if (m_model) {
-        if (dropped == 0 && m_model->count() < m_loadedCount) {
-            // 窗口还没填满（历史短）：直接追加一行。
-            m_model->appendRow(row);
-        } else {
-            // 窗口已满（尾部滑动：丢头一条、追加新的一条）或 FIFO 截断了 dropped 条。
-            const int dropCount = qMax(dropped, 1);
-            for (int i = 0; i < dropCount; ++i)
-                m_model->removeFirst();
-            m_model->appendRow(row);
-        }
-    }
     emit messagesChanged();
-    emit visibleMessagesChanged();
-    emit pageChanged();
-}
-
-void ConversationExtension::clearTurnMeta()
-{
-    m_pendingReasoning.clear();
-    m_pendingToolSteps = QJsonArray();
-}
-
-void ConversationExtension::onReasoning(int requestId, const QString &text)
-{
-    if (requestId == m_connCheckRequestId)
-        return;   // 自检请求的思考过程不进对话
-    if (requestId != m_activeRequest)
-        return;
-    m_pendingReasoning += text;
-}
-
-QVariantMap ConversationExtension::searchMessages(const QString &keyword, const QString &fromDate,
-                                                 const QString &toDate) const
-{
-    // T-916（D-117）：页内搜索——遍历全量历史（不受分页窗口限制），按关键词（大小写不敏感，
-    // 只匹配正文）+ 日期起止（yyyy-MM-dd，本地日期）筛选。
-    // 返回 {dateInvalid, results:[{index, role, time, timeLabel, dateText, snippet}]}；
-    // index 为全量历史下标，供点击结果后 revealMessage(index) 定位。
-    QVariantMap out;
-    out.insert(QStringLiteral("dateInvalid"), false);
-    QVariantList results;
-    QDate from;
-    QDate to;
-    const QString fromStr = fromDate.trimmed();
-    const QString toStr = toDate.trimmed();
-    if (!fromStr.isEmpty()) {
-        from = QDate::fromString(fromStr, QStringLiteral("yyyy-MM-dd"));
-        if (!from.isValid()) {
-            out.insert(QStringLiteral("dateInvalid"), true);
-            out.insert(QStringLiteral("results"), results);
-            return out;
-        }
-    }
-    if (!toStr.isEmpty()) {
-        to = QDate::fromString(toStr, QStringLiteral("yyyy-MM-dd"));
-        if (!to.isValid()) {
-            out.insert(QStringLiteral("dateInvalid"), true);
-            out.insert(QStringLiteral("results"), results);
-            return out;
-        }
-    }
-    if (from.isValid() && to.isValid() && from > to) {
-        out.insert(QStringLiteral("dateInvalid"), true);
-        out.insert(QStringLiteral("results"), results);
-        return out;
-    }
-    const QString kw = keyword.trimmed();
-    const bool hasKw = !kw.isEmpty();
-    const bool hasRange = from.isValid() || to.isValid();
-    if (!hasKw && !hasRange) {
-        out.insert(QStringLiteral("results"), results);
-        return out;
-    }
-    for (int i = 0; i < m_history.size(); ++i) {
-        const QJsonObject o = m_history.at(i).toObject();
-        const QString role = o.value(QStringLiteral("role")).toString();
-        const QString content = o.value(QStringLiteral("content")).toString();
-        if (hasKw && !content.contains(kw, Qt::CaseInsensitive))
-            continue;
-        const QString iso = o.value(QStringLiteral("time")).toString();
-        if (hasRange) {
-            const QDateTime dt = QDateTime::fromString(iso, Qt::ISODate);
-            if (!dt.isValid())
-                continue;
-            const QDate d = dt.toLocalTime().date();
-            if (from.isValid() && d < from)
-                continue;
-            if (to.isValid() && d > to)
-                continue;
-        }
-        const QVariantMap row = makeRow(o, nullptr);
-        QVariantMap item;
-        item.insert(QStringLiteral("index"), i);
-        item.insert(QStringLiteral("role"), role);
-        item.insert(QStringLiteral("time"), iso);
-        item.insert(QStringLiteral("timeLabel"), row.value(QStringLiteral("timeLabel")).toString());
-        item.insert(QStringLiteral("dateText"), row.value(QStringLiteral("dateText")).toString());
-        item.insert(QStringLiteral("snippet"), searchSnippet(content, kw));
-        results.append(item);
-    }
-    out.insert(QStringLiteral("results"), results);
-    return out;
-}
-
-int ConversationExtension::revealMessage(int index)
-{
-    // T-916（D-117）：定位到第 index 条（全量历史下标）——若它在当前分页窗口之外，
-    // 把窗口往前扩到包含它（模型 resetRows），返回它在当前窗口模型中的行号。
-    if (index < 0 || index >= m_history.size() || !m_model)
-        return -1;
-    const int start = m_history.size() - m_loadedCount;
-    if (index < start) {
-        m_loadedCount = m_history.size() - index;
-        m_model->resetRows(m_allRows.mid(index));
-        emit visibleMessagesChanged();
-        emit pageChanged();
-    }
-    const int row = index - loadedStart();
-    return (row >= 0 && row < m_model->count()) ? row : -1;
-}
-
-int ConversationExtension::loadOlder(int count)
-{
-    const int want = count > 0 ? count : kPageSize;
-    const int older = loadedStart();
-    if (older <= 0 || !m_model)
-        return 0;
-    const int n = qMin(want, older);
-    const int start = older - n;
-    const QVariantList rows = m_allRows.mid(start, n);
-    if (rows.isEmpty())
-        return 0;
-    // T-999（D-116）：纯头部插入 n 行（增量，不动已有 delegate）。
-    // 窗口首行的日期分隔由上层的「index===0 且 dateText 非空」兜底渲染，
-    // 因此这里不修改行内 dateLabel（全量缓存保持与 rebuildAllRows 完全一致）。
-    m_model->prependRows(rows);
-    // 窗口纳入的行数 = 模型行数（尾部窗口语义，m_loadedCount 与模型保持一致）。
-    m_loadedCount = m_model->count();
-    emit visibleMessagesChanged();
-    emit pageChanged();
-    return n;
 }
 
 void ConversationExtension::clearHistory()
 {
     cancel();
     m_history = QJsonArray();
-    m_sessionDirty = true;
-    m_allRows.clear();
-    m_loadedCount = kInitialWindow;
-    if (m_model)
-        m_model->clearAll();
-    clearTurnMeta();
-    resetToolLoop();   // T-916：清空历史同时清工具循环暂停态（cancel 已清，这里覆盖直接调用）
-    m_htmlCache.clear();
     save();
     emit messagesChanged();
-    emit visibleMessagesChanged();
-    emit pageChanged();
 }
 
 } // namespace DeskMate

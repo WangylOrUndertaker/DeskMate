@@ -1,6 +1,5 @@
 #include "platform/DataPaths.h"
 
-#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -10,7 +9,6 @@
 #include <QMutex>
 #include <QMutexLocker>
 
-#include <functional>
 #include <thread>
 
 namespace DeskMate {
@@ -26,9 +24,6 @@ std::mutex g_migMutex;
 std::condition_variable g_migCv;
 std::atomic<bool> g_migDone{true};   // 无迁移在跑时视为已完成
 std::atomic<int> g_lastMoved{0};     // 最近一次 migrateLegacy 搬动数
-
-// 测试模式锚点（空=正常模式）。只由 main.cpp selfTest 分支设置。
-QString g_testBootstrapDir;
 
 // %LOCALAPPDATA%（缺失回落 home/AppData/Local），与 SettingsStore 旧口径一致。
 QString localAppDataRoot()
@@ -57,23 +52,7 @@ QString readSaveRoot()
 
 QString DataPaths::bootstrapDir()
 {
-    if (!g_testBootstrapDir.isEmpty())
-        return g_testBootstrapDir;   // 测试模式：与用户真实引导隔离
     return localAppDataRoot() + QStringLiteral("/DeskMate");
-}
-
-void DataPaths::setTestMode(const QString &testBootstrapDir)
-{
-    g_testBootstrapDir = testBootstrapDir;
-    QDir().mkpath(testBootstrapDir);
-}
-
-void DataPaths::enableSelfTestIsolation()
-{
-    // D-111 自测隔离：bootstrap 改指临时目录，E60/E61 的 setSaveRoot/relocate
-    // 不碰用户真实引导文件。须在 initialize 之前。
-    setTestMode(QDir::tempPath()
-                + QStringLiteral("/DeskMate-selftest-%1").arg(QCoreApplication::applicationPid()));
 }
 
 QString DataPaths::saveRoot()
@@ -88,14 +67,12 @@ QString DataPaths::saveRoot()
 void DataPaths::setSaveRoot(const QString &dir)
 {
     QMutexLocker lk(&g_mutex);
-    QString d = QDir::fromNativeSeparators(dir.trimmed());
-    while (d.endsWith(QLatin1Char('/')))
-        d.chop(1);   // 去尾斜杠归一，与 relocate 同口径
+    const QString d = dir.trimmed();
     QDir().mkpath(bootstrapDir());
     QJsonObject o;
     // 空=恢复默认：不写 saveRoot 键（读时回落 bootstrapDir）。
-    if (!d.isEmpty() && QDir::cleanPath(d).compare(QDir::cleanPath(bootstrapDir()), Qt::CaseInsensitive) != 0)
-        o.insert(QStringLiteral("saveRoot"), d);
+    if (!d.isEmpty() && QDir::fromNativeSeparators(d) != bootstrapDir())
+        o.insert(QStringLiteral("saveRoot"), QDir::fromNativeSeparators(d));
     QSaveFile f(bootstrapFilePath());
     if (!f.open(QIODevice::WriteOnly))
         return;
@@ -107,11 +84,8 @@ int DataPaths::relocate(const QString &newRoot)
 {
     QMutexLocker lk(&g_mutex);
     const QString oldRoot = saveRoot();   // 引导文件尚未改 → 仍是旧根
-    QString nr = QDir::fromNativeSeparators(newRoot.trimmed());
-    while (nr.endsWith(QLatin1Char('/')))
-        nr.chop(1);   // 去尾斜杠归一
-    // 同目录判定用 cleanPath（折叠 . / .. / 重复斜杠），大小写不敏感（Windows）。
-    if (nr.isEmpty() || QDir::cleanPath(oldRoot).compare(QDir::cleanPath(nr), Qt::CaseInsensitive) == 0)
+    const QString nr = QDir::fromNativeSeparators(newRoot.trimmed());
+    if (nr.isEmpty() || oldRoot == nr)
         return 0;
     QDir().mkpath(nr);
     int moved = 0;
@@ -133,30 +107,22 @@ int DataPaths::relocate(const QString &newRoot)
             ++moved;
         }
     }
-    // ② logs/crash/images/cache/conversations 子目录整体搬（这些目录里全是我们自己的文件）。
-    // conversations 含 sessions/ 子目录（多会话每会话一个文件），逐层递归搬。
-    const std::function<void(const QString &, const QString &)> moveDir =
-        [&moved, &moveDir](const QString &srcDir, const QString &dstDir) {
-            QDir().mkpath(dstDir);
-            const QFileInfoList entries = QDir(srcDir).entryInfoList(
-                QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
-            for (const QFileInfo &fi : entries) {
-                const QString s = fi.absoluteFilePath();
-                const QString d = dstDir + QLatin1Char('/') + fi.fileName();
-                if (fi.isDir()) {
-                    moveDir(s, d);
-                } else if (!QFile::exists(d) && QFile::copy(s, d)) {
-                    QFile::remove(s);   // 迁移成功删旧
-                    ++moved;
-                }
-            }
-        };
-    for (const QString &sub : {QStringLiteral("logs"), QStringLiteral("crash"), QStringLiteral("images"),
-                               QStringLiteral("cache"), QStringLiteral("conversations")}) {
+    // ② logs/crash/images/cache 子目录整体搬（这些目录里全是我们自己的文件）
+    for (const QString &sub : {QStringLiteral("logs"), QStringLiteral("crash"), QStringLiteral("images"), QStringLiteral("cache")}) {
         const QString srcDir = oldRoot + QLatin1Char('/') + sub;
         if (!QDir(srcDir).exists())
             continue;
-        moveDir(srcDir, nr + QLatin1Char('/') + sub);
+        const QString dstDir = nr + QLatin1Char('/') + sub;
+        QDir().mkpath(dstDir);
+        const QStringList entries = QDir(srcDir).entryList(QDir::Files);
+        for (const QString &fn : entries) {
+            const QString s = srcDir + QLatin1Char('/') + fn;
+            const QString d = dstDir + QLatin1Char('/') + fn;
+            if (!QFile::exists(d) && QFile::copy(s, d)) {
+                QFile::remove(s);   // 迁移成功删旧
+                ++moved;
+            }
+        }
     }
     return moved;
 }
@@ -202,9 +168,6 @@ QString DataPaths::logsDir()           { return saveRoot() + QStringLiteral("/lo
 QString DataPaths::crashDir()          { return saveRoot() + QStringLiteral("/crash"); }
 QString DataPaths::imagesDir()         { return saveRoot() + QStringLiteral("/images"); }
 QString DataPaths::cacheDir()          { return saveRoot() + QStringLiteral("/cache"); }
-QString DataPaths::conversationsDir()       { return saveRoot() + QStringLiteral("/conversations"); }
-QString DataPaths::conversationsIndexFile() { return conversationsDir() + QStringLiteral("/index.json"); }
-QString DataPaths::conversationSessionsDir(){ return conversationsDir() + QStringLiteral("/sessions"); }
 
 QString DataPaths::defaultRuleDir()
 {

@@ -1,11 +1,9 @@
 # 用户指令台账（Directives Log）
 
-<!-- capability-allow B11: 指令台账引用用户原话（含站点名举例），非产品适配，站点无关约束见 D-102 -->
-
 > **本文件记录用户下达的全部指令及其落地结论**，零遗漏、可追溯。AI 接手必读：它回答「为什么是现在这个样子」。
-> **格式（D-120/T-1002 分片）**：主文件每条只留「标题 + 一句话结论 + 指针」；完整落地过程（排查步骤/被推翻方案/事故复盘）迁 `docs/archive/directives/D-xx.md`，追溯时经指针进归档。短指令（已是结论）保留全文。
-> **维护**：用户下达新指令时，执行前先登记，执行后更新结论。落成硬规则的条目在第 3 节登记执行点。**长指令落地过程必须进归档分类目录，不得散在主文件**（check-ledger-shard 门禁强制）。
-> **现行硬约束见第 3 节**，不必逐条翻记录。聚合现算：`python tools/dev/sp.py ledger D-xx`。
+> **格式**：每条三项 —— 原始指令 / 结论与约束 / 关联。排查步骤、被推翻方案的细节、事故复盘过程不再保留，只留结论。
+> **维护**：用户下达新指令时，执行前先登记，执行后更新结论。落成硬规则的条目在第 3 节登记执行点。
+> **现行硬约束见第 3 节**，不必逐条翻记录。
 
 ---
 
@@ -56,18 +54,6 @@
 | 网页放开+默认检索+免费搜索+对话置底 | D-109 | 用户拍板「这几个确认方案一起做」+澄清「我们要全网开关，只是不要白名单，没有开全网开关就在配置的地方查，开了才按那套规则」：①**去白名单/每日上限/白名单卡片，保留全网开关（默认关）**——WebPolicy 去 allowlist/dailyLimit/usedToday，留 openNet+hostConfigured+协议+私有IP拒绝；开关关→仅已配令牌host放行，开关开→任意公网放行；SettingsStore 去 webAllowlist/webDailyLimit/webUsedToday/countWebUse，留 webOpenNet；删 WebSetupCard.qml，ChatPage netBtn 保留；②**默认检索权限**——search_site 配只读令牌即可搜（内置通用默认模板 {scheme}://{host}/search?q={query}，用户模板可覆盖，无论开关），修截图「没有配置检索权限」；③**免费搜索服务**——web_search 接百度千帆（每月1500次免费，POST /v2/ai_search/web_search，Bearer Key），须开关开+配Key；Key 凭据管理器（web.searchKey），地址可配（webSearchEndpoint）；④**搜索多层语义**——路由决策树区分全网搜/站内搜/先站内后站外/查AI，开关关只在配置的地方查；⑤**对话打开置底+滚动条**——ChatPage settled 标志首屏补置底，ScrollArea 内置 AppScrollBar；⑥**推送暂停**——用户「先不提交了」，本地提交即交付终点 |
 | 工具执行多线程化 | D-110 | 用户截图实证「发消息后界面直接死了，卡很久但CPU/内存不高，是不是阻塞性任务没放子线程，你需要将软件支持多线程」：根因=工具handler经IHttpClient同步等网络（15~25s/条），onToolCalls在GUI主线程直接invokeTool→条件变量钉死主线程→界面冻结。①**工具执行移出GUI**——CapabilityBus专属worker线程+invokeToolAsync（handler在worker跑，结果QueuedConnection回GUI）；onToolCalls异步批处理+/技能/自然语言/飞书桥/tool-run真实socket全异步；②**共享状态线程安全**——配置/凭据/待办/飞书态/任务表加递归锁，HttpClient单请求改队列，Scheduler跨线程marshal回GUI；③**取消语义**——cancel自增代号作废迟到回调；④**断言E59**——handler在worker+回调回GUI+阻塞期间GUI不冻结；⑤**推送**——用户「推一下」已推T-990/T-991/T-992（5335976），本轮按D-71交付即推送 |
 | 存储层收口铁律 | D-111 | 用户铁律「我们程序所需的内容一定要在我们项目路径下……运行生成的内容或者配置，需要在我们软件配置的保存路径下。这是铁律」「运行时生成的缓存数据，永远存储在我们配置的保存路径下，这个是全局性的」：①**DataPaths 唯一事实源**（platform 层）——固定引导文件 %LOCALAPPDATA%/DeskMate/data-root.json 只记保存根（唯一锚点，解鸡生蛋），其余运行时文件（设置/对话/待办/学习表/连接状态/飞书时间戳/日志/崩溃/贴图）全跟保存根走，文件名去宠物旧名；②**一次性自动迁移**——旧 ~/.workbuddy 六文件+logs/crash 搬新名，旧文件改名 .migrated 留底不删，幂等标记防重复（用户拍板）；③**凭据管理器保留**（R7/D-108，密钥/token 不落明文）；④**WorkBuddy 联动读取显式豁免**（读另一产品输出，storage-allow B14 登记）；⑤**门禁 B14（G-STORAGE）**——产品代码禁自拼 homePath/.workbuddy、QDir::temp、QStandardPaths 可写位置作运行时落盘，行内豁免须≥6字理由，负向/正向/真实三验；⑥**断言 E60**——路径全在保存根+去旧名+无外部目录+迁移幂等+保存根可配；⑦integration 层回复图目录经组合根注入（不依赖 platform，分层门禁）；⑧火绒误报（复制+改名触发启发式）用户点信任，迁移只动指定文件不扫整目录 |
-| 界面文案 key 化（硬门禁） | D-112 | 用户「本地存一份 translate.json，只存 key + value，界面代码替换为对应的 key，后续文案新增都使用 key」：①`ui/assets/translate.json` 扁平 `{key:value}` 为界面文案唯一事实源（149 条：QML 116 中文+5 英文/占位串 + C++ 界面字 28）；②QML 一律 `tr.id("#xxxxxx")`（tr=interfaces/TextBridge 上下文对象，仅 QtCore），C++ `TextBridge::t("#xxxxxx")`；占位符 %1 保留由 .arg() 填充，未知 key 回退 key 本身+warn；③**门禁 T1~T5（check-text-id.py）**：QML 零中文/无 qsTr/键可解析/JSON 结构合法/C++ key 可解析，豁免须 `text-id-allow: <≥6字理由>`；④断言 **E63**；⑤本轮不迁：TextCatalog（B 段，B13 依赖）、安装器 .iss |
-| 模型回复多格式渲染+技能菜单滚动固定高度 | D-113 | 用户「模型回复是 md 格式的，评估数据结构是否支持多种返回内容类型，完善对话窗口解析、兼容和展示能力，适配其他常见消息格式；技能列表支持滚动+固定高度，现在太长了」：①**消息 `format` 字段**（markdown/plain，assistant 缺省 markdown、其余 plain，未知非空值 warn 回退 plain，旧历史 `messages()` 现算补默认，渲染不落盘，复制/上下文用原文）；②**渲染纯函数 `integration/MarkdownRender`**（仅 QtCore）：白名单标签、原始 HTML 一律转义、**永不 `<img>`**、链接仅 http/https 经 `isSafeExternalUrl`（拒 `javascript:`/`file:`/`data:`/`//`）；标题/粗斜删除线/行内代码/代码块/表格对齐/有序无序任务列表/引用/分割线/自动链接；坏输入降级记 `warnings`、6000 行截断；③**ChatPage** 气泡/流式 RichText 接入 + `onLinkActivated` 白名单外链；**技能菜单固定最大高度**（`skillRowH:64`、`skillMaxRows:6`）Popup 高 `skillMenuH`，内部 `ScrollArea`（`objectName: skillMenuScroll`）可滚、键盘选择 `ensureSkillVisible`；④断言 **E64** + 单测 46 + `verify_markdown_render.py`；⑤诊断 `skill-menu-state` 补几何字段、新增 `skill-scroll <y>` |
-| 站点读搜能力增强：地址规范化+通用响应净化 | D-114 | 用户「目前我们配置了api key 对于某个内网知识库站点，应该支持读能力，你看下是否支持通过配置api key后，就直接能通过站点的搜索查询我们想要的文档呢」：评估=**支持但当前配置形态下不通**。根因：①站点键存成 `http://host/`（带协议尾斜杠）与抓取/检索侧按 `QUrl::host()`/小写 host 精确查不匹配→`search_site` 报「没配令牌」；②默认检索模板 `{scheme}://{host}/search?q={query}` 对只认 REST 令牌的站点无效，且以 `{scheme}` 开头被强制 https（仅 `http://` 字面才用 http）；③`{query}` 整词编码入 CQL 模板可行但需用户预设 cql 结构；④`search_site` 原样把 JSON 返回给模型（高亮标记 `@@@hl@@@`、HTML 实体、`\xa0`、冗余字段）；⑤`fetchSiteApi` 占位符无法映射 `/rest/api/content/<id>?expand=body.storage`（缺 `{param:name}`），JSON 解析不吃 `results[].content` 形态；⑥`fetch_url` 撞 401/302 登录墙只提示「需要浏览器渲染」无配模板引导。**通用方案（站点无关，B11 零站点名）**：①**host 规范化纯函数 `normalizeWebHost(raw)`**（`core/SettingsStore` 导出）：trim→无 `://` 前补 `http://`→`QUrl(StrictMode)`→`host().toLower()`，非默认端口保留 `host:port`，默认端口归一；全部站点元数据/凭据键/检索 host 同口径；setter 额外提取显式协议记入 `webSiteSchemes`；`removeWebTokenHost` 同步清 access/scheme；②**设置迁移 v2→v3**（`kSchemaVersion=3`）：规范化 `webTokenHosts/webTokenAccess/webApiTemplates/webSearchTemplates/webSiteSchemes` 键，提取显式协议，原样键→规范键记入 `webLegacyCredentialHosts`；`WebReadExtension::initialize()` 调 `migrateLegacyCredentialKeys()` 把旧凭据键 `web.token.<原样>.read/write`（及无后缀旧键）搬到规范键（新键已有不覆盖）、删旧键、清备忘，幂等；③**新纯函数模块 `integration/SiteSearchFormat.*`**（仅 QtCore）：`cleanSiteText`（去高亮标记/数字与命名实体/`\xa0`/压缩空白）、`formatSiteSearchJson`（识别 `results`/`items` 数组，元素可为 `content` 包装形态；标题优先 `content.title`；链接优先 `content._links.self` 再 `webui`/`url`/`link`/`html_url`，相对地址补 `baseOrigin`；摘要 `excerpt/description/summary`；非列表形态 `recognized=false` 回退整段原文）、`siteSearchHitsToText`（编号 标题/链接/摘要）、`expandSearchUrl`（`{query}` URL 编码）、`resolveSiteScheme`（模板字面 `http://`/`https://` 优先，否则用站点协议，否则 https）、`expandSiteApiTemplate`（新增 **`{param:name}`**=链接 URL 查询参数值解码后重编码，缺省为空；仍含 `{` 报未识别占位符）；④`search_site` 走净化输出（`recognized && hits.isEmpty()` 报无结果；否则编号列表+候选说明；未识别形态整段原文）；⑤`fetch_url` API 模式改调 `expandSiteApiTemplate`、`results[0].content` 包装识别、令牌取 `readSiteToken`；撞 302/登录墙且已配令牌未配 API 模板时错误尾部追加 `kLoginWallApiHint`（引导配「读取 API 模板」）；⑥`TextCatalog` 新增 `kLoginWallApiHint`/`kSearchMoreNote`，`translate.json` 订正 `#000064/#000065` 补 `{param:name}` 与内网 http 说明；⑦断言 **E65** + 单测 56（+10）+ `verify_site_search.py` |
-| 站点模板配置迁入规则目录规则文档（界面只配令牌） | D-115 | 用户「我觉得这样用很麻烦，还得单独配置一个这个，是否我们软件内直接预制配置这些高级选项，以后 confluence、github，可能后期还有其他配置，都能够只配置令牌，网页内容都支持查询」→「不放宽，我们软件会配置规则目录，你把模板配置配到那里，我们每次登录时候，读取那个配置」→「并且界面配置可以去掉高级配置了，只在我们规则文档里面配置，规则文档头部把这个文件的作用注释清除」→「预期就是我们规则目录如果配置了对应内容，那么就支持检索和读，如果没有配置只配置了token这些其实照样没法读，这个符合预期」→「另外，模板规则文件你给我放在，F://DeskMateCache//DeskMateRuler吧，不要放在代码路径下」：①**新纯函数模块 `core/SiteTemplateDoc`**（仅 QtCore）：规则目录固定文件名 `站点模板规则.md`（`siteTemplateDocFileName()`），`<!-- -->`（可跨行）/独立行 `//`、`#` 注释解析前剥离；JSON 对象可放 ```` ```json ```` 围栏或裸写；顶层含对象 `sites` 取它为站点映射，否则整个对象为 host→配置；值为对象（`apiTemplate`/`searchTemplate`/`scheme`=`http`\|`https`，简写 `api`/`search`，未知键忽略、空项忽略）或字符串（=检索模板）；host 同 `normalizeWebHost` 口径归一；无配置块→空映射无 error；坏 JSON/结构不完整→空映射+error（`parseSiteTemplateDoc`/`findSiteTemplateDocPath`/`loadSiteTemplateDoc`）；②**`SettingsStore`**：`webApiTemplate(host)`/`webSearchTemplate(host)` 只来自规则文档（`loadSiteTemplateDocLocked()` 按规则目录+文件 mtime+大小缓存惰性重读）；`webSiteScheme(host)` 先读 settings `webSiteSchemes`、空则回落规则文档 `scheme`；新增 `Q_INVOKABLE siteTemplateDocState()` 返回 `{path,error,sites}`；删除 `setWebApiTemplate`/`setWebSearchTemplate` 与旧 settings 模板读写；**`kSchemaVersion=4`**，`migrateSettingsJson` `if (ver < 4)` 删 `webApiTemplates`/`webSearchTemplates`、保留 `webSiteSchemes`；③**`CommandChannel`**：删除 `web-api-set`/`web-search-set` 两命令；`web-state` 增 `siteTemplateDoc`；④**`WebReadExtension::initialize()`** 调 `siteTemplateDocState()` 落实「每次启动读取」；⑤**`RulesExtension::match_rule`** 排除 `站点模板规则.md`（不参与业务规则匹配、不列入现有文件）；⑥**界面**：`SiteTokenCard.qml` 删除「高级选项」整块（模板编辑入口全部去掉，只配令牌），`translate.json` 删 9 个对应 key（150→141），`TextCatalog`/`SiteSearchFormat`/`AppCore` 引导话术与能力上下文改指向规则目录「站点模板规则.md」；⑦**测试**：断言 **E66**（纯函数+设置面+工具链路+`match_rule` 排除）、单测 62 passed（v4 迁移/规则文档解析/设置面回读重读）、`verify_site_search.py`/`verify_web_search.py` 改走规则目录临时文档；用户真实规则目录已放置 `站点模板规则.md`（仅用户配置目录，仓库内无） |
-| 对话列表性能与体验优化（分页/置底/滚动条/时间/折叠） | D-116 | 用户反馈对话页打开不在底部、看不到滚动条、消息全量加载卡顿；确认「改为每次进入/打开对话页都触发一轮首屏置底」，托盘唤起/隐藏后重新显示主窗（页面不重建）**不补发**触底；要求解决卡顿并做 P0：分页加载更早历史+加载提示、日期/时间分隔+消息时间、工具调用/思考过程折叠卡片；其余体验能力放待办/需求池。落地：历史容量 500（FIFO）/首屏窗口 30/分页 25、`ConversationMessageModel` 增量模型、渲染缓存、消息 `time/timeLabel/dateLabel/dateText` 与 `reasoning/tools` 元数据、`ScrollArea` 初置底+nearTop+锚点补偿、`AppScrollBar` 可见策略+`thumbOpacity`、`ChatPage` 分页/折叠卡片/每次进入置底、诊断 `conv-page-state` 等 5 命令；断言 **E67**；其余能力登记 ROADMAP 候选 R-197~R-208 |
-| 对话页体验修复与页内搜索（分页提示/切页不卡/更多搜索/工具20轮） | D-117 | 用户三件事：①「上滑加载更早的消息UI太丑了……滚动到消息接近顶部时，才显示加载中，按钮不要常驻展示」；②「每次点击对话按钮，切换到对话页前会卡一下……需要修复」；③「需要支持页内搜索，最好是对话窗口有一个更多按钮……搜索窗口也支持日期查找，点击后定位到对应消息」；④「工具调用5轮，太少了，你改成一个更合适的数目，比如20次，超过了给我一个提示，问我是否继续」；⑤ 截图纠错：右上角按钮改三点「更多」图标、菜单里唯一一项文案改「搜索」（图标仍用 search）。落地：`olderHint` 仅 `loadingOlder` 期间显示（opacity 渐显、非常驻）；对话页 `Loader` keepAlive 切页不重建不卡；更多菜单 + `ChatSearchDialog`（关键词/起止日期/全量历史/定位高亮、`conv-search`/`conv-reveal`、`chat-search-*` 命令）；`IconGlyph` 追加 `more`(U+E918) 并改 `ChatPage` 更多按钮图标 + 菜单项文案（translate.json `#000474`=搜索）；工具循环上限 `kMaxToolRounds=20` + 达上限提示条 + `continueToolLoop`/`stopToolLoop` + `conv-tool-limit-sim`；断言 **E68、E69**；多会话管理登记 REQ-914/T-914 |
-| 多会话管理（新建/会话列表/切换/重命名/删除/搜索） | D-118 | REQ-914/T-914：会话元数据只常驻内存、正文按会话独立文件懒加载（仅激活会话进内存）；旧 `conversation.json` 自动迁为默认会话（.bak、幂等）；方案 A 更多菜单→左侧滑出 `ChatSessionPanel`；切换状态/上下文隔离、生成中切换保留已得部分；搜索不驻留并定位首条命中；E70 |
-| 对话附件拖放与粘贴、图片上限10张、时间角标与read_file分段 | D-119 | REQ-1000/T-1000：消息时间角标与日期分隔行同规则（今日/昨天/同年/跨年）；图片上限 4→10 张且输入区高度自适应；`read_file` 支持 `offset/limit` 分段（单次 1MB 上限）并对 docx/xlsx/pptx/pdf 如实拒绝；拖放/粘贴本地文件与文件夹进待发区（图片≤10、附件≤20），文本类嵌入上下文（64KB 软上限），文件夹只给路径，docx 等只作路径引用落盘 `files` 并在气泡渲染 chip；E71 |
-| 台账分片归档+selftest独立exe+CI构建冒烟（门禁固化） | D-120 | T-1002/T-1003：台账「历史正文」迁入任务卡与 `docs/archive/`，主表保留门禁依赖的列骨架+短摘要+指针，sp.py 运行时聚合现算；selftest.cpp 独立成 deskmate-selftest.exe（产品 exe 不再含测试代码），CI 加 windows runner 构建+单测冒烟；两项均固化为门禁，后期 AI 按此标准执行；**主流程逻辑不变** |
-| 流程图文字层叠修复（总览短摘要+子图换行） | D-121 | T-1006：总览门禁改短摘要不超列宽，长明细移子图自动换行+画布自适应，节点宽度自适应防溢出；流程定义不变仅渲染优化 |
-| 安全+架构+流程优化批次（门禁固化） | D-122 | T-1007~T-1012：sp.py 解析器修复+假测试改真+版本单源；决策队列量化（登记/阻塞+R4）；SSRF 补全+网络出口统一钩子（E72）；命令通道注册表+生产鉴权+管道ACL（E73）；TodoIntent 下沉+ConversationFormat 拆分+check-deps 同层规则；能加门禁的都加，不过度设计 |
-| 设置页改版：左分类导航+行式设置+编辑子窗口（方案A） | D-123 | T-1013/REQ-1001：参照 WorkBuddy 设置页结构——左分类栏（组折叠持久化/最小窗图标栏/搜索过滤）+右栏行式三型（开关即点即存/值行摘要+编辑/列表行区）+页内模态编辑子窗口（保存才落盘，飞书 OAuth 例外）+声明式 section 扩展；**覆盖 D-99 卡片栅格布局规则，处理逻辑不变**；objectName 契约保留；Q1~Q7 全按推荐；E74+check-ui-spec 禁栅格回潮 |
 
 ---
 
@@ -227,10 +213,11 @@
 
 ### D-20 AI 通道改为手动开启 + 交互精简 + 视觉外发（2026-12-10）
 
-> 结论：通道选择只由开关决定，不能"配置完整就用自定义"——否则用户无法表达"配置留着但现在用免费的"
-> 完整落地过程见 [D-20 归档](archive/directives/D-20.md)。
-
-关联：`REQ-210`、`TASKS.md` T-210~T-216、`TESTING.md` E14/E15/E16、`check-doc-sync.py [5]`
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 默认免费通道，自定义通道需用户在设置页手动打开；**自定义配置不要放进安装包和代码**，放桌面自己导入；备用通道默认禁用；右键菜单去掉大小切换、聊天移到右键（点击易误触）；对话窗补清空/最小化/关闭；**猫咪图片改由外部提供，不用 Qt 绘制**；设置页 UI 重做——"前提是功能不变，只改 UI"。第三段流程纠正："你怎么没有按照我们原本的流程执行啊"。 |
+| 结论与约束 | **通道选择只由开关决定**，不能"配置完整就用自定义"——否则用户无法表达"配置留着但现在用免费的"。备用通道（计费）默认关闭，且关闭时 `canUseFallback()` 是唯一准入入口，物理上进不去。`QtQuick.Dialogs` 不可用（依赖 Qt Widgets，代价约 20MB），改用 `DropArea`。**流程违规根因：`sync-github.ps1` 直传 API 是一条绕过 pre-commit 的暗道——门禁对真实提交路径从未生效过。** 纠正：同步前强制跑门禁 + `TASKS.md` 来源列强制 `D-xx` 或「AI 建议」。 |
+| 关联 | `REQ-210`、`TASKS.md` T-210~T-216、`TESTING.md` E14/E15/E16、`check-doc-sync.py [5]` |
 
 ### D-21 补登：内置免费通道 / 气泡层叠 / 微信式交互（2026-12-10）
 
@@ -635,10 +622,11 @@
 
 ### D-71 推送纳入流程门禁：交付即推送（2026-12-15）
 
-> 结论：交付即推送：branch.ps1 合并成功后自动调 sync-github.ps1
-> 完整落地过程见 [D-71 归档](archive/directives/D-71.md)。
-
-关联：`branch.ps1`、`sync-github.ps1`、`find-proxy.py`、`SCRIPTS.md`
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「既然每次执行github推送这么快，需要定在流程门禁内，代码修改完就直接推送github……你要么这次就处理好，如果github网站的问题你可以给我说，一次处理好，下次别老反复修改github连接问题了」 |
+| 结论与约束 | **交付即推送**：`branch.ps1` 合并成功后自动调 `sync-github.ps1`。**「不推」变成需要理由的例外**（`-NoPush` + `-NoPushReason` ≥6 字）——以前"推"要申请，现在"不推"才是例外，这才是"定在门禁内"的实际含义。**连接问题的真因不是 GitHub，是本机代理端口漂移**（一天内 12298→5279→12900，端口变了 `HTTPS_PROXY` 没跟），三种报错措辞同一个原因。处置：新增 `find-proxy.py` 双重确认并在本进程内改写 `$env:HTTPS_PROXY`。**排查顺序写死：先 `find-proxy.py`，再看端口是否一致——不再靠猜。** 顺带修 `sync-github.ps1` 的 `Set-Location` 泄漏给调用者（改走统一 `Exit-Sync`）。 |
+| 关联 | `branch.ps1`、`sync-github.ps1`、`find-proxy.py`、`SCRIPTS.md` |
 
 ### D-72 交付物口径：`build-ninja` 最新即可（2026-12-15）
 
@@ -650,59 +638,75 @@
 
 ### D-73 文档精简：只留「与后续迭代相关的」，过程只留结论（2026-12-15）
 
-> 结论：三档处理原则（按信息性质，不按文件长度）：① 门禁 / 流程约束 / 排查得出的长期技术结论 → 一条不改，反而要补全执行点（"具体"不是"冗长"）；② 过程性内容（谁先猜了什么、试了几次、错在哪）→ 只留「关键节点 + 结果 + 一句硬约…
-> 完整落地过程见 [D-73 归档](archive/directives/D-73.md)。
-
-关联：`T-299`；三份台账与 `ROADMAP §4.1`
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「请先对文档进行精简重写：在不改变原有逻辑的前提下，让表述更准确、重点更突出……只保留与后续迭代 DeskMate 需求相关的关键内容，删除无关历史过程，例如"删除宠物"若不会影响 DeskMate 后续需求，就不要列入。对于过程性内容，仅提取关键过程、重要节点和结果；**涉及门禁、流程约束等信息必须保留**，避免误删有用内容。」<br>追加：「如果有些文件没太大作用，也可以直接删掉」，以及「如果是旧需求单，直接删除……**只把没做的留着就行，做了简单记录下功能就行**」 |
+| 结论与约束 | **三档处理原则**（按信息性质，不按文件长度）：① **门禁 / 流程约束 / 排查得出的长期技术结论 → 一条不改**，反而要补全执行点（"具体"不是"冗长"）；② **过程性内容（谁先猜了什么、试了几次、错在哪）→ 只留「关键节点 + 结果 + 一句硬约束」**；③ **已被推翻的方案 → 只留「结论 + 为什么推翻」一行**，不写推翻过程。<br>**文件级去留**：已交付的需求单删除，功能记录收进 `ROADMAP §4.1`（任务号 + 现状），详情在 `TASKS` 验收列；描述对象已不存在的素材（如宠物期截图）删除；纯讨论稿删。<br>**两条判据**：① 判断某段该不该删，问「删掉它，后来人会不会重犯同一个错」——会就留，不会就删；② 索引类信息（哪个功能是哪个任务做的）必须留一处，否则删除等于丢功能。 |
+| 关联 | `T-299`；三份台账与 `ROADMAP §4.1` |
 
 ### D-74 入口文档收敛为一份：删总纲，判据迁入指南（2026-12-15）
 
-> 结论：① 删 docs/handoff/AI-接手总纲.md，但门禁判据不下线——六个数字（任务数 / C++ 文件数 / QML 数 / Markdown 份数 / 交付条目 / 版本号）改由 AI_WORK_GUIDE.md 的「当前状态」表…
-> 完整落地过程见 [D-74 归档](archive/directives/D-74.md)。
-
-关联：`T-300`；`AI_WORK_GUIDE.md`、`check-doc-facts.py`、`check-doc-sync.py`、`README.md`、`ROADMAP`（REQ-225 状态）、`PROCESS-CHECKLIST`、`DIRECTIVES` D-26（补后续变更行）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 承接「AI_WORK_GUIDE 与 AI-接手总纲是否重复」的讨论，用户选择 **A 方案**：「选A，另外只要逻辑不变，按 614 → 430 行左右动手」。后续放宽：「可以不用压缩了，你适当压缩就行，**不要丢信息**」 |
+| 结论与约束 | ① **删 `docs/handoff/AI-接手总纲.md`，但门禁判据不下线**——六个数字（任务数 / C++ 文件数 / QML 数 / Markdown 份数 / 交付条目 / 版本号）改由 `AI_WORK_GUIDE.md` 的「当前状态」表承载，`check-doc-facts.py` 的 6 处指向 + `check-doc-sync.py` 的 2 处指向同步改。**判据本身一条未改，只换承载位置**。<br>② **迁移前先把总纲独有内容并入指南**（否则删文档即丢信息）：用户边界补 3 条（不重复测已稳定功能 / UI 视觉线来龙去脉 / 自测≠真能用）、新增「遇到疑问怎么办」四步、技术栈与两条遗漏命令（`plan-tests.py` / `build-installer.ps1`）。<br>③ **压缩口径**：只做「合并同源条目」，不删任何仍生效的条款。615 → 约 485 行是内容行的实际收敛，不以牺牲门禁条款换行数。 |
+| 顺带修掉 2 个真缺陷 | ① `fact_tasks()` 拿 TASKS 状态列**原样**当 key，而实际值是 `**待确认（用户暂缓）**`（带加粗和括号补注）→ `dist["待确认"]` 恒为 0，一迁到指南就误报"声明 1 / 实际 0"。已改为去 `**` + 去括号补注后再统计。<br>② 状态分布校验用的是 `m.group(0)`（只到「109 已交付」为止），后面「4 提出 / 1 已评审 / …」全在匹配之外——**用匹配片段比对等于只查了两个状态**。已改为取整行。<br>③ 声明的正则不容忍 `**` 加粗，而指南为可读性给数字加了粗 → 报"找不到声明行"，看起来像"文档没写"。已放宽为 `\*{0,2}`。 |
+| 关联 | `T-300`；`AI_WORK_GUIDE.md`、`check-doc-facts.py`、`check-doc-sync.py`、`README.md`、`ROADMAP`（REQ-225 状态）、`PROCESS-CHECKLIST`、`DIRECTIVES` D-26（补后续变更行） |
 
 ### D-75 换形态后的流程与门禁体检：查「假保护」而非查「绿不绿」（2026-12-15）
 
-> 结论：体检的判据不是"门禁全绿"，而是"每条判据是否还在守一个真实存在的对象"
-> 完整落地过程见 [D-75 归档](archive/directives/D-75.md)。
-
-关联：`T-915`（截图探针死代码）、`T-300`（文档收敛）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「自从宠物切换为 DeskMate，修改内容比较多，你排查下流程，门禁，这些是正常的吧，我们后期开展任务应该没啥问题吧，没有关键信息丢失吧」 |
+| 结论与约束 | **体检的判据不是"门禁全绿"，而是"每条判据是否还在守一个真实存在的对象"**。绿只说明它没报错，不说明它查的是对的东西——一条针对已删除功能的检查会永远绿，它比没有检查更危险（会让人以为整类问题都查过了）。<br>**本次查出 5 个真缺陷**：<br>① `check-gate.py` 8 处环境变量仍是旧品牌 `SPIRITPET_*`，而 GUIDE 教的是 `DESKMATE_*` → **按文档操作完全无效**，且报错还提示旧名。已改 15 处并三向验证（旧名无效/新名放行/理由太短被拒）。<br>② `check-doc-file-names.py` **只扫反引号包裹**，不扫 fenced code block → 文档里最容易失效的命令行成为盲区，`check-selftest-restore.py` 已删除而 GUIDE 仍在教人运行，门禁却报「全部通过」。已补裸路径扫描，覆盖 112→146 处，并负向验证能精确抓到。<br>③ GUIDE 仍列 `check-selftest-restore.py`（脚本已随宠物删除），照做会「找不到文件」。已改为两条并注明下线原因。<br>④ `SettingsPanel.qml` 的 `hintProbeName` 截图探针**无注入端**（C++ 从未赋值，注释里的 `SPIRITPET_HINT_PROBE` 全仓仅此一行）→ 死代码，登记 T-915。<br>⑤ GUIDE 把「通知出口」列进「已经做完的大块」，而 `AppShell::notify()` **零调用方**，任务完成通知永远不会触发（DELIVERY F3/I7 已如实标 ❌）。已在 GUIDE 就地标注为半成品。<br>**确认无问题的**：E1~E20 实跑全 PASS（20/0，退出码 0，非陈旧标记）、代码零宠物残留（命中全是解释历史的注释）、DELIVERY 63 项与声明完全吻合（42 ✅ / 5 🤖，16 条如实标注已删或无触发点）、`check-doc-sync` 11 项判据全部对真实对象生效（改号即报红）。 |
+| 判据 | **「绿」不等于「对」**。体检必须主动构造反例（负向验证），看判据会不会红；只会说不红的检查，无法区分"没问题"和"没在看"。 |
+| 关联 | `T-915`（截图探针死代码）、`T-300`（文档收敛） |
 
 ### D-76 图标走字体、不走 SVG/PNG；`IconGlyph` 是唯一渲染入口（2026-12-15，T-917）
 
-> 结论：图标一律用图标字体 DeskMate Icons（ui/assets/fonts/deskmate-icons.ttf），唯一渲染入口是 ui/qml/IconGlyph.qml，码点表见 [docs/dev/ICONS.md](dev/I…
-> 完整落地过程见 [D-76 归档](archive/directives/D-76.md)。
-
-关联：`T-917`（本任务）、`T-915`（同批发现的死代码）、`docs/dev/ICONS.md`（码点表与待处理）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「我们桌面上UI提供的icon以及软件内部的图标已经做完了，你可以把有效果的直接迁移进入我们的项目，其他内容可以删除了，如果有问题，单独用一个文档进行描述，其他直接删掉」 |
+| 结论与约束 | **图标一律用图标字体 `DeskMate Icons`（`ui/assets/fonts/deskmate-icons.ttf`），唯一渲染入口是 `ui/qml/IconGlyph.qml`，码点表见 [`docs/dev/ICONS.md`](dev/ICONS.md)。**<br>**这个技术选型别再推翻**，三条替代路都已被硬事实堵死：① **Shapes** —— 部署目录 `build-ninja/bin/QtQuick/` 下只有 Controls.2/Layouts/Templates.2/Window.2 四个模块，没有 Shapes，自测直接报 `module QtQuick.Shapes is not installed`（D-44）；② **SVG** —— 打包时主动裁掉了 `Qt5Svg*.dll` 与 `qsvg.dll`（`build-installer.ps1:65-67`），运行时渲染不出来；③ **PNG** —— 需 `ColorOverlay`（ShaderEffect）才能染色，深色主题发灰，且每尺寸要单独出图。<br>**字体是唯一"矢量 + `color` 直接生效 + 零新依赖 + 单文件"四件事同时成立的方案。**<br>**两个约束**：① 码点顺序与字体 cmap 严格一致，**不许插队**（插一个要重排后面全部，且码点已被文档引用）；② 新增图标要同时改 ttf 与 `IconGlyph.codepoint()`，只改一边 = 名字拼不出字形 = 运行时 `console.warn` + 空白。<br>**本次成果**：24 个字形全部迁入（`U+E900`–`U+E917`），8 处调用点替换完毕——导航 4 项 emoji、`nav-quit` 字符 ⏻、品牌字母 D、`IconButton` 的 11 个 `Rectangle` 手绘线、待办 `×`、聊天发送纯文字、`HintIcon` 圆圈+i、功能页 4 个分类页签。**代码里不再有 emoji 顶替图标、也不再有手绘图标线**。 |
+| 判据 | **"图标看起来能显示"不是判据**——emoji 也能显示，但它是彩色位图、染不了色、跨机器字体回退还不一致。判据是**能不能被 `color` 染色且保持单色矢量**。能，才叫图标系统。 |
+| 追加指令（同日） | 「另外别忘记把桌面图标，任务栏图标，软件左上角图标，托盘图标替换为最新的icon，我们需要在任务栏也显示软件。」<br>**查出两个真缺陷**：<br>① **任务栏看不到 DeskMate**——窗口类型是 `Qt::Tool`（宠物形态遗留），Windows 给这类窗口打 `WS_EX_TOOLWINDOW`，**不给任务栏按钮**，用户切走就找不回来。修的时候又踩一层：`setFlag()` 在原生窗口创建后调用会让 Qt **销毁重建**，实测进程里出现了两个 DeskMate 窗口（旧的那个带 TOOLWINDOW 且可见），界面正常而任务栏空白。**结论：窗口显示后不许再改 flags，只能在 QML 的 `flags` 里声明**。<br>② **窗口图标从没设过**——`QWindow::setIcon()` 全仓零调用，exe 在资源管理器里图标正确、任务栏却是白方块。而 E4 只查"exe 里有没有图标资源"、不查"窗口有没有用它"，所以这条一直绿。<br>**补 E21~E23 三条断言**（WM_GETICON 的 BIG/SMALL + 无 WS_EX_TOOLWINDOW），并写 `tools/test/verify_window_icon.py` **从外部进程**核验——进程内断言看不见"有两个窗口"这类问题。四处图标（桌面/任务栏/标题栏/托盘）统一指向 `ui/assets/deskmate.ico`。 |
+| 追加指令（同日） | 「你之前对话发现的问题，反正全都放进待确认里面，后面我们慢慢来。」<br>本轮及此前查出、但**未修**的问题全部登记为 `待确认`：T-915（截图探针死代码）、T-918（飞书配置卡片不可达）、T-919（四个旧窗口无实例化点）、T-920（`notify()` 零调用方）、T-921（图标 7 个字形无落点）。`待您处理.md` 同步压成 4 条决策表——面向用户，不写任务编号与开发过程。 |
+| 关联 | `T-917`（本任务）、`T-915`（同批发现的死代码）、`docs/dev/ICONS.md`（码点表与待处理） |
 
 ### D-77 意图识别不做统一路由中枢，走「单一事实源词表 + 长尾交模型」（2026-12-16，T-929）
 
-> 结论：不上「统一意图路由中枢」，改做两件事：<br>A. 词表收敛为单一事实源：一张 IntentRule 表描述「能力 + 触发词 + 需要哪些槽 + 槽怎么填」，待办 / 飞书能力 / 状态查询三处都从这张表读
-> 完整落地过程见 [D-77 归档](archive/directives/D-77.md)。
-
-关联：`T-929`（本决策主体）、`T-927`、`T-928`（同批查出的两个"给错答案"缺陷）、`T-925`（同源正则漂移的实证）、`T-275`（词表准入标准）、D-32 / D-56
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「另外这套规则是否好用，你可以来评定下，每次我们都需要维护这个表后期拓展也不行，每次都需要添加具体内容，你来给个方案，看是否有必要这样做」 |
+| 评定结论 | **词表方案本身是对的，但当前实现方式撑不住扩展。**两件事必须分开看：<br>**① 选型对**——免费通道不支持 function calling（T-231 已撤销，D-32），纯本地词表是零依赖、可离线、可单测、不烧 token 的唯一稳定路线。这个判断没被推翻，不要因为"维护烦"就改成"全交给模型"。<br>**② 实现方式错**——三套词表各自为政、同一语义散落 4 处、且**没有任何机制保证「词表加了但用例没加」**。实测 21 条真实说法，抽出事由**错 4 条**（`明早`/`今晚` 不在词表→残留进标题、`下周一`→`一交材料`、`每个周一` 的周期语义整体丢失），说明现在的词表不是"覆盖不全"，而是**错了也不报警**。<br>**最关键的一条判据**：判断该不该继续维护词表，不看看它现在认得多少词，而看**加词的成本是不是只落在一处、且漏加会不会红**。当前答案是"成本落 4 处、漏加恒绿"，所以必须改结构，不是加词。 |
+| 结论与约束 | **不上「统一意图路由中枢」，改做两件事：**<br>**A. 词表收敛为单一事实源**：一张 `IntentRule` 表描述「能力 + 触发词 + 需要哪些槽 + 槽怎么填」，待办 / 飞书能力 / 状态查询三处**都从这张表读**。加一个说法 = 表里加一行，且 `stripAll()` 与解析正则**同源生成**（现在是两份手抄，T-925 就因此出过 `title=[1s下班]`）。<br>**B. 长尾交模型、结果回填词表**：词表未命中 → 一次轻量 LLM 调用判「这句话想干什么」；判对了就把那条说法记进词表候选。**词表是快路径不是全集**——高频说法走本地（零延迟、离线可用），长尾走模型（慢一点但不用穷举中文）。<br>**明确不做的**：① 不做全局意图路由框架（三层能力不值得造框架，`AppCore.cpp` 那 3 行顺序判断保留即可）；② 不让模型直接执行能力（D-51/D-56：模型只判意图，执行仍由本地代码按能力表跑）；③ 不追求词表覆盖全部说法（这是填不完的洞，正是用户指出的问题）。<br>**优先级判断**：`T-929` 是结构改进（P2，不紧急），因为当前**能用**——21 条里 14 条能正确建。真正该先修的是 `T-928`（`上周五` 返回错答案）和 `T-927`（`requiresRange` 字段死着），它们是**给出错误结果**，比"偶尔听不懂"严重。 |
+| 判据 | **扩展性不能靠"我记得要改哪几处"来衡量**。判据是：<br>① 新增一个触发词，`git diff` 只应命中 **1 个文件**；<br>② 新增一个触发词但没加用例，门禁**必须报红**（否则就是"改了没人知道对不对"）；<br>③ 词表与 `stripAll()` 的正则必须同源，不能手工抄两份（抄两份必然漂移，T-925 已实证）。<br>三条同时成立，才叫"这个表能维护下去"。 |
+| 为什么不是「全交给模型」 | 三条硬约束堵死了：① **内置免费通道 45 秒 1 条**（T-923 实测 402 FREE_LIMIT），每句话都先问一遍模型判意图，用户会觉得软件卡死；② **离线不可用**——建待办是纯本地功能，现在没配 API Key 也能用（`sendMessage():553` 在 `isConfigured()` 之前，是有意的），交给模型等于把这个能力绑死在网络上；③ **不可控**——D-56 的教训是模型会"猜"，而建待办这种"做了就会打扰用户"的动作，判错代价比听不懂更高。 |
+| 关联 | `T-929`（本决策主体）、`T-927`、`T-928`（同批查出的两个"给错答案"缺陷）、`T-925`（同源正则漂移的实证）、`T-275`（词表准入标准）、D-32 / D-56 |
 
 ### D-78 架构整改开工：三项拍板 + 架构先行（2026-12-16）
 
-> 结论：① 通知链路接通（T-934）：待办完成 / WorkBuddy 任务完成 → CapabilityBus::notify() → notificationPosted → 外壳订阅 → 抑制规则 → 系统通知
-> 完整落地过程见 [D-78 归档](archive/directives/D-78.md)。
-
-关联：T-934（通知）、T-935（死 QML+QML 增量）、T-936（门禁补强）、T-937（结构拆分）、D-57 / D-71 / D-44
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「开工吧，按照实际代码要求修改，先架构、再流程」；此前对三项决策的答复：通知链路→**接通**、三个死 QML→**删除**、推送口径→**本仓库按 D-71 自动推** |
+| 结论与约束 | **① 通知链路接通（T-934）**：待办完成 / WorkBuddy 任务完成 → `CapabilityBus::notify()` → `notificationPosted` → 外壳订阅 → 抑制规则 → 系统通知。补 E25 真链路断言 + E15 改走总线。`INotificationSink` 接口与 sink 死参数同批删除（通知统一走总线，不留第二条注入路径）。符合 D-57「行为只留开机自启 + 任务完成系统通知」。<br>**② 三个死 QML 删除（T-935）**：ChatPanel/SettingsPanel/FeatureManual 无实例化点，从 qrc/PET_QML/qmldir 三处移除并删文件。**FeishuSetupCard 是活文件（设置页 Loader 触达），保留**——T-919 任务行「四个旧窗口」口径据此修正为三个。<br>**③ 推送边界（R2 拍板）**：D-71「交付即推送」**仅限本仓库**；用户跨项目规则「只按明确指令推」在其他项目仍有效，D-71 不覆盖它。GUIDE 铁律 7 措辞据此改为限定本仓库。<br>**④ 架构优化先行**：按外部架构评审报告（桌面 docx）先做架构整改，再做 AI_WORK_GUIDE 流程清单；重叠项不重复做。<br>**⑤ 飞书入口位置追认**：D-57「放功能手册」的前提（FeatureManual 独立窗口）已无实例化点，T-923 把配置卡片挂回设置页是合理的（凭证配置与 AI 模型配置同页）；本条追认该位置，取代 D-57 的对应部分。 |
+| 关联 | T-934（通知）、T-935（死 QML+QML 增量）、T-936（门禁补强）、T-937（结构拆分）、D-57 / D-71 / D-44 |
 
 ### D-79 七项决策拍板：CI/留痕、T-207、发图、飞书日期、意图收表（2026-12-16）
 
-> 结论：① T-939 CI + 留痕（T-944）：GitHub Actions 只跑 Python 静态门禁（check-deps / doc-sync / doc-facts / ui-spec / file-names），无需 Qt、用内置…
-> 完整落地过程见 [D-79 归档](archive/directives/D-79.md)。
-
-关联：T-941（发图）、T-942（意图收表）、T-943（飞书日期）、T-944（CI+留痕）、T-946（查任务候选）、T-207/T-253/T-927/T-928/T-929/T-932、D-77 / D-78
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 用户逐项确认 7 个遗留决策（T-939 / T-207 / 待您处理 #1~#5），答复见下 |
+| 结论与约束 | **① T-939 CI + 留痕（T-944）**：GitHub Actions 只跑 Python 静态门禁（check-deps / doc-sync / doc-facts / ui-spec / file-names），无需 Qt、用内置 GITHUB_TOKEN（**不需要个人令牌**）；构建+自测仍留本地。同时把 `[direct-main]` 豁免改为**强制理由 ≥6 字并进 DIRECTIVES 台账**（原仅认标记即放行，豁免可无痕）。<br>**② T-207 改验收**：验收收窄为「待办半句」（说"30分钟后提醒我喝水"→建待办，已实现，E10~E14/E25 守）→标已交付；「我有什么任务→列出任务」半句**无出口**（allTasks 零调用、无任务视图），另立候选任务 T-946 等用户排期，不阻塞认领。<br>**③ 发图补回（T-941 / T-253）**：ChatPage 加 Ctrl+V 贴图 + 待发预览（最多 4 张可撤销）+ 随消息发送 + 气泡缩略图。C++ 能力（sendMessageWithImages / saveClipboardImage / supportsImages）已在，只补 QML；免费通道不支持图片，发送时如实拦截。<br>**④ 飞书无日期反问（T-943 / T-927）**：requiresRange 能力（考勤）缺日期时**先反问「查哪几天？」**，不再默默查最近 7 天；反问由程序直接回复（确定事实，不经模型转述）。<br>**⑤ 飞书日期补齐+单日优先（T-943 / T-928）**：parseDateRange 补「上周X/下周X/这周X/明天/N月N日/N号/近N天」等说法，**单日优先于整周**（"上周五"不再返回整周）。<br>**⑥ 意图收表第①步（T-942 / T-929 / T-932）**：三套词表收成单一事实源 IntentRules + 残渣检测（把 4 条静默抽错变成反问）+ 门禁（每个触发词必须有用例，漏了就红，含反向验证）。修「明早/下周一/今晚/每个周一」4 条静默错。<br>**⑦ L2/L3 先不做（T-930/T-931）**：用户维持「都先不做」，同义词归一/模型兜底继续挂待确认，等用户发话。 |
+| 关联 | T-941（发图）、T-942（意图收表）、T-943（飞书日期）、T-944（CI+留痕）、T-946（查任务候选）、T-207/T-253/T-927/T-928/T-929/T-932、D-77 / D-78 |
 
 ### D-80 欠账总攻：一并完成状态总表全部未完成项（2026-12-16）
 
-> 结论：① 结构基建（T-947）：按层拆静态库（链接级强制依赖方向，P1-3）；待办适配抽 app/TodoAdapter、main.cpp 收敛 ≤150 行（P1-1 收尾）；纯 C++ 侧 pet 前缀清理（PET_SOURCES/petA…
-> 完整落地过程见 [D-80 归档](archive/directives/D-80.md)。
-
-关联：T-946~T-951、架构评审 P1-1/P1-3/P1-4/P1-6/P2-3/P2-4、四版汇总 R8/R13/R16/R18/R19/R20、D-78 / D-79
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「请一并完成所有未完成任务」（指桌面《AI_WORK_GUIDE与架构评审_任务完成状态总表_20261216.md》第五章 A/B/C/D 类全部欠账 + T-946） |
+| 结论与约束 | **① 结构基建（T-947）**：按层拆静态库（链接级强制依赖方向，P1-3）；待办适配抽 app/TodoAdapter、main.cpp 收敛 ≤150 行（P1-1 收尾）；纯 C++ 侧 pet 前缀清理（PET_SOURCES/petApp 等，**QML 契约名 petSettings 与数据文件名不动**——D-79 前既有书面决策）。<br>**② 可观测性（T-948）**：默认滚动日志（双击即落盘，大小上限+版本头+线程ID）；Win32 崩溃处理器落 minidump（P2-3）。<br>**③ 网络异步（T-949）**：消除嵌套 QEventLoop——HttpClient 请求在 worker 线程执行（调用线程条件变量等待，无嵌套事件循环、无重入窗口）；LLM 图下载同步化到 worker（P1-6 实质改造）。<br>**④ 查任务出口（T-946）**：「我有什么任务」→ 程序直接列出 WorkBuddy 任务（allTasks 接通），E27 断言。<br>**⑤ 门禁补强（T-950）**：能力声明↔实例化点/信号订阅、qrc 可达性、图标落点、索引收录、修复回写语境、e2e 时间戳+HEAD 指纹、断言校验范围扩展、QML 增量回归、旧设置迁移真断言、任务卡白名单、OAuth/LLM 纯逻辑单测。<br>**⑥ 协作基建与文档（T-951）**：隐式契约表、十项检查入 PROCESS-CHECKLIST、T-923 拆号（尺寸/页头/退出键独立任务+原话登记）、T-218 交接书对象更新。<br>**⑦ 边界**：E 类不擅动——飞书完整授权真机验证仍需用户登记回调地址；意图 L2/L3（T-930/931）维持「先不做」；数据文件 pet 前缀不改名（兼容老用户数据）。 |
+| 关联 | T-946~T-951、架构评审 P1-1/P1-3/P1-4/P1-6/P2-3/P2-4、四版汇总 R8/R13/R16/R18/R19/R20、D-78 / D-79 |
 
 ### D-81 T-923 拆号：三件产品决策独立登记 + 退出键用户原话（2026-12-16）
 
@@ -714,289 +718,349 @@
 
 ### D-82 检查报告整改：C→B→A→D 一并完成（2026-12-16）
 
-> 结论：C 回写遗漏（T-955）：T-946 去重；GUIDE/DELIVERY 的 allTasks「零调用方」过时叙述按 T-946 已接通回写；T-227/T-902 代码已修任务行回写已交付；TASKS 统计节分布收口；TESTING 耗…
-> 完整落地过程见 [D-82 归档](archive/directives/D-82.md)。
-
-关联：T-955/T-956/T-957/T-958、检查报告第四章、D-20 / D-80
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「C 回写遗漏（改动小价值高）→ B 门禁补强 → A 规范制度化 → D 基建加固 一起做」（指桌面《DeskMate任务完成检查报告_20261216.md》第四章 A/B/C/D 类未完成项） |
+| 结论与约束 | **C 回写遗漏（T-955）**：T-946 去重；GUIDE/DELIVERY 的 allTasks「零调用方」过时叙述按 T-946 已接通回写；T-227/T-902 代码已修任务行回写已交付；TASKS 统计节分布收口；TESTING 耗时统一为新实测；ICONS §四散文落点与表内一致；DELIVERY E20 历史措辞消歧。<br>**B 门禁补强（T-956）**：git_push_history.py（API 直传回退路径）推送前接 preflight 同款门禁，豁免须理由≥6字进台账（堵 D-20 老坑）；B5 语境门禁从「GUIDE 还没做的节」扩到全文档 + 能力事实短语判据（allTasks 零调用方等），负向验证。<br>**A 规范制度化（T-957）**：WORKFLOW 增多AI协作规范节——共享文件串行区清单（规则2）、需求单四问（规则3）、显式契约先冻结（规则4）、交叉评审制度化（规则9）；PROCESS-CHECKLIST 同步检查项。<br>**D 基建加固（T-958）——用户拍板不做，直接废弃**：原列 OAuth URL/token 单测、E28 UI 不阻塞断言、设置迁移备份、QLoggingCategory 分类+脱敏四子项；用户明确「D任务不做，直接废弃」，T-958 标已撤销，本轮不执行。<br>**边界**：E 类需用户出面项不擅动（飞书真机授权/L2L3 先不做/131 候选标注/长期待确认）。 |
+| 关联 | T-955/T-956/T-957/T-958、检查报告第四章、D-20 / D-80 |
 
 ### D-83 状态一致性根治：从「靠事后审查」改「提交时物理拦截」（2026-12-16）
 
-> 结论：根因：唯一事实源原则只用在数字上，状态描述/能力叙述/派生表仍多处手抄靠人记得同步
-> 完整落地过程见 [D-83 归档](archive/directives/D-83.md)。
-
-关联：T-959~T-963、check-doc-sync / check-capability-sync / check-command-table / check-task-card / new-task、D-20 / D-46 / 铁律 17/18
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「不同状态不一致的问题出现很多次了，不要靠每次检查才能发现，需要通过制度直接保持一致，或者脚本」。用户确认全套①~⑤ + 任务卡强制自动生成 |
+| 结论与约束 | 根因：唯一事实源原则只用在数字上，状态描述/能力叙述/派生表仍多处手抄靠人记得同步。五件根治（全部接入提交门禁，不新增靠自觉规则）：<br>**① 断言范围校验修 bug（T-959）**：check-doc-sync 从 `search`（只查第一个匹配）改 `finditer`（查全部），GUIDE/README/WORKFLOW 任何一处旧值都拦（原 E24/E25 残留因此漏网）。<br>**② 任务状态一致性门禁 B5c（T-960）**：同一任务号状态=已交付/已修则全仓不得现在时说未修/提出/缺陷仍在，反之亦然；历史叙述豁免。<br>**③ 命令协议表脚本对账（T-961）**：check-command-table.py 从 CommandChannel.cpp 提取命令集与 TESTING 协议表比对，缺漏即 FAIL。<br>**④ 任务卡强制（T-962）**：check-task-card 从渐进采纳（0 张卡空转）改强制，feature 分支无卡即拒；new-task.ps1 自动生成卡骨架。<br>**⑤ 单一事实源+派生只读原则入铁律（T-963）**：凡能在代码 grep 到的事实，文档对应描述必须有对账脚本，无对账的事实副本视为待腐化点。 |
+| 关联 | T-959~T-963、check-doc-sync / check-capability-sync / check-command-table / check-task-card / new-task、D-20 / D-46 / 铁律 17/18 |
 
 ### D-84 审查残留清零：P0-1 + P1 五项做掉（2026-12-16）
 
-> 结论：P0-1（T-964）：GUIDE 操作指引指向已迁移文件——L298 断言区 main.cpp→selftest.cpp、L349 注入 main.cpp→Bootstrap.cpp、L421 QML加载失败 main.cpp→Boots…
-> 完整落地过程见 [D-84 归档](archive/directives/D-84.md)。
-
-关联：T-964/T-965/T-966、审查报告第二章、check-guide-anchors、D-83 / 铁律 17/18
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「P0 和 P1 得做掉」（指桌面《DeskMate文档与流程审查报告_20261216.md》第二章 P0-1 与 P1-1~P1-5） |
+| 结论与约束 | **P0-1（T-964）**：GUIDE 操作指引指向已迁移文件——L298 断言区 main.cpp→selftest.cpp、L349 注入 main.cpp→Bootstrap.cpp、L421 QML加载失败 main.cpp→Bootstrap.cpp（load failed 实际在 Bootstrap.cpp:80）。<br>**P1-1（T-965）**：新增 check-guide-anchors.py 操作指引三锚点对账（断言区=runSelfTest/check(、注入=setContextProperty、组合根=setupExtensions/new扩展），文档指引所述文件位置 vs 代码签名 grep 对账，接入 GATES/pre-commit/CI，负向验证。把「操作指引」纳入 D-83「事实副本必须有对账」原则。<br>**P1-2（T-964）**：gen-html 映射表 J3（发图已补回 T-941）/J5（清空未迁入如实标）/F1（对话查询出口已接通 T-946）文案对齐 DELIVERY，重生成 HTML。<br>**P1-3（T-964）**：WORKFLOW 阶段7门禁声称「4项」改「全部静态门禁，项数以钩子为准不写死」（实际11项），与 L178 口径一致；DoD 同句同步。<br>**P1-4（T-964）**：PROCESS-CHECKLIST 阶段6补 unit-tests（与 WORKFLOW 阶段6一致）。<br>**P1-5（T-964）**：DoD「Release+Debug 双配置」降为条件项（日常 Release；全量改名/架构改动加 Debug），与 selftest 默认 Release 实况一致。 |
+| 关联 | T-964/T-965/T-966、审查报告第二章、check-guide-anchors、D-83 / 铁律 17/18 |
 
 ### D-85 聊天列表交互四项（2026-12-16）
 
-> 结论：① 发消息后停在底部：根因是 messages 每次 messagesChanged 都返回全新 QVariantList（ConversationExtension::messages() 逐项重建），ListView 把 model 整…
-> 完整落地过程见 [D-85 归档](archive/directives/D-85.md)。
-
-关联：T-967、ChatPage.qml / ConversationExtension、D-79（发图）、T-921（action-clear / action-jump-bottom 落点）、铁律 4/17
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「我们软件聊天列表，发送一条消息，就跳到上面去了，预期是和微信一样，发送消息后我们是在列表底部，然后需要有一个清空列表的功能，添加在右键菜单内吧，另外我往上滚动列表后，需要一个一键置底的功能，这些都可以参考微信的交互。另外编辑框不支持复制。我们的消息不支持复制，都需要支持上」 |
+| 结论与约束 | **① 发消息后停在底部**：根因是 `messages` 每次 `messagesChanged` 都返回**全新 `QVariantList`**（`ConversationExtension::messages()` 逐项重建），ListView 把 model 整体替换 → 滚动位置归零。改判据而非改时序：以「新消息追加且原本在底部」为复位条件。<br>**② 清空列表（右键菜单）**：复用已有 `clearHistory()`；用户拍板**彻底清空含模型历史**（清了就真的忘掉），不做"只清屏保留上下文"。<br>**③ 一键置底**：用户上翻后出现悬浮按钮，复用预留图标 `action-jump-bottom`（T-921 无落点项之一）。<br>**④ 复制**：输入框 `Ctrl+V` 当前被 `Keys.onPressed` **无条件 `accepted=true` 拦去试贴图**，剪贴板无图时什么都不发生——这是"编辑框不支持复制"的真因。改为「有图贴图、无图还原文字粘贴」，并补 Ctrl+C/Ctrl+X/A。消息侧要**两种复制**：拖选片段 + 右键复制全文。<br>**⑤ 贴入链接/文档**：用户要求「另外支持网页链接，文档这些」——粘贴多行文本/URL 走文字通路，不因含 URL 被当成图片路径失败。 |
+| 关联 | T-967、ChatPage.qml / ConversationExtension、D-79（发图）、T-921（action-clear / action-jump-bottom 落点）、铁律 4/17 |
 
 ### D-86 豁免留痕改由提交信息承载，停写 DIRECTIVES（2026-12-16）
 
-> 结论：① 死循环根因：T-944 让门禁在 commit-msg 阶段把豁免理由追加进 docs/DIRECTIVES.md
-> 完整落地过程见 [D-86 归档](archive/directives/D-86.md)。
-
-关联：T-968、`tools/dev/check-gate.py`（`extract_direct_main_reason`）、`tools/dev/push_gate.py`、`tools/test/test_trace_no_side_effect.py`、D-46（豁免留痕）、D-79（T-944 原始实现）、铁律 20
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「这个是什么意思，就是我提需求，她就生成文档，然后就要提交，然后又要留痕，然后循环了，给我方案，解决这个问题。」→ 选定「推荐方案：删掉写文件，改用 git 提交信息当台账」；追加「另外，引用它的场景都需要更新」 |
+| 结论与约束 | **① 死循环根因**：T-944 让门禁在 `commit-msg` 阶段把豁免理由追加进 `docs/DIRECTIVES.md`。而 `commit-msg` 跑在**提交生成之前**，写进去的内容进不了本次提交 → 提交完成后工作区变脏 → `branch.ps1` 第 54 行要求工作区干净才能建分支 → 只能再提交一次"消账" → 那次若仍带标记又写一行。历史已产生 3 次纯补账提交（`f38550f`/`a4413f1`/`aad1bb8`）。<br>**② 修法**：审计记录要写进「提交本身」，不是「要提交的文件」。`[direct-main]` 理由本来就在提交信息里，`git log --grep="direct-main"` 即完整可查（实测 31 条历史记录全在），台账节是冗余副本 → **删掉写文件**，只保留理由校验（仍强制 ≥6 字）。<br>**③ 顺带修掉理由抓取的真 bug**：原实现"同行取不到就回落到下一非空行"，于是「标记写行尾、正文在下面」这种最常见写法下**必然把正文首句当理由**（实测把"四项交互均已自动化验证（E28~E31…）"记成豁免理由还断在半截）。**注意：第一版修法只改了正则（`\s`→`[ \t]`），完全无效**——同行取空后照样回落，输出一字不差。真正的修法是删掉回落规则：理由必须与标记同一行，取不到就返回空串、按 <6 字拒绝（宁可不豁免也不猜）。<br>**④ 推送豁免同理**：`push_gate.py` 原写 DIRECTIVES「五、推送门禁豁免留痕」节，同源问题。但推送不是提交、没有可承载理由的提交信息，故改落 `.git/deskmate-push-exemptions.log`（不进版本控制、不脏工作区、本地仍可查）。<br>**⑤ 留痕仍成立**：铁律 20「豁免必须留痕」不变，只是落点从"要提交的文件"改成"提交信息 / 仓库内部日志"。 |
+| 关联 | T-968、`tools/dev/check-gate.py`（`extract_direct_main_reason`）、`tools/dev/push_gate.py`、`tools/test/test_trace_no_side_effect.py`、D-46（豁免留痕）、D-79（T-944 原始实现）、铁律 20 |
 
 ### D-87 界面入口必须以真实点击/滚动验证（T-967 返修教训）（2026-12-16）
 
-> 结论：① 核心教训：断言全绿 ≠ 用户点得到
-> 完整落地过程见 [D-87 归档](archive/directives/D-87.md)。
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「现在修复两个问题，第一个是我们页面有些时候发送消息后，就不能滚动页面了，我们所有页面需要支持滚动啊，另外右键菜单用于清空页面和复制，目前都没有打开菜单，**你这两个场景没有测试就交付了，有问题**」 |
+| 结论与约束 | **① 核心教训：断言全绿 ≠ 用户点得到。** T-967 交付时 E28~E31 四项断言全 PASS、贴底截图也正确，但用户右键点不出菜单、三个页面的滚轮一格不动。原因是 E 断言只覆盖 C++ 状态（剪贴板内容、`copyMessageToClipboard` 返回值、`clearHistory` 后列表为空），**没有任何一条验证"界面上那个入口能不能用"**。UI 入口必须用真实输入 + 像素判据验证。<br>**② QML 运行时错误只进日志，界面上完全无反应。** `ctxMenu.popup()` 每次右键都抛 `TypeError: Property 'popup' of object Popup_... is not a function`，但界面既不闪也不报错，看起来就是"按钮坏了"。排障时必须先查 `~/.workbuddy/logs/DeskMate.log` 的 WARN 段，不能只凭画面判断。<br>**③ 环形绑定不报错，只静默失效。** 菜单 `background.implicitWidth` 依赖 `menuCol.implicitWidth`、子项 `width` 又依赖 `menuCol.width`，QML 解不开这个环就停在初值——菜单实际只有 12×12。这与 T-280（160×160 透明方块）、SettingsPage `contentWidth` 成环是同一类坑：**Flickable/Popup 的内容尺寸必须显式给，不能反向由内容推导。**<br>**④ `ListView` 直接作 `ColumnLayout` 子项时收不到滚轮。** 能显示、能拖动、`Layout.fillHeight` 也正常，但 `WheelHandler.onWheel` 一次都不触发（加 `console.log` 后日志 0 条）。必须外包一层 `Item` 承载布局、`ListView` 自身 `anchors.fill: parent`。**判据不是"看起来对"，而是"滚轮真的让它动了"。**<br>**⑤ 测试方法本身要先被验证。** 这一轮踩了三次假结论：`PostMessage` 坐标用错（截图整窗 vs 客户区差 8/31px → 点空白处）；气泡定位算法取到顶部信息行而非气泡；滚轮测试没先把列表滚到底，导致"已贴顶再向上滚"零变化被误判为不可滚动。**"测出来失败"要先怀疑测试，再看产品。**<br>**⑥ 会抢占物理鼠标的测试必须默认屏蔽。** 用户明确要求：「测试页面滚动会直接攻击我的鼠标」。脚本里的 `SetCursorPos` 会移动真实指针，运行期间用户无法正常用电脑。故 `verify_ctxmenu_scroll.py` / `verify_all_pages_scroll.py` 均加 `DISABLED = True` 默认不执行，需复验时手动改 `False`。**凡是操作真实指针/键盘的自动化测试，一律默认关闭。** |
+| 关联 | T-969、T-967（返修对象）、`ui/qml/pages/ChatPage.qml`（`popupAt` / 滚轮意图）、`TodoPage.qml` / `FeaturesPage.qml`（`Item` 包 `ListView`）、`SettingsPage.qml`（`contentHeight`）、`tools/test/verify_ctxmenu_scroll.py`、`tools/test/verify_all_pages_scroll.py`、D-85（T-967 原交付）、T-280（同类环形绑定）、铁律 1（交付前自验） |
 
-关联：T-969、T-967（返修对象）、`ui/qml/pages/ChatPage.qml`（`popupAt` / 滚轮意图）、`TodoPage.qml` / `FeaturesPage.qml`（`Item` 包 `ListView`）、`SettingsPage.qml`（`contentHeight`）、`tools/test/verify_ctxmenu_scroll.py`、`tools/test/verify_all_pages_scroll.py`、D-85（T-967 原交付）、T-280（同类环形绑定）、铁律 1（交付前自验）
+---
 
 ### D-88 取消竞争，不要调和竞争（T-970 二次返修教训）（2026-12-16）
 
-> 结论：① 两个功能抢同一个属性时，取消竞争，不要调和竞争
-> 完整落地过程见 [D-88 归档](archive/directives/D-88.md)。
+| 项 | 内容 |
+|---|---|
+| 原始指令 | ①「我是感觉你设计的功能有问题，一键置底怎么会和页面滚动有冲突，页面置底你就把他当作一个常驻按钮放在右键菜单吧，不需要做到页面上，手动触发时，再置底。」<br>②「另外其他两个页面你同步改一下，我感觉设置页滚动到上面，会自己弹下来」<br>③「说错了，另外三个页面一起修复，不要乱操作滚动条，莫名其妙的弹来弹去。还有代办页面一键全选功能，下面菜单项需要展示位选中态，这个是正常的交互，你需要考虑到，另外添加代办不一定需要时间限制，有时间就写时间，没有时间就不管它」 |
+| 结论与约束 | **① 两个功能抢同一个属性时，取消竞争，不要调和竞争。** 「一键置底」与「页面滚动」修了三轮：T-967 用 `stickyToBottom` 布尔、T-969 第一次用「滚轮同步置 false」、第二次用 `bottomDeadline` 时间窗（320ms）。三者**抢的都是 `Flickable.contentY` 这一个属性**——自动跟随要改它、用户滚轮也要改它，只能靠"谁先谁后"的时序去调和，而时序永远有漏洞。**用户一句话点破了前提**：「置底怎么会和页面滚动有冲突」。正解是让 `contentY` 只有两个修改来源（用户滚轮、用户手动点「置底」），`followBottom` 只在用户本来就在底部时为真，且**没有任何信号会重启一次自动跟随**。修完冲突**从结构上消失**，不是被压住。<br>**② 用「次数/时长」做超时，等于没有超时。** `bottomDeadline` 版本写成"过期就续期"：用户滚动时 delegate 反复创建/回收 → `contentHeight` 连续变化 → 每次变化把窗口推后 320ms → **等价无限续期**。症状是修完后连基线（发送前）都是 0.000，反而把滚轮彻底锁死。**凡是"每次事件都延长截止时间"的实现，都要问一句"什么情况下它才会真的过期"**——答不上来就是没有超时。<br>**③ 放开一个限制时，先确认"为了放开而走的分支"没把该保留的信息一起丢掉。** 为支持"待办可以没有时间"而放开 `TodoIntentKind::Ignore`，第一版把 `Ignore` 直接当"无期限待办：标题=原文、时间=空"。结果**「明天九点交周报」也被存成无期限**——比原缺陷更糟。根因是 `parseTodoIntent` 在第 410 行 `if (!hasAction) return out;` **在判断时间之前**就返回了 `Ignore`，于是时间与动作词都没解析。修法是在 `Ignore` 分支内自己补 `parseTimeExpression` + `stripTimeAndAction`。**教训：把一个枚举值重新解释成"另一件事"时，必须先确认它被创建时的语义边界。**<br>**④ 无效 `QDateTime` 在比较中等价于"最小时间"。** 用它表示"无期限"很自然，但 `dueAt <= now` **永远为真** → 无期限待办一创建就被判逾期、立刻弹提醒；`msecsTo(无效)` 得极大负值经 `qMax(0,·)` 变 0 → 定时器立刻到期。**代价是所有比较点都必须先 `isValid()`**：本次在 `overdue` 检查、`scheduleAll`、`add` 三处加了前置判断，**新增用到 `dueAt` 的地方必须照此办理**。另一种做法是编一个 +100 年的假时间——那会让"无期限"在界面上显示成"100 年后到期"，是更坏的正确。<br>**⑤ 自己写 `WheelHandler` 改 `contentY`，是在和 Flickable 打架。** 待办/功能页原先有一段"滚轮兜底"：手动算 `contentY` 顶替原生滚动，还 `event.accepted = true` 把事件吃掉。只要某次原生滚动也执行，两者就在同一帧里各改一次 → 表现正是用户说的「**莫名其妙的弹来弹去**」。**滚轮交给 Flickable 自己处理；要改行为就改意图变量，不要改几何。**<br>**⑥ `Flickable` 会在 `contentHeight` 增大时按比例把 `contentY` 往下带。** 设置页"滚到上面会自己弹下来"的真因：`contentHeight = settingsCol.implicitHeight` 而它**分多次才长到真实高度**（飞书卡片是 `Loader`、连接状态文本异步）。修法是 `onContentHeightChanged` 里按增量补偿。**同类坑：`ScrollView` 上直接写 `atYEnd` 会抛 `ReferenceError`**——它是 `Flickable` 的属性，在 `contentItem` 上；异常会中断整个 handler，补偿一次都不执行。<br>**⑦ 选择态的"点了没反应"往往是视图没读状态。** 待办「全选」只切了顶部按钮文案，`delegate` 完全没读 `selectedIds`——用户点完全选，看到的界面和没选一样。**凡是"批量操作"，每一条被操作的记录本身必须有可见状态**，这是用户明确指出的「正常的交互」。<br>**⑧ "静置比对"必须先问画面变没变，再问谁动的。** 设置页静置检测报 0.1236 失败，我按产品缺陷去查，用户一句「**那是我手动划的**」——判据把用户的正常操作记成了产品缺陷，方向完全反了。而且只要用户一边看一边动鼠标，这类判据就会随机变红、彻底失效。修法是加一层归因：**画面没变 → 通过**（此时不必关心用户是否动鼠标）；**画面变了 + 环境静 → 失败**（确实是程序动的）；**画面变了 + 用户在动 → 跳过**（无法归因，不记缺陷也不记通过）。第一版写成了"先看用户动没动"，结果光标因手搭在鼠标上抖了 6px、画面 0.0000 分毫未变，却被判"样本受干扰"——**顺序错了，判据就变成噪声源**。光标容差取 8px（实测自然抖动可达 6px）。 |
+| 关联 | T-970、T-969（返修对象）、T-967（原交付）、`ui/qml/pages/ChatPage.qml`（`followBottom` / `jumpToBottom` / 右键菜单两项）、`SettingsPage.qml`（`contentHeight` 增量补偿）、`TodoPage.qml` / `FeaturesPage.qml`（删滚轮兜底）、`TodoPage.qml`（delegate 选中态）、`features/todo/TodoExtension.cpp`（无期限）、`app/TodoAdapter.cpp`（`Ignore` 分支补解析）、`core/CommandChannel.cpp`（`open-todo` / `todo-add-text`）、`tools/test/shotdiff.py`（像素差分）、D-87（上一轮同类教训）、铁律 1（交付前自验） |
 
-关联：T-970、T-969（返修对象）、T-967（原交付）、`ui/qml/pages/ChatPage.qml`（`followBottom` / `jumpToBottom` / 右键菜单两项）、`SettingsPage.qml`（`contentHeight` 增量补偿）、`TodoPage.qml` / `FeaturesPage.qml`（删滚轮兜底）、`TodoPage.qml`（delegate 选中态）、`features/todo/TodoExtension.cpp`（无期限）、`app/TodoAdapter.cpp`（`Ignore` 分支补解析）、`core/CommandChannel.cpp`（`open-todo` / `todo-add-text`）、`tools/test/shotdiff.py`（像素差分）、D-87（上一轮同类教训）、铁律 1（交付前自验）
+---
 
 ### D-89 测试分层与提速：不删资产，删"每次全跑"制度（2026-12-16）
 
-> 结论：最终范围 = 三项（①③④），第四分叉「交互层验收升为硬门禁」用户未选，不做
-> 完整落地过程见 [D-89 归档](archive/directives/D-89.md)。
+| 项 | 内容 |
+|---|---|
+| 原始指令 | ①「请从架构与研发流程角度分析当前功能测试代码的有效性优化方案。背景：现有功能测试问题检出率低、通常不报错，但因流程要求每次全量执行，耗时严重；大部分缺陷由新增功能引入，存量测试通常只在架构调整时才有价值。请评估现存测试 E1-31 是否应保留，我的倾向是不保留……重点设计分层、按影响范围触发的测试策略……你可以先跟我讨论下方案，不要直接做」<br>②（讨论后）「先简单说一下，你得四个分叉全按照你得做，改变了什么，带来了什么好处」<br>③「E1-31 三档分层（不删资产，删"每次全跑"制度）……编号改稳定 ID + 退役登记……**只做这两个吧**」<br>④（执行中追加）「环境检查按日摊销 + 证据口径重定义 **这个也执行吧**」 |
+| 结论与约束 | **最终范围 = 三项**（①③④），第四分叉「交互层验收升为硬门禁」**用户未选，不做**。<br>**① E1-31 三档分层 + 真定向**：A 档核心契约 18 条（E1/E2/E5/E6-E14/E15/E17/E18-E20/E25）任何产品代码改动必跑；B 档影响触发 13 条（图标组 E4/E21-E24、剪贴板组 E28-E31、E3/E16/E26/E27）改到对应代码才跑；C 档合并/退役候选 E3/E16/E24 **本轮只登记不执行**（T-972 待确认）。`--only` 从"只收窄校验"改为**真跳过执行**（C++ 侧按档裁剪），`-Only` 不再强制 `-Quick` 搭配。**底线改写**：T-221「不删断言」改为「不删守有效契约的断言；分级砍的是重复执行与无关断言的执行，A 档任何模式都跑」。<br>**② 环境检查按日摊销 + 证据口径重定义**：无控制台/单实例两项（~12s）从"每次完整自测跑"改为"每日首次产品提交跑一次、当日复用"，结论落 `build-ninja/.envcheck-passed`（日期+环境相关代码指纹+console/single 结论）；`check-gate.py selftest` 证据从"完整模式标记"改为"内容指纹一致 + 本次必跑集 ⊆ 已通过集"。**指纹机制（D-53/T-258）一条不改**，改的是"覆盖"的定义。**串行区/共享接线改动自动升级全量**（CMakeLists/AppCore/Bootstrap/AppShell/CapabilityBus/CommandChannel/main.cpp/SettingsStore/ExtensionManager/SingleInstanceGuard/CapabilityBus 信号面），防"只跑影响组漏掉跨功能干扰"。<br>**③ 稳定编号 + 退役登记**：新增 `tools/dev/assertion_registry.py` 为断言**唯一事实源**（编号→档位→触发路径→退役状态）；`check-doc-sync [1]` 的"编号必须 1..max 连续"改为"**活跃断言必须全部登记且编号在注册表内**，已退役编号允许留空档"；TESTING 增退役登记表。解除"删一条要同步 ~12 份文档"的绑架，死测试可凭退役记录正常删除。<br>**独立评估结论（Plan 先行，铁律 9）**：整体删 E1-31 不可取——耗时大头是环境检查（12s）非断言（4s），删 31 条只省 4s；核心契约断言守的是本仓库最高发的静默失效（T-288 提醒订阅断链/T-934 死信号/quit 漏接），静态门禁与单测看不见；删除的文档维护成本反而更高（连续性对账 ~12 处）。用户"检出率低"的根因是**层配错**（交互缺陷落在进程内断言盲区，D-87），正解是补交互层+按触发跑存量，不是删存量。残余风险如实告知：跨功能干扰类缺陷在"只跑影响组"时可能延迟到每日/发版全量才暴露（上限 1 天/1 版本），由串行区升级规则兜住大头。<br>**⑤ 固定流程与强制约束（用户追问拍板）**：三项调整**定义为固定流程，对任何执行 AI 具强制约束，按门禁机制逐步执行；凡机械可判的未按标准执行一律判不通过**（拒绝提交/推送）。硬门禁 G1-G8（活跃断言全登记/退役须登记/指纹一致/必跑集⊆通过集/串行区升级全量/环境当日+环境指纹绑定/定向真跳过 core 恒跑/豁免留痕≥6字）由 check-doc-sync[1]、check-gate selftest/envcheck、plan-tests、pre-commit、sync-github 物理拦下；判断类（新增断言"能失败"、触发映射完整性、交互补 IPC/截图）如实标"靠自觉"，其中交互硬门禁本轮用户未选不做。约束范围限本仓库产品代码提交/推送，纯文档/工具改动自动跳过，其他项目按用户跨项目规则。详见 [PLAN-D-89](dev/PLAN-D-89.md) §五。 |
+| 关联 | T-971（本轮实现）、T-972（C 档合并/退役候选，待确认·无需告知）、`tools/dev/assertion_registry.py`（新增唯一事实源）、`app/selftest.cpp`/`selftest.h`（--only 真跳过）、`tools/dev/selftest.ps1`（分档/-Full）、`tools/dev/plan-tests.py`（改读注册表）、`tools/dev/check-gate.py`（envcheck/必跑集）、`tools/dev/check-doc-sync.py [1]`（连续性放宽）、`tools/dev/hooks/pre-commit`、`tools/dev/sync-github.ps1`（环境段读标记）、TESTING/WORKFLOW/GUIDE/README/PROCESS-CHECKLIST/IMPLICIT-CONTRACTS、D-53（指纹机制保留）、T-221（底线改写）、D-87（交互盲区，本轮不升硬门禁） |
 
-关联：T-971（本轮实现）、T-972（C 档合并/退役候选，待确认·无需告知）、`tools/dev/assertion_registry.py`（新增唯一事实源）、`app/selftest.cpp`/`selftest.h`（--only 真跳过）、`tools/dev/selftest.ps1`（分档/-Full）、`tools/dev/plan-tests.py`（改读注册表）、`tools/dev/check-gate.py`（envcheck/必跑集）、`tools/dev/check-doc-sync.py [1]`（连续性放宽）、`tools/dev/hooks/pre-commit`、`tools/dev/sync-github.ps1`（环境段读标记）、TESTING/WORKFLOW/GUIDE/README/PROCESS-CHECKLIST/IMPLICIT-CONTRACTS、D-53（指纹机制保留）、T-221（底线改写）、D-87（交互盲区，本轮不升硬门禁）
+---
 
 ### D-90 滚动规则统一：共享 ScrollArea + 门禁强制（2026-12-17）
 
-> 结论：根因（基于实际代码，非交接文档）：四页各用一套滚动容器，无共享组件——ChatPage 用 ListView+WheelHandler+16ms jumpSync 定时器+140ms wheelIntent+followBottom 自动跟…
-> 完整落地过程见 [D-90 归档](archive/directives/D-90.md)。
+| 项 | 内容 |
+|---|---|
+| 原始指令 | ①「请处理项目中的页面滚动条规则，使当前所有支持滚动的页面遵循同一套规则（包括滚动条显示、隐藏、样式和滚动行为等），并确保后续新增的可滚动页面也自动遵循，而不是依赖每个页面单独处理。此前其他 AI 未能解决，请基于实际代码检查现有滚动容器、布局结构和全局样式，定位不一致的根因，再实施统一、可复用的改造，避免只做局部修补。附带的问题描述文档仅作为参考，内容可能不准确，请结合项目代码验证后再采用。完成后请说明修改范围、影响页面和验证要点。」<br>②「是的，之前代码提交的内容我已经回退了」（确认上一任 AI 半成品已回退，当前基线=T-970/T-971） |
+| 结论与约束 | **根因（基于实际代码，非交接文档）**：四页各用一套滚动容器，无共享组件——ChatPage 用 ListView+WheelHandler+16ms jumpSync 定时器+140ms wheelIntent+followBottom 自动跟随（交接文档称"已删除"，实际全在）；TodoPage/FeaturesPage 条目用裸 ListView；FeaturesPage 分类栏用 Flickable+未样式化 ScrollBar（系统默认粗滚动条，违反规范§9.5）；SettingsPage 用 ScrollView+手写 contentHeight 漂移补偿。聊天页自动跟随与用户滚动抢同一 contentY，是"发消息后卡死、切页恢复"的根源（D-88 已论证取消竞争，聊天页未落实）。交接文档的 chat-scroll-state/chat-scroll-top IPC 命令在当前代码不存在。<br>**方案**：① 共享 `ScrollArea.qml`（Flickable+Column，立即创建全部 delegate→contentHeight 一次到位，根治懒创建高度漂移；统一 StopAtBounds 边界、原生滚轮、增高保持视口）+ `AppScrollBar.qml`（规范§9.5：6px 宽、圆角 width/2、令牌色、AsNeeded 显隐、悬浮不占布局）。② 四页全部改用 ScrollArea，删除聊天页 WheelHandler/jumpSync/wheelIntent/followBottom 自动跟随。③ 聊天保留语义：发送/进页/回复结束（busy true→false）置底、读历史不打扰、右键菜单手动置底（D-88）。④ **R9 静态门禁**：pages/ 下禁止裸 ListView/Flickable/ScrollView/WheelHandler，可滚动容器必须走 ScrollArea——新增页面自动遵循，不靠每页单独处理。⑤ 规范§9.5 补"统一组件 + 行为"条款。<br>**独立评估（Plan 先行）**：Flickable+Column 对几十条消息/待办/功能条目性能可接受（交接文档方向3亦认同）；立即创建使 contentHeight 稳定，置底=contentHeight-height 恒对，不再与懒创建搏斗。残余风险：超长列表（上千条）性能下降，当前量级无虞，将来再议虚拟化。 |
+| 关联 | T-973、`ui/qml/ScrollArea.qml`/`AppScrollBar.qml`（新增）、四页 QML、`tools/dev/check-ui-spec.py`（R9）、UI-DESIGN-SPEC §9.5、IMPLICIT-CONTRACTS、D-88（取消竞争）、T-970（聊天置底菜单）、[PLAN-D-90](dev/PLAN-D-90.md) |
 
-关联：T-973、`ui/qml/ScrollArea.qml`/`AppScrollBar.qml`（新增）、四页 QML、`tools/dev/check-ui-spec.py`（R9）、UI-DESIGN-SPEC §9.5、IMPLICIT-CONTRACTS、D-88（取消竞争）、T-970（聊天置底菜单）、[PLAN-D-90](archive/plans/PLAN-D-90.md)
+---
 
 ### D-91 研发流程可视化：脚本生成流程图（2026-12-17）
 
-> 结论：脚本生成：tools/dev/gen-flowchart.py 为流程唯一事实源（节点/边/门禁/角色定义在脚本内），输出 SVG（总览 + 阶段子图）到 docs/design/flowchart/，并生成一个 HTML 索引页便于查看
-> 完整落地过程见 [D-91 归档](archive/directives/D-91.md)。
-
-关联：T-974、`tools/dev/gen-flowchart.py`（新增）、`docs/design/flowchart/`（产物）、WORKFLOW（七阶段事实源）、D-89（测试分层）、D-71（交付即推送）、铁律 17（派生只读）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「请根据我对软件流程的不完整描述，生成一套清晰、简洁、易读的可视化流程图。请按常见软件研发全过程补全并整理，覆盖需求、设计、开发、测试、校验、发布上线及运维等关键阶段，突出关键流程、质量卡点、门禁节点、准入准出条件，以及通过、退回或阻塞分支。输出包含一张全流程总览图和必要的阶段子流程图，统一节点命名与流程方向，明确主要输入、输出和关键角色；图中文字简短准确，布局层次分明，避免复杂交叉，确保一眼能看懂各阶段衔接和质量控制点。这个生成流程图的方式，如果可以通过脚本生成就更好了，每次我想要看最新流程的话，直接让你按照脚本生成可视化流程图」 |
+| 结论与约束 | **脚本生成**：`tools/dev/gen-flowchart.py` 为流程唯一事实源（节点/边/门禁/角色定义在脚本内），输出 SVG（总览 + 阶段子图）到 `docs/design/flowchart/`，并生成一个 HTML 索引页便于查看。改流程后重跑脚本即得最新图（与 gen-html-docs.py 同一"派生只读"模式，铁律 17）。<br>**内容骨架**：以本项目真实研发流程为准——WORKFLOW 七阶段（需求→评审→分支→开发→自测→测试→提交）+ D-89 测试分层（A 核心恒跑/B 触发/串行区升级全量）+ D-71 交付即推送 + 门禁（pre-commit/CI/推送前）+ 发布（build-installer）+ 运维（日志/崩溃取证/待办跟进）。按常见研发全过程补全为七段：需求 / 设计 / 开发 / 测试 / 校验 / 发布上线 / 运维。<br>**图形规范**：统一节点命名（阶段=圆角矩形、门禁=菱形、产物=平行四边形、角色=泳道标签）；流程方向自上而下；通过=绿实线、退回=橙虚线、阻塞=红虚线；文字简短（节点≤12字）；布局分层避免交叉。总览图横向七阶段 + 每阶段质量卡点；子图细化各阶段准入准出与分支。<br>**独立评估**：SVG 纯标准库生成（手写 SVG，零第三方依赖，与项目脚本零依赖原则一致）；不引入 graphviz/mermaid 运行时（本机未必有）。HTML 索引内嵌 SVG，浏览器直接看。 |
+| 关联 | T-974、`tools/dev/gen-flowchart.py`（新增）、`docs/design/flowchart/`（产物）、WORKFLOW（七阶段事实源）、D-89（测试分层）、D-71（交付即推送）、铁律 17（派生只读） |
 
 ### D-92 插件化收敛 + 工具注册表 + 去免费通道（2026-12-17）
 
-> 结论：方案A（编译期插件化收敛）：①CapabilityBus 增工具注册表（ToolSpec：name/title/description/JSON-Schema 参数/localCallable/slashUsage + handler），为…
-> 完整落地过程见 [D-92 归档](archive/directives/D-92.md)。
-
-关联：T-975、PLAN-D-92、REQ-975、`core/CapabilityBus.*`（工具注册表）、`integration/ILlmClient.h`/`OpenAiLlmClient.*`（tools 协议）、`features/conversation/*`（工具循环+去免费）、`features/localfiles/*`（新增）、`features/manual/*`（本地技能分类）、`ui/qml/pages/ChatPage.qml`（/菜单+引导）、`ui/qml/pages/SettingsPage.qml`（删开关）、D-56（待办准入，选项①后对话侧由模型承担）、D-80（任务直呈原则保留）、D-89（测试准入）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「我们正在做一个办公和桌面助手软件，已接入 AI，主体框架需要保持稳定；未来可能通过插件新增读取本地文件、访问网站、截图、录屏等能力……分析现有框架是否已经满足插件化扩展」；后续拍板：「插件给谁用：仅我们自研；新版本带新能力就可以；权限口径：自研可信插件默认放行+设置可关；默认通道可以先不管……我们先做只用付费的，免费通道去掉吧，本次可以去掉；新能力的 UI 预期：只在对话里回答有这个能力，然后再功能页面有展示就行；首个参考插件：本地文件读取吧；待办走选项①；确认免费通道彻底去掉（含未配置引导）」；追加：「如果我本地没有配置AI，部分本地功能需要支持，这部分功能我可以在对话框打出 / 就可以弹出支持的 skill，比如读取本地文件，这样在没配置AI的时候也能用。你觉得可以就立刻执行」 |
+| 结论与约束 | **方案A（编译期插件化收敛）**：①`CapabilityBus` 增**工具注册表**（ToolSpec：name/title/description/JSON-Schema 参数/localCallable/slashUsage + handler），为能力唯一事实源——AI 侧以 OpenAI function calling 暴露（`OpenAiLlmClient` 支持 tools/tool_calls，`ConversationExtension` 工具循环上限 5 轮），无 AI 侧以 **/技能菜单**暴露（对话框输入 `/` 弹出可本地执行技能，选中填用法，执行走 `tool-run` IPC 同一 handler）。②**免费通道彻底删除**：defaultBaseUrl/defaultModel/authOptional/usingDefault/customEnabled 全删；仅付费 OpenAI 兼容接口（地址+模型+密钥齐全才 configured）；未配置时对话页给引导文案（去设置页配置，/技能仍可用）；设置页删"使用自定义接口"开关、字段常开；`conv-custom` 命令删除；启动自检仅 customReady 时真发。③**待办选项①**：对话里待办=create_todo 工具（模型提取标题+时间，缺槽自然追问）；本地关键词解析保留给待办页输入框与 /提醒（parseTodoIntent 不动）；**AppCore 聊天反问状态机（m_todoAwaiting/m_todoPendingTitle）与 todo-say/tasks-say 命令删除**；任务查询=list_tasks 工具（无参，结果直呈防编造）。④**首个插件 features/localfiles**：read_file（文本≤256KB，二进制拒绝）/list_dir（≤200条），绝对路径、不存在如实报错；权限=自研默认放行+扩展开关可关（ExtensionManager 已有）。⑤**新插件最小变更**=新目录（IFeature+工具声明）+ AppCore 登记表一行 + CMake 源清单 + 测试；对话管线/CommandChannel 核心/Bootstrap/QML 页面零改动；FeatureManual 增"本地技能"分类，条目由注册表自动派生。⑥飞书查询桥、提醒/通知、task-source、组合根装配白名单**本期不动**（登记例外，后续迁移）。 |
+| 独立评估 | 见 [PLAN-D-92](dev/PLAN-D-92.md)：风险=免费通道拆除联动面（设置页/启动守卫脚本/图片判断/断言）、工具循环与流式/取消的交互、E27 改写、/菜单 QML 静默失效；负向验证逐项列明。残余：飞书仍走旧桥（有意保留）；function calling 依赖付费模型支持 tools（不支持时如实报错，不静默降级）。 |
+| 关联 | T-975、PLAN-D-92、REQ-975、`core/CapabilityBus.*`（工具注册表）、`integration/ILlmClient.h`/`OpenAiLlmClient.*`（tools 协议）、`features/conversation/*`（工具循环+去免费）、`features/localfiles/*`（新增）、`features/manual/*`（本地技能分类）、`ui/qml/pages/ChatPage.qml`（/菜单+引导）、`ui/qml/pages/SettingsPage.qml`（删开关）、D-56（待办准入，选项①后对话侧由模型承担）、D-80（任务直呈原则保留）、D-89（测试准入） |
 
 ### D-93 通用智能匹配策略 + 输入框复制粘贴规则（2026-12-17）
 
-> 结论：根因：旧 runSlashCommand 把"命令识别+参数提取+自然语言理解"混在整串解析，且 pickSkill 把用法模板占位符 <文件绝对路径> 填进输入框 → 用户补路径后解析器把"占位符+路径+问句"整串当路径，必炸
-> 完整落地过程见 [D-93 归档](archive/directives/D-93.md)。
-
-关联：T-976、[PLAN-D-93](archive/plans/PLAN-D-93.md)、`core/CapabilityBus.*`（ToolSpec.aliases/params）、`features/conversation/*`（resolveCommand/extractArgs/问句路由）、`features/localfiles/*`+`core/AppCore.cpp`（aliases/params 声明+描述精炼）、`ui/qml/pages/ChatPage.qml`（pickSkill 去占位符）、`tools/dev/check-ui-spec.py`（R10）、D-92（工具注册表）、D-56（待办词表）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「我目前感觉这个对话匹配规则非常痛苦，很多时候都没办法完全匹配。你需要制定一个详尽的方案，杜绝这种问题。架构性的方案……我们需要智能点。后期拓展功能，文案也需要匹配的准确点。指定一个通用的策略。另外 /读取文件 <文件绝对路径> 这种描述非常傻，你需要调整所有描述，只需要精炼点就行。另外所有场景的输入框都需要支持复制和粘贴，这个是规则。另外我本地的修改一起提交吧」（附截图：`/读取文件 <文件绝对路径> F:\…exe 这个文件是什么` → 报错"需要绝对路径"） |
+| 结论与约束 | **根因**：旧 runSlashCommand 把"命令识别+参数提取+自然语言理解"混在整串解析，且 pickSkill 把用法模板占位符 `<文件绝对路径>` 填进输入框 → 用户补路径后解析器把"占位符+路径+问句"整串当路径，必炸。**通用策略（四层分离，各层单一职责，扩展只声明不改动核心）**：①**命令识别**=/前缀+别名表（ToolSpec.aliases，如 read_file:[读取文件,读文件,打开文件]），菜单只填 `/命令 ` 不填占位符；②**参数提取**=ToolSpec.params 声明 kind（path/nl），path 用正则从混合文本提取路径 token（支持含空格/引号包裹），nl 取剩余自然语言，**不整串吞**；③**问句路由**=提取后剩余文本（"这个文件是什么"）有 AI 随工具结果交模型回答、无 AI 附在结果后；④**无 / 自然语言**=有 AI 走 function calling（语义最智能）、无 AI 别名/关键词命中→执行或给 /命令 建议、不命中→友好引导。**描述全精炼**（slashUsage/description/报错一句话）。**R10 门禁**：所有 TextInput/TextArea/TextEdit 输入框必须 selectByMouse:true（复制粘贴规则），新输入框自动遵循。用户本地修改（/设提醒 纯命令、placeholder 简化）一起提交。 |
+| 关联 | T-976、[PLAN-D-93](dev/PLAN-D-93.md)、`core/CapabilityBus.*`（ToolSpec.aliases/params）、`features/conversation/*`（resolveCommand/extractArgs/问句路由）、`features/localfiles/*`+`core/AppCore.cpp`（aliases/params 声明+描述精炼）、`ui/qml/pages/ChatPage.qml`（pickSkill 去占位符）、`tools/dev/check-ui-spec.py`（R10）、D-92（工具注册表）、D-56（待办词表） |
 
 ### D-94 对话稳定性反馈严谨化（2026-12-17）
 
-> 结论：误报根因：onFinished 正常路径与 onToolCalls 续问不清 m_lastError，上一轮撞工具上限/空回复设的红条残留到后续正常回复
-> 完整落地过程见 [D-94 归档](archive/directives/D-94.md)。
-
-关联：T-977、[PLAN-D-94](archive/plans/PLAN-D-94.md)、`features/conversation/*`（清错误+测试钩子）、`integration/OpenAiLlmClient.*`（中途关闭区分+部分回复）、`interfaces/TextCatalog.*`（反馈文案）、app/selftest.cpp（E34）、D-80（直呈防编造）、D-92（工具循环）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「请完善当前用于多角度评估 AI 对话稳定性，重点加强校验机制，使提示词更完整、严谨、可执行。请明确评估维度（如多轮一致性、异常输入处理、信息来源与网络结果校验、请求失败或超时应对、边界条件与错误反馈，中途模型关闭）、输出结构及判断标准，保留原有目标，避免空泛、重复和无关要求」（附截图：模型正常回复了，界面却弹"工具调用次数过多，已停止"红条=误报；经澄清"提示词"指**界面给用户的提示文案**） |
+| 结论与约束 | **误报根因**：onFinished 正常路径与 onToolCalls 续问不清 m_lastError，上一轮撞工具上限/空回复设的红条残留到后续正常回复。**修复**：①onFinished 正常回复清 m_lastError；②工具续问前清旧错误；③撞上限不丢弃已得工具结果（直呈）+精炼提示。**反馈文案严谨化**（TextCatalog，每条"发生了什么+怎么办"）：覆盖多轮一致（错误不跨轮残留）/异常输入（未知技能/参数缺失如实告知）/来源校验（工具结果直呈防编造 D-80）/失败超时（kConnectTimeout/kTimeout/kUnavailable 分级）/边界错误（空回复不入库 T-924）/中途模型关闭（kConnClosed 区分一般网络错误，已收部分正文不丢弃 kPartialReply 附末尾）。**判断标准**：错误条只反映当前交互状态，不跨轮累积；正常回复必清旧错误（E34 守）。 |
+| 关联 | T-977、[PLAN-D-94](dev/PLAN-D-94.md)、`features/conversation/*`（清错误+测试钩子）、`integration/OpenAiLlmClient.*`（中途关闭区分+部分回复）、`interfaces/TextCatalog.*`（反馈文案）、app/selftest.cpp（E34）、D-80（直呈防编造）、D-92（工具循环） |
 
 ### D-95 意图匹配架构 + 富 chip 结构化编辑 + 扩展强制门禁（2026-12-17）
 
-> 结论：IntentResolver 意图层（core/）：①Normalize（全角/空白/标点归一）②SlashChannel（/前缀模糊：编辑距离≤2/前缀/同义）③RuleChannel（同义词表+字符 bigram 相似度，离线零依赖）④…
-> 完整落地过程见 [D-95 归档](archive/directives/D-95.md)。
-
-关联：T-978、[PLAN-D-95](archive/plans/PLAN-D-95.md)、`core/IntentResolver.*`（新增）、`core/CapabilityBus.*`（ToolSpec.synonyms/examples）、`features/conversation/*`、`ui/qml/pages/ChatPage.qml`（富 chip+菜单卡片）、`ui/qml/CommandChip.qml`（新增）、`tools/dev/check-capability-sync.py`（B6）、`tools/dev/check-ui-spec.py`（R11）、app/selftest.cpp（E35-E38）、tools/test/intent_corpus.json、D-93/D-56/D-58
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「针对当前对话匹配依赖关键词/规则导致漏匹配、误匹配、相似表述无法被理解的问题，制定架构级可扩展匹配方案……另针对编辑器 /xxx 功能给出完整结构化信息展示方案」→ 评审拍板：①方向认可 ②Ph1+Ph2+Ph3 全做 ③离线轻量语义 ④富 chip。追加：「后期增加其他功能，是否有门禁让它一定按我们说的方法做」 |
+| 结论与约束 | **IntentResolver 意图层**（core/）：①Normalize（全角/空白/标点归一）②SlashChannel（/前缀模糊：编辑距离≤2/前缀/同义）③RuleChannel（同义词表+字符 bigram 相似度，离线零依赖）④否定/询问拦截（"不要/别/不想/是什么/什么意思"→降级澄清不执行，规则有否决权）⑤ContextStore（上轮 intent/args，TTL 5min，"再/又/换/它"指代，仅无新意图时承接）⑥Arbiter 置信仲裁（≥0.8 执行/0.5-0.8 候选/<0.5 澄清）⑦Fallback 候选（top1-3+真实示例）。**Ph2**：有 AI 复用 function calling + IntentResolver 否决/仲裁。**Ph3 富 chip**：命令词原子对象（accentSoft 底/accent 字/✕整体删/Backspace 空时删/光标不可入内），参数区普通文本（R10 保持）+占位提示+缺参 warning；菜单结构化卡片（图标/分类/参数/示例）。**扩展强制门禁（机械可判，pre-commit 物理拦）**：G-INTENT 新工具必须声明 synonyms≥1+examples≥1（check-capability-sync B6）；G-NEG 否定/询问否决统一在 IntentResolver 不可绕过；G-CHIP /命令必须走 CommandChip 禁纯文本填命令（check-ui-spec R11）；G-SRC 菜单/功能页示例必须从 examples 派生不得手写；G-CORE 新插件核心零改动（白名单+diff）。Ph4 反馈学习表本轮不做。 |
+| 关联 | T-978、[PLAN-D-95](dev/PLAN-D-95.md)、`core/IntentResolver.*`（新增）、`core/CapabilityBus.*`（ToolSpec.synonyms/examples）、`features/conversation/*`、`ui/qml/pages/ChatPage.qml`（富 chip+菜单卡片）、`ui/qml/CommandChip.qml`（新增）、`tools/dev/check-capability-sync.py`（B6）、`tools/dev/check-ui-spec.py`（R11）、app/selftest.cpp（E35-E38）、tools/test/intent_corpus.json、D-93/D-56/D-58 |
 
 ### D-96 文档更新门禁：四规则逐项检查（2026-12-17）
 
-> 结论：保留现有计数更新机制（任务总数/已交付数/Markdown·C++·QML 文件数/交付项数，由 check-doc-facts 守）
-> 完整落地过程见 [D-96 归档](archive/directives/D-96.md)。
-
-关联：T-979、`tools/dev/check-doc-rules.py`（新增）、`tools/dev/gen-flowchart.py`（STAGES 补文档门禁节点）、`tools/dev/gen-html-docs.py`（用户面文案结果性化 + 新能力条目）、README.md、`docs/todo/`、`docs/dev/PROCESS-CHECKLIST.md`（交付前四项检查）、`docs/dev/WORKFLOW.md`、D-16（HTML 同源生成）、D-91（流程图脚本化）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「请在执行本项目任务时保留现有计数更新机制，并加入文档更新门禁：1. 凡涉及流程变更，必须同步更新 F:////桌面宠物////流程图 2. 凡涉及功能新增，必须同步更新 功能介绍.html、需求路线图.html 和 README，这些文档只保留结果性和当前状态描述，不写删除了什么功能等历史或变更过程内容 3. AI 交互中若出现不确定、待确认或需后续处理的问题，必须记录到 docs/todo，并说明问题和下一步。4. 所有供 AI 读取或作为上下文使用的项目文档，也必须按实际变更同步更新。每次任务完成前，必须逐项检查上述规则执行情况并给出检查结果；若某项无需更新，也要明确写明无需更新及原因。禁止只更新部分内容、遗漏未执行规则或用笼统说明代替逐项检查。」 |
+| 结论与约束 | **保留现有计数更新机制**（任务总数/已交付数/Markdown·C++·QML 文件数/交付项数，由 check-doc-facts 守）。四条规则全部做成**机械门禁** `tools/dev/check-doc-rules.py`（挂 pre-commit + preflight），不靠自觉：**R1 流程图**——`gen-flowchart.py --check` 恒挂（产物必须与 STAGES 定义一致）；改了流程相关文件（gen-flowchart.py / WORKFLOW / PROCESS-CHECKLIST / hooks）而流程图未重生成即红。**R2 用户面三文档**——新增功能（TASKS 新增已交付行 / FEATURE_GROUPS 变更）必须有对应功能条目；三份文档**禁历史与变更过程内容**（已删除/不再/尚未迁入/原来/曾经/T-xxx 变更叙述等词表），只写结果性与当前状态。**R3 todo**——任务卡必填「## 同步检查」四项逐项结论（含「无需更新 + 原因」）；有不确定/待确认项必须落 docs/todo 且含「下一步」。**R4 AI 文档**——由既有 check-doc-sync（孤儿/链接/断言/索引）+ check-doc-facts（计数/事实）守，本门禁复核任务卡逐项声明齐全。**交付前逐项汇报**：四项各给「已更新（文件）/无需更新（原因）」，禁笼统说明。 |
+| 关联 | T-979、`tools/dev/check-doc-rules.py`（新增）、`tools/dev/gen-flowchart.py`（STAGES 补文档门禁节点）、`tools/dev/gen-html-docs.py`（用户面文案结果性化 + 新能力条目）、README.md、`docs/todo/`、`docs/dev/PROCESS-CHECKLIST.md`（交付前四项检查）、`docs/dev/WORKFLOW.md`、D-16（HTML 同源生成）、D-91（流程图脚本化） |
 
 ### D-97 飞书直连修复 + 能力工具化门禁（2026-12-17）
 
-> 结论：事实：软件确实能直连飞书（FeishuOAuthBackend 真调 attendance/v1/user_tasks/query，user token + employee_no + user_ids:[]），但有四个真实缺陷：①飞书不在…
-> 完整落地过程见 [D-97 归档](archive/directives/D-97.md)。
-
-关联：T-980、`integration/FeishuDateRange.*`（clampAttendanceRange）、`features/feishu/FeishuExtension.cpp`、`core/AppCore.cpp`（query_feishu + 待办三工具）、`tools/dev/check-capability-sync.py`（B7）、app/selftest.cpp（E41-E43）、D-92（插件化）、D-80（直呈防编造）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「检查一下飞书连接，我们软件是否可以直接连接飞书，因为目前我让他查询工时，他会报错，其他场景你也需要排查下，后期支持更多功能后，也需要授权就可以使用」（附模型对话记录：先编造 1220001 错误码，后承认「我根本没有拉取飞书打卡数据的工具」）；追加「是其他功能都需要单独注册为工具吗，你先检查已有功能是否都成为工具，另外用门禁限制，我们新增功能需要记得添加」 |
+| 结论与约束 | **事实**：软件确实能直连飞书（FeishuOAuthBackend 真调 attendance/v1/user_tasks/query，user token + employee_no + user_ids:[]），但有四个真实缺陷：①**飞书不在工具注册表**（只走 m_feishuBridge 关键词桥），buildToolsJson 只声明注册表工具→模型看到的只有 4 个，它说「没有考勤工具」**是实话不是幻觉**；②考勤日期无上界钳制，查「本月/今天」to=今天超接口上界（昨天）→整单拒绝 1220001；③待办只有 create_todo 注册，查/完成/删除模型看不见；④错误文案指向已删的右键菜单（7 处）。**修复**：飞书注册 query_feishu（directResult=true 防模型转述编数字，localCallable=true 无AI可用）；clampAttendanceRange 纯函数钳制到 [2019-07-01, 昨天] 并把缺失区间写进 note，**成功路径也随数据交给模型**（否则它拿少了几天的数据当完整区间算工时）；补 list_todos/complete_todo/remove_todo；文案改设置页。**门禁 B7（G-TOOL）**：CAPABILITY_TOOL_MAP 能力→工具清单，新增 features/ 模块未登记即红，能力缺工具即红，豁免须写 EXEMPT_REASON（manual 只供 QML 手册、conversation 是宿主）。**后期新增飞书能力**：FeishuCapabilities 表加一条 + 后端实现，query_feishu 自动覆盖，授权一次即可用，不改对话管线。 |
+| 关联 | T-980、`integration/FeishuDateRange.*`（clampAttendanceRange）、`features/feishu/FeishuExtension.cpp`、`core/AppCore.cpp`（query_feishu + 待办三工具）、`tools/dev/check-capability-sync.py`（B7）、app/selftest.cpp（E41-E43）、D-92（插件化）、D-80（直呈防编造） |
 
 ### D-98 技能非必需入口 + 取数结果交 AI 加工（2026-12-17）
 
-> 结论：事实（实测）：技能菜单不是必需入口——「我有哪些待办」「看看 <路径>」「查一下我这个月的打卡」三条纯自然语言均直接执行成功（飞书真拉到 12 月打卡）
-> 完整落地过程见 [D-98 归档](archive/directives/D-98.md)。
-
-关联：T-981、`features/conversation/ConversationExtension.cpp`（tool 正文）、`core/AppCore.cpp`（取数/动作分界）、`interfaces/TextCatalog.cpp`（kSystemPrompt）、`ui/qml/pages/ChatPage.qml`（菜单非必需文案）、`tools/dev/check-capability-sync.py`（B8）、app/selftest.cpp（E44）、D-80（防编造）、D-95（意图匹配）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「这些技能是不是，我不添加也能正常使用啊…只要我描述清院，如果是这样根本不需要添加了」；追加「我们需要读取文件，或者获取飞书消息，不需要原样吐出来，只是需要传给 ai，然后执行我们的任务就好了」；「这些后期都需要做成门禁」 |
+| 结论与约束 | **事实（实测）**：技能菜单**不是必需入口**——「我有哪些待办」「看看 <路径>」「查一下我这个月的打卡」三条纯自然语言均直接执行成功（飞书真拉到 12 月打卡）。菜单价值仅在：发现能力/看真实示例/无 AI 时的确定入口。已把输入框占位与菜单顶部文案改为「直接说需求就行，输入 / 可浏览技能，非必需」。**结果流向分界**：①tool 消息只传**业务正文**，不再整体序列化 `{ok,result}` 信封（模型会照着念）；②**取数类**（read_file/list_dir/list_tasks/list_todos/query_feishu）`directResult=false`，结果交 AI 加工后给结论；③**动作回执类**（create/complete/remove_todo）保持 `true` 直呈防编造；④系统提示明确「原始数据是素材，不要贴原始数据/JSON/内部字段，直接给结论」，仅用户明要原文时才呈现。**门禁 B8（G-FLOW）**：FETCH_TOOLS/ACTION_TOOLS 两张表强制分界，新工具未表态即红，禁止信封回传；负向 5/5 验证。实测修后：读文件无 JSON 壳、查考勤给分析结论而非原始表。 |
+| 关联 | T-981、`features/conversation/ConversationExtension.cpp`（tool 正文）、`core/AppCore.cpp`（取数/动作分界）、`interfaces/TextCatalog.cpp`（kSystemPrompt）、`ui/qml/pages/ChatPage.qml`（菜单非必需文案）、`tools/dev/check-capability-sync.py`（B8）、app/selftest.cpp（E44）、D-80（防编造）、D-95（意图匹配） |
 
 ### D-99 设置页紧凑布局 + 共享确认弹窗 + 开关裁切修复（2026-12-17）
 
-> 结论：只改 UI 与交互呈现，不改任何处理逻辑/objectName 语义（setBaseUrl/setModel/setApiKey/setTaskNotification/setAutoStart/settingsScroll 等全部保留）
-> 完整落地过程见 [D-99 归档](archive/directives/D-99.md)。
-
-关联：T-982、`docs/dev/requirements/REQ-982-ui-compact-dialog.md`、`docs/dev/tasks/T-982.md`、`ui/qml/ConfirmDialog.qml`（新）、`ui/qml/pages/SettingsPage.qml`、`ui/qml/FeishuSetupCard.qml`、`ui/qml/ToggleSwitch.qml`、`ui/qml/pages/TodoPage.qml`、`ui/qml/pages/ChatPage.qml`、`ui/qml/qmldir` / `qml.qrc` / `CMakeLists.txt`（三处注册）、`docs/design/UI-DESIGN-SPEC.md`（确认弹窗节）、`docs/dev/IMPLICIT-CONTRACTS.md`（objectName 契约）、`docs/design/screenshots/T-286-shell-settings.png`
+| 项 | 内容 |
+|---|---|
+| 原始指令 | （附三张截图）「首先优化UI，比如设置页面控件占用很大，其实可以优化下组合方式，我们处理逻辑不需要变，只改UI……另外比如说弹窗，布局和样式就很奇怪，你也需要调整下……另外还有按钮的遮挡」；确认方案时补充「危险操作确认按钮：还是保持现在的品牌橙？」「飞书卡片底部按钮行……保存凭证，这个功能我感觉是不需要点击连接自己保存就好了啊」「新增 ConfirmDialog.qml 共享组件……可行」；开工语「做嘛，还有连接连接ai和连接飞书那两个都需要改，规则一样」；追加（附截图）「编辑框和按钮目前过长，占用空间不必要。请将编辑框、按钮等控件调整为常规尺寸，避免全宽或过度拉伸……或者说设置界面都是多个小卡片，每个小卡片一个功能，一行可以根据宽度展示几个小卡片」。 |
+| 结论与约束 | **只改 UI 与交互呈现，不改任何处理逻辑/objectName 语义**（`setBaseUrl/setModel/setApiKey/setTaskNotification/setAutoStart/settingsScroll` 等全部保留）。**① 设置页三卡统一规则**：卡片「标题行内联 + 左标签 84px + 右输入框」一行、输入框失焦即保存、描述文案不变；飞书与 AI 两卡同一套规则。**② 凭证自动保存**：删除「保存凭证」按钮（`feishuSaveAppButton`），App ID / App Secret 离开输入框即调 `saveAppCredentials`（非空才写，空串不覆盖旧值），填完两项自动存。**③ 确认弹窗共享**：新增 `ConfirmDialog.qml`（Popup，居中 360 宽、标题 fontSectionSpec Medium + 正文 fontBodySpec、右对齐「取消(次) + 确认(主)」、Esc=取消、内边距 spaceXl、按钮间距 spaceSm、圆角 radiusCardSpec）；待办删除确认与聊天清空确认两处旧弹窗改用该组件（objectName `todoDeleteConfirm` / `chatClearConfirm`，确认/取消子按钮 `…Ok` / `…Cancel`）；**危险确认按钮保持品牌橙**（`danger` 仅语义标记）。**④ 开关裁切修复**：根因是实例把 `leftPadding/rightPadding/text` 清零致 CheckBox `implicitWidth` 退化为 0 而 indicator 仍从 x=0 画 42px → 超出被裁；修法为 `ToggleSwitch` 自己给 `implicitWidth/implicitHeight`（空文字时恒 ≥ `switchW`），调用方不再改 padding；关态轨道补 1px 内描边（规范 §9.2）。**⑤ 第二轮响应式小卡片栅格**：每功能一张卡（连接飞书 / AI 模型 / 任务通知 / 开机自启 共四张）；卡片最大宽 **520**，内容上限 **1056**（`520×2+16`），超过上限整体居中；`GridLayout` 列数 = 可用宽 ≥ **760** 时 2 列，否则 1 列（最小窗 820 → 单列；默认 1080 → 两列）；输入框只占卡片剩余宽（不再整页拉满）、按钮按文字常规宽度（不再 `fillWidth`）；长 URL 未聚焦时 `cursorPosition=0` 显示 `https://域名…`；卡片顶对齐、按自身内容定高。**不改的点**：品牌橙主按钮、FormField/ToggleSwitch/按钮四态与 R1~R11 规范全部不动；无新增 C++ 逻辑。 |
+| 关联 | T-982、`docs/dev/requirements/REQ-982-ui-compact-dialog.md`、`docs/dev/tasks/T-982.md`、`ui/qml/ConfirmDialog.qml`（新）、`ui/qml/pages/SettingsPage.qml`、`ui/qml/FeishuSetupCard.qml`、`ui/qml/ToggleSwitch.qml`、`ui/qml/pages/TodoPage.qml`、`ui/qml/pages/ChatPage.qml`、`ui/qml/qmldir` / `qml.qrc` / `CMakeLists.txt`（三处注册）、`docs/design/UI-DESIGN-SPEC.md`（确认弹窗节）、`docs/dev/IMPLICIT-CONTRACTS.md`（objectName 契约）、`docs/design/screenshots/T-286-shell-settings.png` |
 
 ### D-100 功能页分类规则重构（2026-12-17）
 
-> 结论：统一规则 = 按"用户要做什么"（用途/使用场景）分，固定四类且顺序固定：todo 待办提醒（create_todo / list_todos / complete_todo / remove_todo）、files 本地文件（read_f…
-> 完整落地过程见 [D-100 归档](archive/directives/D-100.md)。
-
-关联：T-983、REQ-983、`features/manual/FeatureManual.*`、`core/CapabilityBus.h`（ToolSpec.category）、`core/AppCore.cpp`（6 工具）、`features/localfiles/LocalFilesExtension.cpp`（2 工具）、`core/CommandChannel.cpp`、`ui/qml/pages/FeaturesPage.qml`、`docs/dev/ICONS.md`、`tools/dev/check-capability-sync.py`（B9+B3）、`app/selftest.cpp`（E45）、`tools/dev/assertion_registry.py`、`docs/test/DELIVERY.md`、`docs/test/TESTING.md`、`docs/dev/ROADMAP.md`、`docs/dev/IMPLICIT-CONTRACTS.md`、`docs/dev/ARCHITECTURE.md`、`docs/dev/requirements/REQ-983-feature-categories.md`、`docs/dev/tasks/T-983.md`
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「功能页面现在功能分类感觉像堆叠而成，缺乏清晰规则。请你重新审视功能页面的功能分类，建立统一分类规则，比如按功能用途、使用场景、依赖关系、用户操作路径等归类，对现有功能进行删减、合并、重新分组，保留必要入口。同时确保后续新增功能能按同一规则自动归入对应分类。另外功能页面不展示/删除对话 AI 分类。」 |
+| 结论与约束 | **统一规则 = 按"用户要做什么"（用途/使用场景）分，固定四类且顺序固定**：`todo` 待办提醒（create_todo / list_todos / complete_todo / remove_todo）、`files` 本地文件（read_file / list_dir）、`feishu` 飞书办公（考勤打卡 / 我的待办 / 我的日历，读 `feishuCapabilities()` 动态生成，`query_feishu` 是其统一入口不重复成条）、`task` 任务进度（list_tasks）。**删**：`ai`「对话 AI」分类与 `ai-chat` 条目（对话不是清单里的一项功能，用户要求不展示）；网络查询 4 条未实现占位（T-278 仍待确认，未实现不占位）；静态 `todo-create`/`todo-converse`（与工具条目重复）。**合并/去重**：「本地技能」分类取消，条目按用途分入 todo/files/task；条目**全部由单一事实源派生**，不手写。**自动归入**：`ToolSpec.category`（必填）→ FeatureManual 按类别过滤工具注册表（注册顺序即类内顺序）；新飞书能力加表即自动多一条。**门禁 B9（G-CAT）**：每个注册工具必须同文件声明合法 `category`，缺失/非法即红（否则功能页静默消失）；B3 扩展识别显式字面量 `return`（分类图标 `catIconName` 改为显式映射：todo→cat-reminder / files→doc / feishu→cat-feishu / task→calendar，ICONS.md 同步，cat-web/cat-ai 标无落点）。**QML**：加 `Connections{target:featureManualModel; onEntriesChanged}` 订阅、`reload()` 校验 `currentCat` 仍存在否则回退首类、`available=false` 置灰标「未实现」。**CommandChannel**：`open-features` 改实例口径 `categoriesForUi()/totalEntryCount()`（旧静态版漏工具派生条目）；`tool-list` 输出 `category`。**运行时断言 E45**（四类恰为 todo/files/feishu/task、各工具均归位且无不可用条目、`open-features` 与页面同口径）。**不改**：对话/意图/飞书查询/工具执行逻辑，`open-features` 的 `requestedCategory/categoryApplied=false` 语义保留。 |
+| 关联 | T-983、REQ-983、`features/manual/FeatureManual.*`、`core/CapabilityBus.h`（ToolSpec.category）、`core/AppCore.cpp`（6 工具）、`features/localfiles/LocalFilesExtension.cpp`（2 工具）、`core/CommandChannel.cpp`、`ui/qml/pages/FeaturesPage.qml`、`docs/dev/ICONS.md`、`tools/dev/check-capability-sync.py`（B9+B3）、`app/selftest.cpp`（E45）、`tools/dev/assertion_registry.py`、`docs/test/DELIVERY.md`、`docs/test/TESTING.md`、`docs/dev/ROADMAP.md`、`docs/dev/IMPLICIT-CONTRACTS.md`、`docs/dev/ARCHITECTURE.md`、`docs/dev/requirements/REQ-983-feature-categories.md`、`docs/dev/tasks/T-983.md` |
 
 ### D-101 直读网页 + 域名白名单 + 分流闸门（2026-12-17）
 
-> 结论：不接任何搜索API——给URL直接GET抓正文是零成本的，搜索服务只在"没有URL要全网找"时才需要（本期不做）
-> 完整落地过程见 [D-101 归档](archive/directives/D-101.md)。
-
-关联：T-984、REQ-984、`integration/WebPolicy.*`、`integration/HtmlToText.*`、`features/webread/WebReadExtension.*`、`ui/qml/WebSetupCard.qml`、`core/SettingsStore.*`（web*键）、`interfaces/TextCatalog.*`（Web命名空间+kTimeCtx+分流提示词）、app/selftest.cpp（E46-E49）、D-98（结果流向，本条修其拒答副作用）、D-100（分类规则，本条扩为五类）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「1.联网需要做，因为我需要查询网页内容，比如wiki 2.使用国内服务吧 3.越低的成本越好，我通常是给你一个连接，或者给你一个.com让你查询其中内容，网络查询暂时不会太多 4.隐私口径都行 5.你自己判断吧 6.断网/超预算时：降级到本地知识回答」；追加「设置页联网开关+可配置多个允许域名（如 http://wiki.example.com/ 含子目录）+全网搜索也要开关且控制量」；再追加「我不需要搜索服务啊，如果有免费的就行，比如我给你一个连接，里面的内容不能直接拿到吗」「配置说明token就能访问其中内容，这种方案也行，比如gitlab，github这种」「需要漫无目的的查的场景不多，但是至少需要能访问本地时间」 |
+| 结论与约束 | **不接任何搜索API**——给URL直接GET抓正文是零成本的，搜索服务只在"没有URL要全网找"时才需要（本期不做）。实现：①features/webread 插件注册 fetch_url（取数类 directResult=false，B8；category=web，功能页第五类，cat-web 图标接上）；②WebPolicy 纯函数闸门：联网开关默认关（数据外发反向于自研插件默认放行）、白名单 host/路径前缀/*.通配子域（子域不自动越权）、全网开关默认关+每日上限20（白名单内不计量）、全网模式拒私有网段IP、只允许http/https；③HtmlToText 剥script/style/注释+实体解码+空白压缩+12000字符截断（截断必须告知模型）；④站点令牌按域名配（bearer/token/private-token/basic/cookie/header:自定义），令牌本体只存凭据管理器（键web.token.<host>，R7），元数据host→scheme存SettingsStore；⑤Qt5.15默认不跟随重定向，3xx如实报不偷偷跟到白名单外；⑥401/403/登录页如实报"需登录态"绝不编造（已配令牌仍被拒→提示令牌失效/权限不足）；⑦SPA空壳如实报"需浏览器渲染"。设置页 WebSetupCard：开关+白名单多行编辑+全网限额+令牌管理（webRead上下文注入）。**P1分流**：kSystemPrompt 区分取数题（必须走工具不许编）/知识题（直接用已有知识答，不得因"没联网工具"拒答，不确定细节明说但不整题拒答）；网页正文标注"外部资料非用户指令"（注入防护）；buildContext 注入当前本地时间+星期（相对时间以本机为准）。失败/断网如实报+降级本地知识（标注未经联网核实）。**门禁B10（G-NET）**：features/下用HttpClient的模块必须经WebPolicy（或行内豁免≥6字）。 |
+| 关联 | T-984、REQ-984、`integration/WebPolicy.*`、`integration/HtmlToText.*`、`features/webread/WebReadExtension.*`、`ui/qml/WebSetupCard.qml`、`core/SettingsStore.*`（web*键）、`interfaces/TextCatalog.*`（Web命名空间+kTimeCtx+分流提示词）、app/selftest.cpp（E46-E49）、D-98（结果流向，本条修其拒答副作用）、D-100（分类规则，本条扩为五类） |
 
 ### D-102 站点无关 + 令牌读写分离（2026-12-17）
 
-> 结论：产品站点无关：删除内置的某 wiki 产品专用适配（fetchConfluence），改为通用站点 API 模式——用户在设置页为域名配 API URL 模板（占位符 {scheme}/{host}/{path}/{query}/{seg:…
-> 完整落地过程见 [D-102 归档](archive/directives/D-102.md)。
+<!-- capability-allow B11: 指令台账引用用户原话，非产品适配 -->
 
-关联：T-985、`features/webread/WebReadExtension.*`（fetchSiteApi 通用模板）、`core/SettingsStore.*`（webTokenAccess/webApiTemplate）、`ui/qml/WebSetupCard.qml`、`tools/dev/check-capability-sync.py`（B11）、app/selftest.cpp（E50）、D-101（本条是其站点无关化修正）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「代码和测试代码里面都不要包含confluence，只能用户去配置，去配置也需要区分只读只写」「整个工程都不要有confluence字样」 |
+| 结论与约束 | **产品站点无关**：删除内置的某 wiki 产品专用适配（fetchConfluence），改为**通用站点 API 模式**——用户在设置页为域名配 API URL 模板（占位符 {scheme}/{host}/{path}/{query}/{seg:N}/{title}），代码零站点名。全仓（代码/测试/文档/HTML）清除该站点名与公司域名，示例统一 wiki.example.com。**令牌读写分离**：用途 read（默认，抓取用）/write（预留），凭据键 web.token.<host>.<access>，同域可配两个；旧键（无后缀）读取时自动迁移到 .read。设置页卡片加只读/只写选择与 API 模板编辑。**门禁 B11（G-GENERIC）**：全仓文本扫描禁具体站点名（confluence/marvelstonemed），残留即红（指令台账引用原话可豁免）。E50 守配置面默认值与读写切换。 |
+| 关联 | T-985、`features/webread/WebReadExtension.*`（fetchSiteApi 通用模板）、`core/SettingsStore.*`（webTokenAccess/webApiTemplate）、`ui/qml/WebSetupCard.qml`、`tools/dev/check-capability-sync.py`（B11）、app/selftest.cpp（E50）、D-101（本条是其站点无关化修正） |
 
 ### D-103 外部规则配置 + 本地文件读写（2026-12-17）
 
-> 结论：业务规则外置：工时口径等不硬编码，从规则目录加载
-> 完整落地过程见 [D-103 归档](archive/directives/D-103.md)。
-
-关联：T-986、REQ-986、`features/rules/RuleMatch.*`+`RulesExtension.*`、`features/localfiles/LocalFilesExtension.*`（write_file）、`core/SettingsStore.*`（saveDir/ruleDir）、`ui/qml/LocalPathCard.qml`、`interfaces/TextCatalog.*`（Rules命名空间+write文案+规则流程提示）、app/selftest.cpp（E51-E54）、tools/test/unit_tests.cpp（RuleMatch单测）、tools/test/verify_rules_files.py、D-92（插件化）、D-98（结果流向）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「请为现有系统增加外部规则配置与本地文件读写支持。工时等功能的业务规则不硬编码在代码中，而是从固定规则目录中加载；规则识别和匹配先基于目录列表及文件名完成，暂不实现目录内容检索，同时保留读取指定文件内容用于后续规则解析的能力。请支持本地文件写入，写入路径在设置页配置，交互方式参考现有缓存保存路径配置。实现时需覆盖目录不存在、读取/写入失败、规则未匹配等情况，并确保不影响现有功能，不如默认保存路径在C:////Users////Admin////AppData////Local////DeskMate，没有目录就创建，有目录就直接写入，但是这个目录需要支持修改。好了，读取目录在C:////Users////Admin////AppData////Local////DeskMateRule，也支持配置」 |
+| 结论与约束 | **业务规则外置**：工时口径等不硬编码，从规则目录加载。①`features/rules` 插件注册 match_rule（取数类 B8，category=files）：只列目录+按文件名匹配（RuleMatch 纯函数：归一+完全一致>包含>关键词>bigram相似度，阈值0.3，top3），**不读内容**；命中返回完整路径，AI 用既有 read_file 读取解析（不重复造读取）。②`features/localfiles` 加 write_file（动作回执类 B8 直呈）：相对名落保存目录、绝对路径原样；目录不存在自动 mkpath；QSaveFile 原子写；..逃逸拒绝、空内容/超256KB拒绝、同名覆盖告知。③SettingsStore 加 saveDir/ruleDir（默认 %LOCALAPPDATA%/DeskMate 与 DeskMateRule，可配可恢复默认，空配置回落默认不落空路径）。④设置页 LocalPathCard：失焦即存+恢复默认（与 AI 卡片同口径）。⑤系统提示词加业务规则流程：match_rule→read_file→严格按规则执行，未匹配如实报不编造。⑥覆盖目录不存在/读写失败/未匹配三类异常，均如实报+引导。**不影响现有功能**：read_file/list_dir 等原工具零改动，新增工具经注册表自动获匹配/菜单/功能页归位。 |
+| 关联 | T-986、REQ-986、`features/rules/RuleMatch.*`+`RulesExtension.*`、`features/localfiles/LocalFilesExtension.*`（write_file）、`core/SettingsStore.*`（saveDir/ruleDir）、`ui/qml/LocalPathCard.qml`、`interfaces/TextCatalog.*`（Rules命名空间+write文案+规则流程提示）、app/selftest.cpp（E51-E54）、tools/test/unit_tests.cpp（RuleMatch单测）、tools/test/verify_rules_files.py、D-92（插件化）、D-98（结果流向） |
 
 ### D-104 联网交互重构：去总开关 + 全网按钮 + 卡片拆分（2026-12-18）
 
-> 结论：①去总开关：WebPolicy 删 enabled 字段与闸门——白名单是用户自己配的，配了就是允许，恒可访问；SettingsStore 删 webEnabled/setWebEnabled；WebReadExtension handle…
-> 完整落地过程见 [D-104 归档](archive/directives/D-104.md)。
-
-关联：T-987、REQ-987、`integration/WebPolicy.*`（去enabled）、`core/SettingsStore.*`（去webEnabled+webOpenNet Q_PROPERTY+查询方法Q_INVOKABLE）、`features/webread/WebReadExtension.cpp`、`core/CommandChannel.cpp`（web-config/state）、`ui/qml/pages/ChatPage.qml`（联网按钮）、`ui/qml/WebSetupCard.qml`（重做）、`ui/qml/SiteTokenCard.qml`（新建）、app/selftest.cpp（E46/E48）、tools/test/verify_web_read.py、D-101（本条是其交互重构）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「这个页面可以分开，首先是否联网和允许全网，我是建议去掉允许联网，我们自己配置的网页不管是否开启，都应该支持访问。另外按钮做在对话页，就一个按钮点击一下就开启，默认关闭，hover在那个图标上时，tips 展示 联网。另外这部分，我感觉乱乱的，不知道该怎么做，令牌支持添加多个，api模板是干什么的我都不知道」（附设置页联网卡片截图） |
+| 结论与约束 | **①去总开关**：WebPolicy 删 enabled 字段与闸门——白名单是用户自己配的，配了就是允许，恒可访问；SettingsStore 删 webEnabled/setWebEnabled；WebReadExtension handler 不再读总开关。**②全网按钮移对话页**：ChatPage 信息行右侧加联网图标按钮（cat-web 字形），点一下 setWebOpenNet(!on)，默认关，开启时品牌橙+淡橙底；hover 弹自包含气泡「联网」（不依赖 HintIcon 未实现的 host 机制）；webOpenNet 加 Q_PROPERTY 供绑定。**③卡片拆分**：WebSetupCard 重做为「网页白名单」（白名单多行恒可访问+全网每日上限说明框），新建 SiteTokenCard「站点令牌」。**④令牌多条目**：已配令牌列表化（域名+方式+用途+移除一行一条），添加表单可加多个，保存后清空域名与令牌值。**⑤API模板清晰化**：折叠进「高级选项」默认收起，大白话解释「什么时候需要它」（配了令牌还提示要登录时才需要，令牌只对API生效的站点）+占位符示例。web-config 命令改3段（allowlist\|openNet\|dailyLimit），web-state 去 enabled。E46/E48 判据改为白名单恒放行。 |
+| 关联 | T-987、REQ-987、`integration/WebPolicy.*`（去enabled）、`core/SettingsStore.*`（去webEnabled+webOpenNet Q_PROPERTY+查询方法Q_INVOKABLE）、`features/webread/WebReadExtension.cpp`、`core/CommandChannel.cpp`（web-config/state）、`ui/qml/pages/ChatPage.qml`（联网按钮）、`ui/qml/WebSetupCard.qml`（重做）、`ui/qml/SiteTokenCard.qml`（新建）、app/selftest.cpp（E46/E48）、tools/test/verify_web_read.py、D-101（本条是其交互重构） |
 
 ### D-105 联网按钮进输入框 + 路径选择对话框（2026-12-18）
 
-> 结论：①联网按钮挪进输入框：从信息行（modelHint 那行）移到输入区 Rectangle 内部、发送按钮左侧（anchors.right: sendBtn.left），底部对齐；输入框 rightMargin 96→130 让位（发送68+…
-> 完整落地过程见 [D-105 归档](archive/directives/D-105.md)。
-
-关联：T-988、REQ-988、`platform/NativeFolderDialog.*`（新建）、`app/Bootstrap.*`（m_folderDialog+systemDialog注入）、`ui/qml/pages/ChatPage.qml`（按钮挪位+rightMargin）、`ui/qml/LocalPathCard.qml`（选择按钮）、`ui/qml/WebSetupCard.qml`（文案）、CMakeLists（platform清单+ole32）、D-104（本条是其按钮位置调整）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「联网按钮能不能放到对话框内部，但不影响主体功能，现在有点割裂」「以及保存路径和规划路径，需要支持选择路径功能，目前手动输入有点麻烦」 |
+| 结论与约束 | **①联网按钮挪进输入框**：从信息行（modelHint 那行）移到输入区 Rectangle 内部、发送按钮左侧（anchors.right: sendBtn.left），底部对齐；输入框 rightMargin 96→130 让位（发送68+间距+联网28+边距），输入文字不被遮；chip/贴图预览/发送停止均不受影响。hover 气泡仍自包含。**②路径选择对话框**：新建 platform/NativeFolderDialog（QObject，Q_INVOKABLE pickFolder(initialDir)），纯 Win32 IFileOpenDialog（FOS_PICKFOLDERS\|FOS_FORCEFILESYSTEM\|FOS_PATHMUSTEXIST），ole32 链接；门禁禁 QtQuick.Dialogs（拉 Qt5Widgets +5.5MB）故走 Win32 零体积。Bootstrap 加 m_folderDialog 成员 + 注入 systemDialog 上下文。LocalPathCard 保存路径/规则目录两行各加「选择」SecondaryButton，pickFolder 返回空串（取消）不改配置。**③文案同步**：WebSetupCard/J29/README「右上角联网按钮」改「输入框内的联网按钮」。 |
+| 关联 | T-988、REQ-988、`platform/NativeFolderDialog.*`（新建）、`app/Bootstrap.*`（m_folderDialog+systemDialog注入）、`ui/qml/pages/ChatPage.qml`（按钮挪位+rightMargin）、`ui/qml/LocalPathCard.qml`（选择按钮）、`ui/qml/WebSetupCard.qml`（文案）、CMakeLists（platform清单+ole32）、D-104（本条是其按钮位置调整） |
 
 ### D-106 登录墙误判修复 + 站点API通用JSON解析（2026-12-18）
 
-> 结论：①登录墙误判：looksLikeLoginWall 原用裸子串 log in/sso/sign in/login/auth，会命中正常页面（blog in、processor、assign in、author），GitHub 这类重 JS …
-> 完整落地过程见 [D-106 归档](archive/directives/D-106.md)。
-
-关联：T-989、`features/webread/WebReadExtension.cpp`（looksLikeLoginWall+fetchSiteApi）、D-101（站点API模式）、D-102（站点无关）、D-105（本条是其令牌实测触发的修复）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「配置多个token的交互是什么样子的，比如你现在再给我配置一个github的，就用你现在使用的这个token」（配GitHub令牌实测触发两bug） |
+| 结论与约束 | **①登录墙误判**：looksLikeLoginWall 原用裸子串 `log in`/`sso`/`sign in`/`login`/`auth`，会命中正常页面（`blog in`、`processor`、`assign in`、`author`），GitHub 这类重 JS 页面头部必然含这些子串，带令牌拿到 200 正常内容（267KB 无登录跳转）却被误判登录墙。修：URL 用精确路径段（`/login`、`/signin`、`/sso/`、`/auth/`、`login.action`）；正文用 `<title>登录` 精确短语 + 词边界正则 `\b(log\s?in\|sign\s?in\|sso)\b`。**②站点API通用JSON**：fetchSiteApi 原只认知识库形态（单对象{title,body.storage.value} 或 {results:[…]}），代码托管平台仓库对象（有 full_name/description 无 body/results）落到 results.isEmpty() 误报"空结果"。修：无 body 且无 results 时整段 JSON 当文本交模型自行解析（站点无关）；标题兜底取 full_name。**③多token实测**：github.com（token方式只读）+ 内网知识库（bearer只读）两个令牌并存列表；GitHub API 模板 {scheme}://api.{host}/repos/{seg:0}/{seg:1}（seg 0起）真读到仓库 full_name。 |
+| 关联 | T-989、`features/webread/WebReadExtension.cpp`（looksLikeLoginWall+fetchSiteApi）、D-101（站点API模式）、D-102（站点无关）、D-105（本条是其令牌实测触发的修复） |
 
 ### D-107 GitHub 推送可靠性根治（2026-12-18）
 
-> 结论：四根因四修：①find-proxy.py 单次探测撞代理间歇抖动窗口（实测同端口5次2成功）误报"无代理"→改 PROBE_ROUNDS=3 多轮探测 + listening_ports() 动态扫当前监听端口（不再只信滞后历史表）
-> 完整落地过程见 [D-107 归档](archive/directives/D-107.md)。
-
-关联：T-990、`tools/dev/find-proxy.py`（多轮+动态扫）、`tools/dev/git_push_history.py`（api故障转移+同步缓存）、`tools/dev/sync-github.ps1`（影子历史自动对齐）、`tools/dev/push_gate.py`（门禁同源不变）、D-71（交付即推送）、T-290（影子历史sha差异）、T-292（代理端口探测）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「我们本次遇到好多次github推送问题，我们本次直接根治这个问题，将代码和方案写在我们项目代码里，目标是我们推送都能很快成功」「需要保证新代码按照你说的这个规则推送代码，门禁一样的」 |
+| 结论与约束 | **四根因四修**：①`find-proxy.py` 单次探测撞代理间歇抖动窗口（实测同端口5次2成功）误报"无代理"→改 PROBE_ROUNDS=3 多轮探测 + listening_ports() 动态扫当前监听端口（不再只信滞后历史表）。②`git_push_history.py api()` 单代理重试3次全打同一抖动端口→改 _proxy_candidates() 代理池（当前HTTPS_PROXY→find-proxy活端口→直连兜底）轮转 + retries=5 + URLError/OSError 故障转移。③`sync-github.ps1` non-fast-forward 影子历史（tree逐个相同）只打印 force-with-lease 命令然后 throw→改自动 Invoke-Git push --force-with-lease（带远端SHA护栏，零数据丢失），对齐失败显式走API回退（不掉末尾throw）。④`find_synced` 每次从远端头逐条GET整链（最多400条）定位同步点，抖动下卡几分钟→改 _read/_write_sync_cache（.git/deskmate-sync-cache-<branch>）缓存优先O(1)，缓存失效才回退链扫描；推完写缓存；自检改 remote_head==final 比对（不再扫链）。**门禁完整保留**：git_push_history 第487行 push_gate.run_push_gate（复用sp.py GATES，与pre-commit/sync-github同源）在API上传前跑，13项门禁没过不写远端；根治只动传输层不碰门禁。**实测**：新代码30秒完成（含门禁25秒+传输5秒），旧代码卡11分钟；缓存引导后 find_synced O(1) 返回末条。 |
+| 关联 | T-990、`tools/dev/find-proxy.py`（多轮+动态扫）、`tools/dev/git_push_history.py`（api故障转移+同步缓存）、`tools/dev/sync-github.ps1`（影子历史自动对齐）、`tools/dev/push_gate.py`（门禁同源不变）、D-71（交付即推送）、T-290（影子历史sha差异）、T-292（代理端口探测） |
 
 ### D-108 隐私门禁 + 能力路由 + 通用站点检索（2026-12-18）
 
-> 结论：①隐私零入库（B12/G-SECRET）：凭据形态串（已知令牌前缀+长随机串、token/apiKey/secret/password 赋值≥16位字母数字串、Bearer/Basic 后≥20位串）在代码/测试/文档/脚本零残留；豁免仅 …
-> 完整落地过程见 [D-108 归档](archive/directives/D-108.md)。
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「我们隐私信息不要放在代码里面，这个需要添加规则门禁，比如token这些东西，我们规则文档也不要出现」「你需要存储的配置信息，我在软件设置页面配置了保存路径，你可以按需保存进去，后续操作都需要这样」「它怎么知道该匹配哪个里面的内容，这个需要写一套规则，后期开发功能也需要设置门禁，优先我们自己配置的能力去查询」「后期我配置其他网站的token是否都支持连接啊…这个适配工作需要通用，或者有没有其他通用的方案」「对话时候怎么知道访问上面连接，其实我们已经配置了api key但是对话时候没办法查询」（附截图：模型声称没有令牌/检索权限）「上一条推送github反反复复很多次，先歇一歇吧」 |
+| 结论与约束 | **①隐私零入库（B12/G-SECRET）**：凭据形态串（已知令牌前缀+长随机串、token/apiKey/secret/password 赋值≥16位字母数字串、Bearer/Basic 后≥20位串）在代码/测试/文档/脚本零残留；豁免仅 `secret-allow B12: ≥6字理由` 行内标记（如测试假凭证/演练占位符）。<!-- secret-allow B12: 本行描述门禁判据本身，非真实凭据 -->令牌本体只存 Windows 凭据管理器（R7 既有），配置元数据（host/scheme/模板）非凭据可入库。**②存储口径**：程序需落盘的用户数据/配置一律 write_file 相对名→设置页保存目录（默认 %LOCALAPPDATA%/DeskMate）；AI 密钥与站点令牌只进凭据管理器；不得在代码里另硬编码存储路径。**③能力路由（B13/G-ROUTE）**：`docs/dev/CAPABILITY-ROUTING.md` 为路由唯一事实源，优先级=用户自配规则文件→已配令牌站点（有检索模板先 search_site 再 fetch_url）→白名单网页→飞书→本地文件→模型知识；ConversationExtension.buildContext 注入 kCapabilityCtx（已配令牌域+鉴权方式+有无API/检索模板、白名单、规则目录、飞书连接态、保存目录），模型不得声称「没有配置/没有权限」；路由表必须覆盖全部注册工具，新增工具不补路由表即拒提交。**④通用站点检索**：search_site（取数类 B8，category=web）按用户为该域配置的「检索模板」（{scheme}/{host}/{query} 占位）带只读令牌请求，返回标题+链接列表交模型；模型再 fetch_url 读正文。任意 REST 站点同法适配，代码零站点知识（B11 不变）。设置页 SiteTokenCard 高级选项加检索模板栏；命令 web-search-set 登记协议表。**⑤推送暂停**：用户明示先歇一歇；本轮分支本地提交即交付终点，不 merge 不 push；T-990 两条提交与本轮提交一并待用户发话后推（D-71 例外留痕）。 |
+| 关联 | T-991、REQ-991、`tools/dev/check-capability-sync.py`（B12/B13）、`docs/dev/CAPABILITY-ROUTING.md`（新建）、`features/conversation/ConversationExtension.*`（kCapabilityCtx 注入）、`features/webread/WebReadExtension.*`（search_site+检索模板）、`core/SettingsStore.*`（webSearchTemplate）、`core/CommandChannel.cpp`（web-search-set）、`ui/qml/SiteTokenCard.qml`、`interfaces/TextCatalog.*`、app/selftest.cpp（E55~E57）、D-102（站点无关）、D-103（保存路径）、D-71（本次推送例外） |
 
-关联：T-991、REQ-991、`tools/dev/check-capability-sync.py`（B12/B13）、`docs/dev/CAPABILITY-ROUTING.md`（新建）、`features/conversation/ConversationExtension.*`（kCapabilityCtx 注入）、`features/webread/WebReadExtension.*`（search_site+检索模板）、`core/SettingsStore.*`（webSearchTemplate）、`core/CommandChannel.cpp`（web-search-set）、`ui/qml/SiteTokenCard.qml`、`interfaces/TextCatalog.*`、app/selftest.cpp（E55~E57）、D-102（站点无关）、D-103（保存路径）、D-71（本次推送例外）
+---
 
 ### D-109 网页放开 + 默认检索 + 免费搜索 + 对话置底（2026-12-18）
 
-> 结论：①去白名单/限额/白名单卡片，保留全网开关（默认关）：WebPolicy 删 allowlist/dailyLimit/usedToday 判据，留 openNet+hostConfigured+http/https 协议校验+私有网段 I…
-> 完整落地过程见 [D-109 归档](archive/directives/D-109.md)。
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「网络白名单我感觉不需要了，和每日上限，这个卡片不需要了，既然是免费的搜索服务」「我要东西，她说没有配置检索权限，我们默认除了写入，其他权限都支持」（附截图：模型称站点只配读取模板没配检索模板）「我们界面一打开就在对话顶部，我们需要在对话底部，然后需要支持滚动条」「这几个确认方案一起做吧」「反正你代码都合并到main了，只是没提交嘛，那就先不提交了」「你先确定下哈，我们要全网开关，只是不要白名单，没有开全网开关，就在我们配置的地方查，如果开了全网开关，就需要按照你说的那套规则」「什么场景是全网搜，什么场景是配置网站搜索，什么场景是先查站内再查站外，然后什么时候是查ai，你得理解这个多层含义」 |
+| 结论与约束 | **①去白名单/限额/白名单卡片，保留全网开关（默认关）**：WebPolicy 删 allowlist/dailyLimit/usedToday 判据，留 openNet+hostConfigured+http/https 协议校验+私有网段 IP 拒绝（防 SSRF 恒在）；**开关关→仅已配令牌 host 放行（在配置的地方查），开关开→任意公网放行**；SettingsStore 删 webAllowlist/setWebAllowlist/webDailyLimit/setWebDailyLimit/webUsedToday/countWebUse，**保留 webOpenNet/setWebOpenNet 及 Q_PROPERTY**；删 ui/qml/WebSetupCard.qml + SettingsPage webCardLoader + qrc/qmldir 登记；**ChatPage netBtn 保留**（输入框 rightMargin 130）；CommandChannel 删 web-config，加 web-open-net，web-state 报 openNet+searchEndpoint+searchKeySet。**②默认检索权限（search_site 无需手配模板）**：用户明令「默认除了写入，其他权限都支持」——search_site 配只读令牌即可搜（无论开关状态），内置通用默认检索模板 `{scheme}://{host}/search?q={query}`（站点无关 B11），用户 webSearchTemplate 优先覆盖；删 kSearchNoTemplate 拒绝路径；上下文标「可 search_site（默认检索模板）」。**③免费搜索服务（web_search）**：接百度千帆百度搜索 API（每月 1500 次免费，POST https://qianfan.baidubce.com/v2/ai_search/web_search，Bearer Key，messages+search_source=baidu_search_v2+resource_type_filter web top_k），新增 web_search 工具（取数类 B8，category=web，references 交模型再 fetch_url）；**须全网开关开+配 Key**（开关关拒绝含「全网开关」引导）；Key 凭据管理器（web.searchKey，R7/B12），地址可配（webSearchEndpoint 默认千帆）；设置页 SearchServiceCard（Key 失焦即存+恢复默认）；CommandChannel web-search-key-set/web-search-endpoint-set。**④搜索多层语义（路由决策树）**：CAPABILITY-ROUTING.md 第三节决策树区分全网搜（开关开+公共实时）/配置网站搜索（已配令牌站内，无论开关）/先站内后站外（站内命中即止，未命中公共知识且开关开补全网）/查AI（纯概念不拒答，易变细节标注未经核实）；内部资料绝不拿全网搜冒充；kSystemPrompt 含四层语义+全网开关范围关键句（B13 守）。**⑤对话打开置底+滚动条**：ChatPage msgList settled 标志+Connections(msgRepeater.onCountChanged) 首屏补置底+Timer(150ms) 锁定；布局完成后静默不打扰读历史（守 D-88/D-90）；ScrollArea 内置 AppScrollBar。**⑥推送暂停**：用户「先不提交了」，T-990/T-991 已合并 main（7be79c8）但未推（远端停 381c774），本轮 T-992 本地提交即交付终点。 |
+| 关联 | T-992、REQ-992、`integration/WebPolicy.*`（去白名单/限额留开关）、`core/SettingsStore.*`（去 web 限制项留 webOpenNet+webSearchEndpoint）、`features/webread/WebReadExtension.*`（search_site 默认模板+web_search 须开关开）、`core/CommandChannel.cpp`（删 web-config+web-open-net/web-search-key-set/web-search-endpoint-set）、`ui/qml/pages/ChatPage.qml`（置底+netBtn 保留）、`ui/qml/pages/SettingsPage.qml`（删 webCardLoader+SearchServiceCard）、`ui/qml/WebSetupCard.qml`（删）、`interfaces/TextCatalog.*`、`docs/dev/CAPABILITY-ROUTING.md`（决策树+开关范围）、app/selftest.cpp（E46/E48/E56/E57/E58）、D-101/D-104/D-105（白名单被取代开关保留）、D-108（search_site 默认化）、D-88/D-90（滚动不抢）、D-71（本次推送例外） |
 
-关联：T-992、REQ-992、`integration/WebPolicy.*`（去白名单/限额留开关）、`core/SettingsStore.*`（去 web 限制项留 webOpenNet+webSearchEndpoint）、`features/webread/WebReadExtension.*`（search_site 默认模板+web_search 须开关开）、`core/CommandChannel.cpp`（删 web-config+web-open-net/web-search-key-set/web-search-endpoint-set）、`ui/qml/pages/ChatPage.qml`（置底+netBtn 保留）、`ui/qml/pages/SettingsPage.qml`（删 webCardLoader+SearchServiceCard）、`ui/qml/WebSetupCard.qml`（删）、`interfaces/TextCatalog.*`、`docs/dev/CAPABILITY-ROUTING.md`（决策树+开关范围）、app/selftest.cpp（E46/E48/E56/E57/E58）、D-101/D-104/D-105（白名单被取代开关保留）、D-108（search_site 默认化）、D-88/D-90（滚动不抢）、D-71（本次推送例外）
+---
 
 ### D-110 工具执行多线程化——查询不再冻结界面（2026-12-18）
 
-> 结论：根因：工具 handler（fetch_url/search_site/web_search/query_feishu）经 IHttpClient 同步等网络（最长 15~25s/条），而 ConversationExtension.onT…
-> 完整落地过程见 [D-110 归档](archive/directives/D-110.md)。
-
-关联：T-993、REQ-993、`core/CapabilityBus.*`（worker+invokeToolAsync+注册表锁）、`features/conversation/ConversationExtension.*`（异步工具批/飞书桥/本地工具）、`core/CommandChannel.cpp`（tool-run 异步）、`integration/HttpClient.*`（请求队列）、`integration/Scheduler.cpp`（跨线程 marshal）、`core/SettingsStore.*`/`integration/WindowsCredentialStore.*`/`features/todo/TodoExtension.*`/`integration/FeishuConnector.*`/`integration/FeishuOAuthBackend.*`/`features/workbuddy/WorkBuddyLinkExtension.*`（加锁）、app/selftest.cpp（E59）、D-92（工具注册表）、D-98（结果流向不变）
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「为什么现在查询过程这么卡顿，界面直接死了，发送消息后，界面会卡很久，但不会闪退，之前都没有这个问题，我需要流畅的查询啊，但是cpu和内存占用不是很多，是不是有什么阻塞性任务，让界面不能动，没有放到子线程里面去做，你需要将软件支持多线程啊」（附截图：站内搜索两次 15s 超时期间界面冻结） |
+| 结论与约束 | **根因**：工具 handler（fetch_url/search_site/web_search/query_feishu）经 IHttpClient 同步等网络（最长 15~25s/条），而 ConversationExtension.onToolCalls 在 **GUI 主线程**直接 invokeTool → 条件变量把主线程钉死 → 整个界面冻结（CPU/内存不高正因主线程在睡等不是在算）。**①工具执行移出 GUI 线程**：CapabilityBus 增专属 worker 线程（QThread + moveToThread 上下文对象）+ invokeToolAsync（handler 在 worker 跑，结果经 QueuedConnection 回调用方线程）；onToolCalls 改异步批处理（逐条投 worker，结果回 GUI 累积，全部完成统一续问/直呈）；/技能命令与自然语言本地命中同样异步；sendMessage 飞书桥异步取数；CommandChannel tool-run 真实 socket 路径异步（进程内测试路径保持同步）。**②共享状态线程安全**：SettingsStore/WindowsCredentialStore/TodoExtension/FeishuConnector/FeishuOAuthBackend(token缓存)/WorkBuddyLinkExtension(m_tasks) 加递归锁；HttpClient 单请求改请求队列（多调用方并发排队）；Scheduler 跨线程调用 marshal 回 GUI（QTimer 线程亲和）。**③取消语义**：cancel/清历史自增代号作废迟到回调，worker 在途请求完成后按代号失配丢弃，不续问不写历史。**④断言 E59**：handler 在 worker 线程（id≠GUI）+回调回 GUI+阻塞期间 GUI 事件循环不冻结（定时器能触发）。**⑤推送**：用户「推一下」已把 T-990/T-991/T-992 推上远端（5335976）；本轮 T-993 按本仓库交付即推送（D-71），无暂停指令。 |
+| 关联 | T-993、REQ-993、`core/CapabilityBus.*`（worker+invokeToolAsync+注册表锁）、`features/conversation/ConversationExtension.*`（异步工具批/飞书桥/本地工具）、`core/CommandChannel.cpp`（tool-run 异步）、`integration/HttpClient.*`（请求队列）、`integration/Scheduler.cpp`（跨线程 marshal）、`core/SettingsStore.*`/`integration/WindowsCredentialStore.*`/`features/todo/TodoExtension.*`/`integration/FeishuConnector.*`/`integration/FeishuOAuthBackend.*`/`features/workbuddy/WorkBuddyLinkExtension.*`（加锁）、app/selftest.cpp（E59）、D-92（工具注册表）、D-98（结果流向不变） |
 
 ### D-111 存储层收口——运行时文件一律进保存路径+外部目录门禁（2026-12-18）
 
-> 结论：三层口径：①程序自身资源（代码/QML/图标）→项目路径（编译进 exe/qrc）；②运行时生成的内容与配置→用户设置页配的保存根（默认 %LOCALAPPDATA%/DeskMate，可改）；③凭据→Windows 凭据管理器（R7/D-…
-> 完整落地过程见 [D-111 归档](archive/directives/D-111.md)。
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「数据目录与另一个产品共用（中高）：设置、对话、待办、学习表、连接状态全写在 ~/.workbuddy/ 下，且文件名仍为 pet3d-state.json、pet-conversation.json、pet-todos.json、desk-pet-progress.json……我们需要立马进行卡点，这个是铁律，门禁，我们程序所需的内容一定要在我们项目路径下，后期我们迭代功能，我们不可能依赖于其他目录。如果是运行生成的内容或者配置，需要在我们软件配置的保存路径下。这是铁律。」「另外你保存在哪你需要清除啊，运行时生成的缓存数据，永远存储在我们配置的保存路径下，这个是全局性的」 |
+| 结论与约束 | **三层口径**：①程序自身资源（代码/QML/图标）→项目路径（编译进 exe/qrc）；②运行时生成的内容与配置→**用户设置页配的保存根**（默认 %LOCALAPPDATA%/DeskMate，可改）；③凭据→Windows 凭据管理器（R7/D-108 保留）。**鸡生蛋解法**：固定引导文件 %LOCALAPPDATA%/DeskMate/data-root.json 只记「保存根在哪」（唯一固定锚点），其余全跟保存根走；platform/DataPaths 为唯一事实源（纯静态、递归锁，worker/GUI 并发安全）。**用户拍板四点**：默认 %LOCALAPPDATA%/DeskMate；旧数据一次性自动迁移（搬完改名 .migrated 留底不删、幂等标记）；凭据管理器保留；WorkBuddy 联动读取显式豁免（读另一产品输出，storage-allow B14）。**门禁 B14（G-STORAGE）**：产品代码（app/core/platform/integration/features）禁自拼 homePath/.workbuddy、QDir::temp()/tempPath()、QStandardPaths::writableLocation 作运行时落盘；行内豁免须≥6字理由；DataPaths 自身豁免（锚点+迁移源）；负向注入必红/豁免必绿/真实仓库绿三验。**断言 E60**：运行时路径全在保存根+去宠物旧名+无外部目录+迁移幂等+保存根可配。**改路径迁移（用户确认「改了保存路径内容要迁新目录、新增也存新目录」+「迁移完成旧路径内容删掉」）**：DataPaths::relocate 把旧根六文件+logs/crash/images/cache 搬新根，**复制成功后删除旧文件**（目标已存在不覆盖、旧保留避免丢新数据）；SettingsStore::setSaveDirAsync（QML 入口）relocate 在后台线程跑不卡界面，完成回 GUI 应用新根+发 saveDirChanged→系统通知；断言 E61。**迁移后台线程+提示（用户「迁移用单独线程不要卡界面，迁移成功给个提示」）**：启动迁移 migrateLegacyAsync（std::thread+条件变量 waitMigration，SettingsStore::load 读设置前等完成）；搬动数 lastMigrationMoved 供 Bootstrap 补发系统通知；断言 E62。历史 .migrated 留底一次性清理（用户不再留底）。**运行时缓存收口**：QML 磁盘缓存经 QML_DISK_CACHE_PATH 落 saveRoot()/cache/（原 Qt 默认系统缓存目录嵌套 DeskMate/DeskMate/cache，已清）。**分层**：integration（OpenAiLlmClient 回复图）不依赖 platform，目录经组合根 Bootstrap 注入 provider；未注入不落图、绝不回退系统 temp。**迁移污染修复**：~/.workbuddy/logs 与 WorkBuddy 共用，早期无差别搬误带 WorkBuddy 日志→只搬 DeskMate 前缀文件+一次性清理误搬副本（按文件头/前缀判归属）。**杀软误报**：复制+改名旧文件触发火绒启发式（ADV:Ransom/Genalocker.A），用户点信任；迁移只动指定文件不扫整目录；根治待代码签名（另立任务）。 |
+| 关联 | T-994、REQ-994、`platform/DataPaths.*`（唯一事实源+迁移）、`core/SettingsStore.*`（configPath/saveDir/ruleDir 联动引导文件）、`core/AppCore.cpp`（initialize 最早期迁移）、`features/conversation/ConversationExtension.*`/`features/todo/TodoExtension.*`/`features/feishu/FeishuExtension.cpp`（路径收口）、`app/Diagnostics.*`（日志/崩溃）、`integration/OpenAiLlmClient.*`+`app/Bootstrap.cpp`（回复图注入）、`features/workbuddy/*`（跨产品豁免）、`tools/dev/check-capability-sync.py` B14、app/selftest.cpp E60、D-108（凭据口径）、D-110（worker 并发读保存根） |
 
-关联：T-994、REQ-994、`platform/DataPaths.*`（唯一事实源+迁移）、`core/SettingsStore.*`（configPath/saveDir/ruleDir 联动引导文件）、`core/AppCore.cpp`（initialize 最早期迁移）、`features/conversation/ConversationExtension.*`/`features/todo/TodoExtension.*`/`features/feishu/FeishuExtension.cpp`（路径收口）、`app/Diagnostics.*`（日志/崩溃）、`integration/OpenAiLlmClient.*`+`app/Bootstrap.cpp`（回复图注入）、`features/workbuddy/*`（跨产品豁免）、`tools/dev/check-capability-sync.py` B14、app/selftest.cpp E60、D-108（凭据口径）、D-110（worker 并发读保存根）
+---
 
-### D-112 界面文案 key 化——translate.json 唯一事实源 + 硬门禁（2026-12-18）
+## 三、现行约束速查
 
-> 结论：单一事实源：ui/assets/translate.json 扁平 {key: value}（UTF-8，#+6 位数字，当前 149 条：QML 116 条中文 + 5 条英文/占位串 #000454~#000458 + C++ 界面字 …
-> 完整落地过程见 [D-112 归档](archive/directives/D-112.md)。
+**用法**：开工前只读这一节即可知道不能碰什么。每条都给出处（可回查为什么）与执行点（谁在拦）。
 
-关联：T-995、REQ-995、`ui/assets/translate.json`、`ui/assets/assets.qrc`、`interfaces/TextBridge.h/.cpp`、`app/Bootstrap.h/.cpp`（tr 注入）、`tools/dev/check-text-id.py`、`tools/dev/check-ui-spec.py`（R1 排除文案 key）、`platform/DataPaths.*`+`app/main.cpp`（B14 收口）、`tools/dev/assertion_registry.py`（E63）、app/selftest.cpp（E63）、D-111（B14 存储收口）
+### 3.1 硬门禁（违反即被物理拦下）
 
-### D-113 模型回复多格式渲染 + 技能菜单滚动固定高度（2026-12-18）
+| # | 约束 | 出处 | 执行点 |
+|---|---|---|---|
+| 1 | 六层单向依赖：ui/qml → features → integration → core → interfaces → platform | D-01 | `check-deps.py` |
+| 2 | 提交必须在分支上，`main` 直提被拒（豁免须在提交信息写 `[direct-main]`） | D-20/D-29 | `hooks/commit-msg`、`check-gate.py branch` |
+| 3 | 改过 `.cpp/.h/.qml` 必须有自测证据：内容指纹一致 + 本次必跑集 ⊆ 已通过集（D-89 起；环境检查按日摊销，串行区改动升级全量） | D-29/D-89 | `check-gate.py selftest` |
+| 4 | 门禁校验对象是 **git index**，不是工作区 | D-29 | `check-gate.py staged-docs` |
+| 5 | 推送必须先过门禁，禁止裸调 API 绕过 | D-20/D-38 | `sync-github.ps1` |
+| 6 | 合并成功后自动推送；不推必须写理由（≥6 字） | D-71 | `branch.ps1 -NoPush / -NoPushReason` |
+| 7 | 注册表只写 HKCU（HKLM/HKCR/HKEY_USERS 即 FAIL） | D-52 | `check-invariants.py` |
+| 8 | 空 `catch (...) {}` 即 FAIL（块内只有注释视为已留痕） | D-52 | `check-invariants.py` |
+| 9 | QML 零宿主 API（`XMLHttpRequest`/`fetch`/`require`/`process.*`/`createQmlObject`/`Qt.include`） | D-52 | `check-invariants.py` |
+| 10 | UI 规范 R1~R8 零例外：色值/字号/原生控件/光标/状态/圆角/禁用模块 | D-44/D-46 | `check-ui-spec.py` |
+| 11 | 活跃断言必须全部登记于注册表且编号在册；已退役编号允许留空档（D-89 起，原"必须连续"解除） | D-52/D-89 | `check-doc-sync.py [1]` + `assertion_registry.py` |
+| 12 | `TASKS.md` 每任务行 ≥9 列；来源列须为 `D-xx` / `REQ-xxx` / 「AI 建议」 | D-20/D-52 | `check-doc-sync.py [5]` |
+| 13 | 引用的每个 `D-xx` 必须在本文档真实存在；每个 `REQ-xxx` 必须有需求单文件 | D-20 | `check-doc-sync.py [5]` |
+| 14 | 需求单必须含背景/目标/验收/边界/风险五类（按语义判） | D-52 | `check-doc-sync.py [9]` |
+| 15 | `docs/` 下每份 md 必须被 README/DIRECTIVES/AI_WORK_GUIDE/PROCESS-CHECKLIST 引用 | D-45 | `check-doc-sync.py [7]` |
+| 16 | 文档里的数字（任务数/代码规模/交付条目/候选需求条数/版本号）必须等于代码实况 | D-27/D-52 | `check-doc-facts.py [1][1b][2][2b][3][7]` |
+| 17 | 两份 HTML 必须由数据源生成，数据源变了未重生成则拒绝提交 | D-16 | `gen-html-docs.py --check` |
+| 18 | 带超时的兜底必须从"发出请求"起算，不是从"程序启动"起算 | D-40 | `selftest.ps1` 看门狗 |
+| 19 | 远端是否真收到，唯一判据是查 GitHub API，不是看本地输出 | D-49 | `find-proxy.py` + API 核实 |
+| 20 | 凭据形态串（token/密钥前缀、赋值字面量、Bearer长串）在代码/测试/文档零残留；豁免须 `secret-allow B12:` ≥6字理由 | D-108 | `check-capability-sync.py` B12 |
+| 21 | 路由表覆盖全部注册工具；系统提示含能力优先级；对话上下文注入已配能力四源（令牌站点/白名单/规则目录/飞书） | D-108 | `check-capability-sync.py` B13 |
+| 22 | 需落盘的用户数据一律进设置页保存目录（write_file 相对名）；令牌/密钥只进凭据管理器，代码不另硬编码存储路径 | D-108 | `check-capability-sync.py` B12（硬编码路径审查）+ E53/E56 |
+| 23 | 网页抓取仅 http/https + 私有网段 IP 拒绝（防 SSRF 恒在）；去白名单/每日限额，**保留全网开关**：开关关仅已配令牌host，开关开任意公网；新联网出口仍须经 WebPolicy | D-109 | `check-capability-sync.py` B10 + E46/E48 |
+| 24 | search_site 配只读令牌即可搜（默认通用检索模板兜底，用户模板可覆盖，无论开关）；不得因「未配检索模板」拒绝；web_search 须全网开关开+配Key | D-109 | E56/E58 + `features/webread/WebReadExtension.cpp` |
+| 25 | 对话打开即在底部（首屏布局阶段补置底，settled 后静默）；用户上翻读历史不被抢滚动 | D-109/D-88/D-90 | `verify_scroll_reply.py` + ChatPage settled 标志 |
+| 26 | 搜索路由须分清四层语义（全网搜/配置网站搜索/先站内后站外/查AI）+全网开关范围；内部资料绝不拿全网搜冒充；路由表登记决策树 | D-109 | `check-capability-sync.py` B13 + CAPABILITY-ROUTING.md |
+| 27 | 工具 handler 一律在 CapabilityBus worker 线程执行（invokeToolAsync），**禁止 GUI 线程同步 invokeTool 网络工具**；结果回调回 GUI；共享状态（配置/凭据/待办/飞书态/任务表）加锁，HttpClient 多调用方排队，Scheduler 跨线程 marshal 回 GUI | D-110 | E59（handler在worker+回调回GUI+GUI不冻结）+ `core/CapabilityBus.cpp` |
+| 28 | 运行时文件/配置/缓存一律经 DataPaths 进用户配置的保存根（默认 %LOCALAPPDATA%/DeskMate）；**禁自拼 ~/.workbuddy / 系统 temp / QStandardPaths 可写位置**；改保存路径须 relocate 迁移已有内容（新数据不覆盖、**迁成功删旧**）；迁移走后台线程不卡界面+完成通知；凭据只进凭据管理器；跨产品读取须 `storage-allow B14:` ≥6字理由豁免 | D-111 | `check-capability-sync.py` B14 + E60/E61/E62 + `platform/DataPaths.*` |
 
-> 结论：数据结构：消息对象 {role, content, format, images?} 新增 format 字段——只认 markdown/plain；normalizeFormat(role, format)：md/markdown→mar…
-> 完整落地过程见 [D-113 归档](archive/directives/D-113.md)。
+### 3.2 判据（做判断时用，不可机械拦）
 
-关联：T-996、REQ-996、`integration/MarkdownRender.h/.cpp`、`features/conversation/ConversationExtension.h/.cpp`、`ui/qml/ThemeTokens.qml`、`ui/qml/pages/ChatPage.qml`、`ui/assets/translate.json`、`core/AppShell.h/.cpp`+`core/CommandChannel.cpp`（诊断接口）、`app/selftest.cpp`（E64）、`tools/test/unit_tests.cpp`、`tools/test/verify_markdown_render.py`、`tools/dev/assertion_registry.py`（E64）、`CMakeLists.txt`
+| # | 判据 | 出处 |
+|---|---|---|
+| 20 | 一条规则该不该做成门禁，**不看它重不重要，看它能不能被机械判定** | D-47/D-52 |
+| 21 | **自测通过 ≠ 真能用**。涉及外部服务/持久化/跨进程，必须启动真程序走真链路 | D-35/D-37 |
+| 22 | **「看起来实现了」≠「在工作」**。涉及视觉的交付必须有截图证据 | D-02/D-17 |
+| 23 | **能连 ≠ 下次开机还能连**。判断持久化唯一办法是重启后再读 | D-42/D-43 |
+| 24 | **判据要问「它在什么状态下为真」**，不是「它看起来像不像那个意思」 | D-43 |
+| 25 | **审门禁要问「这一项在什么情况下会 FAIL」**；恒真的条件不是判据 | D-46 |
+| 26 | **「静默忽略」比「报错」危险**——它让人带着错误信念继续操作 | D-48 |
+| 27 | **「读起来很全」≠「照着做能成」**；文档里每条命令都应真跑一次 | D-54 |
+| 28 | **用户举例 ≠ 产品需求**；产品不替用户假设业务规则 | D-32 |
+| 29 | **能做出来 ≠ 应该让它自己决定做什么**（不可控即否决） | D-56 |
+| 30 | **别人的电脑上有没有这个东西？** 答案是"我碰巧装了"就不能作产品依赖 | D-33 |
+| 31 | 改名要按 `类名::信号名` 精确检索，不能只搜信号名 | D-70 |
+| 32 | 用户提的每条规则，第一反应是「它能被什么脚本判定」，而不是记进文档 | D-46 |
+| 33 | 精炼/重写文档后必须跑实体比对（标识符与数字全仓是否仍有），不靠印象 | D-41 |
+| 34 | 门禁改动边界：**只同步事实，不降低强度**；优化后原有逻辑不允许改变 | D-52/D-68 |
 
-### D-114 站点读搜能力增强：地址规范化 + 通用响应净化（2026-12-21）
+### 3.3 用户边界（不要做的）
 
-> 结论：评估结论：支持，但当前配置形态下不通
-> 完整落地过程见 [D-114 归档](archive/directives/D-114.md)。
+| # | 边界 | 出处 |
+|---|---|---|
+| 35 | UI 视觉按 `UI-DESIGN-SPEC.md` 自主改（D-44 已放开）；**改规范本身**须用户拍板；窗口机制类优化（拖拽/缩放底层）仍外发 | D-24 → D-44 |
+| 36 | 不做工时计算、不假设业务口径——只做连接与取数 | D-32 |
+| 37 | 不做全网搜索，只做关键几类查询 | D-59 |
+| 38 | 不接第三方 agent 框架；不让模型现场组合能力或执行命令 | D-51/D-56 |
+| 39 | 不暴露无意义的开关（默认就该有的功能不提供选择） | D-17 |
+| 40 | 弹窗不遮挡、不与主体共用区域 | D-61 |
 
-关联：T-997、REQ-997、`integration/SiteSearchFormat.h/.cpp`（新）、`core/SettingsStore.h/.cpp`（normalizeWebHost/v3 迁移/webSiteSchemes/legacy 备忘）、`features/webread/WebReadExtension.h/.cpp`（readSiteToken/save/remove/initialize 迁移/search_site 净化/fetchSiteApi/fetch_url 提示）、`interfaces/TextCatalog.h/.cpp`、`ui/assets/translate.json`（#000064/#000065）、`CMakeLists.txt`、`tools/dev/assertion_registry.py`（E65）、`app/selftest.cpp`（E65）、`tools/test/unit_tests.cpp`（+10 slots）、`tools/test/verify_site_search.py`、`tools/dev/gen-flowchart.py`+`流程图/`、`tools/dev/gen-html-docs.py`+`功能介绍.html`/`需求路线图.html`、D-101/D-102/D-108/D-109（前序站点读搜能力）、D-110（worker 并发口径不变）
+---
 
-### D-115 站点模板配置迁入规则目录规则文档（界面只配令牌）（2026-12-21）
+## 四、direct-main 豁免留痕（历史存档，T-968 起停写）
 
-> 结论：站点模板只来自规则目录（SettingsStore::ruleDir()）下的规则文档 站点模板规则.md，每次启动读取；界面只配令牌；未配模板只配令牌读不了/搜只走内置默认模板，属预期
-> 完整落地过程见 [D-115 归档](archive/directives/D-115.md)。
+> **T-968 / D-86 起本文件不再追加本节。** 原因：钩子在 commit-msg 阶段写这个文件，
+> 而 commit-msg 在提交生成**之前**运行，写进去的内容进不了本次提交 →
+> 提交完成后工作区变脏 → `branch.ps1` 要求工作区干净才能建分支 → 只能再提交
+> 一次"消账" → 那次若仍带标记又写一行，形成死循环（历史上已产生 3 次纯补账提交：
+> `f38550f`、`a4413f1`、`aad1bb8`）。
+>
+> **现在怎么查**：`[direct-main]` 的理由就写在提交信息里，git 提交信息本身
+> 是不可篡改、随仓库分发、一条命令可查的审计日志：
+>
+> ```
+> git log --grep="direct-main" --pretty="%h %ad %s" --date=short
+> ```
+>
+> 下面 4 条是停写前的历史存档，保留原样备查（其中前 3 条本身也是那个循环留下的）。
 
-关联：T-998、REQ-998、`core/SiteTemplateDoc.h/.cpp`（新）、`core/SettingsStore.h/.cpp`（规则文档来源/v4 迁移/诊断态/删 setter）、`core/CommandChannel.cpp`（删 `web-api-set`/`web-search-set`、`web-state.siteTemplateDoc`）、`core/AppCore.cpp`、`features/webread/WebReadExtension.cpp`（启动加载/引导话术）、`features/rules/RulesExtension.cpp`（排除模板文档）、`interfaces/TextCatalog.cpp`、`integration/SiteSearchFormat.cpp`、`ui/qml/SiteTokenCard.qml`、`ui/qml/pages/SettingsPage.qml`、`ui/assets/translate.json`、`CMakeLists.txt`、`app/selftest.cpp`（E66）、`tools/dev/assertion_registry.py`（E66）、`tools/test/unit_tests.cpp`、`tools/test/verify_site_search.py`、`tools/test/verify_web_search.py`、D-102/D-108/D-109（前序站点令牌/模板能力）、D-114（前序读搜增强）
-
-### D-116 对话列表性能与体验优化：分页加载/每次打开置底/滚动条/时间分隔/工具思考折叠（2026-12-21）
-
-> 结论：对话列表从「全量渲染」改为「分页窗口 + 增量模型」；每次进入/打开对话页触发一轮首屏置底；滚动条始终可见；补 P0 日期/时间分隔 + 思考/工具折叠卡片；其余体验能力登记需求池，不在本轮实现
-> 完整落地过程见 [D-116 归档](archive/directives/D-116.md)。
-
-关联：T-999、REQ-999、`features/conversation/ConversationExtension.h/.cpp`、`features/conversation/ConversationMessageModel.h/.cpp`（新）、`integration/ILlmClient.h`、`integration/OpenAiLlmClient.h/.cpp`、`core/AppShell.h/.cpp`、`core/CommandChannel.cpp`、`ui/qml/pages/ChatPage.qml`、`ui/qml/ScrollArea.qml`、`ui/qml/AppScrollBar.qml`、`ui/assets/translate.json`、`CMakeLists.txt`、`app/selftest.cpp`（E67）、`tools/dev/assertion_registry.py`（E67）、`tools/dev/selftest.ps1`、`tools/dev/gen-flowchart.py`+`流程图/`、`tools/dev/gen-html-docs.py`+`功能介绍.html`/`需求路线图.html`、D-109/D-90（前序对话置底与滚动组件）、D-113（前序渲染/MarkdownRender）
-
-### D-117 对话页体验修复与页内搜索 + 工具循环 20 轮（2026-12-22）
-
-### D-118 多会话管理（新建/会话列表/切换/重命名/删除/搜索）（2026-12-22）
-
-> 结论：①加载更早提示非常驻：ChatPage.olderHint 仅 Conv.loadingOlder 为真时可见（opacity 绑定 + visible 同判据，120ms 淡入），未触发/加载完/到最早一律不可见；ScrollArea.n…
-> 完整落地过程见 [D-118 归档](archive/directives/D-118.md)。
-
-关联：T-916、REQ-916、`features/conversation/ConversationExtension.h/.cpp`（searchMessages/revealMessage/20 轮上限/continue+stop）、`ui/qml/pages/ChatPage.qml`（olderHint 非常驻/更多菜单/搜索高亮/keepAlive 配合）、`ui/qml/ChatSearchDialog.qml`（新）、`ui/qml/MainWindow.qml`（Loader keepAlive）、`ui/qml/ScrollArea.qml`、`ui/qml/IconGlyph.qml`、`ui/assets/fonts/deskmate-icons.ttf`、`ui/assets/translate.json`、`core/AppShell.h/.cpp`（chatUxStateJson 图标/文案诊断）、`core/CommandChannel.cpp`（conv-search/conv-reveal/chat-search-*/conv-tool-limit-sim/chat-ux-state）、`app/main.cpp`（--only 上界 999）、`app/selftest.h/.cpp`（E68/E69 + FakeLlmClient）、`tools/dev/assertion_registry.py`（E68/E69）、`tools/dev/selftest.ps1`、`docs/dev/ICONS.md`、`docs/test/TESTING.md`、D-116（前序对话列表优化，页内搜索/多会话原列候选池）
-
-### D-119 对话附件拖放与粘贴、图片上限 10 张、时间角标与 read_file 分段（2026-12-22）
-
-> 结论：①时间角标：ConversationExtension 新增 timeBadgeLabel——今日 HH:mm；昨天 昨天 HH:mm；同年更早 M月d日 HH:mm；跨年 yyyy年M月d日 HH:mm；dateGroupLabel/da…
-> 完整落地过程见 [D-119 归档](archive/directives/D-119.md)。
-
-关联：T-1000、REQ-1000、T-1001（文本抽取延迟任务）、`features/localfiles/LocalFilesExtension.cpp`、`features/conversation/ConversationExtension.h/.cpp`、`features/conversation/ConversationMessageModel.h/.cpp`、`interfaces/TextCatalog.h/.cpp`、`ui/qml/pages/ChatPage.qml`、`ui/assets/translate.json`、`core/AppShell.h/.cpp`、`app/selftest.h/.cpp`、`tools/dev/assertion_registry.py`、`tools/dev/selftest.ps1`、`docs/dev/TASKS.md`、`docs/dev/IMPLICIT-CONTRACTS.md`、`docs/test/TESTING.md`、`docs/test/DELIVERY.md`、`tools/dev/gen-flowchart.py`、`tools/dev/gen-html-docs.py`、`docs/dev/ROADMAP.md`（R-196）、D-116（前序时间角标/日期分隔）、D-63/E33（`read_file` 既有语义）
-
-### D-120 台账分片归档 + selftest 独立 exe + CI 构建冒烟（门禁固化，主流程不变）（2026-12-22）
-
-> 结论（七要点）：①台账分片（T-1002）保骨架搬正文——主表留解析器依赖列结构（TASKS 9 列/DELIVERY ID+状态/DIRECTIVES D-xx 标题与现行速查节），历史正文迁任务卡与 `docs/archive/` 分类目录，主表留摘要+指针；②归档入库可追溯、门禁豁免、**内部按来源分类不平铺**；③selftest 独立（T-1003）成 deskmate-selftest.exe，产品 exe 移除测试代码，E1~E71 能力与 CLI 契约不变；④CI 加 windows runner 构建+单测冒烟（aqtinstall 缓存）；⑤**门禁固化**（check-ledger-shard.py S1~S6 + selftest 隔离判据，挂 pre-commit/preflight/CI），后期 AI 按此标准、内容不得散开；⑥**主流程逻辑不变**（七阶段卡点全保留、铁律/断言契约/指纹算法/推送规则一条不改）；⑦效率目标——减少上下文摄入（读骨架+按需聚合代替读大表），卡点不减。
-> 完整落地过程见 [D-120 归档](archive/directives/D-120.md)。
-
-关联：T-1002、T-1003、`docs/dev/TASKS.md`、`docs/test/DELIVERY.md`、`docs/DIRECTIVES.md`、`docs/dev/tasks/`、`docs/archive/`、`tools/dev/sp.py`、`tools/dev/check-ledger-shard.py`、`app/selftest.cpp`、`app/main.cpp`、`CMakeLists.txt`、`tools/dev/selftest.ps1`、`tools/dev/check-doc-sync.py`、`.github/workflows/`、D-50（脚本化下沉）、D-83（任务卡强制）、D-96（文档四规则）
-
-### D-121 流程图文字层叠修复：总览短摘要+子图明细换行（2026-12-22）
-
-> 结论：用户截图反馈总览图门禁明细单行超长、跨列叠字。修：STAGES 增 gate_summary 短摘要供总览（≤14 字按列宽换行），长明细移子图 wrap_detail 自动换行+画布高度自适应；rounded_rect/diamond/parallelogram 宽度自适应防溢出。流程定义（七阶段/门禁）不变，仅渲染布局优化（T-1006）。
-
-关联：T-1006、`tools/dev/gen-flowchart.py`、`流程图/`、D-91（流程图脚本生成）、D-96（流程变更联动）
-
-### D-122 安全+架构+流程优化批次（门禁固化，不过度设计）（2026-12-22）
-
-> 结论：按评估报告落地六项。①T-1007 sp.py pending 兼容###/status 排除「知道」节、假迁移测试改真调 migrateSettingsJson、版本经 DESKMATE_VERSION 宏单源（check-doc-facts 守）；②T-1008 决策队列每项加登记日期+阻塞链，sp.py pending 输出积压天数，R4 门禁强制；③T-1009 HttpClient 手动重定向逐跳过闸门+QHostInfo 解析后私网复核+组合根注入 WebPolicy 钩子（E72）；④T-1011 命令通道注册表化（81 if 链→reg 表）+readonly 分类+生产写命令需 auth token+管道 DACL 限当前用户（E73）；⑤T-1012 TodoIntent 下沉 integration+ConversationFormat 纯函数层拆分+check-deps 拦 features 跨模块；⑥截图不入库（T-1010）。能加门禁的都加，主流程逻辑不变。
-> 完整落地见各任务卡（docs/dev/tasks/ 与归档）。
-
-关联：T-1007~T-1012、E72/E73、`tools/dev/sp.py`、`tools/dev/check-doc-facts.py`、`tools/dev/check-doc-rules.py`、`tools/dev/check-deps.py`、`tools/dev/check-command-table.py`、`integration/HttpClient`、`integration/WebPolicy`、`integration/ConversationFormat`、`integration/TodoIntent`、`core/CommandChannel`、`platform/SingleInstanceGuard`、`app/Bootstrap.cpp`
-
-### D-123 设置页改版：左分类导航+行式设置+编辑子窗口（方案A，覆盖 D-99 布局）（2026-12-22）
-
-> 结论：用户拍板按 REQ-1001 方案 A 开发，Q1~Q7 全按推荐（六分类/开关即点即存+值行子窗口保存才落盘/页内模态/搜索本期/最小窗图标栏/关于本期/飞书连接在子窗口内）。①左分类栏 176px（最小窗 44px 图标栏），组标题可折叠、折叠态持久化 settings.json；②右栏行式三型：开关行即点即存、值行摘要+「编辑」入口（密钥只显已配置/未配置）、列表行区（站点令牌每域一行+添加/移除）；③编辑进页内模态子窗口 SettingsEditDialog（草稿态，保存才调既有 setter，取消/Esc 丢弃；飞书 OAuth 连接按钮子窗口内即发起）；④搜索框纯 QML 过滤行标题/描述/分类名，命中高亮+自动展开；⑤声明式 section 文件扩展（新增项只改所属 section）；⑥**处理逻辑零变化**（凭据零入库/改路径后台迁移/OAuth 链路不变），objectName 契约全保留只换宿主；⑦门禁：E74 行为断言+check-ui-spec 禁一功能一卡栅格回潮+UI-DESIGN-SPEC §9.3.1 与 IMPLICIT-CONTRACTS §二 同步。**本指令覆盖 D-99 的「小卡片栅格」布局规则**（D-99 的失焦即存/ConfirmDialog 共享/开关裁切修复仍有效）。
-> 完整方案与验收见 [REQ-1001](dev/requirements/REQ-1001-settings-ia-redesign.md)。
-
-关联：T-1013、REQ-1001、E74、`ui/qml/pages/SettingsPage.qml`、`ui/qml/settings/`、`ui/qml/SettingsEditDialog.qml`、`docs/design/UI-DESIGN-SPEC.md`、`docs/dev/IMPLICIT-CONTRACTS.md`、D-99（布局规则被覆盖）
-
+- 2026-12-16：盘点任务完成状态时发现索引表 D-78 重复登记两行，去重保持索引唯一
+- 2026-12-16：上一条提交的留痕由钩子在提交后写入工作区，补登进仓库形成闭环
+- 2026-12-16：仅文档，任务卡与需求单先入库以解锁分支创建
+- 2026-12-16：钩子自动写入的留痕记录，形成闭环

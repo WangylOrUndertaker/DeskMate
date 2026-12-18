@@ -70,10 +70,7 @@ HISTORY_HINT = ("已删除", "已删", "已归档", "已失效", "不再适用",
 # 因为它描述的是 T-216 那一轮。要它们每条都标注一遍"现已改名"只会把台账写烂。
 LEDGER_DOCS = ("docs/dev/TASKS.md", "docs/DIRECTIVES.md", "docs/test/DELIVERY.md",
                "docs/test/TESTING.md", "docs/dev/PLAN-", "docs/dev/requirements/",
-               "docs/handoff/", "docs/design/UI-DESIGN-SPEC.md",
-               "docs/dev/IMPLICIT-CONTRACTS.md",
-               # D-120/T-1002：归档与任务卡是台账延伸，记录历史文件名是本职（同台账豁免）
-               "docs/archive/", "docs/dev/tasks/")
+               "docs/handoff/", "docs/design/UI-DESIGN-SPEC.md")
 
 
 def read(p):
