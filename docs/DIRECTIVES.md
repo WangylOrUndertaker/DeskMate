@@ -51,6 +51,7 @@
 | 登录墙误判+API通用JSON | D-106 | 配GitHub令牌实测发现两真bug：①looksLikeLoginWall裸子串（log in/sso/sign in）命中正常页面（blog in/processor等），GitHub重JS页面带令牌拿200正常内容却误判登录墙→改精确路径段+词边界正则；②fetchSiteApi只认知识库JSON形态（body/results），代码托管平台仓库对象（full_name/description）误报空结果→无body/results时整段JSON交模型（站点无关）。实测GitHub API模板（seg 0起）真读到仓库full_name |
 | 推送可靠性根治 | D-107 | 本次推送反复失败（SSL EOF/non-fast-forward/代理抖动）根治四根因：①find-proxy单次探测撞抖动窗口→多轮重试+动态扫监听端口；②api()单代理无故障转移→代理池轮转(当前→find-proxy活端口→直连)+SSL EOF重试5次；③sync-github影子历史只打印force命令不执行→tree一致自动force-with-lease对齐(零数据丢失)；④find_synced每次扫整链(400条GET)卡几分钟→同步点缓存(.git内)O(1)定位+自检改remote_head比对。**门禁不变**：三条推送路径仍经push_gate同源GATES，门禁在上传前跑没过不写远端。实测30秒完成(旧11分钟) |
 | 隐私门禁+能力路由+通用检索 | D-108 | ①**隐私零入库**：token/密钥等凭据不得出现在代码/测试/文档（含规则文档），门禁 B12（G-SECRET）全仓扫凭据形态串（已知前缀+赋值字面量+Bearer长串）；②**配置存储口径**：需落盘的用户配置/数据一律进设置页「保存路径」目录（write_file 相对名即落该目录），令牌只进凭据管理器，代码不另选路径；③**能力路由规则**：`docs/dev/CAPABILITY-ROUTING.md` 定优先级（用户自配规则文件→已配令牌站点→白名单网页→飞书→本地文件→模型知识），对话上下文注入**真实已配能力清单**（修截图「配了令牌模型却说没有」），门禁 B13（G-ROUTE）守路由表覆盖全部工具+提示词优先级+上下文四源；④**通用站点检索**：search_site 工具+每域「检索模板」（{query} 占位、用户配置、站点无关），任意站点配令牌+模板即可按标题搜→fetch_url 读正文，无需逐站适配；⑤**推送暂停**：用户「先歇一歇」，本轮本地提交为交付终点，待用户发话再推（D-71 交付即推送的本次例外，留痕于此） |
+| 网页放开+默认检索+免费搜索+对话置底 | D-109 | 用户拍板「这几个确认方案一起做」：①**网页随时可访问**——去掉白名单/每日上限/全网开关/输入框联网按钮/设置页白名单卡片（WebPolicy 仅留 http/https 协议校验+私有IP拒绝防SSRF；SettingsStore 去 webAllowlist/webOpenNet/webDailyLimit/webUsedToday/countWebUse；删 WebSetupCard.qml+ChatPage netBtn）；②**默认检索权限**——search_site 配只读令牌即可搜（无需手配检索模板，内置通用默认模板 {scheme}://{host}/search?q={query}，用户模板可覆盖），修截图「没有配置检索权限」；用户明令「默认除了写入，其他权限都支持」；③**免费搜索服务**——接百度千帆百度搜索 API（每月1500次免费/按天约50次，POST /v2/ai_search/web_search，Bearer API Key），新增 web_search 工具（取数类B8，category=web），Key 用户自配只进凭据管理器（键 web.searchKey），代码零站点名（B11，服务地址可配）；④**对话打开置底+滚动条**——ChatPage 首屏 delegate 逐帧创建期间补置底（settled 标志，布局完成后静默不打扰读历史），ScrollArea 已内置 AppScrollBar；⑤**推送暂停**——用户「先不提交了」，T-990/T-991 已合并 main 但未推（远端停 381c774），本轮本地提交即交付终点 |
 
 ---
 
@@ -942,6 +943,16 @@
 
 ---
 
+### D-109 网页放开 + 默认检索 + 免费搜索 + 对话置底（2026-12-18）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「网络白名单我感觉不需要了，和每日上限，这个卡片不需要了，既然是免费的搜索服务」「我要东西，她说没有配置检索权限，我们默认除了写入，其他权限都支持」（附截图：模型称站点只配读取模板没配检索模板）「我们界面一打开就在对话顶部，我们需要在对话底部，然后需要支持滚动条」「这几个确认方案一起做吧」「反正你代码都合并到main了，只是没提交嘛，那就先不提交了」 |
+| 结论与约束 | **①网页随时可访问（去白名单/限额/联网按钮）**：WebPolicy 删 allowlist/openNet/dailyLimit/usedToday 判据，仅留 http/https 协议校验 + 私有网段 IP 拒绝（防 SSRF，安全底线保留——用户未明确要去掉内网防护，保留为默认）；SettingsStore 删 webAllowlist/setWebAllowlist/webOpenNet/setWebOpenNet/webDailyLimit/setWebDailyLimit/webUsedToday/countWebUse 及 Q_PROPERTY webOpenNet；删 ui/qml/WebSetupCard.qml + SettingsPage webCardLoader + qrc/qmldir 登记 + ChatPage netBtn（输入框 rightMargin 130→96 复原）；CommandChannel 删 web-config，web-state 去 allowlist/openNet/dailyLimit/usedToday 字段。**②默认检索权限（search_site 无需手配模板）**：用户明令「默认除了写入，其他权限都支持」——search_site 配只读令牌即可搜，内置通用默认检索模板 `{scheme}://{host}/search?q={query}`（站点无关，B11 不写站点名），用户为该域配的 webSearchTemplate 优先覆盖默认；删 kSearchNoTemplate「未配检索模板」拒绝路径（改为默认模板兜底）；上下文清单不再标「未配检索模板」（默认即可搜）。**③免费搜索服务（web_search）**：接百度千帆百度搜索 API（每月 1500 次免费/按天约 50 次，POST https://qianfan.baidubce.com/v2/ai_search/web_search，Authorization: Bearer <API Key>，body messages+search_source=baidu_search_v2+resource_type_filter web top_k），新增 web_search 工具（取数类 B8，category=web，结果 references 标题+链接交模型再 fetch_url）；API Key 用户自配只进凭据管理器（键 web.searchKey，R7/B12），服务地址可配（SettingsStore webSearchEndpoint 默认千帆地址，代码不写死站点名——B11 禁词表不含搜索引擎名，但为通用性地址仍做成可配）；设置页加搜索服务卡片（Key 失焦即存+恢复默认）；CommandChannel web-search-key-set/web-search-state 登记协议表。**④对话打开置底+滚动条**：ChatPage msgList 加 settled 标志 + Connections(msgRepeater.onCountChanged) 首屏布局阶段补置底 + Timer(150ms) 锁定 settled；布局完成后静默，用户上翻读历史不被抢（守 D-88/D-90，verify_scroll_reply 核心判据）；ScrollArea 已内置 AppScrollBar（6px/圆角/令牌色/按需显隐），无需新增。**⑤推送暂停**：用户「先不提交了」，T-990/T-991 已合并 main（7be79c8）但未推（远端停 381c774，影子历史分叉），本轮 T-992 本地提交即交付终点，待用户发话再推。 |
+| 关联 | T-992、REQ-992、`integration/WebPolicy.*`（去白名单/限额）、`core/SettingsStore.*`（去 web 限制项+webSearchEndpoint/webSearchKey）、`features/webread/WebReadExtension.*`（search_site 默认模板+web_search）、`core/CommandChannel.cpp`（删 web-config+web-search-key-set/web-search-state）、`ui/qml/pages/ChatPage.qml`（置底+删 netBtn）、`ui/qml/pages/SettingsPage.qml`（删 webCardLoader+搜索服务卡片）、`ui/qml/WebSetupCard.qml`（删）、`interfaces/TextCatalog.*`、app/selftest.cpp（E46/E48/E56 改判据+新增）、D-101/D-104/D-105（白名单/联网按钮被本轮取代）、D-108（search_site 默认化）、D-88/D-90（滚动不抢）、D-71（本次推送例外） |
+
+---
+
 ## 三、现行约束速查
 
 **用法**：开工前只读这一节即可知道不能碰什么。每条都给出处（可回查为什么）与执行点（谁在拦）。
@@ -972,6 +983,9 @@
 | 20 | 凭据形态串（token/密钥前缀、赋值字面量、Bearer长串）在代码/测试/文档零残留；豁免须 `secret-allow B12:` ≥6字理由 | D-108 | `check-capability-sync.py` B12 |
 | 21 | 路由表覆盖全部注册工具；系统提示含能力优先级；对话上下文注入已配能力四源（令牌站点/白名单/规则目录/飞书） | D-108 | `check-capability-sync.py` B13 |
 | 22 | 需落盘的用户数据一律进设置页保存目录（write_file 相对名）；令牌/密钥只进凭据管理器，代码不另硬编码存储路径 | D-108 | `check-capability-sync.py` B12（硬编码路径审查）+ E53/E56 |
+| 23 | 网页抓取仅 http/https + 私有网段 IP 拒绝（防 SSRF）；无白名单/全网开关/每日限额（D-109 放开）；新联网出口仍须经 WebPolicy | D-109 | `check-capability-sync.py` B10 + E46/E48 |
+| 24 | search_site 配只读令牌即可搜（默认通用检索模板兜底，用户模板可覆盖）；不得因「未配检索模板」拒绝（D-109 默认检索权限） | D-109 | E56 + `features/webread/WebReadExtension.cpp` |
+| 25 | 对话打开即在底部（首屏布局阶段补置底，settled 后静默）；用户上翻读历史不被抢滚动 | D-109/D-88/D-90 | `verify_scroll_reply.py` + ChatPage settled 标志 |
 
 ### 3.2 判据（做判断时用，不可机械拦）
 
