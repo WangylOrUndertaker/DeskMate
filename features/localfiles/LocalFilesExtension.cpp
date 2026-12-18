@@ -1,11 +1,13 @@
 #include "LocalFilesExtension.h"
 #include "interfaces/TextCatalog.h"
 #include "core/CapabilityBus.h"
+#include "core/SettingsStore.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QSaveFile>
 #include <QTextStream>
 
 namespace DeskMate {
@@ -16,17 +18,49 @@ namespace {
 constexpr qint64 kMaxReadBytes = 256 * 1024;
 // 目录列出上限：防止巨型目录把回复撑到不可读。
 constexpr int kMaxDirEntries = 200;
+// 单文件写入上限（D-103）：与读取同口径 256KB——办公场景的结果/摘要/规则
+// 远小于此；超限如实拒绝，不静默截断（截断的"结果文件"比报错更坏）。
+constexpr qint64 kMaxWriteBytes = 256 * 1024;
 
 // 文本探测：含 NUL 字节视为二进制（拒绝读取，如实告知）。
 bool looksBinary(const QByteArray &raw)
 {
     return raw.contains('\0');
 }
+
+// 写入路径解析（D-103 纯函数，供单测）：
+//   · 绝对路径 → 原样用（用户明确指定位置）；
+//   · 相对文件名 → 落到保存根目录（settings 可配，默认 %LOCALAPPDATA%/DeskMate）；
+//   · 含 .. 的相对路径 → 拒绝（防相对路径逃逸到保存目录之外）。
+// 返回空串 = 非法输入。outEscaped 标记是否含 ..（调用方给专属报错）。
+QString resolveWritePath(const QString &raw, const QString &saveRoot, bool *outEscaped)
+{
+    if (outEscaped)
+        *outEscaped = false;
+    const QString path = raw.trimmed();
+    if (path.isEmpty())
+        return QString();
+    const QString norm = QDir::fromNativeSeparators(path);
+    if (QFileInfo(norm).isAbsolute())
+        return QDir::cleanPath(norm);
+    // 相对路径：禁止 .. 段（"../x" 会逃出保存根目录）
+    const QStringList parts = norm.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    for (const QString &p : parts) {
+        if (p == QLatin1String("..")) {
+            if (outEscaped)
+                *outEscaped = true;
+            return QString();
+        }
+    }
+    return QDir::cleanPath(saveRoot + QLatin1Char('/') + norm);
+}
 } // namespace
 
-LocalFilesExtension::LocalFilesExtension(CapabilityBus *bus, QObject *parent)
+LocalFilesExtension::LocalFilesExtension(CapabilityBus *bus, SettingsStore *settings,
+                                         QObject *parent)
     : QObject(parent)
     , m_bus(bus)
+    , m_settings(settings)
 {
 }
 
@@ -69,6 +103,7 @@ void LocalFilesExtension::shutdown()
 {
     unregisterTools();
     m_bus = nullptr;   // 解除对内核对象引用（铁律 12）
+    m_settings = nullptr;
 }
 
 void LocalFilesExtension::unregisterTools()
@@ -77,6 +112,7 @@ void LocalFilesExtension::unregisterTools()
         return;
     m_bus->unregisterTool(QStringLiteral("read_file"));
     m_bus->unregisterTool(QStringLiteral("list_dir"));
+    m_bus->unregisterTool(QStringLiteral("write_file"));
 }
 
 void LocalFilesExtension::registerTools()
@@ -225,6 +261,106 @@ listDir.category = QStringLiteral("files");
         return out;
     };
     m_bus->registerTool(listDir);
+
+    // ---- write_file：写入本地文本文件（D-103 / T-986）----
+    // 用户拍板：「支持本地文件写入，写入路径在设置页配置……默认保存路径在
+    // %LOCALAPPDATA%/DeskMate，没有目录就创建，有目录就直接写入，但这个目录需要支持修改。」
+    // 动作回执类（B8）：写没写成是确定事实，directResult=true 直呈防模型编造。
+    CapabilityBus::ToolSpec writeFile;
+    writeFile.name = QStringLiteral("write_file");
+    writeFile.category = QStringLiteral("files");
+    writeFile.title = QStringLiteral("写入文件");
+    writeFile.description = QStringLiteral(
+        "把文本内容写入本地文件。path 为文件名（保存到设置页配置的保存目录，默认 "
+        "%LOCALAPPDATA%/DeskMate）或绝对路径；content 为要写入的文本。"
+        "目录不存在会自动创建；同名文件覆盖。写入结果直接回执。");
+    writeFile.aliases = QStringList{QStringLiteral("写文件"), QStringLiteral("保存文件"),
+                                    QStringLiteral("存文件"), QStringLiteral("导出文件")};
+    writeFile.synonyms = QStringList{QStringLiteral("写"), QStringLiteral("保存"), QStringLiteral("存"),
+                                     QStringLiteral("导出"), QStringLiteral("写入"), QStringLiteral("存到"),
+                                     QStringLiteral("写到"), QStringLiteral("落盘")};
+    writeFile.examples = QStringList{QStringLiteral("/写入文件 结果.txt"),
+                                     QStringLiteral("把这段总结保存到 报告.txt")};
+    QJsonObject wpPath, wpContent;
+    wpPath.insert(QStringLiteral("name"), QStringLiteral("path"));
+    wpPath.insert(QStringLiteral("kind"), QStringLiteral("path"));
+    wpContent.insert(QStringLiteral("name"), QStringLiteral("content"));
+    wpContent.insert(QStringLiteral("kind"), QStringLiteral("nl"));
+    writeFile.params = QJsonArray{wpPath, wpContent};
+    QJsonObject wparams;
+    wparams.insert(QStringLiteral("type"), QStringLiteral("object"));
+    QJsonObject wprops;
+    QJsonObject wpathProp;
+    wpathProp.insert(QStringLiteral("type"), QStringLiteral("string"));
+    wpathProp.insert(QStringLiteral("description"),
+                     QStringLiteral("文件名（落到保存目录）或绝对路径"));
+    wprops.insert(QStringLiteral("path"), wpathProp);
+    QJsonObject wcontentProp;
+    wcontentProp.insert(QStringLiteral("type"), QStringLiteral("string"));
+    wcontentProp.insert(QStringLiteral("description"), QStringLiteral("要写入的文本内容"));
+    wprops.insert(QStringLiteral("content"), wcontentProp);
+    wparams.insert(QStringLiteral("properties"), wprops);
+    wparams.insert(QStringLiteral("required"),
+                   QJsonArray{QStringLiteral("path"), QStringLiteral("content")});
+    writeFile.paramsJson = wparams;
+    writeFile.localCallable = true;
+    writeFile.slashUsage = QStringLiteral("/写入文件");
+    writeFile.directResult = true;   // 动作回执类：写没写成直呈防编造（B8）
+    SettingsStore *settings = m_settings;
+    writeFile.handler = [settings](const QJsonObject &args) -> QJsonObject {
+        QJsonObject out;
+        auto fail = [&out](const QString &err) {
+            out.insert(QStringLiteral("ok"), false);
+            out.insert(QStringLiteral("error"), err);
+            return out;
+        };
+        const QString rawPath = args.value(QStringLiteral("path")).toString().trimmed();
+        const QString content = args.value(QStringLiteral("content")).toString();
+        if (rawPath.isEmpty())
+            return fail(Text::Local::kWriteNeedPath);
+        if (content.isEmpty())
+            return fail(Text::Local::kWriteNeedContent);
+        const QByteArray bytes = content.toUtf8();
+        if (bytes.size() > kMaxWriteBytes)
+            return fail(Text::Local::kWriteTooLarge
+                            .arg(bytes.size() / 1024).arg(kMaxWriteBytes / 1024));
+
+        const QString saveRoot = settings ? settings->saveDir()
+                                          : SettingsStore::defaultSaveDir();
+        bool escaped = false;
+        const QString target = resolveWritePath(rawPath, saveRoot, &escaped);
+        if (target.isEmpty()) {
+            if (escaped)
+                return fail(QStringLiteral("相对路径不能含 ..（会逃出保存目录）：%1").arg(rawPath));
+            return fail(Text::Local::kWriteNeedPath);
+        }
+
+        // 目录不存在自动创建（用户拍板：没有就建、有就直接写）
+        const QFileInfo fi(target);
+        QDir dir = fi.absoluteDir();
+        if (!dir.exists() && !dir.mkpath(QStringLiteral(".")))
+            return fail(Text::Local::kWriteMkdirFail.arg(dir.absolutePath()));
+
+        const bool existed = fi.exists();
+        // QSaveFile：先写临时文件再原子替换，避免写一半失败留下半截文件
+        QSaveFile f(target);
+        if (!f.open(QIODevice::WriteOnly))
+            return fail(Text::Local::kWriteFail.arg(target, f.errorString()));
+        if (f.write(bytes) != bytes.size()) {
+            f.cancelWriting();
+            return fail(Text::Local::kWriteFail.arg(target, f.errorString()));
+        }
+        if (!f.commit())
+            return fail(Text::Local::kWriteFail.arg(target, f.errorString()));
+
+        QString msg = Text::Local::kWriteOk.arg(target).arg(bytes.size());
+        if (existed)
+            msg += Text::Local::kWriteOverwrite;
+        out.insert(QStringLiteral("ok"), true);
+        out.insert(QStringLiteral("result"), msg);
+        return out;
+    };
+    m_bus->registerTool(writeFile);
 }
 
 } // namespace DeskMate

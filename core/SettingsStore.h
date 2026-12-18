@@ -31,6 +31,9 @@ class SettingsStore : public QObject
     Q_PROPERTY(bool onboardingDone READ onboardingDone NOTIFY settingsChanged)
     Q_PROPERTY(QString llmBaseUrl READ llmBaseUrl NOTIFY settingsChanged)
     Q_PROPERTY(QString llmModel READ llmModel NOTIFY settingsChanged)
+    // D-103：本地路径（设置页「本地路径」卡片绑定显示）
+    Q_PROPERTY(QString saveDir READ saveDir NOTIFY settingsChanged)
+    Q_PROPERTY(QString ruleDir READ ruleDir NOTIFY settingsChanged)
 public:
     explicit SettingsStore(QObject *parent = nullptr);
     // T-950 / B9：测试注入路径（不传则用默认 ~/.workbuddy/pet3d-state.json）。
@@ -110,6 +113,20 @@ public:
     // 占位符 {scheme}/{host}/{path}/{query}/{seg:N}/{title}；空=按普通网页抓取。
     QString webApiTemplate(const QString &host) const;
     Q_INVOKABLE void setWebApiTemplate(const QString &host, const QString &tpl);
+
+    // ---- 本地路径（D-103 / T-986）----
+    // 保存路径：write_file 相对文件名的落盘根目录。默认 %LOCALAPPDATA%/DeskMate，
+    // 可在设置页改；写入时目录不存在自动创建（用户拍板：没有就建、有就直接写）。
+    // 规则目录：外部业务规则文件（工时口径等）所在目录，默认 %LOCALAPPDATA%/DeskMateRule，
+    // 可在设置页改。match_rule 只按目录列表+文件名匹配，不读内容；
+    // 命中后用 read_file 读指定文件解析——业务规则不硬编码在代码里。
+    // 空配置一律回落默认值（resetAll 清空后 getter 仍给默认，不会落到空路径）。
+    QString saveDir() const;
+    Q_INVOKABLE void setSaveDir(const QString &path);   // 空=恢复默认
+    QString ruleDir() const;
+    Q_INVOKABLE void setRuleDir(const QString &path);   // 空=恢复默认
+    Q_INVOKABLE static QString defaultSaveDir();    // %LOCALAPPDATA%/DeskMate（纯函数供单测/QML占位）
+    Q_INVOKABLE static QString defaultRuleDir();    // %LOCALAPPDATA%/DeskMateRule
 
     // ---- 状态项 ----
     QPointF petPosition() const;        // 宠物窗口位置

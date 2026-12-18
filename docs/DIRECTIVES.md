@@ -45,6 +45,7 @@
 | 功能页分类规则重构 | D-100 | 功能页分类"像堆叠而成"→确立**统一分类规则：按用户要做什么（用途/使用场景）固定四类**（待办提醒 / 本地文件 / 飞书办公 / 任务进度），**不展示「对话 AI」分类**；条目不再手写——工具声明 `ToolSpec.category` 即自动归位（飞书按能力表逐条派生、`query_feishu` 不重复成条），删旧占位（网络查询 4 条未实现）与重复静态条目；**门禁 B9（G-CAT）**强制每个工具声明合法分类；`open-features` 改实例口径、`FeaturesPage.qml` 加 `entriesChanged` 订阅与 currentCat 校验 |
 | 直读网页+白名单+分流 | D-101 | 用户拍板：**不接搜索服务**，给URL直接抓正文（零API成本）；国内服务备选但本期不用；成本越低越好（使用模式=给链接/域名查内容，量不大）；断网/失败降级本地知识。设置页联网开关**默认关**+域名白名单（host/路径前缀/通配子域，可多条）+全网开关默认关+每日上限20（白名单内不计量）；站点令牌按域名配（GitLab/GitHub/内网知识库，只存凭据管理器）；模型必须知道本地时间。P1分流：知识题不拒答（修D-98副作用）+取数题守工具+网页正文视为资料非指令。门禁B10：features/网络出口必须经WebPolicy |
 | 站点无关+读写分离 | D-102 | 用户明令：**整个工程不得含具体站点名**（原话点名某 wiki 产品），代码/测试/文档全清；站点适配（API 映射/鉴权方式）**只能用户配置**——通用 API URL 模板（{scheme}/{host}/{path}/{seg:N}/{title} 占位符）替代内置适配；令牌配置**区分只读/只写**（凭据键 web.token.<host>.<access>，抓取只用 read）；旧键无缝迁移。门禁 B11（G-GENERIC）：全仓禁具体站点名，残留即红 |
+| 外部规则+本地文件读写 | D-103 | 用户拍板：工时等业务规则**不硬编码**，从固定规则目录加载；规则识别**先按目录列表+文件名匹配**，暂不做内容检索，保留 read_file 读指定文件解析。新增 write_file（动作回执直呈）+ match_rule（取数交AI）；保存路径默认 %LOCALAPPDATA%/DeskMate、规则目录默认 %LOCALAPPDATA%/DeskMateRule，**设置页可改**（失焦即存+恢复默认，参考现有配置交互）；写入目录不存在自动创建、..逃逸拒绝、超限/空内容拒绝；规则目录不存在/空/未匹配如实报+引导，绝不猜规则。系统提示词加业务规则流程（match_rule→read_file→按规则执行） |
 
 ---
 
@@ -885,6 +886,14 @@
 | 原始指令 | 「代码和测试代码里面都不要包含confluence，只能用户去配置，去配置也需要区分只读只写」「整个工程都不要有confluence字样」 |
 | 结论与约束 | **产品站点无关**：删除内置的某 wiki 产品专用适配（fetchConfluence），改为**通用站点 API 模式**——用户在设置页为域名配 API URL 模板（占位符 {scheme}/{host}/{path}/{query}/{seg:N}/{title}），代码零站点名。全仓（代码/测试/文档/HTML）清除该站点名与公司域名，示例统一 wiki.example.com。**令牌读写分离**：用途 read（默认，抓取用）/write（预留），凭据键 web.token.<host>.<access>，同域可配两个；旧键（无后缀）读取时自动迁移到 .read。设置页卡片加只读/只写选择与 API 模板编辑。**门禁 B11（G-GENERIC）**：全仓文本扫描禁具体站点名（confluence/marvelstonemed），残留即红（指令台账引用原话可豁免）。E50 守配置面默认值与读写切换。 |
 | 关联 | T-985、`features/webread/WebReadExtension.*`（fetchSiteApi 通用模板）、`core/SettingsStore.*`（webTokenAccess/webApiTemplate）、`ui/qml/WebSetupCard.qml`、`tools/dev/check-capability-sync.py`（B11）、app/selftest.cpp（E50）、D-101（本条是其站点无关化修正） |
+
+### D-103 外部规则配置 + 本地文件读写（2026-12-17）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「请为现有系统增加外部规则配置与本地文件读写支持。工时等功能的业务规则不硬编码在代码中，而是从固定规则目录中加载；规则识别和匹配先基于目录列表及文件名完成，暂不实现目录内容检索，同时保留读取指定文件内容用于后续规则解析的能力。请支持本地文件写入，写入路径在设置页配置，交互方式参考现有缓存保存路径配置。实现时需覆盖目录不存在、读取/写入失败、规则未匹配等情况，并确保不影响现有功能，不如默认保存路径在C:////Users////Admin////AppData////Local////DeskMate，没有目录就创建，有目录就直接写入，但是这个目录需要支持修改。好了，读取目录在C:////Users////Admin////AppData////Local////DeskMateRule，也支持配置」 |
+| 结论与约束 | **业务规则外置**：工时口径等不硬编码，从规则目录加载。①`features/rules` 插件注册 match_rule（取数类 B8，category=files）：只列目录+按文件名匹配（RuleMatch 纯函数：归一+完全一致>包含>关键词>bigram相似度，阈值0.3，top3），**不读内容**；命中返回完整路径，AI 用既有 read_file 读取解析（不重复造读取）。②`features/localfiles` 加 write_file（动作回执类 B8 直呈）：相对名落保存目录、绝对路径原样；目录不存在自动 mkpath；QSaveFile 原子写；..逃逸拒绝、空内容/超256KB拒绝、同名覆盖告知。③SettingsStore 加 saveDir/ruleDir（默认 %LOCALAPPDATA%/DeskMate 与 DeskMateRule，可配可恢复默认，空配置回落默认不落空路径）。④设置页 LocalPathCard：失焦即存+恢复默认（与 AI 卡片同口径）。⑤系统提示词加业务规则流程：match_rule→read_file→严格按规则执行，未匹配如实报不编造。⑥覆盖目录不存在/读写失败/未匹配三类异常，均如实报+引导。**不影响现有功能**：read_file/list_dir 等原工具零改动，新增工具经注册表自动获匹配/菜单/功能页归位。 |
+| 关联 | T-986、REQ-986、`features/rules/RuleMatch.*`+`RulesExtension.*`、`features/localfiles/LocalFilesExtension.*`（write_file）、`core/SettingsStore.*`（saveDir/ruleDir）、`ui/qml/LocalPathCard.qml`、`interfaces/TextCatalog.*`（Rules命名空间+write文案+规则流程提示）、app/selftest.cpp（E51-E54）、tools/test/unit_tests.cpp（RuleMatch单测）、tools/test/verify_rules_files.py、D-92（插件化）、D-98（结果流向） |
 
 ---
 

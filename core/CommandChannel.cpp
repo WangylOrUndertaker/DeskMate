@@ -487,6 +487,47 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
+    // path-state：本地路径配置诊断（D-103 / T-986，自动化验证用）
+    if (cmd == QStringLiteral("path-state")) {
+        QJsonObject reply;
+        reply["ok"] = true;
+        reply["cmd"] = cmd;
+        QJsonObject p;
+        if (m_core->m_settings) {
+            p["saveDir"] = m_core->m_settings->saveDir();
+            p["ruleDir"] = m_core->m_settings->ruleDir();
+            p["defaultSaveDir"] = SettingsStore::defaultSaveDir();
+            p["defaultRuleDir"] = SettingsStore::defaultRuleDir();
+        }
+        reply["paths"] = p;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // path-config <saveDir>|<ruleDir>：写本地路径（自动化验证用；空=恢复默认）
+    if (cmd == QStringLiteral("path-config")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (!m_core->m_settings) {
+            reply["ok"] = false;
+            reply["error"] = QStringLiteral("设置未就绪");
+            m_core->replyTo(reply, client);
+            return;
+        }
+        const QStringList parts = arg.split(QLatin1Char('|'));
+        if (parts.size() < 2) {
+            reply["ok"] = false;
+            reply["error"] = QStringLiteral("格式：path-config <saveDir>|<ruleDir>（空=恢复默认）");
+            m_core->replyTo(reply, client);
+            return;
+        }
+        m_core->m_settings->setSaveDir(parts[0].trimmed());
+        m_core->m_settings->setRuleDir(parts[1].trimmed());
+        reply["ok"] = true;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
     // web-config <enabled>|<allowlist逗号分隔>|<openNet>|<dailyLimit>：写联网配置（自动化验证用）
     if (cmd == QStringLiteral("web-config")) {
         QJsonObject reply;

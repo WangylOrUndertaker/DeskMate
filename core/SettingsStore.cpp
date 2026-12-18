@@ -370,6 +370,65 @@ void SettingsStore::setWebApiTemplate(const QString &host, const QString &tpl)
     touchAndSave();
 }
 
+// ---- 本地路径（D-103 / T-986）----
+// 默认根：%LOCALAPPDATA%（用户拍板 C:\Users\<user>\AppData\Local）。
+// 环境变量缺失时回落 home/AppData/Local，绝不返回空串——空根会让
+// write_file 把相对路径解析到进程工作目录（不可预期的落盘位置）。
+static QString localAppDataRoot()
+{
+    const QString env = qEnvironmentVariable("LOCALAPPDATA");
+    if (!env.isEmpty())
+        return QDir::fromNativeSeparators(env);
+    return QDir::homePath() + QStringLiteral("/AppData/Local");
+}
+
+QString SettingsStore::defaultSaveDir()
+{
+    return localAppDataRoot() + QStringLiteral("/DeskMate");
+}
+
+QString SettingsStore::defaultRuleDir()
+{
+    return localAppDataRoot() + QStringLiteral("/DeskMateRule");
+}
+
+QString SettingsStore::saveDir() const
+{
+    const QString v = m_root.value("saveDir").toString().trimmed();
+    return v.isEmpty() ? defaultSaveDir() : QDir::fromNativeSeparators(v);
+}
+
+void SettingsStore::setSaveDir(const QString &path)
+{
+    const QString v = path.trimmed();
+    // 空=恢复默认（存空串，getter 回落默认；与 resetAll 同口径）
+    if (m_root.value("saveDir").toString() == v)
+        return;
+    if (v.isEmpty())
+        m_root.remove("saveDir");
+    else
+        m_root["saveDir"] = v;
+    touchAndSave();
+}
+
+QString SettingsStore::ruleDir() const
+{
+    const QString v = m_root.value("ruleDir").toString().trimmed();
+    return v.isEmpty() ? defaultRuleDir() : QDir::fromNativeSeparators(v);
+}
+
+void SettingsStore::setRuleDir(const QString &path)
+{
+    const QString v = path.trimmed();
+    if (m_root.value("ruleDir").toString() == v)
+        return;
+    if (v.isEmpty())
+        m_root.remove("ruleDir");
+    else
+        m_root["ruleDir"] = v;
+    touchAndSave();
+}
+
 // ---- 状态项 ----
 
 QPointF SettingsStore::petPosition() const

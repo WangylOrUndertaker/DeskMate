@@ -79,6 +79,7 @@
 | REQ-983 | [功能页分类规则重构（按用途统一归类 + 新增自动归入）](requirements/REQ-983-feature-categories.md) | P1 | 已交付（T-983，D-100） |
 | REQ-984 | [直读网页 + 域名白名单 + 分流闸门](requirements/REQ-984-web-read.md) | P0 | 已交付（T-984，D-101） |
 | REQ-985 | [站点无关化 + 令牌读写分离](requirements/REQ-985-generic-site.md) | P0 | 已交付（T-985，D-102） |
+| REQ-986 | [外部规则配置 + 本地文件读写](requirements/REQ-986-rules-file-io.md) | P0 | 已交付（T-986，D-103） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）

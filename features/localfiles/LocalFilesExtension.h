@@ -7,6 +7,7 @@
 namespace DeskMate {
 
 class CapabilityBus;
+class SettingsStore;
 
 // 本地文件插件（D-92 / T-975）：首个参考插件，验证"新增能力只加独立模块"。
 //
@@ -23,7 +24,10 @@ class LocalFilesExtension : public QObject, public IFeature
 {
     Q_OBJECT
 public:
-    explicit LocalFilesExtension(CapabilityBus *bus, QObject *parent = nullptr);
+    // settings 可空（D-103）：空时 write_file 用默认保存路径
+    // （%LOCALAPPDATA%/DeskMate），行为与配置默认值一致，单测无设置也能跑。
+    explicit LocalFilesExtension(CapabilityBus *bus, SettingsStore *settings = nullptr,
+                                 QObject *parent = nullptr);
     ~LocalFilesExtension() override;
 
     FeatureManifest manifest() const override;
@@ -37,6 +41,7 @@ private:
     void unregisterTools();
 
     CapabilityBus *m_bus = nullptr;
+    SettingsStore *m_settings = nullptr;   // D-103：write_file 保存路径来源（可空=默认）
     bool m_enabled = false;
     bool m_initialized = false;
 };

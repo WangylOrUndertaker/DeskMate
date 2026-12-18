@@ -21,6 +21,7 @@
 #include "features/feishu/FeishuExtension.h"
 #include "features/manual/FeatureManual.h"
 #include "features/localfiles/LocalFilesExtension.h"
+#include "features/rules/RulesExtension.h"   // D-103 外部规则
 #include "features/webread/WebReadExtension.h"   // D-101 网页直读
 #include "interfaces/TextCatalog.h"
 #include "integration/FeishuConnector.h"
@@ -97,8 +98,14 @@ void AppCore::setupExtensions()
 
     // 本地文件插件（D-92 / T-975）：首个参考插件。
     // 新插件接入样板=本行 + 目录 + CMake 源清单 + 测试，核心逻辑零改动。
+    // D-103：注入 settings —— write_file 的保存路径来自设置页（默认 %LOCALAPPDATA%/DeskMate）。
     m_extensions->registerExtension(
-        std::make_unique<LocalFilesExtension>(m_bus));
+        std::make_unique<LocalFilesExtension>(m_bus, m_settings));
+
+    // 外部规则插件（D-103 / T-986）：业务规则（工时口径等）从规则目录加载，
+    // 不硬编码。match_rule 只按文件名匹配，读内容解析复用 read_file。
+    m_extensions->registerExtension(
+        std::make_unique<RulesExtension>(m_bus, m_settings));
 
     // 网页直读插件（D-101 / T-984）：用户给 URL 直接抓正文，零搜索 API 成本。
     // 安全闸门（开关/白名单/全网限额/站点令牌）全在插件内经过 WebPolicy，
