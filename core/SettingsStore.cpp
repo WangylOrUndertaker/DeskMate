@@ -1,5 +1,7 @@
 #include "SettingsStore.h"
 
+#include <QMutexLocker>
+
 #include <QFile>
 #include <QDir>
 #include <QFileInfo>
@@ -48,6 +50,7 @@ QJsonObject migrateSettingsJson(const QJsonObject &root)
 
 QString SettingsStore::configPath() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     // T-950：测试注入路径优先（单测用临时目录，不碰用户真实配置）。
     if (!m_configPathOverride.isEmpty())
         return m_configPathOverride;
@@ -57,6 +60,7 @@ QString SettingsStore::configPath() const
 
 void SettingsStore::load()
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString path = configPath();
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
@@ -82,11 +86,13 @@ void SettingsStore::load()
 // 将来字段增删在此按版本分支处理，并补「旧格式文件能被正确读取」断言。
 void SettingsStore::migrate()
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     m_root = migrateSettingsJson(m_root);
 }
 
 void SettingsStore::save()
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString path = configPath();
     QDir().mkpath(QFileInfo(path).absolutePath());
 
@@ -103,6 +109,7 @@ void SettingsStore::save()
 
 void SettingsStore::touchAndSave()
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     m_root["updatedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);
     save();
     emit settingsChanged();
@@ -116,11 +123,13 @@ void SettingsStore::touchAndSave()
 // 而素材已删除 → 界面直接空白。恒返回 grayblue 是唯一安全的选择。
 QString SettingsStore::skin() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     return QStringLiteral("grayblue");
 }
 
 void SettingsStore::setSkin(const QString &skin)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     // 恒等操作，不写盘。保留方法只为不改动调用方（PetEngine::settingsChanged）。
     // 同时负责清理老配置里的遗留键——把"没有皮肤可选"这件事落到磁盘上，
     // 否则下次读盘的人仍会以为存在可选值。
@@ -133,11 +142,13 @@ void SettingsStore::setSkin(const QString &skin)
 
 QString SettingsStore::petSize() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     return m_root.value("petSize").toString("medium");
 }
 
 void SettingsStore::setPetSize(const QString &size)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     if (m_root.value("petSize").toString("medium") == size)
         return;
     m_root["petSize"] = size;
@@ -146,11 +157,13 @@ void SettingsStore::setPetSize(const QString &size)
 
 bool SettingsStore::autoStart() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     return m_root.value("autoStart").toBool(false);
 }
 
 void SettingsStore::setAutoStart(bool on)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     if (m_root.value("autoStart").toBool(false) == on)
         return;
     m_root["autoStart"] = on;
@@ -159,11 +172,13 @@ void SettingsStore::setAutoStart(bool on)
 
 bool SettingsStore::taskNotification() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     return m_root.value("taskNotification").toBool(false);
 }
 
 void SettingsStore::setTaskNotification(bool on)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     if (m_root.value("taskNotification").toBool(false) == on)
         return;
     m_root["taskNotification"] = on;
@@ -174,11 +189,13 @@ void SettingsStore::setTaskNotification(bool on)
 
 QString SettingsStore::llmBaseUrl() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     return m_root.value("llmBaseUrl").toString();
 }
 
 void SettingsStore::setLlmBaseUrl(const QString &url)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString trimmed = url.trimmed();
     if (m_root.value("llmBaseUrl").toString() == trimmed)
         return;
@@ -188,11 +205,13 @@ void SettingsStore::setLlmBaseUrl(const QString &url)
 
 QString SettingsStore::llmModel() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     return m_root.value("llmModel").toString();
 }
 
 void SettingsStore::setLlmModel(const QString &model)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString trimmed = model.trimmed();
     if (m_root.value("llmModel").toString() == trimmed)
         return;
@@ -207,11 +226,13 @@ void SettingsStore::setLlmModel(const QString &model)
 
 bool SettingsStore::webOpenNet() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     return m_root.value("webOpenNet").toBool(false);   // 全网默认关
 }
 
 void SettingsStore::setWebOpenNet(bool on)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     if (m_root.value("webOpenNet").toBool(false) == on)
         return;
     m_root["webOpenNet"] = on;
@@ -225,6 +246,7 @@ void SettingsStore::setWebOpenNet(bool on)
 
 QString SettingsStore::webSearchEndpoint() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString u = m_root.value("webSearchEndpoint").toString().trimmed();
     return u.isEmpty()
         ? QStringLiteral("https://qianfan.baidubce.com/v2/ai_search/web_search")
@@ -233,6 +255,7 @@ QString SettingsStore::webSearchEndpoint() const
 
 void SettingsStore::setWebSearchEndpoint(const QString &url)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString u = url.trimmed();
     // 空=恢复默认（与 saveDir/ruleDir 同口径，不落空路径）
     const QString cur = m_root.value("webSearchEndpoint").toString();
@@ -253,6 +276,7 @@ void SettingsStore::setWebSearchEndpoint(const QString &url)
 
 QVariantMap SettingsStore::webTokenHosts() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     QVariantMap out;
     const QJsonObject o = m_root.value("webTokenHosts").toObject();
     for (auto it = o.constBegin(); it != o.constEnd(); ++it)
@@ -262,12 +286,14 @@ QVariantMap SettingsStore::webTokenHosts() const
 
 QString SettingsStore::webTokenScheme(const QString &host) const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QJsonObject o = m_root.value("webTokenHosts").toObject();
     return o.value(host.trimmed().toLower()).toString();
 }
 
 void SettingsStore::setWebTokenHost(const QString &host, const QString &scheme)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString h = host.trimmed().toLower();
     const QString sc = scheme.trimmed().toLower();
     if (h.isEmpty() || sc.isEmpty())
@@ -282,6 +308,7 @@ void SettingsStore::setWebTokenHost(const QString &host, const QString &scheme)
 
 void SettingsStore::removeWebTokenHost(const QString &host)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString h = host.trimmed().toLower();
     QJsonObject o = m_root.value("webTokenHosts").toObject();
     if (!o.contains(h))
@@ -293,6 +320,7 @@ void SettingsStore::removeWebTokenHost(const QString &host)
 
 QString SettingsStore::webTokenAccess(const QString &host) const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QJsonObject o = m_root.value("webTokenAccess").toObject();
     const QString a = o.value(host.trimmed().toLower()).toString();
     return a.isEmpty() ? QStringLiteral("read") : a;
@@ -300,6 +328,7 @@ QString SettingsStore::webTokenAccess(const QString &host) const
 
 void SettingsStore::setWebTokenAccess(const QString &host, const QString &access)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString h = host.trimmed().toLower();
     const QString a = (access.trimmed().toLower() == QLatin1String("write"))
                           ? QStringLiteral("write") : QStringLiteral("read");
@@ -315,12 +344,14 @@ void SettingsStore::setWebTokenAccess(const QString &host, const QString &access
 
 QString SettingsStore::webApiTemplate(const QString &host) const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QJsonObject o = m_root.value("webApiTemplates").toObject();
     return o.value(host.trimmed().toLower()).toString();
 }
 
 void SettingsStore::setWebApiTemplate(const QString &host, const QString &tpl)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString h = host.trimmed().toLower();
     if (h.isEmpty())
         return;
@@ -338,12 +369,14 @@ void SettingsStore::setWebApiTemplate(const QString &host, const QString &tpl)
 // 与 webApiTemplate 同结构：host→模板字符串，空模板=清除。代码零站点知识。
 QString SettingsStore::webSearchTemplate(const QString &host) const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QJsonObject o = m_root.value("webSearchTemplates").toObject();
     return o.value(host.trimmed().toLower()).toString();
 }
 
 void SettingsStore::setWebSearchTemplate(const QString &host, const QString &tpl)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString h = host.trimmed().toLower();
     if (h.isEmpty())
         return;
@@ -371,22 +404,26 @@ static QString localAppDataRoot()
 
 QString SettingsStore::defaultSaveDir()
 {
+    // 静态方法：只读环境变量，不碰 m_root，无需锁。
     return localAppDataRoot() + QStringLiteral("/DeskMate");
 }
 
 QString SettingsStore::defaultRuleDir()
 {
+    // 静态方法：只读环境变量，不碰 m_root，无需锁。
     return localAppDataRoot() + QStringLiteral("/DeskMateRule");
 }
 
 QString SettingsStore::saveDir() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString v = m_root.value("saveDir").toString().trimmed();
     return v.isEmpty() ? defaultSaveDir() : QDir::fromNativeSeparators(v);
 }
 
 void SettingsStore::setSaveDir(const QString &path)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString v = path.trimmed();
     // 空=恢复默认（存空串，getter 回落默认；与 resetAll 同口径）
     if (m_root.value("saveDir").toString() == v)
@@ -400,12 +437,14 @@ void SettingsStore::setSaveDir(const QString &path)
 
 QString SettingsStore::ruleDir() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString v = m_root.value("ruleDir").toString().trimmed();
     return v.isEmpty() ? defaultRuleDir() : QDir::fromNativeSeparators(v);
 }
 
 void SettingsStore::setRuleDir(const QString &path)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString v = path.trimmed();
     if (m_root.value("ruleDir").toString() == v)
         return;
@@ -420,17 +459,20 @@ void SettingsStore::setRuleDir(const QString &path)
 
 QPointF SettingsStore::petPosition() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QJsonObject pos = m_root.value("petPosition").toObject();
     return QPointF(pos.value("x").toDouble(), pos.value("y").toDouble());
 }
 
 bool SettingsStore::hasPetPosition() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     return m_root.contains("petPosition");
 }
 
 void SettingsStore::setPetPosition(const QPointF &pos)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     QJsonObject posObj;
     posObj["x"] = pos.x();
     posObj["y"] = pos.y();
@@ -440,11 +482,13 @@ void SettingsStore::setPetPosition(const QPointF &pos)
 
 bool SettingsStore::onboardingDone() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     return m_root.value("onboardingDone").toBool(false);
 }
 
 void SettingsStore::setOnboardingDone(bool done)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     if (m_root.value("onboardingDone").toBool(false) == done)
         return;
     m_root["onboardingDone"] = done;
@@ -455,6 +499,7 @@ void SettingsStore::setOnboardingDone(bool done)
 
 bool SettingsStore::extensionEnabled(const QString &id, bool defaultVal) const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QJsonObject ext = m_root.value("extensions").toObject();
     if (!ext.contains(id))
         return defaultVal;
@@ -463,6 +508,7 @@ bool SettingsStore::extensionEnabled(const QString &id, bool defaultVal) const
 
 void SettingsStore::setExtensionEnabled(const QString &id, bool enabled)
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     QJsonObject ext = m_root.value("extensions").toObject();
     ext[id] = enabled;
     m_root["extensions"] = ext;
@@ -473,6 +519,7 @@ void SettingsStore::setExtensionEnabled(const QString &id, bool enabled)
 
 void SettingsStore::incrementInteractionCount()
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const int n = m_root.value("interactionCount").toInt();
     m_root["interactionCount"] = n + 1;
     save();   // 埋点写入不触发 settingsChanged，避免 UI 无谓刷新
@@ -480,11 +527,13 @@ void SettingsStore::incrementInteractionCount()
 
 int SettingsStore::interactionCount() const
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     return m_root.value("interactionCount").toInt();
 }
 
 void SettingsStore::resetAll()
 {
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     m_root = QJsonObject();
     touchAndSave();
 }

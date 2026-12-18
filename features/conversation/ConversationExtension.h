@@ -235,6 +235,25 @@ private slots:
     void onToolCalls(int requestId, const QList<ToolCall> &calls);
 
 private:
+    // ---- D-110：工具异步执行链（GUI 不阻塞）----
+    // onToolCalls 不再同步 invokeTool（那会把 GUI 钉死 15~25s/条）。改为：
+    // 把本轮 calls 排成队列，逐条经 bus->invokeToolAsync 在 worker 线程执行，
+    // 每条结果回到 GUI 线程累积，全部完成后统一续问模型 / 直呈。
+    void startToolBatch(int requestId, const QList<ToolCall> &calls);
+    void runNextTool();                 // 取队首工具投 worker；队列空则收尾
+    void onToolResult(const QJsonObject &result);   // worker 结果回 GUI（QueuedConnection）
+    void finishToolBatch();             // 全部工具完成：续问模型或直呈
+    // /技能命令与自然语言本地执行的异步收尾（结果直呈/续问），与 AI 工具循环分开。
+    void finishLocalTool(const QString &userText, const QJsonObject &result,
+                         bool directResult, const QString &leftover);
+    // D-110：发送管线收尾——上下文备好后续问模型（原 sendMessage 尾部抽出）。
+    // 返回 false 表示请求未发出（m_llm->chat 返回 0）。
+    bool dispatchChat(const QList<ChatMessage> &context);
+    // D-110：飞书桥异步取数（worker 线程）→ 回 GUI 拼上下文 → dispatchChat。
+    // 原来 sendMessage 里同步调飞书桥（网络 25s）会钉死 GUI。
+    void startFeishuBridgeAsync(const QString &trimmed, const QList<ChatMessage> &context);
+
+private:
     void load();
     void save();
     void applyConfigToClient();
@@ -260,6 +279,17 @@ private:
     QList<ChatMessage> m_toolContext;   // 本轮工具循环的完整上下文（含 tool 结果）
     int m_toolRound = 0;                // 已执行的工具轮数（防无限循环）
     static constexpr int kMaxToolRounds = 5;
+
+    // ---- D-110：异步工具批处理状态（仅 GUI 线程读写）----
+    QList<ToolCall> m_pendingCalls;     // 本轮待执行工具队列（逐条投 worker）
+    int m_toolBatchRequest = 0;         // 本批所属请求 id（取消/失配时丢弃结果）
+    bool m_batchAllDirect = true;       // 本批是否全为直呈工具
+    QString m_batchDirectReply;         // 直呈工具结果累积
+    bool m_toolBatchActive = false;     // 是否有工具批在跑（cancel 时据此中断）
+    // D-110：本地工具（/技能、自然语言命中）异步执行代号。cancel/清历史时自增作废旧回调。
+    int m_localToolGen = 0;
+    // D-110：飞书桥异步取数代号（cancel 时自增作废迟到回调）。
+    int m_feishuBridgeGen = 0;
 
     QJsonArray m_history;         // [{role, content, images?}]，只保留最近 kMaxMessages 条
     QString m_baseUrlCache;       // 本扩展私有的接口配置（随对话历史一起持久化）

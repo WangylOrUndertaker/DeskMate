@@ -69,6 +69,8 @@ TRIGGERS = {
     56: ["features/webread/", "core/SettingsStore", "integration/WebPolicy"],  # search_site真链路（D-108；D-109默认化）
     57: ["core/SettingsStore", "features/webread/"],  # 检索模板/搜索服务配置（D-108；D-109）
     58: ["features/webread/", "core/SettingsStore", "integration/WebPolicy"],  # web_search真链路（D-109）
+    59: ["core/CapabilityBus", "features/conversation/", "integration/HttpClient",
+         "integration/Scheduler", "core/CommandChannel"],  # 工具多线程不冻结GUI（D-110）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

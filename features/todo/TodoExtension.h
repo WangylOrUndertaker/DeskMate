@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QHash>
+#include <QMutex>
 #include <QDateTime>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -88,6 +89,10 @@ private:
     bool m_enabled = false;
     bool m_initialized = false;
     int m_nextId = 1;
+    // D-110：保护 m_todos/m_timerIds/m_nextId。工具 worker 线程跑 create_todo/list_todos/
+    // complete/remove 与 GUI 线程（待办页输入、定时器 onDue）并发。递归锁：
+    // complete→remove、add→onDue→save 嵌套安全。
+    mutable QMutex m_mutex{QMutex::Recursive};
 };
 
 } // namespace DeskMate

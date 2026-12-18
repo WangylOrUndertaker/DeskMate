@@ -148,6 +148,7 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 | 全网免费搜索（D-109） | web_search 接百度千帆百度搜索 API（每月1500次免费，POST /v2/ai_search/web_search，Bearer Key，search_source=baidu_search_v2）；**须全网开关开+配Key**（开关关拒绝含「全网开关」引导）；Key 只进凭据管理器（web.searchKey）；服务地址可配（webSearchEndpoint 默认千帆）；取数类B8交AI再fetch_url；web-open-net/web-search-key-set/web-search-endpoint-set 命令 | WebReadExtension + SettingsStore + SearchServiceCard | E58 + verify_web_search |
 | 对话打开置底（D-109） | ChatPage msgList settled 标志+Connections(msgRepeater.onCountChanged) 首屏布局阶段补置底+Timer(150ms)锁定；布局完成后静默不打扰读历史（守D-88/D-90）；ScrollArea内置AppScrollBar | ChatPage + ScrollArea | verify_scroll_reply |
 | 本地时间注入（D-101） | buildContext 注入当前本地时间+星期（kTimeCtx），相对时间以本机为准 | ConversationExtension | E49 |
+| 工具执行线程模型（D-110） | 工具 handler 一律经 CapabilityBus.invokeToolAsync 在专属 worker 线程执行（禁 GUI 同步 invokeTool 网络工具）；结果 QueuedConnection 回调用方线程；投递目标须 moveToThread 到 worker 的上下文对象（QThread 对象本身在 GUI）；共享状态（配置/凭据/待办/飞书态/任务表）递归锁；HttpClient 请求队列多调用方排队；Scheduler 跨线程 BlockingQueuedConnection marshal 回 GUI；cancel 自增代号作废迟到回调；bus 析构先 join worker | CapabilityBus + ConversationExtension + CommandChannel + HttpClient + Scheduler | E59 + 约束27 |
 | 技能菜单非必需（D-98） | / 菜单是**可选浏览入口**，不是使用前置步骤；纯自然语言即可触发全部能力（有AI走function calling，无AI走IntentResolver） | ChatPage / ConversationExtension | E35-E40 + 实测三例 |
 
 **免费通道已彻底删除**：仅付费 OpenAI 兼容接口；configured=customReady（地址+模型+密钥齐全）；未配置给引导，/技能仍可用。defaultBaseUrl/customEnabled/usingDefault/authOptional/conv-custom 不得复活。

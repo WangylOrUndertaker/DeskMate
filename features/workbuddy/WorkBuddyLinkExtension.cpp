@@ -8,6 +8,7 @@
 
 #include <QDir>
 #include <QJsonObject>
+#include <QMutexLocker>
 
 namespace DeskMate {
 
@@ -117,7 +118,10 @@ void WorkBuddyLinkExtension::setEnabled(bool enabled)
             m_bus->unregisterTaskSource(sourceName());
 
         // 清空任务并通知内核收起任务 UI
-        m_tasks.clear();
+        {
+            QMutexLocker lk(&m_tasksMutex);   // D-110
+            m_tasks.clear();
+        }
         if (m_bus)
             m_bus->emitTasksChanged();
     }
@@ -127,6 +131,7 @@ void WorkBuddyLinkExtension::setEnabled(bool enabled)
 
 QList<TaskInfo> WorkBuddyLinkExtension::tasks() const
 {
+    QMutexLocker lk(&m_tasksMutex);   // D-110：worker list_tasks 读 vs GUI 轮询写
     return m_tasks;
 }
 
@@ -137,22 +142,31 @@ void WorkBuddyLinkExtension::onProgressFileTasks(const QJsonArray &tasks)
         parsed.append(parseTask(v.toObject()));
 
     notifyNewlyCompleted(parsed);
-    m_tasks = parsed;
+    {
+        QMutexLocker lk(&m_tasksMutex);   // D-110
+        m_tasks = parsed;
+    }
     publish();
 }
 
 void WorkBuddyLinkExtension::onSnapshotTasks(const QJsonArray &tasks)
 {
     // 快照仅在进度文件没有数据时作为兜底
-    if (!m_tasks.isEmpty())
-        return;
+    {
+        QMutexLocker lk(&m_tasksMutex);   // D-110
+        if (!m_tasks.isEmpty())
+            return;
+    }
 
     QList<TaskInfo> parsed;
     for (const QJsonValue &v : tasks)
         parsed.append(parseTask(v.toObject()));
 
     notifyNewlyCompleted(parsed);
-    m_tasks = parsed;
+    {
+        QMutexLocker lk(&m_tasksMutex);   // D-110
+        m_tasks = parsed;
+    }
     publish();
 }
 
@@ -163,6 +177,7 @@ void WorkBuddyLinkExtension::notifyNewlyCompleted(const QList<TaskInfo> &parsed)
     // 会每 2 秒重复弹同一条）。抑制规则在外壳侧，这里只管触发。
     if (!m_bus)
         return;
+    QMutexLocker lk(&m_tasksMutex);   // D-110：读旧 m_tasks 做边沿检测
     for (const TaskInfo &t : parsed) {
         if (t.status != TaskStatus::Completed)
             continue;

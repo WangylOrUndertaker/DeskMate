@@ -152,6 +152,24 @@ public:
 
 通知统一经 `CapabilityBus::notify(extensionId, title, body)` → `notificationPosted` 信号 → `AppShell` 订阅 → 抑制规则（开关关 → 静默）→ 系统通知。原 `INotificationSink` 接口与 `TodoExtension` 的 sink 形参已删（T-934）——自 T-281 起无实现者、恒传 nullptr，是死参数。
 
+### 3.6 线程模型（D-110 / T-993）
+
+**GUI 主线程只做发起与收结果，网络等待全在后台线程。** 工具 handler（fetch_url/search_site/web_search/query_feishu）经 IHttpClient 同步等网络（15~25s/条），若在 GUI 线程执行会钉死事件循环→界面冻结（用户截图实证）。线程分工：
+
+| 线程 | 职责 | 关键对象 |
+|---|---|---|
+| GUI 主线程 | QML 渲染、用户交互、工具发起、结果回调处理、续问模型 | AppShell/ConversationExtension/SettingsStore(QML绑定) |
+| 工具 worker 线程 | 执行工具 handler（含网络等待）、飞书桥取数 | CapabilityBus::m_toolWorker（QThread + moveToThread 上下文对象） |
+| HTTP worker 线程 | QNetworkAccessManager 实际收发 | HttpClient::m_worker（请求队列串行） |
+
+- **invokeToolAsync**：CapabilityBus 拷 handler 投 worker 执行，结果经 `Qt::QueuedConnection` 回调用方线程（GUI）。⚠ QThread 对象本身活在 GUI 线程，须用 `moveToThread` 到 worker 的上下文对象作投递目标，否则投错线程。
+- **共享状态加锁**：SettingsStore/WindowsCredentialStore/TodoExtension/FeishuConnector/FeishuOAuthBackend(token缓存)/WorkBuddyLinkExtension(m_tasks) 用递归锁（GUI 写 vs worker 读）；CapabilityBus 注册表/任务源加锁（拷副本锁外执行防死锁）。
+- **HttpClient 请求队列**：原单指针只支持一个在途请求，多调用方并发会互相覆盖→改 QQueue 排队串行，各自条件变量等自己的。
+- **Scheduler 线程亲和**：QTimer 必须在 GUI 线程创建/启停；worker 调 scheduleDelay/cancel 经 `BlockingQueuedConnection` marshal 回 GUI。
+- **取消语义**：cancel/清历史自增代号（m_localToolGen/m_feishuBridgeGen/m_toolBatchRequest），worker 在途请求完成后按代号失配丢弃迟到回调，不续问不写历史。
+- **析构顺序**：CapabilityBus 析构先 quit+wait worker（30s 兜底 terminate）再删上下文对象，回调不悬空。
+- **断言 E59** 守：handler 在 worker（id≠GUI）+回调回 GUI+阻塞期间 GUI 事件循环不冻结。
+
 ---
 
 ## 四、解耦规则（可验证）

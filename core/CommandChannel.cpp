@@ -11,6 +11,7 @@
 #include "platform/SingleInstanceGuard.h"
 
 #include <QLocalSocket>
+#include <QPointer>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -81,6 +82,25 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
             const QJsonDocument doc = QJsonDocument::fromJson(argsStr.toUtf8());
             if (doc.isObject())
                 args = doc.object();
+        }
+        // D-110：真实 socket 路径（外部 IPC）改异步——工具投 worker 执行，结果回 GUI
+        // 再写回 socket，GUI 不被网络工具钉死。进程内测试路径（client==nullptr，
+        // handleCommandForTest 需立即拿结果）保持同步：测试在 GUI 线程跑属预期，
+        // 且 selftest 直调 handler 不经此命令的异步分支。
+        if (client) {
+            QPointer<QLocalSocket> guard(client);   // socket 可能先断开销毁，防悬空
+            AppCore *core = m_core;
+            m_core->m_bus->invokeToolAsync(name, args,
+                [core, guard, reply](const QJsonObject &result) mutable {
+                    if (!guard)
+                        return;   // 客户端已断开，无需写回
+                    reply["ok"] = result.value(QStringLiteral("ok")).toBool();
+                    reply["result"] = result.value(QStringLiteral("result")).toString();
+                    if (result.contains(QStringLiteral("error")))
+                        reply["error"] = result.value(QStringLiteral("error")).toString();
+                    core->replyTo(reply, guard.data());
+                });
+            return;
         }
         const QJsonObject result = m_core->m_bus->invokeTool(name, args);
         reply["ok"] = result.value(QStringLiteral("ok")).toBool();

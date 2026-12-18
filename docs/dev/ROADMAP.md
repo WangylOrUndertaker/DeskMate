@@ -86,6 +86,7 @@
 | REQ-990 | [GitHub推送可靠性根治](requirements/REQ-990-push-reliability.md) | P0 | 已交付（T-990，D-107） |
 | REQ-991 | [隐私门禁 + 能力路由 + 通用站点检索](requirements/REQ-991-privacy-route-search.md) | P0 | 已交付（T-991，D-108） |
 | REQ-992 | [全网开关 + 默认检索 + 免费搜索 + 对话置底 + 搜索多层语义](requirements/REQ-992-web-open-search-bottom.md) | P0 | 已交付（T-992，D-109） |
+| REQ-993 | [工具执行多线程化——查询不再冻结界面](requirements/REQ-993-async-tool-exec.md) | P1 | 已交付（T-993，D-110） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）

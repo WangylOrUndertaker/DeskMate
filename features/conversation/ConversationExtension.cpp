@@ -164,30 +164,47 @@ bool ConversationExtension::runSlashCommand(const QString &text)
     const QJsonObject ex = m_bus->extractArgs(*spec, argStr);
     const QJsonObject args = ex.value(QStringLiteral("args")).toObject();
     const QString leftover = ex.value(QStringLiteral("leftover")).toString();
+    const bool directResult = spec->directResult;
 
-    const QJsonObject result = m_bus->invokeTool(name, args);
+    // D-110：先记用户消息（即时可见），工具投 worker 异步执行，结果回 GUI 直呈/续问。
+    // 原来同步 invokeTool 会把 GUI 钉死（/读网页 等网络技能卡 15s）。
     appendMessage(QStringLiteral("user"), trimmed);
+    save();
+    emit messagesChanged();
+    const int gen = ++m_localToolGen;
+    m_bus->invokeToolAsync(name, args,
+        [this, gen, trimmed, directResult, leftover](const QJsonObject &result) {
+            if (gen != m_localToolGen)
+                return;   // 已被 cancel/清历史作废
+            finishLocalTool(trimmed, result, directResult, leftover);
+        });
+    return true;
+}
 
+// D-110：本地工具（/技能、自然语言命中）异步收尾。result 已由 worker 算好回到 GUI。
+void ConversationExtension::finishLocalTool(const QString &userText, const QJsonObject &result,
+                                            bool directResult, const QString &leftover)
+{
+    Q_UNUSED(userText)   // 用户消息已在发起时记录
     if (!result.value(QStringLiteral("ok")).toBool()) {
         appendMessage(QStringLiteral("assistant"),
                       Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString()));
         save();
         emit messagesChanged();
-        return true;
+        return;
     }
 
     const QString resultText = result.value(QStringLiteral("result")).toString();
 
     // D-93 ③ 问句路由：提取后剩余自然语言（"这个文件是什么"）不丢弃。
     // 有 AI 且为取数工具 → 工具结果+问句交模型续答；否则直呈结果（附问句提示）。
-    if (!leftover.isEmpty() && !spec->directResult && m_llm && m_llm->isConfigured()) {
-        // 把工具结果作为上下文，问句作为新 user 消息，交模型组织答案。
+    if (!leftover.isEmpty() && !directResult && m_llm && m_llm->isConfigured()) {
         appendMessage(QStringLiteral("assistant"), resultText);
         save();
         emit messagesChanged();
         // 复用发送管线：问句进历史，工具结果已在上下文（assistant 消息）。
         sendMessage(leftover);
-        return true;
+        return;
     }
 
     appendMessage(QStringLiteral("assistant"), resultText);
@@ -195,7 +212,6 @@ bool ConversationExtension::runSlashCommand(const QString &text)
         appendMessage(QStringLiteral("assistant"), Text::Conv::kLeftoverHint.arg(leftover));
     save();
     emit messagesChanged();
-    return true;
 }
 
 // D-95：无 / 自然语言 + 无 AI 的意图路由（IntentResolver，Ph1+Ph4）。
@@ -240,24 +256,37 @@ bool ConversationExtension::tryLocalNaturalLanguage(const QString &text)
 
     // 高置信命中 → 执行 + 记忆（上下文+学习）。
     if (!r.toolName.isEmpty() && r.confidence >= 0.8) {
-        const QJsonObject result = m_bus->invokeTool(r.toolName, r.args);
+        // D-110：先记用户消息，工具投 worker 异步执行（网络技能不再卡 GUI）。
         appendMessage(QStringLiteral("user"), trimmed);
-        if (result.value(QStringLiteral("ok")).toBool()) {
-            appendMessage(QStringLiteral("assistant"), result.value(QStringLiteral("result")).toString());
-            m_intent->remember(r.toolName, r.args);
-            m_lastLocalTool = r.toolName;
-            m_lastLocalUtterance = trimmed;
-            // 学习：自然语言（非 learned 来源）命中即记正映射，下次同表述直接命中。
-            if (r.source != QLatin1String("learned")) {
-                m_intent->learn(trimmed, r.toolName);
-                saveLearned();
-            }
-        } else {
-            appendMessage(QStringLiteral("assistant"),
-                          Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString()));
-        }
         save();
         emit messagesChanged();
+        const QString toolName = r.toolName;
+        const QJsonObject toolArgs = r.args;
+        const QString source = r.source;
+        const int gen = ++m_localToolGen;
+        m_bus->invokeToolAsync(toolName, toolArgs,
+            [this, gen, trimmed, toolName, toolArgs, source](const QJsonObject &result) {
+                if (gen != m_localToolGen)
+                    return;   // 已被 cancel/清历史作废
+                if (result.value(QStringLiteral("ok")).toBool()) {
+                    appendMessage(QStringLiteral("assistant"),
+                                  result.value(QStringLiteral("result")).toString());
+                    m_intent->remember(toolName, toolArgs);
+                    m_lastLocalTool = toolName;
+                    m_lastLocalUtterance = trimmed;
+                    // 学习：自然语言（非 learned 来源）命中即记正映射，下次同表述直接命中。
+                    if (source != QLatin1String("learned")) {
+                        m_intent->learn(trimmed, toolName);
+                        saveLearned();
+                    }
+                } else {
+                    appendMessage(QStringLiteral("assistant"),
+                                  Text::Conv::kExecFailed.arg(
+                                      result.value(QStringLiteral("error")).toString()));
+                }
+                save();
+                emit messagesChanged();
+            });
         return true;
     }
 
@@ -808,37 +837,19 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
 
     // 飞书查询（REQ-232，D-92 登记例外保留旧桥）：这句话若在问飞书数据，
     // 先取数，把**原始数据**作为额外上下文交给模型组织答案。
+    // D-110：飞书桥内部是同步网络调用（最长 25s），改投 worker 异步执行，
+    // 结果回 GUI 拼上下文再续问——GUI 不再被钉死。
     if (m_feishuBridge) {
-        QString dataText;
-        QString feishuErr;
-        const QString cap = m_feishuBridge(trimmed, &dataText, &feishuErr);
-        if (!cap.isEmpty()) {
-            // T-943 / D-79：缺日期反问是**程序给出的确定事实**，直接回复不走模型。
-            if (feishuErr == feishuDateClarification()) {
-                appendMessage(QStringLiteral("assistant"), feishuErr, QStringList());
-                save();
-                emit streamingChanged();
-                emit messagesChanged();
-                return true;
-            }
-            ChatMessage ctxMsg;
-            ctxMsg.role = QStringLiteral("system");
-            if (cap == QLatin1String("status")) {
-                // 连接状态询问（T-243）：这段是程序给出的**确定事实**，不是模型推测。
-                // 必须明确告诉模型"这是真实状态、照实转述"，否则它容易拿自己的
-                // 通用知识覆盖掉（用户实测就遇到过模型回"我本身不支持接入飞书"）。
-                ctxMsg.content = Text::Conv::kFeishuStatusCtx.arg(dataText);
-            } else if (feishuErr.isEmpty()) {
-                ctxMsg.content = Text::Conv::kFeishuDataCtx.arg(cap, dataText);
-            } else {
-                // 取数失败（未连接 / 缺权限）：把可操作的原因交给模型转述，
-                // 而不是让模型编一个"没有数据"的答案。
-                ctxMsg.content = Text::Conv::kFeishuErrCtx.arg(cap, feishuErr);
-            }
-            context.append(ctxMsg);
-        }
+        startFeishuBridgeAsync(trimmed, context);
+        return true;   // 续问在异步回调里发起；发送已被接受
     }
 
+    return dispatchChat(context);
+}
+
+// D-110：发送管线收尾（原 sendMessage 尾部）。上下文备好 → 置 busy → 续问模型。
+bool ConversationExtension::dispatchChat(const QList<ChatMessage> &context)
+{
     m_streamingText.clear();
     m_busy = true;
     emit busyChanged();
@@ -858,6 +869,49 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
         return false;
     }
     return true;
+}
+
+// D-110：飞书桥异步取数。worker 线程跑 m_feishuBridge（同步网络），结果回 GUI。
+void ConversationExtension::startFeishuBridgeAsync(const QString &trimmed,
+                                                   const QList<ChatMessage> &context)
+{
+    const int gen = ++m_feishuBridgeGen;
+    FeishuBridge bridge = m_feishuBridge;   // 拷贝：worker 用，不碰 GUI 成员
+    // 投 bus 的工具 worker 线程执行（复用同一 worker，避免另起线程）。
+    // ⚠ 上下文必须是归属 worker 线程的对象（toolWorkerContext）而非 m_bus 本身——
+    // bus 对象活在 GUI 线程，投给它等于在 GUI 跑（同步阻塞依旧）。
+    QMetaObject::invokeMethod(m_bus->toolWorkerContext(), [this, bridge, trimmed, context, gen]() {
+        QString dataText;
+        QString feishuErr;
+        const QString cap = bridge(trimmed, &dataText, &feishuErr);
+        // 回 GUI 线程拼上下文 + 续问
+        QMetaObject::invokeMethod(this, [this, gen, cap, dataText, feishuErr, context]() {
+            if (gen != m_feishuBridgeGen)
+                return;   // 已被 cancel 作废
+            QList<ChatMessage> ctx = context;
+            if (!cap.isEmpty()) {
+                // T-943 / D-79：缺日期反问是程序给出的确定事实，直接回复不走模型。
+                if (feishuErr == feishuDateClarification()) {
+                    appendMessage(QStringLiteral("assistant"), feishuErr, QStringList());
+                    save();
+                    emit streamingChanged();
+                    emit messagesChanged();
+                    return;
+                }
+                ChatMessage ctxMsg;
+                ctxMsg.role = QStringLiteral("system");
+                if (cap == QLatin1String("status")) {
+                    ctxMsg.content = Text::Conv::kFeishuStatusCtx.arg(dataText);
+                } else if (feishuErr.isEmpty()) {
+                    ctxMsg.content = Text::Conv::kFeishuDataCtx.arg(cap, dataText);
+                } else {
+                    ctxMsg.content = Text::Conv::kFeishuErrCtx.arg(cap, feishuErr);
+                }
+                ctx.append(ctxMsg);
+            }
+            dispatchChat(ctx);
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
 }
 
 // D-92：把注册表工具声明转成 OpenAI function calling 的 tools 数组。
@@ -944,6 +998,14 @@ void ConversationExtension::cancel()
     if (m_activeRequest > 0 && m_llm)
         m_llm->cancel();
     m_activeRequest = 0;
+    // D-110：中断异步工具批——清队列+置 inactive，worker 迟到结果按 batchReq 失配丢弃。
+    // worker 里正在跑的那条网络请求无法立即中止（IHttpClient 同步语义），但它完成后
+    // 回调发现 m_toolBatchActive=false 直接 return，不会续问模型/写历史。
+    m_toolBatchActive = false;
+    m_pendingCalls.clear();
+    m_toolBatchRequest = 0;
+    ++m_localToolGen;       // D-110：作废 /技能/自然语言本地工具的迟到回调
+    ++m_feishuBridgeGen;    // D-110：作废飞书桥的迟到回调
     m_toolContext.clear();   // D-92：取消须中断工具循环
     m_toolRound = 0;
     if (!m_streamingText.isEmpty()) {
@@ -1074,40 +1136,68 @@ void ConversationExtension::onToolCalls(int requestId, const QList<ToolCall> &ca
     asst.toolCalls = calls;
     m_toolContext.append(asst);
 
-    bool allDirect = true;
-    QString directReply;
-    for (const ToolCall &tc : calls) {
-        QJsonObject args = QJsonDocument::fromJson(tc.arguments.toUtf8()).object();
-        const QJsonObject result = m_bus->invokeTool(tc.name, args);
-        const CapabilityBus::ToolSpec *spec = m_bus->findTool(tc.name);
+    // D-110：不再在 GUI 线程同步 invokeTool（网络工具会钉死主线程 15~25s/条，
+    // 用户截图实证界面冻结）。改为异步批处理：逐条投 worker，结果回 GUI 累积。
+    startToolBatch(requestId, calls);
+}
 
-        ChatMessage toolMsg;
-        toolMsg.role = QStringLiteral("tool");
-        toolMsg.toolCallId = tc.id;
-        // D-98：回传给模型的必须是**业务正文**，不是内部信封。
-        // 原先把整个 result 对象（{"ok":true,"result":"…"}）序列化回传，
-        // 模型会照着念出 `{"ok":true,"result":"probe …"}` 给用户看——
-        // 内部协议字段不该出现在对话里（用户实测：读文件回复带 JSON 壳）。
-        // ok=false 时给 error 正文，让模型知道失败原因而不是猜。
-        toolMsg.content = result.value(QStringLiteral("ok")).toBool()
-            ? result.value(QStringLiteral("result")).toString()
-            : Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString());
-        m_toolContext.append(toolMsg);
+// ---- D-110：异步工具批处理 ----
 
-        if (spec && spec->directResult) {
-            // 确定事实直呈（create_todo/list_tasks）：不经模型转述，防编造。
-            directReply += result.value(QStringLiteral("ok")).toBool()
+void ConversationExtension::startToolBatch(int requestId, const QList<ToolCall> &calls)
+{
+    m_pendingCalls = calls;
+    m_toolBatchRequest = requestId;
+    m_batchAllDirect = true;
+    m_batchDirectReply.clear();
+    m_toolBatchActive = true;
+    runNextTool();
+}
+
+void ConversationExtension::runNextTool()
+{
+    if (!m_toolBatchActive)
+        return;   // 已被 cancel 中断
+    if (m_pendingCalls.isEmpty()) {
+        finishToolBatch();
+        return;
+    }
+    const ToolCall tc = m_pendingCalls.takeFirst();
+    const QJsonObject args = QJsonDocument::fromJson(tc.arguments.toUtf8()).object();
+    const int batchReq = m_toolBatchRequest;
+    // 投 worker 线程执行；结果经 QueuedConnection 回 GUI（bus 在 GUI 线程）。
+    // 捕获 batchReq：取消/新一轮开始后，旧批结果按 id 失配丢弃，不污染新状态。
+    m_bus->invokeToolAsync(tc.name, args,
+        [this, tc, batchReq](const QJsonObject &result) {
+            if (!m_toolBatchActive || batchReq != m_toolBatchRequest)
+                return;   // 已取消或已换批：丢弃迟到结果
+            // 记录工具结果消息（与同步版同语义，D-98 业务正文回传）
+            ChatMessage toolMsg;
+            toolMsg.role = QStringLiteral("tool");
+            toolMsg.toolCallId = tc.id;
+            toolMsg.content = result.value(QStringLiteral("ok")).toBool()
                 ? result.value(QStringLiteral("result")).toString()
                 : Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString());
-            directReply += QLatin1Char('\n');
-        } else {
-            allDirect = false;
-        }
-    }
+            m_toolContext.append(toolMsg);
 
-    if (allDirect && !directReply.isEmpty()) {
+            const CapabilityBus::ToolSpec *spec = m_bus->findTool(tc.name);
+            if (spec && spec->directResult) {
+                m_batchDirectReply += result.value(QStringLiteral("ok")).toBool()
+                    ? result.value(QStringLiteral("result")).toString()
+                    : Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString());
+                m_batchDirectReply += QLatin1Char('\n');
+            } else {
+                m_batchAllDirect = false;
+            }
+            runNextTool();   // 下一条（或收尾）
+        });
+}
+
+void ConversationExtension::finishToolBatch()
+{
+    m_toolBatchActive = false;
+    if (m_batchAllDirect && !m_batchDirectReply.isEmpty()) {
         // 全部是直呈工具：结果直接给用户，不再续问模型。
-        appendMessage(QStringLiteral("assistant"), directReply.trimmed());
+        appendMessage(QStringLiteral("assistant"), m_batchDirectReply.trimmed());
         m_toolContext.clear();
         m_toolRound = 0;
         m_busy = false;

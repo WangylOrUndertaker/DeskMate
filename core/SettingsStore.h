@@ -6,6 +6,7 @@
 #include <QPointF>
 #include <QStringList>
 #include <QVariantMap>
+#include <QMutex>
 
 namespace DeskMate {
 
@@ -165,6 +166,10 @@ private:
     QString m_configPathOverride;   // T-950：测试注入路径（空=用默认）
     QJsonObject m_root;
     bool m_loaded = false;
+    // D-110：保护 m_root。工具 worker 线程读配置（webOpenNet/webTokenScheme/模板/路径）
+    // 与 GUI 线程写配置（设置页 setter）并发。递归锁：touchAndSave→save 嵌套、
+    // getter 内部互调（如 webSearchEndpoint 读 m_root）均安全。
+    mutable QMutex m_mutex{QMutex::Recursive};
 };
 
 } // namespace DeskMate
