@@ -195,7 +195,7 @@ Item {
                                     Text {
                                         id: setupLabel
                                         anchors.centerIn: parent
-                                        text: qsTr("需配置")
+                                        text: tr.id("#000085")
                                         font.pixelSize: theme.fontMicro
                                         color: theme.accent
                                     }
@@ -212,7 +212,7 @@ Item {
                                     Text {
                                         id: unavailLabel
                                         anchors.centerIn: parent
-                                        text: qsTr("未实现")
+                                        text: tr.id("#000086")
                                         font.pixelSize: theme.fontMicro
                                         color: theme.textTertiary
                                     }
@@ -252,7 +252,7 @@ Item {
     Text {
         anchors.centerIn: parent
         visible: page.cats.length === 0
-        text: qsTr("功能列表加载中…")
+        text: tr.id("#000087")
         font.pixelSize: theme.fontBody
         color: theme.textTertiary
     }

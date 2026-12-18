@@ -47,7 +47,7 @@ Window {
     // 窗口在 load() 期间就显示了，那时 C++ 还没来得及把图标、flags 设好，
     // 用户会看到一帧"默认图标 + 错误窗口类型"的闪烁。
     visible: false
-    title: qsTr("DeskMate")
+    title: tr.id("#000454")
     color: theme.windowBg
 
     // ---- 窗口类型（T-917 / T-923）----
@@ -132,7 +132,7 @@ Window {
                     }
                 }
                 Text {
-                    text: qsTr("DeskMate")
+                    text: tr.id("#000454")
                     color: theme.textPrimary
                     font.pixelSize: theme.fontSection
                     font.bold: true
@@ -147,10 +147,10 @@ Window {
             // 字体字形是单色矢量，color 直接生效，与选中态配色天然一致。
             Repeater {
                 model: [
-                    { key: "chat",     icon: "nav-chat",     label: qsTr("对话") },
-                    { key: "todo",     icon: "nav-todo",     label: qsTr("待办") },
-                    { key: "features", icon: "nav-features", label: qsTr("功能") },
-                    { key: "settings", icon: "nav-settings", label: qsTr("设置") }
+                    { key: "chat",     icon: "nav-chat",     label: tr.id("#000032") },
+                    { key: "todo",     icon: "nav-todo",     label: tr.id("#000033") },
+                    { key: "features", icon: "nav-features", label: tr.id("#000034") },
+                    { key: "settings", icon: "nav-settings", label: tr.id("#000035") }
                 ]
 
                 delegate: Rectangle {

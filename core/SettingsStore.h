@@ -171,6 +171,11 @@ private:
     QString m_configPathOverride;   // T-950：测试注入路径（空=用默认）
     QJsonObject m_root;
     bool m_loaded = false;
+    // 串行化改路径请求：快速连续切换时按序处理（同时只一个在跑），
+    // 防并发 relocate 的 oldRoot 竞态导致内容漏迁。
+    QStringList m_pendingSaveDirs;
+    bool m_saveDirSwitchBusy = false;
+    void startNextSaveDirSwitch();
     // D-110：保护 m_root。工具 worker 线程读配置（webOpenNet/webTokenScheme/模板/路径）
     // 与 GUI 线程写配置（设置页 setter）并发。递归锁：touchAndSave→save 嵌套、
     // getter 内部互调（如 webSearchEndpoint 读 m_root）均安全。

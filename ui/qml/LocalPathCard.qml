@@ -21,6 +21,19 @@ Rectangle {
 
     ThemeTokens { id: theme }
 
+    // 修「选完路径又跳回默认」：输入框不再实时绑定 petSettings.saveDir。
+    // 异步迁移期间 saveDir 仍是旧值，任何 settingsChanged 都会把绑定拉回
+    // 旧值（默认锚点），失焦还会把拉回的旧值当新路径再迁一次。改为：
+    // 初始值一次性写入 + 迁移完成（saveDirChanged）显式写回 + 用户输入优先。
+    Component.onCompleted: {
+        saveField.text = petSettings ? petSettings.saveDir : ""
+        ruleField.text = petSettings ? petSettings.ruleDir : ""
+    }
+    Connections {
+        target: petSettings
+        function onSaveDirChanged(moved) { saveField.text = petSettings.saveDir }
+    }
+
     implicitHeight: col.implicitHeight + theme.cardPadding * 2
     radius: theme.radiusCardSpec
     color: theme.surfaceCard
@@ -36,14 +49,14 @@ Rectangle {
 
         Text {
             width: parent.width
-            text: qsTr("本地路径")
+            text: tr.id("#000024")
             font.pixelSize: theme.fontSectionSpec
             font.weight: Font.Medium
             color: theme.inkPrimary
         }
         Text {
             width: parent.width
-            text: qsTr("保存路径：对话、待办、设置等所有数据的落盘目录（不存在会自动创建）。改路径后已有内容在后台自动迁到新目录（不卡界面），迁完旧路径内容清理，之后的新内容也存新目录。规则目录：工时等业务规则文件所在目录，按文件名匹配后读取解析。")
+            text: tr.id("#000025")
             font.pixelSize: theme.fontCaptionSpec
             color: theme.inkSecondary
             wrapMode: Text.Wrap
@@ -57,7 +70,7 @@ Rectangle {
 
             Text {
                 Layout.preferredWidth: 84
-                text: qsTr("保存路径")
+                text: tr.id("#000026")
                 font.pixelSize: theme.fontOption
                 color: theme.inkSecondary
             }
@@ -65,19 +78,23 @@ Rectangle {
                 id: saveField
                 objectName: "setSaveDir"
                 Layout.fillWidth: true
-                placeholderText: qsTr("默认 %1").arg(petSettings ? petSettings.defaultSaveDir() : "")
-                text: petSettings ? petSettings.saveDir : ""
+                placeholderText: tr.id("#000027").arg(petSettings ? petSettings.defaultSaveDir() : "")
                 onTextChanged: if (!activeFocus) cursorPosition = 0
-                onEditingFinished: if (petSettings) petSettings.setSaveDirAsync(saveField.text)
+                // 空串不触发迁移（恢复默认走专用按钮），防失焦把空值当新路径
+                onEditingFinished: if (petSettings && saveField.text.trim().length > 0) petSettings.setSaveDirAsync(saveField.text)
+                // 兜底：按钮抢焦时 editingFinished 可能不触发，失焦即提交（async 内部去重）
+                onActiveFocusChanged: if (!activeFocus && petSettings && text.trim().length > 0) petSettings.setSaveDirAsync(text)
             }
             // D-105：选择按钮（系统文件夹对话框，免手输）。取消返回空串=不改配置。
             SecondaryButton {
                 objectName: "saveDirPick"
-                text: qsTr("选择")
+                text: tr.id("#000028")
                 onClicked: {
                     if (typeof systemDialog === "undefined" || systemDialog === null || !petSettings) return
                     var p = systemDialog.pickFolder(saveField.text)
                     if (p && p.length > 0) {
+                        // 直接提交迁移——不依赖失焦触发（字段未持焦时
+                        // focus=false 不产生 editingFinished，会漏迁）。
                         petSettings.setSaveDirAsync(p)
                         saveField.text = p
                     }
@@ -85,7 +102,7 @@ Rectangle {
             }
             TextButton {
                 objectName: "saveDirReset"
-                text: qsTr("恢复默认")
+                text: tr.id("#000029")
                 neutral: true
                 onClicked: {
                     if (petSettings) petSettings.setSaveDirAsync("")
@@ -101,7 +118,7 @@ Rectangle {
 
             Text {
                 Layout.preferredWidth: 84
-                text: qsTr("规则目录")
+                text: tr.id("#000030")
                 font.pixelSize: theme.fontOption
                 color: theme.inkSecondary
             }
@@ -109,15 +126,14 @@ Rectangle {
                 id: ruleField
                 objectName: "setRuleDir"
                 Layout.fillWidth: true
-                placeholderText: qsTr("默认 %1").arg(petSettings ? petSettings.defaultRuleDir() : "")
-                text: petSettings ? petSettings.ruleDir : ""
+                placeholderText: tr.id("#000027").arg(petSettings ? petSettings.defaultRuleDir() : "")
                 onTextChanged: if (!activeFocus) cursorPosition = 0
                 onEditingFinished: if (petSettings) petSettings.setRuleDir(ruleField.text)
             }
             // D-105：选择按钮（系统文件夹对话框，免手输）。取消返回空串=不改配置。
             SecondaryButton {
                 objectName: "ruleDirPick"
-                text: qsTr("选择")
+                text: tr.id("#000028")
                 onClicked: {
                     if (typeof systemDialog === "undefined" || systemDialog === null || !petSettings) return
                     var p = systemDialog.pickFolder(ruleField.text)
@@ -129,7 +145,7 @@ Rectangle {
             }
             TextButton {
                 objectName: "ruleDirReset"
-                text: qsTr("恢复默认")
+                text: tr.id("#000029")
                 neutral: true
                 onClicked: {
                     if (petSettings) petSettings.setRuleDir("")
@@ -140,7 +156,7 @@ Rectangle {
 
         Text {
             width: parent.width
-            text: qsTr("改完即存。规则文件用文本格式，文件名含业务关键词（如「工时规则.txt」），对话里说「按规则算工时」即可匹配。")
+            text: tr.id("#000031")
             font.pixelSize: theme.fontHint
             color: theme.inkTertiary
             wrapMode: Text.Wrap

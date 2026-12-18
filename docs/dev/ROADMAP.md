@@ -88,6 +88,7 @@
 | REQ-992 | [全网开关 + 默认检索 + 免费搜索 + 对话置底 + 搜索多层语义](requirements/REQ-992-web-open-search-bottom.md) | P0 | 已交付（T-992，D-109） |
 | REQ-993 | [工具执行多线程化——查询不再冻结界面](requirements/REQ-993-async-tool-exec.md) | P1 | 已交付（T-993，D-110） |
 | REQ-994 | [存储层收口——运行时文件一律进保存路径+外部目录门禁](requirements/REQ-994-storage-containment.md) | P0 | 已交付（T-994，D-111） |
+| REQ-995 | [界面文案 key 化——translate.json 唯一事实源+硬门禁](requirements/REQ-995-ui-text-key.md) | P0 | 已交付（T-995，D-112） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）

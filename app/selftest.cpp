@@ -45,6 +45,7 @@
 #include "features/rules/RuleMatch.h"
 #include "core/SettingsStore.h"
 #include "interfaces/TextCatalog.h"
+#include "interfaces/TextBridge.h"   // D-112：界面文案 key 化断言
 #include "features/conversation/ConversationExtension.h"
 #include "features/manual/FeatureManual.h"
 #include "Diagnostics.h"
@@ -696,9 +697,9 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         if (DeskMate::SettingsStore *st = core.settings()) {
             const QString defSave = DeskMate::SettingsStore::defaultSaveDir();
             const QString defRule = DeskMate::SettingsStore::defaultRuleDir();
-            ok = defSave.endsWith(QStringLiteral("/DeskMate"))
-                 && defRule.endsWith(QStringLiteral("/DeskMateRule"))
-                 && defSave.contains(QStringLiteral("AppData/Local"));
+            // 测试模式下默认=测试锚点（隔离），真实模式才是 AppData/Local/DeskMate。
+            ok = defSave == DeskMate::DataPaths::bootstrapDir()
+                 && defRule.endsWith(QStringLiteral("/DeskMateRule"));
             const QString savedSave = st->saveDir();
             const QString savedRule = st->ruleDir();
             st->setSaveDir(QStringLiteral("C:/probe_save_dir"));
@@ -1143,6 +1144,35 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                 << " guiAlive=" << guiAlive << " movedRecorded=" << movedRecorded;
         check(62, e62Ok, "迁移后台线程：异步迁移+waitMigration不卡+GUI事件循环不冻结+搬动数记录供通知");
     } else skip(62, "迁移后台线程");
+
+    // ---- D-112 界面文案 key 化（E63，B 档，T-995）----
+    // 用户「本地存一份 translate.json，只存 key+value，界面代码替换为 key」。
+    // 守：① qrc 里的 :/assets/translate.json 能加载（白名单 149 条）；
+    //     ② 关键 key 解析正确（按钮/带换行/带 %1 占位/带反斜杠路径）；
+    //     ③ 占位符可 .arg 填充；④ 未知 key 返回 key 本身（不静默空串）。
+    if (want(63)) {
+        const int count = TextBridge::entryCount();
+        const QString okBtn = TextBridge::t("#000001");
+        const QString multiline = TextBridge::t("#000112");
+        const QString withPh = TextBridge::t("#000115").arg(3);
+        const QString pathExample = TextBridge::t("#000438");
+        // text-id-allow: 负向用例故意用不存在的key测未知回退
+        const QString unknown = TextBridge::t("#999999");
+        const TextBridge qmlBridge;
+        const bool ok63 = count >= 149
+            && okBtn == QStringLiteral("确认")
+            && multiline.contains(QLatin1Char('\n'))
+            && withPh.contains(QStringLiteral("3 项待办")) && !withPh.contains(QStringLiteral("%1"))
+            && pathExample.contains(QStringLiteral("C:\\note.txt"))
+            && unknown == QStringLiteral("#999999")
+            && qmlBridge.id(QStringLiteral("#000002")) == QStringLiteral("取消");
+        if (!ok63)
+            qWarning().noquote() << "      E63 分解：count=" << count
+                << " okBtn=" << okBtn << " multilineHasNl=" << multiline.contains(QLatin1Char('\n'))
+                << " withPh=" << withPh << " pathExample=" << pathExample
+                << " unknown=" << unknown;
+        check(63, ok63, "界面文案 key 化：translate.json 可从 qrc 加载+关键 key 解析正确+占位符可填充+未知 key 回退自身");
+    } else skip(63, "界面文案 key 化");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {

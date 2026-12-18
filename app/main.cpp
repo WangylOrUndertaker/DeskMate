@@ -42,6 +42,13 @@ int main(int argc, char *argv[])
     const QStringList args = app.arguments();
     const bool selfTest = args.contains(QStringLiteral("--selftest"));
 
+    // D-111：自测隔离——bootstrap 改指临时目录，E60/E61 的 setSaveRoot/relocate
+    // 不碰用户真实引导文件（修「自测中途被杀→真实引导留空→下次启动回落C盘」）。
+    // 须在 initialize 之前；临时目录的拼法收在 DataPaths（B14：运行时落盘须经
+    // DataPaths，app 层不直接摸系统 temp，D-112 随 T-995 收口）。
+    if (selfTest)
+        DeskMate::DataPaths::enableSelfTestIsolation();
+
     // --log <file>：自动化日志通道（T-217）；不传则默认滚动日志（T-948）。
     QString logArg;
     const int logIdx = args.indexOf(QStringLiteral("--log"));
