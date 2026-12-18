@@ -82,6 +82,7 @@
 | REQ-986 | [外部规则配置 + 本地文件读写](requirements/REQ-986-rules-file-io.md) | P0 | 已交付（T-986，D-103） |
 | REQ-987 | [联网交互重构：去总开关+全网按钮+卡片拆分](requirements/REQ-987-web-ux.md) | P0 | 已交付（T-987，D-104） |
 | REQ-988 | [联网按钮进输入框 + 路径选择对话框](requirements/REQ-988-netbtn-pathpick.md) | P0 | 已交付（T-988，D-105） |
+| REQ-989 | [登录墙误判修复 + 站点API通用JSON](requirements/REQ-989-loginwall-api-json.md) | P0 | 已交付（T-989，D-106） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）

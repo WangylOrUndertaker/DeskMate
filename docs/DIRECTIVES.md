@@ -48,6 +48,7 @@
 | 外部规则+本地文件读写 | D-103 | 用户拍板：工时等业务规则**不硬编码**，从固定规则目录加载；规则识别**先按目录列表+文件名匹配**，暂不做内容检索，保留 read_file 读指定文件解析。新增 write_file（动作回执直呈）+ match_rule（取数交AI）；保存路径默认 %LOCALAPPDATA%/DeskMate、规则目录默认 %LOCALAPPDATA%/DeskMateRule，**设置页可改**（失焦即存+恢复默认，参考现有配置交互）；写入目录不存在自动创建、..逃逸拒绝、超限/空内容拒绝；规则目录不存在/空/未匹配如实报+引导，绝不猜规则。系统提示词加业务规则流程（match_rule→read_file→按规则执行） |
 | 联网交互重构 | D-104 | 用户拍板：①**去掉「允许联网」总开关**——白名单里自己配的域名任何时候都能访问（配了就是允许）；②**「允许全网」改成对话页一个图标按钮**（点一下开/关，默认关，hover 提示「联网」，开启高亮）；③设置页联网卡片拆为「网页白名单」（恒可访问+每日上限）与「站点令牌」两张清晰卡片；④**令牌列表化支持多个**（已配一行一条可移除+添加表单）；⑤**API模板折叠进高级选项**+大白话解释用途+示例（用户反馈看不懂）。WebPolicy 去 enabled 闸门；SettingsStore 去 webEnabled、webOpenNet 加 Q_PROPERTY；web-config 改3段 |
 | 联网按钮进输入框+路径选择 | D-105 | 用户反馈：①联网按钮放顶部信息行「有点割裂」→挪进**输入框内部右下角**（发送按钮左侧，输入框rightMargin 96→130让位，不遮文字、不影响chip/贴图/发送）；②保存路径/规则目录「手动输入有点麻烦」→加**「选择」按钮**（platform/NativeFolderDialog 纯Win32 IFileOpenDialog，门禁禁QtQuick.Dialogs；经Bootstrap注入systemDialog上下文；取消返回空串不改配置）。WebSetupCard/J29/README「右上角」文案改「输入框内」 |
+| 登录墙误判+API通用JSON | D-106 | 配GitHub令牌实测发现两真bug：①looksLikeLoginWall裸子串（log in/sso/sign in）命中正常页面（blog in/processor等），GitHub重JS页面带令牌拿200正常内容却误判登录墙→改精确路径段+词边界正则；②fetchSiteApi只认知识库JSON形态（body/results），代码托管平台仓库对象（full_name/description）误报空结果→无body/results时整段JSON交模型（站点无关）。实测GitHub API模板（seg 0起）真读到仓库full_name |
 
 ---
 
@@ -912,6 +913,14 @@
 | 原始指令 | 「联网按钮能不能放到对话框内部，但不影响主体功能，现在有点割裂」「以及保存路径和规划路径，需要支持选择路径功能，目前手动输入有点麻烦」 |
 | 结论与约束 | **①联网按钮挪进输入框**：从信息行（modelHint 那行）移到输入区 Rectangle 内部、发送按钮左侧（anchors.right: sendBtn.left），底部对齐；输入框 rightMargin 96→130 让位（发送68+间距+联网28+边距），输入文字不被遮；chip/贴图预览/发送停止均不受影响。hover 气泡仍自包含。**②路径选择对话框**：新建 platform/NativeFolderDialog（QObject，Q_INVOKABLE pickFolder(initialDir)），纯 Win32 IFileOpenDialog（FOS_PICKFOLDERS\|FOS_FORCEFILESYSTEM\|FOS_PATHMUSTEXIST），ole32 链接；门禁禁 QtQuick.Dialogs（拉 Qt5Widgets +5.5MB）故走 Win32 零体积。Bootstrap 加 m_folderDialog 成员 + 注入 systemDialog 上下文。LocalPathCard 保存路径/规则目录两行各加「选择」SecondaryButton，pickFolder 返回空串（取消）不改配置。**③文案同步**：WebSetupCard/J29/README「右上角联网按钮」改「输入框内的联网按钮」。 |
 | 关联 | T-988、REQ-988、`platform/NativeFolderDialog.*`（新建）、`app/Bootstrap.*`（m_folderDialog+systemDialog注入）、`ui/qml/pages/ChatPage.qml`（按钮挪位+rightMargin）、`ui/qml/LocalPathCard.qml`（选择按钮）、`ui/qml/WebSetupCard.qml`（文案）、CMakeLists（platform清单+ole32）、D-104（本条是其按钮位置调整） |
+
+### D-106 登录墙误判修复 + 站点API通用JSON解析（2026-12-18）
+
+| 项 | 内容 |
+|---|---|
+| 原始指令 | 「配置多个token的交互是什么样子的，比如你现在再给我配置一个github的，就用你现在使用的这个token」（配GitHub令牌实测触发两bug） |
+| 结论与约束 | **①登录墙误判**：looksLikeLoginWall 原用裸子串 `log in`/`sso`/`sign in`/`login`/`auth`，会命中正常页面（`blog in`、`processor`、`assign in`、`author`），GitHub 这类重 JS 页面头部必然含这些子串，带令牌拿到 200 正常内容（267KB 无登录跳转）却被误判登录墙。修：URL 用精确路径段（`/login`、`/signin`、`/sso/`、`/auth/`、`login.action`）；正文用 `<title>登录` 精确短语 + 词边界正则 `\b(log\s?in\|sign\s?in\|sso)\b`。**②站点API通用JSON**：fetchSiteApi 原只认知识库形态（单对象{title,body.storage.value} 或 {results:[…]}），代码托管平台仓库对象（有 full_name/description 无 body/results）落到 results.isEmpty() 误报"空结果"。修：无 body 且无 results 时整段 JSON 当文本交模型自行解析（站点无关）；标题兜底取 full_name。**③多token实测**：github.com（token方式只读）+ 内网知识库（bearer只读）两个令牌并存列表；GitHub API 模板 {scheme}://api.{host}/repos/{seg:0}/{seg:1}（seg 0起）真读到仓库 full_name。 |
+| 关联 | T-989、`features/webread/WebReadExtension.cpp`（looksLikeLoginWall+fetchSiteApi）、D-101（站点API模式）、D-102（站点无关）、D-105（本条是其令牌实测触发的修复） |
 
 ---
 
