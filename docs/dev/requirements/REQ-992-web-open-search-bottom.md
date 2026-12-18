@@ -1,6 +1,6 @@
 ﻿# REQ-992 全网开关+默认检索+免费搜索+对话置底
 
-> 状态：开发中
+> 状态：已交付
 > 优先级：P0（P0~P1000，分级规则见 [ROADMAP](../ROADMAP.md)）
 > 来源：D-109（用户指令，见 [DIRECTIVES](../../DIRECTIVES.md)）
 > 对应任务：T-992（见 [TASKS](../TASKS.md)）
