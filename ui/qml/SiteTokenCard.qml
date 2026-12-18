@@ -84,6 +84,7 @@ Rectangle {
                             text: petSettings.webTokenScheme(modelData) + " · "
                                   + (petSettings.webTokenAccess(modelData) === "write" ? qsTr("只写") : qsTr("只读"))
                                   + (petSettings.webApiTemplate(modelData).length > 0 ? qsTr(" · 已配API模板") : "")
+                                  + (petSettings.webSearchTemplate(modelData).length > 0 ? qsTr(" · 已配检索模板") : "")
                             font.pixelSize: theme.fontHint
                             color: theme.inkTertiary
                             elide: Text.ElideRight
@@ -217,6 +218,40 @@ Rectangle {
                 color: theme.inkTertiary
                 wrapMode: Text.Wrap
                 lineHeight: 1.4
+            }
+
+            // ---- 检索模板（D-108）：让 AI 能按关键词在该站点内搜，再读正文 ----
+            Text {
+                width: parent.width
+                text: qsTr("检索模板（可选）：配了它，AI 就能按关键词在这个站点里搜文档，不用你每次贴链接。填该站搜索接口的地址，用 {query} 代表搜索词。例：{scheme}://{host}/rest/api/search?cql={query}。留空保存=清除。")
+                font.pixelSize: theme.fontHint
+                color: theme.inkTertiary
+                wrapMode: Text.Wrap
+                lineHeight: 1.4
+            }
+            RowLayout {
+                width: parent.width
+                spacing: theme.spaceSm
+                FormField {
+                    id: searchHost
+                    objectName: "webSearchHost"
+                    Layout.preferredWidth: 150
+                    placeholderText: qsTr("域名")
+                }
+                FormField {
+                    id: searchTpl
+                    objectName: "webSearchTemplate"
+                    Layout.fillWidth: true
+                    placeholderText: qsTr("{scheme}://{host}/…?q={query}")
+                }
+                SecondaryButton {
+                    objectName: "webSearchSave"
+                    text: qsTr("保存")
+                    enabled: searchHost.text.trim().length > 0
+                    onClicked: {
+                        if (petSettings) petSettings.setWebSearchTemplate(searchHost.text.trim(), searchTpl.text)
+                    }
+                }
             }
         }
     }

@@ -82,6 +82,15 @@ public:
     // 注入飞书查询桥（组合根调用；REQ-232；D-92 登记例外保留）
     void setFeishuBridge(FeishuBridge bridge) { m_feishuBridge = std::move(bridge); }
 
+    // D-108：能力上下文提供者（组合根注入）。返回程序现算的「已配能力清单」文本
+    // （令牌域/鉴权/模板有无、白名单、规则目录、飞书状态、保存目录），buildContext
+    // 每轮注入 system，模型据此路由且不得否认已配能力。用 std::function 避免
+    // 对话扩展直接依赖 SettingsStore/FeishuExtension（扩展间不硬绑定）。
+    using CapabilityContextProvider = std::function<QString()>;
+    void setCapabilityContextProvider(CapabilityContextProvider p) { m_capCtx = std::move(p); }
+    // 供自测/诊断：现算能力上下文（未注入提供者时返回空串）。
+    QString capabilityContext() const { return m_capCtx ? m_capCtx() : QString(); }
+
     // ---- /技能菜单支撑（D-92）----
     // 可本地执行的工具列表（QML 直接渲染；无 AI 配置也能用）。
     Q_INVOKABLE QVariantList localSkills() const;
@@ -245,6 +254,7 @@ private:
     QString m_lastLocalUtterance;     // D-95 Ph4：上轮本地表述
     bool m_suppressTools = false;     // D-95 Ph2：本轮否定/询问→不声明工具
     FeishuBridge m_feishuBridge;   // 飞书查询桥（D-92 登记例外保留；未注入时飞书意图不生效）
+    CapabilityContextProvider m_capCtx;   // D-108：已配能力上下文（组合根注入）
 
     // ---- D-92：工具循环状态 ----
     QList<ChatMessage> m_toolContext;   // 本轮工具循环的完整上下文（含 tool 结果）

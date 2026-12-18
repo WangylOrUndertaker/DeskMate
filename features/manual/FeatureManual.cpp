@@ -10,7 +10,7 @@ namespace {
 // ===================== 分类（固定 5 类，顺序即界面顺序）=====================
 // D-100 统一分类规则 + D-101 扩展：五类 = 用户要做的五件事（待办提醒 / 本地文件 /
 // 飞书办公 / 任务进度 / 网页读取）。分类 id 是工具 ToolSpec.category 的合法取值集合，
-// 新增工具声明的 category 必须落在这四个里（check-capability-sync B9 强制）。
+// 新增工具声明的 category 必须落在这五个里（check-capability-sync B9 强制）。
 
 const QVector<FeatureManual::Category> &buildCategories()
 {
@@ -22,13 +22,13 @@ const QVector<FeatureManual::Category> &buildCategories()
         {QStringLiteral("files"), QStringLiteral("本地文件"),
          QStringLiteral("读文件、列目录，本地完成，无需配置 AI")},
         {QStringLiteral("feishu"), QStringLiteral("飞书办公"),
-         QStringLiteral("查你自己的考勤打卡、待办、日历，需要先在设置页开通")},
+         QStringLiteral("查飞书已授权的能力（考勤/待办/日历等），需要先在设置页开通")},
         {QStringLiteral("task"), QStringLiteral("任务进度"),
          QStringLiteral("看当前正在跟踪的任务与进度")},
         // D-101：联网直读（用户给 URL 抓正文）。分类随能力落地而启用，
         // 不再是 D-100 时的"未实现不占位"。
         {QStringLiteral("web"), QStringLiteral("网页读取"),
-         QStringLiteral("给一个链接，直接读网页内容；需在设置页开启联网并配置域名")},
+         QStringLiteral("给链接读网页正文；配了令牌+检索模板的站点可按关键词搜")},
     };
     return kCats;
 }
@@ -90,8 +90,8 @@ QVector<FeatureManual::Entry> FeatureManual::toolEntries(const QString &category
 // 用户照说没反应，还以为功能坏了。现在唯一事实源是 FeishuCapabilities.cpp，
 // 加一条能力手册自动多一行。
 //
-// 为什么 query_feishu 工具不单独成条：它是飞书三类能力的统一入口，粒度比
-// 能力表粗；能力表已经逐条列出考勤打卡/我的待办/我的日历，再列一条「查飞书」
+// 为什么 query_feishu 工具不单独成条：它是飞书已授权能力的统一入口，粒度比
+// 能力表粗；能力表已经逐条列出表内能力（考勤/待办/日历等），再列一条「查飞书」
 // 就是同义重复（D-100 去重规则）。
 QVector<FeatureManual::Entry> FeatureManual::feishuEntries() const
 {

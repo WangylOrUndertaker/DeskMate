@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E54 断言。
+// 进程内行为自检（--selftest）：E1~E57 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -81,7 +81,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E54 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E57 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -382,12 +382,14 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     // ---- D-97 飞书直连与能力→工具覆盖（E41~E43，B 档，T-980）----
     // 用户实测：模型说"我没有飞书考勤工具"——那是实话，因为飞书当时不在注册表里。
     if (want(41)) {
-        // E41：八个面向用户的能力全部注册（模型看得见 = 对用户存在）
+        // E41：面向用户的能力全部注册（模型看得见 = 对用户存在）
         const QStringList expect = {
             QStringLiteral("read_file"), QStringLiteral("list_dir"),
+            QStringLiteral("write_file"), QStringLiteral("match_rule"),
             QStringLiteral("create_todo"), QStringLiteral("list_tasks"),
             QStringLiteral("list_todos"), QStringLiteral("complete_todo"),
             QStringLiteral("remove_todo"), QStringLiteral("query_feishu"),
+            QStringLiteral("fetch_url"), QStringLiteral("search_site"),
         };
         bool allThere = true;
         for (const QString &n : expect) {
@@ -396,7 +398,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                 qWarning() << "[selftest] E41 缺工具:" << n;
             }
         }
-        check(41, allThere, "能力→工具覆盖：8 个能力全注册（含飞书/待办查完成删）");
+        check(41, allThere, "能力→工具覆盖：12 个能力全注册（含飞书/待办查完成删/网页读搜/规则/写入）");
     } else skip(41, "能力→工具覆盖");
 
     if (want(42)) {
@@ -460,9 +462,9 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     } else skip(44, "结果流向");
 
     // ---- D-100 功能页分类规则（E45，B 档，T-983）----
-    // 用户反馈功能分类"像堆叠而成，缺乏清晰规则"：改为固定四类，条目按工具声明的
+    // 用户反馈功能分类"像堆叠而成，缺乏清晰规则"：改为固定五类，条目按工具声明的
     // category 自动归位（飞书按能力表逐条派生）。守三件事：
-    //   ① 分类恰为 todo/files/feishu/task 四类，无「对话 AI」/旧占位分类；
+    //   ① 分类恰为 todo/files/feishu/task/web 五类，无「对话 AI」/旧占位分类；
     //   ② 每个 localCallable 工具都声明合法 category 且能在功能页找到
     //      （query_feishu 由飞书能力表逐条代表，不重复成条）；
     //   ③ open-features 命令的计数与页面同一实例口径（不再漏工具派生条目）。
@@ -521,7 +523,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                     e45Ok = false;
                     qWarning() << "[selftest] E45 工具缺合法分类:" << name << cat;
                 }
-                // query_feishu 是飞书三类能力的统一入口，功能页由能力表逐条代表（不重复成条）
+                // query_feishu 是飞书已授权能力的统一入口，功能页由能力表逐条代表（不重复成条）
                 if (name == QLatin1String("query_feishu"))
                     continue;
                 if (!listed.contains(name)) {
@@ -794,6 +796,104 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         }
         check(54, ok, "match_rule真链路：目录不存在如实报/有规则命中含路径/未匹配列现有文件（不读内容不猜规则）");
     } else skip(54, "match_rule真链路");
+
+    // ---- D-108 隐私门禁+能力路由+通用检索（E55~E57，B 档，T-991）----
+    if (want(55)) {
+        // E55 能力上下文注入：已配令牌域/白名单/规则目录/飞书/保存目录出现在上下文，
+        // 且不含令牌值；未配检索模板的域如实标「未配检索模板」。
+        bool ok = false;
+        if (core.conversation() && core.settings() && core.webRead()) {
+            DeskMate::SettingsStore *st = core.settings();
+            const QString h = QStringLiteral("selftest-cap.example.com");
+            const QString fakeToken = QStringLiteral("selftest_fake_token_value_xyz");  // secret-allow B12: 自检假令牌非真实凭据，测后删除
+            const QStringList savedWl = st->webAllowlist();
+            core.webRead()->saveWebToken(h, QStringLiteral("bearer"), fakeToken, QStringLiteral("read"));
+            st->setWebAllowlist(QStringList{h});
+            const QString ctx = core.conversation()->capabilityContext();
+            ok = ctx.contains(h)
+                 && ctx.contains(QStringLiteral("只读"))
+                 && ctx.contains(QStringLiteral("未配检索模板"))
+                 && ctx.contains(QStringLiteral("规则目录"))
+                 && ctx.contains(QStringLiteral("飞书"))
+                 && ctx.contains(QStringLiteral("保存目录"))
+                 && !ctx.contains(fakeToken);   // 绝不注入令牌值（R7）
+            // 配检索模板后上下文应标「已配检索模板」
+            st->setWebSearchTemplate(h, QStringLiteral("{scheme}://{host}/search?q={query}"));
+            const QString ctx2 = core.conversation()->capabilityContext();
+            ok &= ctx2.contains(QStringLiteral("已配检索模板"));
+            // 提示词含路由优先级 + 不得否认已配能力
+            const QString &sp = Text::Conv::kSystemPrompt;
+            ok &= sp.contains(QStringLiteral("能力路由优先级"))
+                  && sp.contains(QStringLiteral("不得声称"));
+            // 恢复现场
+            st->setWebSearchTemplate(h, QString());
+            core.webRead()->removeWebToken(h);
+            st->setWebAllowlist(savedWl);
+        } else {
+            qWarning() << "[selftest] E55 对话/设置/webRead 缺失";
+        }
+        check(55, ok, "能力上下文注入：已配令牌域/模板有无/白名单/规则目录/飞书/保存目录可见且不含令牌值+提示词优先级");
+    } else skip(55, "能力上下文注入");
+
+    if (want(56)) {
+        // E56 search_site 真链路（不真联网——缺模板/缺令牌在请求前拒绝）：
+        // ① 未配令牌域 → 拒绝含「令牌」引导；② 配令牌无检索模板 → 拒绝含「检索模板」引导；
+        // ③ 缺 query → 拒绝；④ 配模板后白名单外+全网关 → 闸门拒绝含「白名单」。
+        bool ok = false;
+        const CapabilityBus::ToolSpec *spec = core.bus()->findTool(QStringLiteral("search_site"));
+        if (spec && spec->handler && core.settings() && core.webRead()) {
+            DeskMate::SettingsStore *st = core.settings();
+            const QString h = QStringLiteral("selftest-search.example.com");
+            const QString fakeToken = QStringLiteral("selftest_search_fake_xyz");  // secret-allow B12: 自检假令牌非真实凭据，测后删除
+            const QStringList savedWl = st->webAllowlist();
+            const bool savedOpen = st->webOpenNet();
+            // ① 未配令牌
+            const auto r1 = spec->handler(QJsonObject{{QStringLiteral("host"), h},
+                {QStringLiteral("query"), QStringLiteral("客户配置")}});
+            ok = !r1.value(QStringLiteral("ok")).toBool()
+                 && r1.value(QStringLiteral("error")).toString().contains(QStringLiteral("令牌"));
+            // ② 配令牌无检索模板
+            core.webRead()->saveWebToken(h, QStringLiteral("bearer"), fakeToken, QStringLiteral("read"));
+            const auto r2 = spec->handler(QJsonObject{{QStringLiteral("host"), h},
+                {QStringLiteral("query"), QStringLiteral("客户配置")}});
+            ok &= !r2.value(QStringLiteral("ok")).toBool()
+                  && r2.value(QStringLiteral("error")).toString().contains(QStringLiteral("检索模板"));
+            // ③ 缺 query
+            const auto r3 = spec->handler(QJsonObject{{QStringLiteral("host"), h},
+                {QStringLiteral("query"), QString()}});
+            ok &= !r3.value(QStringLiteral("ok")).toBool();
+            // ④ 配模板 + 白名单外 + 全网关 → 闸门拒绝（请求前拦截，不真联网）
+            st->setWebSearchTemplate(h, QStringLiteral("{scheme}://{host}/rest/api/search?cql={query}"));
+            st->setWebAllowlist(QStringList{QStringLiteral("other.example.com")});
+            st->setWebOpenNet(false);
+            const auto r4 = spec->handler(QJsonObject{{QStringLiteral("host"), h},
+                {QStringLiteral("query"), QStringLiteral("客户配置")}});
+            ok &= !r4.value(QStringLiteral("ok")).toBool()
+                  && r4.value(QStringLiteral("error")).toString().contains(QStringLiteral("白名单"));
+            // 恢复现场
+            st->setWebSearchTemplate(h, QString());
+            core.webRead()->removeWebToken(h);
+            st->setWebAllowlist(savedWl);
+            st->setWebOpenNet(savedOpen);
+        } else {
+            qWarning() << "[selftest] E56 search_site 工具或设置缺失";
+        }
+        check(56, ok, "search_site真链路：未配令牌/未配检索模板/缺query如实报+引导；白名单外全网关闸门拒绝（请求前拦截）");
+    } else skip(56, "search_site真链路");
+
+    if (want(57)) {
+        // E57 检索模板配置：可设可回读、空清除、{query} 占位保留；默认空。
+        bool ok = false;
+        if (DeskMate::SettingsStore *st = core.settings()) {
+            const QString h = QStringLiteral("selftest-tpl.example.com");
+            ok = st->webSearchTemplate(h).isEmpty();
+            st->setWebSearchTemplate(h, QStringLiteral("{scheme}://{host}/api/search?q={query}"));
+            ok &= st->webSearchTemplate(h).contains(QLatin1String("{query}"));
+            st->setWebSearchTemplate(h, QString());
+            ok &= st->webSearchTemplate(h).isEmpty();
+        }
+        check(57, ok, "检索模板配置：默认空/可设可回读/{query}占位保留/空清除（站点无关，用户自配）");
+    } else skip(57, "检索模板配置");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {

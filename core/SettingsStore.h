@@ -113,6 +113,12 @@ public:
     Q_INVOKABLE QString webApiTemplate(const QString &host) const;
     Q_INVOKABLE void setWebApiTemplate(const QString &host, const QString &tpl);
 
+    // 站点检索 URL 模板（D-108 / T-991）：按标题/关键词在该站点内搜索的 API 映射。
+    // 占位符 {scheme}/{host}/{query}（query 自动 URL 编码）；空=该域未配检索。
+    // 与 webApiTemplate 同口径：代码零站点知识，任意 REST 站点由用户自配适配。
+    Q_INVOKABLE QString webSearchTemplate(const QString &host) const;
+    Q_INVOKABLE void setWebSearchTemplate(const QString &host, const QString &tpl);
+
     // ---- 本地路径（D-103 / T-986）----
     // 保存路径：write_file 相对文件名的落盘根目录。默认 %LOCALAPPDATA%/DeskMate，
     // 可在设置页改；写入时目录不存在自动创建（用户拍板：没有就建、有就直接写）。

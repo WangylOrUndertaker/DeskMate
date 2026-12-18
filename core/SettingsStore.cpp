@@ -357,6 +357,29 @@ void SettingsStore::setWebApiTemplate(const QString &host, const QString &tpl)
     touchAndSave();
 }
 
+// ---- 站点检索模板（D-108 / T-991）----
+// 与 webApiTemplate 同结构：host→模板字符串，空模板=清除。代码零站点知识。
+QString SettingsStore::webSearchTemplate(const QString &host) const
+{
+    const QJsonObject o = m_root.value("webSearchTemplates").toObject();
+    return o.value(host.trimmed().toLower()).toString();
+}
+
+void SettingsStore::setWebSearchTemplate(const QString &host, const QString &tpl)
+{
+    const QString h = host.trimmed().toLower();
+    if (h.isEmpty())
+        return;
+    QJsonObject o = m_root.value("webSearchTemplates").toObject();
+    const QString t = tpl.trimmed();
+    if (t.isEmpty())
+        o.remove(h);
+    else
+        o[h] = t;
+    m_root["webSearchTemplates"] = o;
+    touchAndSave();
+}
+
 // ---- 本地路径（D-103 / T-986）----
 // 默认根：%LOCALAPPDATA%（用户拍板 C:\Users\<user>\AppData\Local）。
 // 环境变量缺失时回落 home/AppData/Local，绝不返回空串——空根会让

@@ -190,7 +190,7 @@ def check_b8_result_flow(errors):
       · 新工具必须在两张表之一登记，未登记即红（强制表态，不许默认漂过）；
       · 回传给模型的 tool 消息必须是业务正文，不得整体序列化 result 信封。
     """
-    FETCH_TOOLS = {"read_file", "list_dir", "list_tasks", "list_todos", "query_feishu", "fetch_url", "match_rule"}
+    FETCH_TOOLS = {"read_file", "list_dir", "list_tasks", "list_todos", "query_feishu", "fetch_url", "match_rule", "search_site"}
     ACTION_TOOLS = {"create_todo", "complete_todo", "remove_todo", "write_file"}
 
     # 扫全仓 ToolSpec 的 name 与 directResult 赋值（按变量名关联）
@@ -313,6 +313,116 @@ def check_b11_no_vendor_lockin(errors):
         errors.append("B11 站点名残留：\n     " + "\n     ".join(bad[:10]))
     else:
         print("  ✅ B11 工程零具体站点名（站点适配全由用户配置）")
+
+
+def _secret_patterns():
+    """B12 凭据形态模式（拼接构造，门禁自身不残留可被误扫的真串形态）。
+
+    三类判据（都要求足够长度，避免把占位符/短词误报）：
+      ① 已知令牌前缀 + ≥10 位随机串（ghp_ / github_pat_ / glpat- / xoxb- / AKIA / sk-）；
+      ② 敏感键赋值 ≥16 位字母数字串（token/secret/password/apiKey 等 = "..."）；
+      ③ Bearer/Basic/token 后跟 ≥20 位连续字母数字串（裸凭据）。
+    占位符（<token>、%1、dry-run-placeholder 含连字符短横）不命中②③的纯字母数字要求。
+    """
+    # sk- 须后接 ≥20 位纯字母数字（真密钥形态）；desk-pet-progress 这类含连字符的
+    # 文件名/路径不是密钥，排除（实测误报根因：sk- 裸前缀命中 desk-pet-…）。
+    pfx = ["gh" + "p_", "github" + "_pat_", "gl" + "pat-", "xo" + "xb-", "AK" + "IA"]
+    p1 = re.compile(r"(?:(?:" + "|".join(re.escape(p) for p in pfx) + r")[A-Za-z0-9_\-]{10,}"
+                    r"|s" + r"k-[A-Za-z0-9]{20,})")
+    p2 = re.compile(
+        r"(?i)(?:api_?key|apikey|secret|password|passwd|access_?token|auth_?token|app_?secret|"
+        r"client_?secret|private_?token|gh_token|token)[a-z_]*[\"']?\s*[:=]\s*[\"'][A-Za-z0-9_]{16,}[\"']")
+    p3 = re.compile(r"(?:Bearer|Basic|token)\s+[A-Za-z0-9_\-]{20,}")
+    return [p1, p2, p3]
+
+
+def check_b12_no_secrets(errors):
+    """B12（D-108 / G-SECRET）：凭据形态串在代码/测试/文档/脚本零残留。
+
+    用户明令：「隐私信息不要放在代码里面……比如token这些东西，我们规则文档也不要出现」。
+    令牌本体只存 Windows 凭据管理器（R7）；仓库里任何文件不得含真凭据形态串。
+    判据：全仓文本扫三类模式（见 _secret_patterns）；
+    豁免：行内 `secret-allow B12: ≥6字理由`（测试假凭证/演练占位符/门禁判据描述）。
+    负向：--self-check 注入假串必红（见 main）。
+    """
+    pats = _secret_patterns()
+    exts = (".cpp", ".h", ".qml", ".py", ".md", ".txt", ".json", ".iss", ".ps1", ".qrc", ".sh")
+    bad = []
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        dirnames[:] = [d for d in dirnames
+                       if d not in (".git", "build-ninja", "build-debug", "dist", "__pycache__")]
+        for fn in filenames:
+            if not fn.endswith(exts):
+                continue
+            path = os.path.join(dirpath, fn)
+            try:
+                text = read(path)
+            except Exception:
+                continue
+            rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+            for i, line in enumerate(text.split("\n")):
+                if re.search(r"secret-allow B12:\s*.{6,}", line):
+                    continue
+                for p in pats:
+                    m = p.search(line)
+                    if m:
+                        bad.append(f"{rel}:{i+1} 含凭据形态串「{m.group(0)[:12]}…」"
+                                   f"—— 令牌/密钥只进凭据管理器，不得入库（D-108）")
+                        break
+    if bad:
+        errors.append("B12 凭据残留：\n     " + "\n     ".join(bad[:10]))
+    else:
+        print("  ✅ B12 工程零凭据形态串（令牌/密钥只进凭据管理器，R7）")
+
+
+def check_b13_capability_routing(errors):
+    """B13（D-108 / G-ROUTE）：能力路由规则机械守三件事。
+
+    用户明令：「它怎么知道该匹配哪个里面的内容，这个需要写一套规则，后期开发功能
+    也需要设置门禁，优先我们自己配置的能力去查询」。截图实证：已配令牌但模型声称
+    「没有配置/没有检索权限」——根因是对话上下文从未注入真实已配能力。
+    判据（机械可判）：
+      ① 路由表 docs/dev/CAPABILITY-ROUTING.md 第三节覆盖全部注册工具（漏一个即红）；
+      ② kSystemPrompt 含路由优先级关键句（能力路由优先级 / 用户自配能力优先 / 不得声称）；
+      ③ buildContext 注入 kCapabilityCtx，且组合根接线 setCapabilityContextProvider，
+         上下文提供者覆盖四源（webTokenHosts/webAllowlist/ruleDir/飞书 isConnected）。
+    """
+    route_path = os.path.join(ROOT, "docs", "dev", "CAPABILITY-ROUTING.md")
+    if not os.path.isfile(route_path):
+        errors.append("B13 缺路由唯一事实源 docs/dev/CAPABILITY-ROUTING.md（D-108）")
+        return
+    route = read(route_path)
+    # ① 路由表覆盖全部注册工具
+    registered = set()
+    for d in ("core", "features"):
+        base = os.path.join(ROOT, d)
+        if not os.path.isdir(base):
+            continue
+        for dirpath, _, filenames in os.walk(base):
+            for fn in filenames:
+                if fn.endswith(".cpp"):
+                    text = read(os.path.join(dirpath, fn))
+                    registered |= set(re.findall(r'\.name\s*=\s*QStringLiteral\("([a-z_]+)"\)', text))
+    missing = sorted(t for t in registered if f"| {t} |" not in route)
+    if missing:
+        errors.append(f"B13 路由表漏登工具：{', '.join(missing)} —— 新增工具必须补 CAPABILITY-ROUTING 第三节（D-108）")
+    # ② 提示词含优先级关键句
+    tc = read("interfaces/TextCatalog.cpp")
+    for kw in ("能力路由优先级", "用户自配能力优先", "不得声称"):
+        if kw not in tc:
+            errors.append(f"B13 kSystemPrompt 缺路由关键句「{kw}」（D-108：模型须知道优先级且不得否认已配能力）")
+    # ③ 上下文注入 + 组合根接线 + 四源覆盖
+    conv = read("features/conversation/ConversationExtension.cpp")
+    if "kCapabilityCtx" not in conv:
+        errors.append("B13 buildContext 未注入 kCapabilityCtx（模型看不见真实配置=配了等于没配，D-108）")
+    core = read("core/AppCore.cpp")
+    if "setCapabilityContextProvider" not in core:
+        errors.append("B13 组合根未接线 setCapabilityContextProvider（D-108）")
+    for src in ("webTokenHosts", "webAllowlist", "ruleDir", "isConnected"):
+        if src not in core:
+            errors.append(f"B13 能力上下文缺源「{src}」（四源：令牌站点/白名单/规则目录/飞书，D-108）")
+    if not any(e.startswith("B13") for e in errors):
+        print(f"  ✅ B13 能力路由齐全（路由表覆盖 {len(registered)} 工具 + 提示词优先级 + 上下文四源注入）")
 
 
 def check_b9_tool_category(errors):
@@ -701,11 +811,30 @@ def check_b5_writeback(errors):
         print("  ✅ B5 修复回写语境一致（缺失语境 + 能力事实短语 + 任务状态一致性，全文档）")
 
 
+def self_check():
+    """B12 负向验证：注入假凭据串必红，删后必绿（D-46：恒真条件不是判据）。"""
+    import tempfile
+    pats = _secret_patterns()
+    fake = "gh" + "p_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6"
+    hit = any(p.search(fake) for p in pats)
+    print(f"  负向：注入假令牌前缀串 → {'命中（门禁会红）✅' if hit else '未命中（门禁失效）❌'}")
+    fake2 = 'api' + 'Key = "' + "Z9y8X7w6V5u4T3s2R1q0" + '"'
+    hit2 = any(p.search(fake2) for p in pats)
+    print(f"  负向：注入赋值型假密钥 → {'命中 ✅' if hit2 else '未命中 ❌'}")
+    placeholder = 'token = "<令牌>"'
+    hit3 = any(p.search(placeholder) for p in pats)
+    print(f"  正向：占位符 <令牌> → {'误命中 ❌' if hit3 else '不命中（不误报）✅'}")
+    return 0 if (hit and hit2 and not hit3) else 1
+
+
 def main():
-    bad = _cliargs.reject_unknown(sys.argv, script_name="check-capability-sync.py", max_positional=0)
+    bad = _cliargs.reject_unknown(sys.argv, script_name="check-capability-sync.py",
+                                  max_positional=0, allow_flags=("--self-check",))
     if bad:
         return bad
-    print("能力声明↔实现 对账门禁（B1~B11）\n")
+    if "--self-check" in sys.argv:
+        return self_check()
+    print("能力声明↔实现 对账门禁（B1~B13）\n")
     errors = []
     check_b1_signals(errors)
     check_b2_qrc_reachable(errors)
@@ -717,6 +846,8 @@ def main():
     check_b9_tool_category(errors)
     check_b10_net_gate(errors)
     check_b11_no_vendor_lockin(errors)
+    check_b12_no_secrets(errors)
+    check_b13_capability_routing(errors)
     check_b5_writeback(errors)
     print()
     if errors:
@@ -724,7 +855,7 @@ def main():
         for e in errors:
             print(f"   - {e}")
         return 1
-    print("✅ 能力声明↔实现 对账通过（信号订阅/qrc可达/图标落点/索引收录/回写语境/工具分类）")
+    print("✅ 能力声明↔实现 对账通过（信号/qrc/图标/索引/回写/工具分类/隐私零入库/能力路由）")
     return 0
 
 

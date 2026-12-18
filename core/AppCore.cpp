@@ -181,6 +181,53 @@ void AppCore::setupExtensions()
             });
     }
 
+    // ---- D-108 / T-991：已配能力上下文（组合根接线）----
+    // 截图实证根因：对话上下文从未注入真实配置，模型声称「没有令牌/没有检索权限」。
+    // 这里现算元数据清单（不含令牌值，R7）注入对话 system，模型据此路由且不得否认。
+    // 路由优先级唯一事实源 docs/dev/CAPABILITY-ROUTING.md（门禁 B13 守覆盖与提示词）。
+    if (m_conversation && m_settings) {
+        SettingsStore *st = m_settings;
+        FeishuExtension *f = m_feishu;
+        m_conversation->setCapabilityContextProvider([st, f]() -> QString {
+            QStringList lines;
+            // ① 站点令牌（host→鉴权方式 + 读取/检索模板有无）
+            const QVariantMap hosts = st->webTokenHosts();
+            if (hosts.isEmpty()) {
+                lines << QStringLiteral("- 站点令牌：未配置（需登录站点须先在设置页配令牌）");
+            } else {
+                for (auto it = hosts.constBegin(); it != hosts.constEnd(); ++it) {
+                    const QString h = it.key();
+                    QString line = QStringLiteral("- 站点 %1：已配%2令牌（%3）")
+                        .arg(h, st->webTokenAccess(h) == QLatin1String("write")
+                                  ? QStringLiteral("只写") : QStringLiteral("只读"),
+                             it.value().toString());
+                    if (!st->webApiTemplate(h).isEmpty())
+                        line += QStringLiteral("，已配读取API模板（fetch_url 自动走API）");
+                    if (!st->webSearchTemplate(h).isEmpty())
+                        line += QStringLiteral("，已配检索模板（可 search_site 按关键词搜）");
+                    else
+                        line += QStringLiteral("，未配检索模板（只能给链接 fetch_url 读）");
+                    lines << line;
+                }
+            }
+            // ② 网页白名单（恒可访问）
+            const QStringList wl = st->webAllowlist();
+            lines << (wl.isEmpty()
+                ? QStringLiteral("- 网页白名单：空（白名单外网页须开对话页联网按钮且受每日限额）")
+                : QStringLiteral("- 网页白名单（恒可访问）：%1").arg(wl.join(QStringLiteral("、"))));
+            // ③ 规则目录（业务口径来源）
+            lines << QStringLiteral("- 规则目录：%1（业务口径先 match_rule 匹配文件名再 read_file 解析）")
+                         .arg(st->ruleDir());
+            // ④ 飞书连接态
+            lines << (f && f->isConnected()
+                ? QStringLiteral("- 飞书：已连接（已授权能力可 query_feishu 直查：考勤/待办/日历等表内能力）")
+                : QStringLiteral("- 飞书：未连接（相关查询须先引导用户到设置页授权）"));
+            // ⑤ 保存目录（落盘口径 D-108②）
+            lines << QStringLiteral("- 保存目录：%1（write_file 相对文件名落此目录）").arg(st->saveDir());
+            return lines.join(QLatin1Char('\n'));
+        });
+    }
+
     // ---- D-92：工具注册（组合根接线，属装配白名单）----
     // 待办与任务查询不再是硬编码桥：注册为工具，AI 侧经 function calling 调用，
     // 本地侧经 /技能菜单调用——同一 handler，一份事实源。
@@ -479,7 +526,7 @@ removeTodo.category = QStringLiteral("todo");
 queryFeishu.category = QStringLiteral("feishu");
         queryFeishu.title = QStringLiteral("查飞书");
         queryFeishu.description = QStringLiteral(
-            "查询飞书真实数据：考勤打卡（工时需自行按规则计算）、待办、日程。"
+            "查询飞书真实数据：用户已授权的能力（考勤打卡/待办/日历等表内能力，工时需自行按规则计算）。"
             "必须先在设置页完成飞书授权；未授权时如实返回引导，不得编造数据。");
         // D-98：飞书是**取数类**工具，结果交 AI 加工，不直呈原始数据。
         // 用户原话：「读取文件，或者获取飞书消息，不需要原样吐出来，只是需要传给 AI，
@@ -508,7 +555,7 @@ queryFeishu.category = QStringLiteral("feishu");
         QJsonObject qProp;
         qProp.insert(QStringLiteral("type"), QStringLiteral("string"));
         qProp.insert(QStringLiteral("description"),
-                     QStringLiteral("要查什么，含日期说法，如「本月考勤」「上周打卡」「待办」「日程」"));
+                     QStringLiteral("要查什么，含日期说法，如「本月考勤」「上周打卡」「待办」「日程」，或其它飞书已授权能力"));
         fprops.insert(QStringLiteral("text"), qProp);
         fparams.insert(QStringLiteral("properties"), fprops);
         fparams.insert(QStringLiteral("required"), QJsonArray{QStringLiteral("text")});
@@ -527,7 +574,7 @@ queryFeishu.category = QStringLiteral("feishu");
                 if (cap.isEmpty()) {
                     out.insert(QStringLiteral("ok"), false);
                     out.insert(QStringLiteral("error"),
-                               QStringLiteral("没说清查哪一类。可以查：考勤打卡 / 待办 / 日程，"
+                               QStringLiteral("没说清查哪一类。可以查飞书已授权能力（考勤打卡 / 待办 / 日历等），"
                                               "带上日期说法（如「本月考勤」）。"));
                     return out;
                 }
