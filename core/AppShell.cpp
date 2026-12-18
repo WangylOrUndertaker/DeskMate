@@ -407,6 +407,16 @@ void AppShell::setCurrentPage(const QString &page)
     emit currentPageChanged();
 }
 
+// D-109：对话首屏置底完成标志（会话级，跨切页保持）。
+// ChatPage 的 Loader 切页销毁重建后读此外壳标志，true 则不再补置底（不抢用户滚动）。
+void AppShell::setChatBottomSettled(bool v)
+{
+    if (m_chatBottomSettled == v)
+        return;
+    m_chatBottomSettled = v;
+    emit chatBottomSettledChanged();
+}
+
 void AppShell::showWindow()
 {
     if (!m_window)

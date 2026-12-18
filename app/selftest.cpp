@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E57 断言。
+// 进程内行为自检（--selftest）：E1~E58 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -81,7 +81,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E57 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E58 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -390,6 +390,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             QStringLiteral("list_todos"), QStringLiteral("complete_todo"),
             QStringLiteral("remove_todo"), QStringLiteral("query_feishu"),
             QStringLiteral("fetch_url"), QStringLiteral("search_site"),
+            QStringLiteral("web_search"),   // D-109 全网免费搜索
         };
         bool allThere = true;
         for (const QString &n : expect) {
@@ -398,7 +399,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                 qWarning() << "[selftest] E41 缺工具:" << n;
             }
         }
-        check(41, allThere, "能力→工具覆盖：12 个能力全注册（含飞书/待办查完成删/网页读搜/规则/写入）");
+        check(41, allThere, "能力→工具覆盖：13 个能力全注册（含飞书/待办查完成删/网页读搜/全网搜/规则/写入）");
     } else skip(41, "能力→工具覆盖");
 
     if (want(42)) {
@@ -543,43 +544,45 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     } else skip(45, "功能页分类规则");
 
     // ---- D-101 联网直读闸门（E46~E49，B 档，T-984）----
-    // 用户拍板：不接搜索服务，给 URL 直接抓；开关默认关 + 白名单 + 全网限额。
+    // D-109：去白名单/每日限额，保留全网开关（默认关）。开关关→仅已配令牌host；开关开→任意公网。
     if (want(46)) {
-        // E46 白名单匹配纯函数：精确 host / 路径前缀 / 通配子域 / 子域不越权 / 协议拒绝
+        // E46 闸门纯函数（D-109 改判据）：开关开任意公网放行 / 开关关仅已配host / 协议拒绝 / 私有IP拒绝
         bool ok = true;
-        ok &= matchAllowlistEntry("wiki.example.com", "/wiki/x",
-                                  "wiki.example.com");
-        ok &= matchAllowlistEntry("WIKI.Example.COM", "/wiki/x",
-                                  "wiki.example.com");   // host 大小写不敏感
-        ok &= matchAllowlistEntry("wiki.example.com", "/wiki/x",
-                                  "wiki.example.com/wiki/");
-        ok &= !matchAllowlistEntry("wiki.example.com", "/other/x",
-                                   "wiki.example.com/wiki/");  // 路径前缀不符
-        ok &= !matchAllowlistEntry("evilwiki.example.com", "/",
-                                   "wiki.example.com");   // 子域不越权
-        ok &= matchAllowlistEntry("a.example.com", "/", "*.example.com");
-        ok &= !matchAllowlistEntry("example.com", "/", "*.example.com");
-        ok &= matchAllowlistEntry("git.example.com", "/g/p",
-                                  "https://git.example.com/g/");    // 粘贴完整URL当条目
-        // 闸门判定（D-104 去总开关）：白名单恒放行 / 白名单外+全网关拒绝 / 超限 / 私有IP / 白名单内不计量
-        WebPolicyInput in;
-        in.allowlist = QStringList{"wiki.example.com"};
-        // D-104：白名单内恒可访问，无需任何总开关（openNet 默认 false 也放行）
-        const auto d1 = evaluateWebUrl("http://wiki.example.com/x", in);
-        ok &= d1.allowed && d1.inAllowlist && !d1.countsAgainstLimit;
-        ok &= !evaluateWebUrl("https://other.com/x", in).allowed;   // 白名单外+全网关
-        ok &= !evaluateWebUrl("file:///c:/x", in).allowed;          // 协议拒绝
-        in.openNet = true;
-        const auto d2 = evaluateWebUrl("https://other.com/x", in);
-        ok &= d2.allowed && d2.countsAgainstLimit;
-        ok &= !evaluateWebUrl("http://192.168.1.1/", in).allowed;   // 全网拒私有IP
-        ok &= !evaluateWebUrl("http://127.0.0.1/", in).allowed;
-        in.usedToday = 20; in.dailyLimit = 20;
-        ok &= !evaluateWebUrl("https://other.com/x", in).allowed;   // 超限
-        // 白名单内不受全网限额影响
-        ok &= evaluateWebUrl("http://wiki.example.com/x", in).allowed;
-        check(46, ok, "白名单匹配与闸门：白名单恒放行/通配子域/子域不越权/协议/限额/私有IP");
-    } else skip(46, "白名单匹配与闸门");
+        // 开关开：任意公网 http/https 放行
+        WebPolicyInput open;
+        open.openNet = true;
+        ok &= evaluateWebUrl("http://wiki.example.com/x", open).allowed;
+        ok &= evaluateWebUrl("https://other.com/x", open).allowed;
+        ok &= evaluateWebUrl("https://any-public-site.org/a/b?c=d", open).allowed;
+        // 开关关 + 未配host：拒绝（引导开开关/配令牌）
+        WebPolicyInput closed;
+        closed.openNet = false;
+        closed.hostConfigured = false;
+        ok &= !evaluateWebUrl("https://other.com/x", closed).allowed;
+        // 开关关 + 已配host：放行（在配置的地方查）
+        closed.hostConfigured = true;
+        ok &= evaluateWebUrl("https://configured.example.com/x", closed).allowed;
+        // 协议拒绝：非 http/https（无论开关）
+        ok &= !evaluateWebUrl("file:///c:/x", open).allowed;
+        ok &= !evaluateWebUrl("ftp://example.com/x", open).allowed;
+        // 无效 URL 拒绝
+        ok &= !evaluateWebUrl("不是网址", open).allowed;
+        ok &= !evaluateWebUrl("", open).allowed;
+        // 私有网段 IP 拒绝（防 SSRF，无论开关状态/是否已配host）
+        ok &= !evaluateWebUrl("http://192.168.1.1/", open).allowed;
+        ok &= !evaluateWebUrl("http://127.0.0.1/", open).allowed;
+        ok &= !evaluateWebUrl("http://10.0.0.5/", open).allowed;
+        ok &= !evaluateWebUrl("http://172.16.0.1/", open).allowed;
+        ok &= !evaluateWebUrl("http://169.254.1.1/", open).allowed;
+        ok &= !evaluateWebUrl("http://[::1]/", open).allowed;
+        ok &= !evaluateWebUrl("http://127.0.0.1/", closed).allowed;   // 开关关也拒私有IP
+        // isPrivateAddress 纯函数边界
+        ok &= isPrivateAddress("127.0.0.1");
+        ok &= isPrivateAddress("192.168.0.1");
+        ok &= !isPrivateAddress("8.8.8.8");
+        ok &= !isPrivateAddress("example.com");   // 域名非 IP 字面量
+        check(46, ok, "网页闸门（D-109）：开关开公网放行/开关关仅已配host/协议拒绝/私有IP拒绝");
+    } else skip(46, "网页闸门");
 
     if (want(47)) {
         // E47 HTML→文本：剥 script/style、实体解码、空白压缩、截断
@@ -602,39 +605,46 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     } else skip(47, "HTML转文本");
 
     if (want(48)) {
-        // E48 抓取闸门真链路：经 fetch_url handler（不真联网——闸门在请求前拒绝）
+        // E48 抓取闸门真链路（D-109 改判据）：经 fetch_url handler（不真联网——闸门在请求前拒绝）
         bool ok = false;
         const CapabilityBus::ToolSpec *spec = core.bus()->findTool(QStringLiteral("fetch_url"));
         if (spec && spec->handler && core.settings()) {
             DeskMate::SettingsStore *st = core.settings();
-            const QStringList savedList = st->webAllowlist();
             const bool savedOpen = st->webOpenNet();
-            // D-104：无总开关。① 白名单外 + 全网关 → 拒绝且含「白名单」引导
-            st->setWebAllowlist(QStringList{"wiki.example.com"});
-            st->setWebOpenNet(false);
-            const auto r2 = spec->handler(QJsonObject{{QStringLiteral("url"),
-                QStringLiteral("https://not-in-list.example.org/x")}});
-            const bool gate2 = !r2.value(QStringLiteral("ok")).toBool()
-                && r2.value(QStringLiteral("error")).toString().contains(QStringLiteral("白名单"));
-            // ② 无效 URL → 拒绝
-            const auto r3 = spec->handler(QJsonObject{{QStringLiteral("url"),
+            // ① 无效 URL → 拒绝（请求前拦截）
+            const auto r1 = spec->handler(QJsonObject{{QStringLiteral("url"),
                 QStringLiteral("不是网址")}});
-            const bool gate3 = !r3.value(QStringLiteral("ok")).toBool();
-            // ③ 白名单内恒放行（闸门不拦；不真联网，只验闸门判定）——
-            //    用私有 IP 白名单条目验"白名单内不受全网私有IP限制"，闸门放行后
-            //    抓取层会因连不上而失败，但 error 不应是「白名单」拒绝。
-            st->setWebAllowlist(QStringList{"127.0.0.1"});
-            const auto r4 = spec->handler(QJsonObject{{QStringLiteral("url"),
+            const bool gate1 = !r1.value(QStringLiteral("ok")).toBool();
+            // ② 私有 IP → 拒绝且含「内网」安全引导（请求前拦截，不真联网）
+            const auto r2 = spec->handler(QJsonObject{{QStringLiteral("url"),
                 QStringLiteral("http://127.0.0.1:1/x")}});
-            const bool gate4 = !r4.value(QStringLiteral("error")).toString().contains(QStringLiteral("白名单"));
-            ok = gate2 && gate3 && gate4;
-            // 恢复现场（自测不污染用户配置）
-            st->setWebAllowlist(savedList);
-            st->setWebOpenNet(savedOpen);
+            const bool gate2 = !r2.value(QStringLiteral("ok")).toBool()
+                && r2.value(QStringLiteral("error")).toString().contains(QStringLiteral("内网"));
+            // ③ 非 http/https 协议 → 拒绝
+            const auto r3 = spec->handler(QJsonObject{{QStringLiteral("url"),
+                QStringLiteral("file:///c:/x")}});
+            const bool gate3 = !r3.value(QStringLiteral("ok")).toBool();
+            // ④ 开关关 + 未配令牌公网 URL → 拒绝含「全网开关」引导
+            st->setWebOpenNet(false);
+            const auto r4 = spec->handler(QJsonObject{{QStringLiteral("url"),
+                QStringLiteral("https://unconfigured-example.invalid/x")}});
+            const bool gate4 = !r4.value(QStringLiteral("ok")).toBool()
+                && r4.value(QStringLiteral("error")).toString().contains(QStringLiteral("全网开关"));
+            // ⑤ 开关开 → 公网闸门放行（不真联网，.invalid 抓取失败但非闸门拒绝）
+            st->setWebOpenNet(true);
+            const auto r5 = spec->handler(QJsonObject{{QStringLiteral("url"),
+                QStringLiteral("https://public-example.invalid/x")}});
+            const QString e5 = r5.value(QStringLiteral("error")).toString();
+            const bool gate5 = !e5.contains(QStringLiteral("内网"))
+                && !e5.contains(QStringLiteral("只支持 http/https"))
+                && !e5.contains(QStringLiteral("有效的网址"))
+                && !e5.contains(QStringLiteral("全网开关"));
+            ok = gate1 && gate2 && gate3 && gate4 && gate5;
+            st->setWebOpenNet(savedOpen);   // 恢复现场
         } else {
             qWarning() << "[selftest] E48 fetch_url 工具或设置缺失";
         }
-        check(48, ok, "抓取闸门：白名单外拒绝/无效URL拒绝/白名单内恒放行（请求前拦截，不真联网）");
+        check(48, ok, "抓取闸门（D-109）：无效URL/私有IP/非http拒绝；开关关未配host拒绝；开关开公网放行");
     } else skip(48, "抓取闸门");
 
     if (want(49)) {
@@ -806,21 +816,20 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             DeskMate::SettingsStore *st = core.settings();
             const QString h = QStringLiteral("selftest-cap.example.com");
             const QString fakeToken = QStringLiteral("selftest_fake_token_value_xyz");  // secret-allow B12: 自检假令牌非真实凭据，测后删除
-            const QStringList savedWl = st->webAllowlist();
             core.webRead()->saveWebToken(h, QStringLiteral("bearer"), fakeToken, QStringLiteral("read"));
-            st->setWebAllowlist(QStringList{h});
             const QString ctx = core.conversation()->capabilityContext();
             ok = ctx.contains(h)
                  && ctx.contains(QStringLiteral("只读"))
-                 && ctx.contains(QStringLiteral("未配检索模板"))
+                 && ctx.contains(QStringLiteral("可 search_site"))   // D-109：默认即可搜
                  && ctx.contains(QStringLiteral("规则目录"))
                  && ctx.contains(QStringLiteral("飞书"))
                  && ctx.contains(QStringLiteral("保存目录"))
+                 && ctx.contains(QStringLiteral("全网搜索"))         // D-109：搜索服务源
                  && !ctx.contains(fakeToken);   // 绝不注入令牌值（R7）
-            // 配检索模板后上下文应标「已配检索模板」
+            // 配自定义检索模板后上下文应标「自定义检索模板」
             st->setWebSearchTemplate(h, QStringLiteral("{scheme}://{host}/search?q={query}"));
             const QString ctx2 = core.conversation()->capabilityContext();
-            ok &= ctx2.contains(QStringLiteral("已配检索模板"));
+            ok &= ctx2.contains(QStringLiteral("自定义检索模板"));
             // 提示词含路由优先级 + 不得否认已配能力
             const QString &sp = Text::Conv::kSystemPrompt;
             ok &= sp.contains(QStringLiteral("能力路由优先级"))
@@ -828,61 +837,53 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             // 恢复现场
             st->setWebSearchTemplate(h, QString());
             core.webRead()->removeWebToken(h);
-            st->setWebAllowlist(savedWl);
         } else {
             qWarning() << "[selftest] E55 对话/设置/webRead 缺失";
         }
-        check(55, ok, "能力上下文注入：已配令牌域/模板有无/白名单/规则目录/飞书/保存目录可见且不含令牌值+提示词优先级");
+        check(55, ok, "能力上下文注入：已配令牌域/可搜索/规则目录/飞书/保存目录/全网搜索可见且不含令牌值+提示词优先级");
     } else skip(55, "能力上下文注入");
 
     if (want(56)) {
-        // E56 search_site 真链路（不真联网——缺模板/缺令牌在请求前拒绝）：
-        // ① 未配令牌域 → 拒绝含「令牌」引导；② 配令牌无检索模板 → 拒绝含「检索模板」引导；
-        // ③ 缺 query → 拒绝；④ 配模板后白名单外+全网关 → 闸门拒绝含「白名单」。
+        // E56 search_site 真链路（D-109 默认化，不真联网——缺令牌/缺query在请求前拒绝）：
+        // ① 未配令牌域 → 拒绝含「令牌」引导；② 配只读令牌即可搜（默认模板兜底，不再拒绝「未配检索模板」）；
+        // ③ 缺 query → 拒绝；④ 缺 host → 拒绝。
         bool ok = false;
         const CapabilityBus::ToolSpec *spec = core.bus()->findTool(QStringLiteral("search_site"));
         if (spec && spec->handler && core.settings() && core.webRead()) {
             DeskMate::SettingsStore *st = core.settings();
             const QString h = QStringLiteral("selftest-search.example.com");
             const QString fakeToken = QStringLiteral("selftest_search_fake_xyz");  // secret-allow B12: 自检假令牌非真实凭据，测后删除
-            const QStringList savedWl = st->webAllowlist();
-            const bool savedOpen = st->webOpenNet();
             // ① 未配令牌
             const auto r1 = spec->handler(QJsonObject{{QStringLiteral("host"), h},
                 {QStringLiteral("query"), QStringLiteral("客户配置")}});
             ok = !r1.value(QStringLiteral("ok")).toBool()
                  && r1.value(QStringLiteral("error")).toString().contains(QStringLiteral("令牌"));
-            // ② 配令牌无检索模板
+            // ② 配只读令牌即可搜：默认模板兜底，error 不再含「检索模板」拒绝
+            //    （不真联网：.invalid 保留域抓取失败，但非「未配检索模板」拒绝）
             core.webRead()->saveWebToken(h, QStringLiteral("bearer"), fakeToken, QStringLiteral("read"));
             const auto r2 = spec->handler(QJsonObject{{QStringLiteral("host"), h},
                 {QStringLiteral("query"), QStringLiteral("客户配置")}});
-            ok &= !r2.value(QStringLiteral("ok")).toBool()
-                  && r2.value(QStringLiteral("error")).toString().contains(QStringLiteral("检索模板"));
+            ok &= !r2.value(QStringLiteral("error")).toString().contains(QStringLiteral("没配检索模板"))
+                  && !r2.value(QStringLiteral("error")).toString().contains(QStringLiteral("未配检索模板"));
             // ③ 缺 query
             const auto r3 = spec->handler(QJsonObject{{QStringLiteral("host"), h},
                 {QStringLiteral("query"), QString()}});
             ok &= !r3.value(QStringLiteral("ok")).toBool();
-            // ④ 配模板 + 白名单外 + 全网关 → 闸门拒绝（请求前拦截，不真联网）
-            st->setWebSearchTemplate(h, QStringLiteral("{scheme}://{host}/rest/api/search?cql={query}"));
-            st->setWebAllowlist(QStringList{QStringLiteral("other.example.com")});
-            st->setWebOpenNet(false);
-            const auto r4 = spec->handler(QJsonObject{{QStringLiteral("host"), h},
+            // ④ 缺 host
+            const auto r4 = spec->handler(QJsonObject{{QStringLiteral("host"), QString()},
                 {QStringLiteral("query"), QStringLiteral("客户配置")}});
-            ok &= !r4.value(QStringLiteral("ok")).toBool()
-                  && r4.value(QStringLiteral("error")).toString().contains(QStringLiteral("白名单"));
+            ok &= !r4.value(QStringLiteral("ok")).toBool();
             // 恢复现场
             st->setWebSearchTemplate(h, QString());
             core.webRead()->removeWebToken(h);
-            st->setWebAllowlist(savedWl);
-            st->setWebOpenNet(savedOpen);
         } else {
             qWarning() << "[selftest] E56 search_site 工具或设置缺失";
         }
-        check(56, ok, "search_site真链路：未配令牌/未配检索模板/缺query如实报+引导；白名单外全网关闸门拒绝（请求前拦截）");
+        check(56, ok, "search_site真链路（D-109）：未配令牌/缺query/缺host如实报+引导；配只读令牌默认即可搜（不再拒绝未配模板）");
     } else skip(56, "search_site真链路");
 
     if (want(57)) {
-        // E57 检索模板配置：可设可回读、空清除、{query} 占位保留；默认空。
+        // E57 检索模板配置：可设可回读、空清除、{query} 占位保留；默认空（D-109 空=用默认模板）。
         bool ok = false;
         if (DeskMate::SettingsStore *st = core.settings()) {
             const QString h = QStringLiteral("selftest-tpl.example.com");
@@ -891,9 +892,59 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             ok &= st->webSearchTemplate(h).contains(QLatin1String("{query}"));
             st->setWebSearchTemplate(h, QString());
             ok &= st->webSearchTemplate(h).isEmpty();
+            // D-109：搜索服务地址可配可恢复默认
+            const QString defEp = st->webSearchEndpoint();
+            ok &= !defEp.isEmpty();
+            st->setWebSearchEndpoint(QStringLiteral("https://custom-search.invalid/v1/search"));
+            ok &= st->webSearchEndpoint().contains(QLatin1String("custom-search"));
+            st->setWebSearchEndpoint(QString());
+            ok &= st->webSearchEndpoint() == defEp;   // 空恢复默认
         }
-        check(57, ok, "检索模板配置：默认空/可设可回读/{query}占位保留/空清除（站点无关，用户自配）");
+        check(57, ok, "检索模板/搜索服务配置：模板默认空可设可清/{query}保留；搜索地址可配可恢复默认");
     } else skip(57, "检索模板配置");
+
+    if (want(58)) {
+        // E58 web_search 真链路（D-109，不真联网——缺Key/缺query/开关关在请求前拒绝）：
+        // ① 未配 Key → 拒绝含「Key」引导；② 缺 query → 拒绝；③ 配 Key+开关开经闸门（取数类B8）；
+        // ④ 配 Key 但开关关 → 拒绝含「全网开关」引导。
+        bool ok = false;
+        const CapabilityBus::ToolSpec *spec = core.bus()->findTool(QStringLiteral("web_search"));
+        if (spec && spec->handler && core.webRead() && core.credentialStore() && core.settings()) {
+            const QString fakeKey = QStringLiteral("selftest_search_key_xyz");  // secret-allow B12: 自检假Key非真实凭据，测后删除
+            const bool savedOpen = core.settings()->webOpenNet();
+            const QString savedEp = core.settings()->webSearchEndpoint();
+            // 先确保无 Key（清残留）
+            core.webRead()->saveSearchKey(QString());
+            // ① 未配 Key
+            const auto r1 = spec->handler(QJsonObject{{QStringLiteral("query"), QStringLiteral("今天油价")}});
+            ok = !r1.value(QStringLiteral("ok")).toBool()
+                 && r1.value(QStringLiteral("error")).toString().contains(QStringLiteral("Key"));
+            // ② 缺 query
+            const auto r2 = spec->handler(QJsonObject{{QStringLiteral("query"), QString()}});
+            ok &= !r2.value(QStringLiteral("ok")).toBool();
+            // ③ 配 Key + 开关开 → 闸门放行（不真联网：.invalid 服务地址抓取失败，但非「未配Key」拒绝）
+            core.webRead()->saveSearchKey(fakeKey);
+            ok &= core.webRead()->searchKeySet();
+            core.settings()->setWebOpenNet(true);
+            core.settings()->setWebSearchEndpoint(QStringLiteral("https://search-invalid.invalid/v1/search"));
+            const auto r3 = spec->handler(QJsonObject{{QStringLiteral("query"), QStringLiteral("今天油价")}});
+            ok &= !r3.value(QStringLiteral("error")).toString().contains(QStringLiteral("还没配"));
+            // ④ 配 Key 但开关关 → 拒绝含「全网开关」引导
+            core.settings()->setWebOpenNet(false);
+            const auto r4 = spec->handler(QJsonObject{{QStringLiteral("query"), QStringLiteral("今天油价")}});
+            ok &= !r4.value(QStringLiteral("ok")).toBool()
+                  && r4.value(QStringLiteral("error")).toString().contains(QStringLiteral("全网开关"));
+            // 取数类 B8：directResult=false
+            ok &= !spec->directResult;
+            // 恢复现场
+            core.settings()->setWebSearchEndpoint(savedEp);
+            core.settings()->setWebOpenNet(savedOpen);
+            core.webRead()->saveSearchKey(QString());
+        } else {
+            qWarning() << "[selftest] E58 web_search 工具或凭据缺失";
+        }
+        check(58, ok, "web_search真链路（D-109）：未配Key/缺query/开关关如实报+引导；配Key+开关开经闸门；取数类B8交AI");
+    } else skip(58, "web_search真链路");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {

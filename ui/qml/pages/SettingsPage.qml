@@ -330,15 +330,16 @@ Item {
                 }
             }
 
-            // ---- 网页白名单（D-101 / T-984，D-104 重构）----
-            // 白名单恒可访问（无总开关）+ 全网每日上限。全网开关在对话页按钮。
+            // ---- 全网搜索服务（D-109 / T-992）----
+            // 免费搜索 API Key（只进凭据管理器）+ 服务地址（可配）。网页随时可访问，
+            // 原白名单卡片已移除（D-109 用户拍板）。
             Loader {
-                id: webCardLoader
+                id: searchServiceCardLoader
                 Layout.fillWidth: true
                 Layout.maximumWidth: page.maxCardWidth
                 Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
                 Layout.preferredHeight: item ? item.implicitHeight : 0
-                source: "qrc:/qml/WebSetupCard.qml"
+                source: "qrc:/qml/SearchServiceCard.qml"
             }
 
             // ---- 站点令牌（D-104 从联网卡片拆出，多条目列表化）----

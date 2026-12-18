@@ -84,7 +84,9 @@ Rectangle {
                             text: petSettings.webTokenScheme(modelData) + " · "
                                   + (petSettings.webTokenAccess(modelData) === "write" ? qsTr("只写") : qsTr("只读"))
                                   + (petSettings.webApiTemplate(modelData).length > 0 ? qsTr(" · 已配API模板") : "")
-                                  + (petSettings.webSearchTemplate(modelData).length > 0 ? qsTr(" · 已配检索模板") : "")
+                                  + (petSettings.webTokenAccess(modelData) !== "write"
+                                     ? (petSettings.webSearchTemplate(modelData).length > 0 ? qsTr(" · 自定义检索模板") : qsTr(" · 可搜索"))
+                                     : "")
                             font.pixelSize: theme.fontHint
                             color: theme.inkTertiary
                             elide: Text.ElideRight
@@ -220,10 +222,10 @@ Rectangle {
                 lineHeight: 1.4
             }
 
-            // ---- 检索模板（D-108）：让 AI 能按关键词在该站点内搜，再读正文 ----
+            // ---- 检索模板（D-108；D-109 默认化）：配只读令牌即可搜，模板可选覆盖 ----
             Text {
                 width: parent.width
-                text: qsTr("检索模板（可选）：配了它，AI 就能按关键词在这个站点里搜文档，不用你每次贴链接。填该站搜索接口的地址，用 {query} 代表搜索词。例：{scheme}://{host}/rest/api/search?cql={query}。留空保存=清除。")
+                text: qsTr("检索模板（可选）：配了只读令牌，AI 默认就能按关键词在这个站点里搜文档，不用你每次贴链接，也不用填模板。只有特殊站点（搜索接口地址不一样）才需要在这里填该站搜索接口地址覆盖默认，用 {query} 代表搜索词。例：{scheme}://{host}/rest/api/search?cql={query}。留空保存=恢复默认。")
                 font.pixelSize: theme.fontHint
                 color: theme.inkTertiary
                 wrapMode: Text.Wrap

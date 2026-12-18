@@ -188,9 +188,10 @@ void AppCore::setupExtensions()
     if (m_conversation && m_settings) {
         SettingsStore *st = m_settings;
         FeishuExtension *f = m_feishu;
-        m_conversation->setCapabilityContextProvider([st, f]() -> QString {
+        ICredentialStore *cs = m_credentialStore;
+        m_conversation->setCapabilityContextProvider([st, f, cs]() -> QString {
             QStringList lines;
-            // ① 站点令牌（host→鉴权方式 + 读取/检索模板有无）
+            // ① 站点令牌（host→鉴权方式 + 读取API模板有无；D-109 检索默认即可搜）
             const QVariantMap hosts = st->webTokenHosts();
             if (hosts.isEmpty()) {
                 lines << QStringLiteral("- 站点令牌：未配置（需登录站点须先在设置页配令牌）");
@@ -203,18 +204,24 @@ void AppCore::setupExtensions()
                              it.value().toString());
                     if (!st->webApiTemplate(h).isEmpty())
                         line += QStringLiteral("，已配读取API模板（fetch_url 自动走API）");
-                    if (!st->webSearchTemplate(h).isEmpty())
-                        line += QStringLiteral("，已配检索模板（可 search_site 按关键词搜）");
-                    else
-                        line += QStringLiteral("，未配检索模板（只能给链接 fetch_url 读）");
+                    // D-109：配只读令牌即可 search_site 搜（默认通用模板）；用户模板可覆盖。
+                    if (st->webTokenAccess(h) != QLatin1String("write")) {
+                        line += st->webSearchTemplate(h).isEmpty()
+                            ? QStringLiteral("，可 search_site 按关键词搜（默认检索模板）")
+                            : QStringLiteral("，可 search_site 按关键词搜（已配自定义检索模板）");
+                    }
                     lines << line;
                 }
             }
-            // ② 网页白名单（恒可访问）
-            const QStringList wl = st->webAllowlist();
-            lines << (wl.isEmpty()
-                ? QStringLiteral("- 网页白名单：空（白名单外网页须开对话页联网按钮且受每日限额）")
-                : QStringLiteral("- 网页白名单（恒可访问）：%1").arg(wl.join(QStringLiteral("、"))));
+            // ② 全网搜索服务（D-109：Key 有无 + 全网开关状态，只报元数据不报 Key 值）
+            const bool hasSearchKey = cs && cs->get(QStringLiteral("web.searchKey")).has_value()
+                                      && !cs->get(QStringLiteral("web.searchKey"))->isEmpty();
+            const bool openNet = st->webOpenNet();
+            lines << QStringLiteral("- 全网开关：%1（关→只在配置的地方查；开→可全网搜/任意网页）")
+                         .arg(openNet ? QStringLiteral("已开启") : QStringLiteral("未开启"));
+            lines << (hasSearchKey
+                ? QStringLiteral("- 全网搜索：已配 Key（开关开时可 web_search 查全网实时信息，免费额度）")
+                : QStringLiteral("- 全网搜索：未配 Key（web_search 须先在设置页「搜索服务」配 Key）"));
             // ③ 规则目录（业务口径来源）
             lines << QStringLiteral("- 规则目录：%1（业务口径先 match_rule 匹配文件名再 read_file 解析）")
                          .arg(st->ruleDir());
@@ -224,6 +231,8 @@ void AppCore::setupExtensions()
                 : QStringLiteral("- 飞书：未连接（相关查询须先引导用户到设置页授权）"));
             // ⑤ 保存目录（落盘口径 D-108②）
             lines << QStringLiteral("- 保存目录：%1（write_file 相对文件名落此目录）").arg(st->saveDir());
+            // ⑥ 网页访问口径（D-109：开关开任意公网；开关关仅已配令牌站点；内网IP恒拒绝）
+            lines << QStringLiteral("- 网页：http/https；全网开关开→任意公网可读，关→仅已配令牌站点；内网/本机 IP 出于安全恒拒绝");
             return lines.join(QLatin1Char('\n'));
         });
     }

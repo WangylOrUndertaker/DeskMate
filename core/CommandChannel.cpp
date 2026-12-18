@@ -418,22 +418,58 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
-    // web-state：联网查询配置与用量诊断（D-101 / T-984，自动化验证用）
+    // web-state：联网查询配置诊断（D-101 / T-984；D-109 去白名单/限额，自动化验证用）
     if (cmd == QStringLiteral("web-state")) {
         QJsonObject reply;
         reply["ok"] = true;
         reply["cmd"] = cmd;
         QJsonObject w;
         if (m_core->m_settings) {
-            QJsonArray al;
-            for (const QString &e : m_core->m_settings->webAllowlist())
-                al.append(e);
-            w["allowlist"] = al;
+            // D-109：去白名单/限额，保留全网开关。报开关状态+搜索服务地址+Key有无。
             w["openNet"] = m_core->m_settings->webOpenNet();
-            w["dailyLimit"] = m_core->m_settings->webDailyLimit();
-            w["usedToday"] = m_core->m_settings->webUsedToday();
+            w["searchEndpoint"] = m_core->m_settings->webSearchEndpoint();
+            const auto key = m_core->m_credentialStore
+                ? m_core->m_credentialStore->get(QStringLiteral("web.searchKey"))
+                : std::nullopt;
+            w["searchKeySet"] = key.has_value() && !key->isEmpty();
         }
         reply["web"] = w;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // web-search-key-set <key>：写全网搜索 API Key（D-109；只进凭据管理器，空=清除）
+    if (cmd == QStringLiteral("web-search-key-set")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (!m_core->m_credentialStore) {
+            reply["ok"] = false;
+            reply["error"] = QStringLiteral("凭据存储未就绪");
+            m_core->replyTo(reply, client);
+            return;
+        }
+        const QString key = arg.trimmed();
+        if (key.isEmpty())
+            m_core->m_credentialStore->remove(QStringLiteral("web.searchKey"));
+        else
+            m_core->m_credentialStore->set(QStringLiteral("web.searchKey"), key);
+        reply["ok"] = true;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // web-search-endpoint-set <url>：写全网搜索服务地址（D-109；空=恢复默认）
+    if (cmd == QStringLiteral("web-search-endpoint-set")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (!m_core->m_settings) {
+            reply["ok"] = false;
+            reply["error"] = QStringLiteral("设置未就绪");
+            m_core->replyTo(reply, client);
+            return;
+        }
+        m_core->m_settings->setWebSearchEndpoint(arg.trimmed());
+        reply["ok"] = true;
         m_core->replyTo(reply, client);
         return;
     }
@@ -544,9 +580,8 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
-    // web-config <allowlist逗号分隔>|<openNet>|<dailyLimit>：写联网配置（自动化验证用）
-    // D-104：去掉总开关位——白名单恒可访问，全网由 openNet 控制。
-    if (cmd == QStringLiteral("web-config")) {
+    // web-open-net <0/1>：写全网开关（D-109；自动化验证用，默认关）
+    if (cmd == QStringLiteral("web-open-net")) {
         QJsonObject reply;
         reply["cmd"] = cmd;
         if (!m_core->m_settings) {
@@ -555,22 +590,7 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
             m_core->replyTo(reply, client);
             return;
         }
-        const QStringList parts = arg.split(QLatin1Char('|'));
-        if (parts.size() < 3) {
-            reply["ok"] = false;
-            reply["error"] = QStringLiteral("格式：web-config <域名逗号分隔>|<0/1>|<上限>");
-            m_core->replyTo(reply, client);
-            return;
-        }
-        QStringList list;
-        for (const QString &e : parts[0].split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QString t = e.trimmed();
-            if (!t.isEmpty())
-                list << t;
-        }
-        m_core->m_settings->setWebAllowlist(list);
-        m_core->m_settings->setWebOpenNet(parts[1].trimmed() == QLatin1String("1"));
-        m_core->m_settings->setWebDailyLimit(parts[2].trimmed().toInt());
+        m_core->m_settings->setWebOpenNet(arg.trimmed() == QLatin1String("1"));
         reply["ok"] = true;
         m_core->replyTo(reply, client);
         return;

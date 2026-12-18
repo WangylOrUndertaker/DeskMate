@@ -85,6 +85,8 @@ public:
     // 所有权转交给 AppCore（setParent），组合根不要再 delete。
     void setFeishuConnector(FeishuConnector *connector) { m_injectedConnector = connector; }
     ILlmClient *llmClient() const { return m_llm; }
+    // D-109：凭据存储只读访问器（能力上下文提供者查搜索 Key 有无；自测注入假 Key）。
+    ICredentialStore *credentialStore() const { return m_credentialStore; }
 
     // 注入 LLM 客户端与凭据存储（组合根 main.cpp 调用）。扩展只依赖抽象接口，
     // 内核经裸指针持有扩展供命令通道/组合根访问（与 todo 同模式）。

@@ -39,12 +39,18 @@ public:
     bool isEnabled() const override { return m_enabled; }
     void shutdown() override;   // 注销工具、置空指针（铁律 12）
 
-    // ---- 站点令牌管理（设置页 WebSetupCard 调用，D-101）----
+    // ---- 站点令牌管理（设置页 SiteTokenCard 调用，D-101）----
     // 令牌本体只写凭据管理器（键 web.token.<host>.<access>，R7 不落明文）；
     // host→scheme 元数据存 SettingsStore（供列表展示与抓取时取用）。
     Q_INVOKABLE void saveWebToken(const QString &host, const QString &scheme,
                                   const QString &secret, const QString &access = QStringLiteral("read"));
     Q_INVOKABLE void removeWebToken(const QString &host);
+
+    // ---- 全网搜索 Key 管理（设置页 SearchServiceCard 调用，D-109）----
+    // Key 本体只写凭据管理器（键 web.searchKey，R7/B12 不落明文）；
+    // 卡片只显"已配/未配"，不显 Key 值。空=清除。
+    Q_INVOKABLE void saveSearchKey(const QString &key);
+    Q_INVOKABLE bool searchKeySet() const;
 
 private:
     void registerTools();

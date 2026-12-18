@@ -2,43 +2,8 @@
 
 #include <QUrl>
 #include <QHostAddress>
-#include <QRegularExpression>
 
 namespace DeskMate {
-
-bool matchAllowlistEntry(const QString &host, const QString &path, const QString &entry)
-{
-    QString e = entry.trimmed().toLower();
-    if (e.isEmpty())
-        return false;
-    // 允许用户直接粘贴完整 URL 当白名单条目：取其 host+path。
-    if (e.contains(QLatin1String("://"))) {
-        const QUrl u(e);
-        if (!u.isValid() || u.host().isEmpty())
-            return false;
-        e = u.host().toLower() + u.path();
-    }
-    // 拆 entry 的 host 与路径前缀
-    const int slash = e.indexOf(QLatin1Char('/'));
-    const QString eHost = (slash >= 0 ? e.left(slash) : e);
-    const QString ePrefix = (slash >= 0 ? e.mid(slash) : QString());
-
-    const QString h = host.toLower();
-    // 通配子域：*.example.com 匹配 a.example.com（不含 example.com 本身）
-    if (eHost.startsWith(QLatin1String("*."))) {
-        const QString base = eHost.mid(2);
-        if (!h.endsWith(QLatin1Char('.') + base))
-            return false;
-    } else if (h != eHost) {
-        // 精确 host：子域不自动越权
-        return false;
-    }
-    if (ePrefix.isEmpty())
-        return true;   // 只配了 host：该 host 全部路径放行
-    // 路径前缀匹配（大小写敏感——路径是大小写敏感的）
-    QString p = path.isEmpty() ? QStringLiteral("/") : path;
-    return p.startsWith(ePrefix);
-}
 
 bool isPrivateAddress(const QString &host)
 {
@@ -76,40 +41,32 @@ WebDecision evaluateWebUrl(const QString &rawUrl, const WebPolicyInput &in)
     }
     d.normalizedUrl = QString::fromLatin1(u.toEncoded());
 
-    // D-104：去掉"允许联网"总开关——白名单是用户自己配的，配了就是允许，恒可访问。
+    // 安全底线（无论开关状态）：拒绝私有网段 IP 直连（防 SSRF）。
     const QString host = u.host();
-    const QString path = u.path();
-    for (const QString &entry : in.allowlist) {
-        if (matchAllowlistEntry(host, path, entry)) {
-            d.allowed = true;
-            d.inAllowlist = true;
-            return d;   // 白名单内不计量
-        }
-    }
-
-    if (!in.openNet) {
-        d.reason = QStringLiteral(
-            "%1 不在白名单里。可以到设置页把它加入「网页白名单」，"
-            "或点对话页的联网按钮开启全网（有每日次数上限）。").arg(host);
-        return d;
-    }
-
     if (isPrivateAddress(host)) {
         d.reason = QStringLiteral(
-            "全网模式不允许直连内网/本机地址（%1）。"
-            "如确需访问，请把它显式加入白名单。").arg(host);
+            "出于安全考虑，不允许直连内网/本机地址（%1）。"
+            "如需访问内网站点，请在浏览器打开后把内容发给我。").arg(host);
         return d;
     }
 
-    if (in.usedToday >= in.dailyLimit) {
-        d.reason = QStringLiteral(
-            "今天的全网查询次数已用完（%1/%2）。白名单内的域名不受此限；"
-            "明天额度重置，或到设置页调高上限。").arg(in.usedToday).arg(in.dailyLimit);
+    // D-109：全网开关开 → 任意公网 URL 放行（按路由决策树走）。
+    if (in.openNet) {
+        d.allowed = true;
         return d;
     }
 
-    d.allowed = true;
-    d.countsAgainstLimit = true;
+    // D-109：全网开关关 → 只允许「已配令牌的站点」（用户配置的地方）。
+    if (in.hostConfigured) {
+        d.allowed = true;
+        return d;
+    }
+
+    // 开关关 + 未配令牌 → 拒绝，引导开全网开关或配令牌。
+    d.reason = QStringLiteral(
+        "%1 还没配访问令牌，且全网开关未开启。"
+        "可以到设置页「站点令牌」为该域配只读令牌，"
+        "或点对话页输入框内的联网按钮开启全网后再查。").arg(host);
     return d;
 }
 

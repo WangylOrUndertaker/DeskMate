@@ -34,8 +34,10 @@ class SettingsStore : public QObject
     // D-103：本地路径（设置页「本地路径」卡片绑定显示）
     Q_PROPERTY(QString saveDir READ saveDir NOTIFY settingsChanged)
     Q_PROPERTY(QString ruleDir READ ruleDir NOTIFY settingsChanged)
-    // D-104：全网开关（对话页联网按钮绑定显示，点一下开/关）
+    // D-109：全网开关（对话页联网按钮绑定显示，点一下开/关，默认关）
     Q_PROPERTY(bool webOpenNet READ webOpenNet NOTIFY settingsChanged)
+    // D-109：搜索服务地址（设置页「搜索服务」卡片绑定显示；Key 只进凭据管理器）
+    Q_PROPERTY(QString webSearchEndpoint READ webSearchEndpoint NOTIFY settingsChanged)
 public:
     explicit SettingsStore(QObject *parent = nullptr);
     // T-950 / B9：测试注入路径（不传则用默认 ~/.workbuddy/pet3d-state.json）。
@@ -77,22 +79,20 @@ public:
     QString llmModel() const;           // 如 glm-5.3-flash
     Q_INVOKABLE void setLlmModel(const QString &model);
 
-    // ---- 联网查询（D-101 / T-984，D-104 重构）----
-    // D-104：**去掉"允许联网"总开关**——白名单是用户自己配的，配了就是允许，恒可访问。
-    // 白名单可配多条（host 或 host/path 前缀）；全网模式（白名单外）独立开关默认关，
-    // 开关移到对话页按钮（点一下开/关，hover 提示"联网"），开启后受每日上限（白名单内不计量）。
-    Q_INVOKABLE QStringList webAllowlist() const;
-    Q_INVOKABLE void setWebAllowlist(const QStringList &entries);
-
+    // ---- 联网查询（D-101 / T-984；D-109 / T-992 重构）----
+    // D-109：用户拍板去掉白名单/每日限额/白名单卡片，**保留全网开关（默认关）**：
+    //   开关关→只在配置的地方查（已配令牌站点）；开关开→按路由决策树走全网搜/任意网页。
+    // 仅保留 http/https 协议校验 + 私有 IP 拒绝（防 SSRF，见 WebPolicy）。
+    // 原 webAllowlist/webDailyLimit/webUsedToday/countWebUse 已移除；webOpenNet 保留。
     bool webOpenNet() const;
     Q_INVOKABLE void setWebOpenNet(bool on);
 
-    Q_INVOKABLE int webDailyLimit() const;          // 默认 20
-    Q_INVOKABLE void setWebDailyLimit(int n);
-
-    // 今日全网已用次数（跨天自动归零；白名单内抓取不计数）
-    Q_INVOKABLE int webUsedToday() const;
-    void countWebUse();                 // 全网抓取成功后 +1（落盘）
+    // ---- 全网免费搜索服务（D-109 / T-992）----
+    // 搜索服务地址（可配，默认百度千帆百度搜索 API）；API Key 只进凭据管理器
+    //（键 web.searchKey，经 ICredentialStore，R7/B12 不落明文），这里只存地址元数据。
+    // 代码零站点名（B11）：地址做成可配，默认值是唯一内置服务 endpoint。
+    QString webSearchEndpoint() const;
+    Q_INVOKABLE void setWebSearchEndpoint(const QString &url);
 
     // ---- 站点访问令牌（D-101 追加：需登录站点配 token 即可读，站点无关）----
     // 令牌**本体只存 Windows 凭据管理器**（经 ICredentialStore，R7 不落明文）；
@@ -113,9 +113,10 @@ public:
     Q_INVOKABLE QString webApiTemplate(const QString &host) const;
     Q_INVOKABLE void setWebApiTemplate(const QString &host, const QString &tpl);
 
-    // 站点检索 URL 模板（D-108 / T-991）：按标题/关键词在该站点内搜索的 API 映射。
-    // 占位符 {scheme}/{host}/{query}（query 自动 URL 编码）；空=该域未配检索。
-    // 与 webApiTemplate 同口径：代码零站点知识，任意 REST 站点由用户自配适配。
+    // 站点检索 URL 模板（D-108 / T-991；D-109 默认化）：按标题/关键词在该站点内搜索的 API 映射。
+    // 占位符 {scheme}/{host}/{query}（query 自动 URL 编码）；**空=用内置通用默认模板**
+    //（{scheme}://{host}/search?q={query}，D-109 用户「默认除了写入其他权限都支持」）。
+    // 用户为该域配的模板优先覆盖默认。代码零站点知识，任意 REST 站点同法适配。
     Q_INVOKABLE QString webSearchTemplate(const QString &host) const;
     Q_INVOKABLE void setWebSearchTemplate(const QString &host, const QString &tpl);
 

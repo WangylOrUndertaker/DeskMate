@@ -190,7 +190,7 @@ def check_b8_result_flow(errors):
       · 新工具必须在两张表之一登记，未登记即红（强制表态，不许默认漂过）；
       · 回传给模型的 tool 消息必须是业务正文，不得整体序列化 result 信封。
     """
-    FETCH_TOOLS = {"read_file", "list_dir", "list_tasks", "list_todos", "query_feishu", "fetch_url", "match_rule", "search_site"}
+    FETCH_TOOLS = {"read_file", "list_dir", "list_tasks", "list_todos", "query_feishu", "fetch_url", "match_rule", "search_site", "web_search"}
     ACTION_TOOLS = {"create_todo", "complete_todo", "remove_todo", "write_file"}
 
     # 扫全仓 ToolSpec 的 name 与 directResult 赋值（按变量名关联）
@@ -376,16 +376,19 @@ def check_b12_no_secrets(errors):
 
 
 def check_b13_capability_routing(errors):
-    """B13（D-108 / G-ROUTE）：能力路由规则机械守三件事。
+    """B13（D-108 / G-ROUTE；D-109 扩展）：能力路由规则机械守四件事。
 
     用户明令：「它怎么知道该匹配哪个里面的内容，这个需要写一套规则，后期开发功能
     也需要设置门禁，优先我们自己配置的能力去查询」。截图实证：已配令牌但模型声称
     「没有配置/没有检索权限」——根因是对话上下文从未注入真实已配能力。
+    D-109 用户追加：「什么场景全网搜/配置网站搜索/先站内再站外/查AI，得理解多层含义」。
     判据（机械可判）：
-      ① 路由表 docs/dev/CAPABILITY-ROUTING.md 第三节覆盖全部注册工具（漏一个即红）；
-      ② kSystemPrompt 含路由优先级关键句（能力路由优先级 / 用户自配能力优先 / 不得声称）；
+      ① 路由表 docs/dev/CAPABILITY-ROUTING.md 工具覆盖表覆盖全部注册工具（漏一个即红）；
+      ② kSystemPrompt 含路由优先级关键句（能力路由优先级 / 用户自配能力优先 / 不得声称）
+         + 搜索场景多层语义关键句（四层语义 / 站内搜 / 全网搜 / 冒充）；
       ③ buildContext 注入 kCapabilityCtx，且组合根接线 setCapabilityContextProvider，
-         上下文提供者覆盖四源（webTokenHosts/webAllowlist/ruleDir/飞书 isConnected）。
+         上下文提供者覆盖源（webTokenHosts/web.searchKey/ruleDir/飞书 isConnected）；
+      ④ 路由表含搜索场景决策树（全网搜/站内搜/先站内后站外/查AI 四场景登记）。
     """
     route_path = os.path.join(ROOT, "docs", "dev", "CAPABILITY-ROUTING.md")
     if not os.path.isfile(route_path):
@@ -405,24 +408,31 @@ def check_b13_capability_routing(errors):
                     registered |= set(re.findall(r'\.name\s*=\s*QStringLiteral\("([a-z_]+)"\)', text))
     missing = sorted(t for t in registered if f"| {t} |" not in route)
     if missing:
-        errors.append(f"B13 路由表漏登工具：{', '.join(missing)} —— 新增工具必须补 CAPABILITY-ROUTING 第三节（D-108）")
-    # ② 提示词含优先级关键句
+        errors.append(f"B13 路由表漏登工具：{', '.join(missing)} —— 新增工具必须补 CAPABILITY-ROUTING 工具覆盖表（D-108）")
+    # ② 提示词含优先级关键句 + 搜索多层语义关键句
     tc = read("interfaces/TextCatalog.cpp")
     for kw in ("能力路由优先级", "用户自配能力优先", "不得声称"):
         if kw not in tc:
             errors.append(f"B13 kSystemPrompt 缺路由关键句「{kw}」（D-108：模型须知道优先级且不得否认已配能力）")
-    # ③ 上下文注入 + 组合根接线 + 四源覆盖
+    for kw in ("四层语义", "站内搜", "全网搜", "冒充", "全网开关"):
+        if kw not in tc:
+            errors.append(f"B13 kSystemPrompt 缺搜索场景关键句「{kw}」（D-109：须区分全网/站内/先站内后站外/查AI+开关范围）")
+    # ③ 上下文注入 + 组合根接线 + 源覆盖
     conv = read("features/conversation/ConversationExtension.cpp")
     if "kCapabilityCtx" not in conv:
         errors.append("B13 buildContext 未注入 kCapabilityCtx（模型看不见真实配置=配了等于没配，D-108）")
     core = read("core/AppCore.cpp")
     if "setCapabilityContextProvider" not in core:
         errors.append("B13 组合根未接线 setCapabilityContextProvider（D-108）")
-    for src in ("webTokenHosts", "webAllowlist", "ruleDir", "isConnected"):
+    for src in ("webTokenHosts", "web.searchKey", "webOpenNet", "ruleDir", "isConnected"):
         if src not in core:
-            errors.append(f"B13 能力上下文缺源「{src}」（四源：令牌站点/白名单/规则目录/飞书，D-108）")
+            errors.append(f"B13 能力上下文缺源「{src}」（源：令牌站点/搜索Key/全网开关/规则目录/飞书，D-108/D-109）")
+    # ④ 路由表含搜索场景决策树（四场景）+ 全网开关范围
+    for kw in ("全网搜", "站内", "先站内", "查 AI", "全网开关"):
+        if kw not in route:
+            errors.append(f"B13 路由表缺搜索场景「{kw}」（D-109：决策树须登记四场景+开关范围）")
     if not any(e.startswith("B13") for e in errors):
-        print(f"  ✅ B13 能力路由齐全（路由表覆盖 {len(registered)} 工具 + 提示词优先级 + 上下文四源注入）")
+        print(f"  ✅ B13 能力路由齐全（路由表覆盖 {len(registered)} 工具 + 提示词优先级/多层语义 + 上下文源注入 + 搜索决策树）")
 
 
 def check_b9_tool_category(errors):
@@ -495,7 +505,7 @@ def check_b7_tool_coverage(errors):
         "todo": ["create_todo", "list_todos", "complete_todo", "remove_todo"],
         "feishu": ["query_feishu"],
         "workbuddy": ["list_tasks"],
-        "webread": ["fetch_url"],   # D-101 网页直读
+        "webread": ["fetch_url", "search_site", "web_search"],   # D-101 网页直读；D-108 站内检索；D-109 全网搜索
         "rules": ["match_rule"],   # D-103 外部规则文件名匹配
         # 豁免：只给 QML 提供手册数据，不是用户可对话调用的能力
         "manual": None,

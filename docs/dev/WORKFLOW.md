@@ -15,7 +15,7 @@
 | 2 评审 | AI 独立评估 | 需求单"评审记录"节；复杂任务另写 `PLAN-D-xx.md` | 评估完整性、遗漏风险、副作用；结论登记 DIRECTIVES.md |
 | 3 分支 | AI | `feature/T-###-<slug>` 分支 | 基于最新 main；`tools/dev/branch.ps1 -Action New` |
 | 4 开发 | AI | 代码 + 单元自测 + 文档更新 | 编译通过；`check-deps.py` 通过 |
-| 5 自测 | AI | `--selftest` 日志 | 本次必跑集全 PASS（A 档恒跑；串行区/发版=E1~E57 全量）；**退出码 0**；环境检查当日摊销（D-89） |
+| 5 自测 | AI | `--selftest` 日志 | 本次必跑集全 PASS（A 档恒跑；串行区/发版=E1~E58 全量）；**退出码 0**；环境检查当日摊销（D-89） |
 | 6 测试 | AI | `unit-tests`（纯逻辑）+ `e2e_test.py`（跨进程）报告 | 无 FAIL（SKIP 需说明原因） |
 | 7 提交 | AI | 合并到 main + DELIVERY/TASKS 更新 + 关联文档同步 + **推送 GitHub** | 本地 commit 已产生；TASKS 状态改为"已交付"；**提交门禁通过**（pre-commit 自动执行全部静态门禁，**项数以钩子脚本为准、此处不写死**——写死的数字必腐化，见 §四 sp.py 同理；另含自测证据指纹校验）；**推送成功**（`branch.ps1 -Merge` 自动执行，见 2.3） |
 
@@ -133,7 +133,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | 自动定向 | `.\tools\dev\selftest.ps1` | ~6-8s | **常规产品提交**（按 git 改动推导必跑集，A 档恒跑，环境当日复用） |
 | 真定向 | `.\tools\dev\selftest.ps1 -Only E28,E29` | ~5s | 只看相关断言（C++ 真跳过，A 档恒跑，跳过环境） |
 | 快速 | `.\tools\dev\selftest.ps1 -Quick` | ~5s | 日常改完就测（自动定向但跳过环境） |
-| 全量 | `.\tools\dev\selftest.ps1 -Full` | ~17s | **串行区/架构变更/发版**（E1~E57 + 环境实跑） |
+| 全量 | `.\tools\dev\selftest.ps1 -Full` | ~17s | **串行区/架构变更/发版**（E1~E58 + 环境实跑） |
 | L3 全量 | -Full + `e2e_test.py` | 沙箱外 | 里程碑 / 发版 |
 
 不确定该跑哪几条：`python tools\dev\plan-tests.py` 按 git 改动 + 注册表自动推导必跑集与串行区升级。
@@ -200,7 +200,8 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 | `check-gate.py` | 流程门禁强限制：`branch` 拦 main 直提、`staged-docs` 校验暂存区内容、`selftest` 要求改产品代码时**自测覆盖的正是这份代码**（按内容指纹比对，不再按 HEAD/时效）、`digest` 输出当前工作区产品代码指纹 | `python tools\dev\check-gate.py {branch\|staged-docs\|selftest\|digest\|all}` |
 | `check-command-table.py` | **命令协议表↔代码 对账**（T-961/D-83）：CommandChannel.cpp 命令集与 TESTING 协议表双向比对，漏登/多余即红 | `python tools\dev\check-command-table.py` |
 | `check-doc-rules.py` | **文档更新四规则门禁**（T-979/D-96）：R1 流程图与定义一致 + 流程变更必联动重生成；R2 用户面三文档（功能介绍/需求路线图/README）只含结果性与当前状态（禁历史/变更过程词）+ 新功能必有功能条目；R3 任务卡「## 同步检查」四项逐项结论（「无需更新」须带原因）；R4 docs/todo 条目含问题与下一步 | `python tools\dev\check-doc-rules.py [--staged]` |
-| `tools/test/verify_web_read.py` | **网页直读真链路验证**（D-101/T-984）：开关关拒绝/白名单内真抓 https 站点/白名单外拒绝/全网放行/无效URL拒绝；测后恢复配置 | `python tools\test\verify_web_read.py` |
+| `tools/test/verify_web_read.py` | **网页直读真链路验证**（D-101/T-984；D-109/T-992 放开）：公网 https 随时真抓/私有IP拒绝/非http拒绝/无效URL拒绝 | `python tools\test\verify_web_read.py` |
+| `tools/test/verify_web_search.py` | **站点检索+全网搜索真链路验证**（D-108/T-991；D-109/T-992）：search_site 未配令牌拒绝/配只读令牌默认即可搜/缺query缺host拒绝；web_search 未配Key拒绝/配Key经闸门/取数类B8；测后恢复 | `python tools\test\verify_web_search.py` |
 | `tools/test/verify_rules_files.py` | **外部规则+本地读写真链路验证**（D-103/T-986）：默认路径/写入读回/..逃逸拒绝/目录不存在/命中含路径/未匹配列文件；测后恢复配置 | `python tools\test\verify_rules_files.py` |
 | `check-guide-anchors.py` | **操作指引三锚点↔代码 对账**（T-965/D-84）：断言区/注入/组合根文件位置，指引写错即红 | `python tools\dev\check-guide-anchors.py` |
 | `check-ui-spec.py` | **UI 设计规范 R1~R8**（T-256）：色值/字号/圆角字面量、原生 Button、缺光标、禁用模块、QML 网络 IO。零例外硬判（豁免只能写在代码行内 `// ui-spec-allow R<n>: 理由`） | `python tools\dev\check-ui-spec.py` |
@@ -219,7 +220,7 @@ python tools\dev\github_sync.py . -m "feat(T-205): 日历摘要"
 
 - [ ] 编译通过（**日常 Release 即可**；全量改名 / 架构改动 / 动构建图时加 Debug 双配置——selftest 默认 Release，双配置是条件项不是每次必做）
 - [ ] `check-deps.py` 退出码 0
-- [ ] `--selftest` 本次必跑集全 PASS，退出码 0（A 档恒跑；串行区/架构变更/发版须 `-Full` E1~E57 全量，D-89）
+- [ ] `--selftest` 本次必跑集全 PASS，退出码 0（A 档恒跑；串行区/架构变更/发版须 `-Full` E1~E58 全量，D-89）
 - [ ] 涉及交互的改动：`e2e_test.py` 对应用例 PASS（或 🤖 脚本就绪 + 拦截原因）
 - [ ] TASKS.md 状态 → 已交付；DELIVERY.md 新增/更新条目
 - [ ] 关联文档已同步，提交门禁通过（pre-commit 自动执行全部静态门禁，项数以钩子为准不写死，铁律 17/18 + D-16）
