@@ -64,6 +64,10 @@ TRIGGERS = {
     52: ["features/rules/RuleMatch"],  # 规则文件名匹配纯函数（D-103）
     53: ["features/localfiles/", "core/SettingsStore"],  # write_file真链路（D-103）
     54: ["features/rules/", "core/SettingsStore"],  # match_rule真链路（D-103）
+    55: ["features/conversation/", "core/AppCore", "interfaces/TextCatalog",
+         "features/webread/", "core/SettingsStore"],  # 能力上下文注入+路由优先级（D-108）
+    56: ["features/webread/", "core/SettingsStore", "integration/WebPolicy"],  # search_site真链路（D-108）
+    57: ["core/SettingsStore", "features/webread/"],  # 检索模板配置（D-108）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

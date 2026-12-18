@@ -472,6 +472,23 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
+    // web-search-set <host>|<template>：写站点检索 URL 模板（D-108；空模板=清除）
+    if (cmd == QStringLiteral("web-search-set")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        const int bar = arg.indexOf(QLatin1Char('|'));
+        if (bar < 0 || !m_core->m_settings) {
+            reply["ok"] = false;
+            reply["error"] = QStringLiteral("格式：web-search-set <host>|<template>");
+            m_core->replyTo(reply, client);
+            return;
+        }
+        m_core->m_settings->setWebSearchTemplate(arg.left(bar), arg.mid(bar + 1));
+        reply["ok"] = true;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
     // web-token-remove <host>：移除站点令牌
     if (cmd == QStringLiteral("web-token-remove")) {
         QJsonObject reply;

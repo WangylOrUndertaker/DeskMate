@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E54） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E57） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -100,9 +100,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 |---|---|---|
 | （本轮无退役） | C 档候选 E3/E16/E24 仅登记于注册表 CANDIDATES，未退役 | T-972 待确认 |
 
-**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E54：
+**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E57：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E54）：
+[DeskMate][selftest] 主窗行为断言（E1~E57）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -118,13 +118,13 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E54 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E57 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E54 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E57 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31，现 E1~E54）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31，现 E1~E57）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -171,7 +171,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E38 上下文承接 | D-95 / T-978 | remember(read_file,{path}) 后 resolve("再读一遍")→toolName=read_file 且 source=context。守「多轮指代消解」（治 P5） |
 | E39 学习表命中 | D-95 Ph4 / T-978 | learn("帮我看下那个文档",read_file) 后同表述 resolve→source=learned 高置信。守「越用越准」（正反馈） |
 | E40 纠正降权 | D-95 Ph4 / T-978 | learn 后 correct 同表述→不再 learned 命中。守「显式纠正生效」（负反馈） |
-| E41 能力→工具覆盖 | D-97 / T-980 | `findTool` 逐个验 8 个能力全注册：read_file/list_dir/create_todo/list_tasks/list_todos/complete_todo/remove_todo/**query_feishu**。守「能力存在≠模型能用，没注册=对用户不存在」——用户实测模型说"我没有飞书考勤工具"是实话（飞书当时只走关键词桥不在注册表），门禁 B7 同步拦 |
+| E41 能力→工具覆盖 | D-97 / T-980 | `findTool` 逐个验 12 个能力全注册：read_file/list_dir/write_file/match_rule/create_todo/list_tasks/list_todos/complete_todo/remove_todo/**query_feishu**/fetch_url/search_site。守「能力存在≠模型能用，没注册=对用户不存在」——用户实测模型说"我没有飞书考勤工具"是实话（飞书当时只走关键词桥不在注册表），门禁 B7 同步拦 |
 | E42 考勤日期钳制 | D-97 / T-980 | 固定 today=2026-12-21，"本月"区间 to=12-21 → 钳到 12-20 且 note 含缺失日与"不含"；合法区间（12-01~12-10）不改动且 note 空。守「不撞接口上界 1220001，且绝不静默少算」 |
 | E43 飞书工具如实反馈 | D-97 / T-980 | query_feishu handler：未授权→ok=false 且 error 含设置页/授权引导；已授权→ok=true 且 result 非空。守「不编数据、不假装取过数」（用户记录里模型曾编造 1220001 错误码） |
 | E44 结果流向 | D-98 / T-981 | 取数类（read_file/list_dir/list_tasks/list_todos/query_feishu）`directResult=false`——结果是给 AI 的原料，不得原样吐给用户；动作回执类（create/complete/remove_todo）`directResult=true`——做没做成直呈防编造。守「读文件不吐 JSON 壳、查考勤不吐整张原始表」（用户两次纠正）；静态由 B8 守 |
@@ -185,6 +185,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E52 规则文件名匹配 | D-103 / T-986 | matchRuleFiles 纯函数：完全一致 score≥0.99、包含关键词命中、未匹配返回空列表（调用方据此如实报不猜规则）；normalizeRuleText 全角→半角+小写+空白折叠。守「只按文件名匹配不读内容、未匹配绝不编规则」 |
 | E53 write_file真链路 | D-103 / T-986 | 经 write_file handler：相对文件名落到配置保存目录（目录不存在自动创建）+读回内容一致；../逃逸拒绝；空内容拒绝。测后恢复保存路径。守「写入真落盘、目录自动创建、不逃逸保存目录」 |
 | E54 match_rule真链路 | D-103 / T-986 | 经 match_rule handler：规则目录不存在→拒绝且 error 含「规则目录」引导；有规则→命中含文件名与完整路径；未匹配→拒绝且列出现有文件。测后恢复规则目录。守「目录不存在/未匹配如实报、命中给可读取路径」 |
+| E55 能力上下文注入 | D-108 / T-991 | capabilityContext 含已配令牌域+只读+「未配检索模板」/配模板后「已配检索模板」+规则目录+飞书+保存目录，且**不含令牌值**；kSystemPrompt 含「能力路由优先级」「不得声称」。测后恢复白名单/令牌/模板。守「模型看得见真实配置、不否认已配能力、不泄令牌值」 |
+| E56 search_site真链路 | D-108 / T-991 | 经 search_site handler：未配令牌→拒绝含「令牌」引导；配令牌无检索模板→拒绝含「检索模板」引导；缺 query→拒绝；配模板+白名单外+全网关→闸门拒绝含「白名单」（请求前拦截不真联网）。测后恢复。守「未配如实报+引导、检索经 WebPolicy 闸门」 |
+| E57 检索模板配置 | D-108 / T-991 | webSearchTemplate 默认空、可设可回读、{query} 占位保留、空清除。守「检索适配站点无关、用户自配」 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -505,6 +508,7 @@ python tools\test\verify_t970_ipc.py
 | `web-token-set <host>\|<scheme>\|<secret>` | `{"ok":bool}`（D-101：测试用，写站点令牌；令牌只进凭据管理器不落明文） |
 | `web-token-remove <host>` | `{"ok":bool}`（D-101：移除站点令牌） |
 | `web-api-set <host>\|<template>` | `{"ok":bool}`（D-102：写站点 API URL 模板；空模板=清除；占位符 {scheme}/{host}/{path}/{seg:N}/{title}） |
+| `web-search-set <host>\|<template>` | `{"ok":bool}`（D-108：写站点检索 URL 模板；空模板=清除；占位符 {scheme}/{host}/{query}，query 自动编码） |
 | `conv-status` | `{"ok":true,"present":bool,"configured":bool,"busy":bool,"streamingText":"...","lastError":"...","messageCount":int,"customReady":bool,...}`（对话扩展诊断；D-92 起免费通道已删，无 usingDefault/customEnabled 字段） |
 | `conv-send <text>` | `{"ok":bool}`（经对话扩展发送；false=未配置/正忙/空文本） |
 | `conv-send-images <text> \| <路径1> \| <路径2>...` | `{"ok":bool}`（多模态发送） |
@@ -522,7 +526,7 @@ python tools\test\verify_t970_ipc.py
 | `feishu-inject-auth <code>` | 测试专用：注入授权码 |
 | `feishu-connect` / `feishu-disconnect` | 连接 / 断开飞书 |
 | `feishu-check` | 检查飞书连通性 |
-| `feishu-query <capability> \| <参数>` | 查询飞书能力（attendance/todo/calendar） |
+| `feishu-query <capability> \| <参数>` | 查询飞书能力（表内 attendance/todo/calendar） |
 | `feishu-cred-selftest` / `feishu-auth-snapshot-selftest` | 凭据 / 授权快照自检 |
 | **未知命令** | `{"ok":false,"cmd":"<原命令>","error":"未知命令"}`（T-288 修正，不再假成功） |
 
@@ -644,7 +648,7 @@ python tools\test\verify_t970_ipc.py
 ```
 测试人/AL：
 测试日期：
-自动化测试：编译[ ] 自检(E1~E54)[ ] 截图核对[ ] 数据链路[ ]
+自动化测试：编译[ ] 自检(E1~E57)[ ] 截图核对[ ] 数据链路[ ]
 人工测试：M1[ ] M2[ ] M3[ ] M4[ ] T5[ ] T6[ ] T6b[ ] T8[ ]
 发现问题：（描述+复现步骤）
 结论：通过 / 有条件通过（列条件）/ 不通过（列阻塞项）

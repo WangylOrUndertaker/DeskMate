@@ -260,7 +260,7 @@ if (-not (Test-Path $tokenFile)) {
     if ($DryRun) {
         # -DryRun 只演练到"列出要推什么"为止，不需要真令牌。
         Write-Host "  [DryRun] 未找到令牌文件，但演练模式不需要令牌，继续。" -ForegroundColor DarkYellow
-        $env:GH_TOKEN = "dry-run-placeholder"
+        $env:GH_TOKEN = "dry-run-placeholder"  # secret-allow B12: 演练占位符非真实令牌，DryRun不上传
     } else {
         throw "未找到令牌文件。请把 GitHub 令牌（repo 权限）写入：`n  $tokenFile"
     }

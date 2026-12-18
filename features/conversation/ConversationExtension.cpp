@@ -906,6 +906,14 @@ QList<ChatMessage> ConversationExtension::buildContext() const
     }
     if (m_feishuBridge)
         sys.content += Text::Conv::kFeishuPrompt;
+    // D-108：注入程序现算的已配能力清单（令牌域/模板/白名单/规则目录/飞书/保存目录）。
+    // 截图实证根因：模型从未见过真实配置，于是声称「没有令牌/没有检索权限」。
+    // 只注入元数据，不注入令牌值（R7）。
+    if (m_capCtx) {
+        const QString cap = m_capCtx();
+        if (!cap.isEmpty())
+            sys.content += QLatin1Char('\n') + Text::Conv::kCapabilityCtx.arg(cap);
+    }
     context.append(sys);
 
     const int maxContext = 20;

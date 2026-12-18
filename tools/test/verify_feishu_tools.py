@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """验证飞书直连与能力工具化（D-97 / T-980，外部 IPC 真链路）。
 
-验：① 8 个能力全部注册为工具（模型看得见）；② query_feishu 未授权时给设置页
+验：① 12 个能力全部注册为工具（模型看得见）；② query_feishu 未授权时给设置页
 可操作引导（不编数据）；③ 待办查/完成/删三工具真链路可执行。
 
 进程内 E41-E43 已验断言，本脚本补外部可观测路径。
@@ -20,8 +20,9 @@ from e2e_test import ipc, wait_status  # noqa: E402
 from _cliargs import reject_unknown  # noqa: E402
 
 EXE = os.path.join(ROOT, "build-ninja", "bin", "DeskMate.exe")
-EXPECT = ["read_file", "list_dir", "create_todo", "list_tasks",
-          "list_todos", "complete_todo", "remove_todo", "query_feishu"]
+EXPECT = ["read_file", "list_dir", "write_file", "match_rule",
+          "create_todo", "list_tasks", "list_todos", "complete_todo",
+          "remove_todo", "query_feishu", "fetch_url", "search_site"]
 
 
 def start():
@@ -44,11 +45,11 @@ def main():
     fails = []
     start()
     try:
-        # ① 8 工具全注册
+        # ① 12 工具全注册
         tools = ipc("tool-list").get("tools", [])
         names = [t.get("name") for t in tools]
         miss = [n for n in EXPECT if n not in names]
-        check("8 个能力全注册为工具", not miss, fails,
+        check("12 个能力全注册为工具", not miss, fails,
               f"实际 {len(names)} 个" + (f"，缺 {miss}" if miss else ""))
 
         # ② query_feishu：未授权给引导 / 已授权返数据（都不许编）

@@ -142,6 +142,9 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 | 网络出口闸门（D-101 B10 / D-104） | features/ 下用 HttpClient 的模块必须经 WebPolicy（白名单/全网限额/私有IP拒绝）；豁免须行内 capability-allow B10 ≥6字。**D-104 去总开关：白名单恒可访问**（host/路径前缀/*.通配子域，子域不越权）；全网（白名单外）由对话页按钮控制默认关+每日上限20（白名单内不计量） | features/webread + integration/WebPolicy | E46/E48 + B10 |
 | 站点令牌（D-101） | 令牌本体只存凭据管理器（键 web.token.<host>，R7）；元数据 host→scheme 存 SettingsStore；站点个人令牌 只对 REST API 生效（HTML 仍跳登录墙），配令牌的 配置了 API 模板的域走 REST 取正文 | WebReadExtension | 实测 Software Team 页 |
 | 站点无关（D-102 B11） | 全工程禁具体站点名/公司域名；站点 API 适配只能用户配 URL 模板（{scheme}/{host}/{path}/{seg:N}/{title}）；令牌分 read/write（键 web.token.<host>.<access>，抓取只用 read，旧键自动迁移） | 全仓 + WebReadExtension | B11 + E50 |
+| 凭据零入库（D-108 B12） | 凭据形态串（已知前缀+长串/敏感键赋值≥16位/Bearer后≥20位）全仓零残留；豁免行内 `secret-allow B12: ≥6字理由`；令牌/密钥只经 ICredentialStore（R7），上下文注入只含元数据不含令牌值 | 全仓 + AppCore 能力上下文 | B12 + E55 |
+| 能力路由（D-108 B13） | 路由唯一事实源 CAPABILITY-ROUTING.md 覆盖全部注册工具；kSystemPrompt 含优先级句+「不得声称」；buildContext 注入 kCapabilityCtx（四源：令牌站点/白名单/规则目录/飞书 + 保存目录） | ConversationExtension + AppCore | B13 + E55 |
+| 站点检索模板（D-108） | webSearchTemplate（host→{scheme}/{host}/{query} 模板，query 自动编码）；search_site 带只读令牌经 WebPolicy 闸门请求，结果交模型再 fetch_url；web-search-set 命令写模板 | WebReadExtension + SettingsStore + SiteTokenCard | E56/E57 + check-command-table |
 | 本地时间注入（D-101） | buildContext 注入当前本地时间+星期（kTimeCtx），相对时间以本机为准 | ConversationExtension | E49 |
 | 技能菜单非必需（D-98） | / 菜单是**可选浏览入口**，不是使用前置步骤；纯自然语言即可触发全部能力（有AI走function calling，无AI走IntentResolver） | ChatPage / ConversationExtension | E35-E40 + 实测三例 |
 

@@ -83,6 +83,7 @@ extern const QString kCandidateHead;    // 候选兜底开头："你是想用这
 extern const QString kCandidateTail;    // 候选兜底结尾："输入 / 查看全部，或照着示例说。"
 extern const QString kCorrected;        // 显式纠正："好，已记下这次纠正，下次不会认错。"
 extern const QString kSystemPrompt;     // 系统提示词主体
+extern const QString kCapabilityCtx;    // 已配能力上下文（D-108：%1=能力清单文本）
 extern const QString kTimeCtx;          // 本地时间上下文（%1=日期时间 %2=星期）
 extern const QString kFeishuPrompt;     // 飞书能力补充提示
 extern const QString kFeishuStatusCtx;  // 飞书连接状态上下文（%1=状态）
@@ -233,6 +234,16 @@ extern const QString kHttpStatus;       // 站点返回错误（%1=状态码）
 extern const QString kEmptyPage;        // 页面需浏览器渲染，拿不到正文
 extern const QString kEvidenceHead;     // 证据头（%1=url %2=抓取时间 %3=标题）
 extern const QString kTruncatedNote;    // 正文已截断提示
+// ---- 站点内检索（D-108 / T-991，search_site）----
+extern const QString kSearchToolTitle;  // "搜站点"
+extern const QString kSearchToolDesc;   // 给模型的能力说明（何时调、参数语义）
+extern const QString kSearchNeedQuery;  // 请给出搜索关键词
+extern const QString kSearchNeedHost;   // 请给出要搜索的站点域名
+extern const QString kSearchNoToken;    // 该域未配令牌（%1=host）+ 引导
+extern const QString kSearchNoTemplate; // 该域未配检索模板（%1=host）+ 引导
+extern const QString kSearchFail;       // 检索请求失败（%1=原因）
+extern const QString kSearchEmpty;      // 检索无结果（%1=关键词）
+extern const QString kSearchHead;       // 检索结果头（%1=host %2=关键词 %3=时间）
 }
 
 } // namespace Text
