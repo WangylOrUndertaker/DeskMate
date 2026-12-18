@@ -81,6 +81,17 @@ public:
     // 最近一次 migrateLegacy 搬动的文件数（供启动迁移完成通知）。
     static int lastMigrationMoved();
 
+    // 测试模式（--selftest 专用）：bootstrapDir 改指临时目录，自测的
+    // setSaveRoot/relocate/migrateLegacy 全部与用户真实引导文件隔离——
+    // 修「自测中途被杀→真实引导留空→用户下次启动回落默认C盘」。
+    // 须在 AppCore::initialize 之前调（main.cpp selfTest 分支）。
+    static void setTestMode(const QString &testBootstrapDir);
+
+    // 自测隔离入口（--selftest 专用）：在系统 temp 下建按进程号区分的隔离
+    // 引导目录并进入测试模式。QDir::tempPath() 只出现在本文件（B14 整文件
+    // 豁免），app/main.cpp 不直接摸系统 temp（D-112 随 T-995 修 B14）。
+    static void enableSelfTestIsolation();
+
     // 旧目录（仅迁移用，产品代码不得再往这里写）：~/.workbuddy
     static QString legacyDir();
 };

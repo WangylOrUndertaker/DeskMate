@@ -16,7 +16,7 @@
 #
 # 用法：
 #   .\tools\dev\selftest.ps1                 # 自动定向（按 git 改动推导必跑集）+ 环境当日复用
-#   .\tools\dev\selftest.ps1 -Full           # 全量 E1~E62 + 环境实跑（串行区/发版/架构变更）
+#   .\tools\dev\selftest.ps1 -Full           # 全量 E1~E63 + 环境实跑（串行区/发版/架构变更）
 #   .\tools\dev\selftest.ps1 -Only E28,E29   # 真定向：core 恒跑 + 指定断言（跳过环境）
 #   .\tools\dev\selftest.ps1 -Quick          # 自动定向但跳过环境检查（日常改完就测）
 #   python tools/dev/plan-tests.py           # 让它告诉你该跑哪几条
@@ -154,6 +154,8 @@ python (Join-Path $PSScriptRoot 'check-doc-sync.py') $root
 if ($LASTEXITCODE -ne 0) { throw "关联文档失同步，见上方 check-doc-sync 输出" }
 python (Join-Path $PSScriptRoot 'check-ui-spec.py') $root
 if ($LASTEXITCODE -ne 0) { throw "UI 设计规范违规，见上方 check-ui-spec 输出" }
+python (Join-Path $PSScriptRoot 'check-text-id.py') $root
+if ($LASTEXITCODE -ne 0) { throw "文案 key 化违规（D-112），见上方 check-text-id 输出" }
 python (Join-Path $PSScriptRoot 'check-scripts.py') --quiet
 if ($LASTEXITCODE -ne 0) { throw "脚本检查未通过（语法/摘要/参数守卫），见上方 check-scripts 输出" }
 python (Join-Path $PSScriptRoot 'check-intent-coverage.py')

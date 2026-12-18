@@ -141,6 +141,15 @@ if (-not $SkipGate) {
         Write-Host "  ✅ UI 设计规范 R1~R8"
     }
 
+    # [2b-2] 文案 key 化（D-112 / T-995）
+    python tools/dev/check-text-id.py 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  ❌ 文案 key 化违规（python tools/dev/check-text-id.py 查看详情）"
+        $gateFailed += "文案 key 化"
+    } else {
+        Write-Host "  ✅ 文案 key 化（D-112）"
+    }
+
     # [2c] 脚本可解析 + 可发现 + 拒绝未知参数（T-260 / T-265）
     # 这一项对本脚本自己尤其重要：它只在"用户说推 GitHub"时才被执行，
     # 一旦它自己语法坏了，症状是"推送直接失败"，而提交门禁全绿。

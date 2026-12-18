@@ -58,7 +58,7 @@ Rectangle {
             spacing: 6
 
             Text {
-                text: "开通飞书"
+                text: tr.id("#000003")
                 font.pixelSize: theme.fontSectionSpec
                 font.weight: Font.Medium
                 color: theme.inkPrimary
@@ -73,7 +73,7 @@ Rectangle {
             }
             Text {
                 objectName: "feishuStateText"
-                text: feishu !== null ? feishu.stateText : "不可用"
+                text: feishu !== null ? feishu.stateText : tr.id("#000004")
                 font.pixelSize: theme.fontBodySpec
                 color: theme.inkPrimary
             }
@@ -85,10 +85,10 @@ Rectangle {
                 // 这段话原来是一行常驻正文（"当前方式：xxx"），但它解释的是
                 // "这个连接是干什么用的"，属于说明类，不是状态。
                 hint: feishu !== null
-                      ? ("接入方式：" + feishu.backendName + "\n"
-                         + "连上之后可以在对话里直接问飞书已授权的数据（考勤/待办/日历等）。\n"
-                         + "凭证存进 Windows 凭据管理器，不进代码、不进配置文件。")
-                      : "飞书连接组件未加载，该功能不可用。"
+                      ? (tr.id("#000005") + feishu.backendName + "\n"
+                         + tr.id("#000006")
+                         + tr.id("#000007"))
+                      : tr.id("#000008")
             }
         }
 
@@ -100,7 +100,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: feishu !== null && feishu.lastConnectedAt.length > 0
             text: feishu !== null && feishu.lastConnectedAt.length > 0
-                  ? ("上次连接成功：" + feishu.lastConnectedAt.replace("T", " ").substring(0, 16))
+                  ? (tr.id("#000009") + feishu.lastConnectedAt.replace("T", " ").substring(0, 16))
                   : ""
             font.pixelSize: theme.fontCaptionSpec
             color: theme.inkSecondary
@@ -125,8 +125,8 @@ Rectangle {
                 HintIcon {
                     objectName: "hintFeishuCred"
                     host: setupCard.host
-                    hint: "在飞书开放平台 → 你的企业自建应用 → 「凭证与基础信息」里可以拿到。\n"
-                          + "填一次即可长期有效，凭证存进本机 Windows 凭据管理器。"
+                    hint: tr.id("#000010")
+                          + tr.id("#000011")
                 }
             }
 
@@ -134,7 +134,7 @@ Rectangle {
                 id: feishuAppIdField
                 objectName: "feishuAppIdField"
                 Layout.fillWidth: true
-                placeholderText: "cli_ 开头"
+                placeholderText: tr.id("#000012")
                 text: feishu !== null ? feishu.appId : ""
                 // 失焦即保存：App Secret 框为空时只更新 App ID（后端空串不覆盖旧 secret）
                 onEditingFinished: if (feishu !== null && feishuAppIdField.text.length > 0) {
@@ -160,7 +160,7 @@ Rectangle {
                 objectName: "feishuAppSecretField"
                 Layout.fillWidth: true
                 echoMode: TextInput.Password
-                placeholderText: "只存本机凭据管理器"
+                placeholderText: tr.id("#000013")
                 // 失焦即保存：App ID 与 Secret 都非空才写入，保存后清空输入框
                 onEditingFinished: if (feishu !== null && feishuAppSecretField.text.length > 0
                                        && feishuAppIdField.text.length > 0) {
@@ -174,7 +174,7 @@ Rectangle {
             objectName: "feishuAppReadyText"
             Layout.fillWidth: true
             visible: feishu !== null && !feishu.appCredentialsReady
-            text: "还没保存凭证：填完两项、离开输入框即自动保存"
+            text: tr.id("#000014")
             font.pixelSize: theme.fontCaptionSpec
             color: theme.hintWarnText
             wrapMode: Text.WordWrap
@@ -203,7 +203,7 @@ Rectangle {
 
                 Text {
                     objectName: "feishuRedirectHint"
-                    text: "授权前登记重定向 URL"
+                    text: tr.id("#000015")
                     font.pixelSize: theme.fontCaptionSpec
                     color: theme.hintWarnText
                 }
@@ -229,8 +229,8 @@ Rectangle {
                     objectName: "hintFeishuRedirect"
                     Layout.alignment: Qt.AlignVCenter
                     host: setupCard.host
-                    hint: "在飞书开放平台 → 你的应用 → 安全设置 → 重定向 URL 里添加左边那条地址。\n"
-                          + "不登记的话，点「连接飞书」后授权页会直接报 20029（redirect_uri 请求不合法）。"
+                    hint: tr.id("#000016")
+                          + tr.id("#000017")
                 }
             }
         }
@@ -245,9 +245,9 @@ Rectangle {
             PrimaryButton {
                 objectName: "feishuConnectButton"
                 // 未授权 → 发起授权（开浏览器）；已授权 → 重新探测连接
-                text: feishu !== null && feishu.connected ? "重新检查连接"
-                      : (feishu !== null && feishu.appCredentialsReady ? "连接飞书（去授权）"
-                                                                     : "连接飞书")
+                text: feishu !== null && feishu.connected ? tr.id("#000018")
+                      : (feishu !== null && feishu.appCredentialsReady ? tr.id("#000019")
+                                                                     : tr.id("#000020"))
                 // 常规宽度：随文字自适应（PrimaryButton implicitWidth = max(88, 文字+32)），
                 // 但不超过卡片内宽，避免加载中态文字变短时宽度跳变。
                 Layout.preferredWidth: Math.min(implicitWidth, setupCard.width - theme.cardPadding * 2)
@@ -260,7 +260,7 @@ Rectangle {
             }
             SecondaryButton {
                 objectName: "feishuDisconnectButton"
-                text: "断开"
+                text: tr.id("#000021")
                 Layout.preferredWidth: 88
                 enabled: feishu !== null && (feishu.connected || feishu.connecting)
                 onClicked: if (feishu !== null) feishu.disconnectFeishu()

@@ -79,8 +79,8 @@ Item {
             return ""
         var cp = root.codepoint()
         if (cp === "")
-            console.warn("[IconGlyph] 未知图标名：", name,
-                         "—— 可用名见 IconGlyph.qml 顶部码点表")
+            console.warn(tr.id("#000022"), name,
+                         tr.id("#000023"))
         return cp
     }
 

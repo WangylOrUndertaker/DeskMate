@@ -1,5 +1,6 @@
 #include "AppShell.h"
 #include "interfaces/TextCatalog.h"
+#include "interfaces/TextBridge.h"
 
 #include "CapabilityBus.h"
 #include "SettingsStore.h"
@@ -346,10 +347,10 @@ void AppShell::showTrayMenu()
     if (!menu)
         return;
 
-    AppendMenuW(menu, MF_STRING, kMenuShow, L"打开 DeskMate");
-    AppendMenuW(menu, MF_STRING, kMenuHide, L"隐藏到托盘");
+    AppendMenuW(menu, MF_STRING, kMenuShow, TextBridge::t("#000418").toStdWString().c_str());
+    AppendMenuW(menu, MF_STRING, kMenuHide, TextBridge::t("#000419").toStdWString().c_str());
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kMenuQuit, L"退出");
+    AppendMenuW(menu, MF_STRING, kMenuQuit, TextBridge::t("#000420").toStdWString().c_str());
 
     const HWND hwnd = reinterpret_cast<HWND>(m_window->winId());
 

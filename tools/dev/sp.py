@@ -271,6 +271,8 @@ GATES = (
     ("代码不变量（铁律 4/5/6）", [PY, "tools/dev/check-invariants.py", "."]),
     ("关联文档同步", [PY, "tools/dev/check-doc-sync.py", "."]),
     ("UI 规范 R1~R8", [PY, "tools/dev/check-ui-spec.py", "."]),
+    # D-112 / T-995：文案 key 化（QML 零中文 / 无 qsTr / key 可解析）
+    ("文案 key 化", [PY, "tools/dev/check-text-id.py", "."]),
     ("文档事实一致", [PY, "tools/dev/check-doc-facts.py", "."]),
     # T-293：文档点名的文件名必须真存在。T-292 抓到 ARCHITECTURE.md 举例
     # `NotificationBubble.qml`（从未存在）和 `IPanelProvider`（从未存在），

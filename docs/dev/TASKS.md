@@ -186,6 +186,7 @@
 | T-993 | 工具执行多线程化——查询不再冻结界面 | 缺陷 | P1 | 内核 | 已交付 | **根因**：工具handler经IHttpClient同步等网络（15~25s/条），onToolCalls在GUI主线程直接invokeTool→条件变量钉死主线程→界面冻结（CPU/内存不高=主线程睡等）。**修**：CapabilityBus专属worker线程+invokeToolAsync（handler在worker跑，结果QueuedConnection回GUI）；onToolCalls异步批处理+/技能/自然语言/飞书桥/tool-run真实socket全异步；SettingsStore/凭据/待办/飞书态/任务表加递归锁，HttpClient单请求改队列，Scheduler跨线程marshal回GUI；cancel代号作废迟到回调。**验收**：E59（handler在worker+回调回GUI+阻塞期间GUI定时器仍触发）；E1~E59全PASS退出码0；verify_web_read/web_search/feishu_tools/rules_files真链路全过（飞书已授权返真实考勤） | — | D-110 |
 
 | T-994 | 存储层收口——运行时文件一律进保存路径+外部目录门禁 | 缺陷 | P0 | 平台 | 已交付 | **验收**：①门禁 B14（G-STORAGE）产品代码禁自拼 ~/.workbuddy/系统temp/QStandardPaths 可写位置作运行时落盘，负向注入必红/豁免必绿/真实仓库绿三验；②E60 运行时路径全在保存根+去宠物旧名+无外部目录+迁移幂等+保存根可配；③E1~E60 全 PASS 退出码 0；④verify_web_read/web_search/feishu_tools/rules_files 真链路全过；⑤分层不破坏（integration 回复图目录经组合根注入）。DataPaths 唯一事实源+固定引导文件解鸡生蛋；旧数据一次性迁移留底 .migrated；凭据管理器保留；WorkBuddy 联动读取显式豁免 | — | D-111（用户铁律：程序所需内容必须在项目路径/保存路径下） |
+| T-995 | 界面文案 key 化——translate.json 唯一事实源+硬门禁 | 功能 | P0 | 界面/基建 | 已交付 | **验收**：①`ui/assets/translate.json`（149 条：QML 116 中文+5 英文/占位串 + C++ 界面字 28）编入 qrc `:/assets/translate.json`；②QML 12 文件 134 处全部 `tr.id("#xxxxxx")`、零中文、无 `qsTr(`；C++ 28 处 `TextBridge::t("#xxxxxx")`；③门禁 `check-text-id.py` T1~T5（QML 零中文/禁 qsTr/键可解析/JSON 结构+占位符合法/C++ 键可解析），负向注入必红/正向绿；④E63（qrc 加载+关键 key 解析+占位符可填充+未知 key 回退自身）；⑤`check-ui-spec.py` R1 摘除文案 key 实参不误报；⑥E1~E63 全 PASS 退出码 0；⑦分层不破坏（TextBridge 仅 QtCore）；⑧B14 自测隔离收进 `DataPaths::enableSelfTestIsolation()`。TextCatalog/安装器 .iss 本轮不迁 | — | D-112（用户：translate.json 只存 key+value、界面代码替换为 key、后续新增文案都用 key） |
 
 ### 缺陷（AI 内部处理，不单独向用户汇报）
 
@@ -276,7 +277,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 201 |
+| 任务总数 | 202 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。

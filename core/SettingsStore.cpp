@@ -437,19 +437,46 @@ void SettingsStore::setSaveDirAsync(const QString &path)
 {
     // D-111：QML 设置页改保存路径——relocate 在后台线程跑（不卡界面），
     // 完成后回 GUI 应用新根+落设置+发 saveDirChanged（AppCore 发迁移成功提示）。
-    const QString target = path.trimmed().isEmpty() ? DataPaths::bootstrapDir() : path.trimmed();
-    if (target == saveDir())
-        return;   // 没变化不迁移
+    // 空串=误触（失焦/清空），不迁移——恢复默认走 setSaveDir("") 专用入口。
+    QString target = QDir::fromNativeSeparators(path.trimmed());
+    while (target.endsWith(QLatin1Char('/')))
+        target.chop(1);   // 去尾斜杠，防「F:/x/」与「F:/x」被当两个目录
+    if (target.isEmpty())
+        return;
+    // 串行化：同时只一个迁移在跑，其余排队按序处理。防快速连续切换时
+    // 两个 relocate 并发读 oldRoot 竞态→内容漏迁（用户实测「切换后内容没迁」）。
+    {
+        QMutexLocker lk(&m_mutex);
+        if (!m_pendingSaveDirs.isEmpty() && m_pendingSaveDirs.last() == target)
+            return;   // 已在队尾，去重
+        m_pendingSaveDirs.append(target);
+    }
+    startNextSaveDirSwitch();
+}
+
+void SettingsStore::startNextSaveDirSwitch()
+{
+    QString target;
+    {
+        QMutexLocker lk(&m_mutex);
+        if (m_saveDirSwitchBusy || m_pendingSaveDirs.isEmpty())
+            return;
+        target = m_pendingSaveDirs.takeFirst();
+        m_saveDirSwitchBusy = true;
+    }
     QtConcurrent::run([this, target]() {
+        // relocate 内部读旧根→复制→删旧，全程 g_mutex 保护。
         const int moved = DataPaths::relocate(target);
         QMetaObject::invokeMethod(this, [this, target, moved]() {
             DataPaths::setSaveRoot(target);
             {
                 QMutexLocker lk(&m_mutex);
                 m_root.remove("saveDir");
+                m_saveDirSwitchBusy = false;
             }
             touchAndSave();
             emit saveDirChanged(moved);
+            startNextSaveDirSwitch();   // 处理排队中的下一次切换
         }, Qt::QueuedConnection);
     });
 }
