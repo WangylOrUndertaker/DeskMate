@@ -463,6 +463,21 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
                 ? m_core->m_credentialStore->get(QStringLiteral("web.searchKey"))
                 : std::nullopt;
             w["searchKeySet"] = key.has_value() && !key->isEmpty();
+            // T-997 / D-114：站点令牌元数据（规范 host 键 → 鉴权方式/用途/协议/模板有无；
+            // 绝不回传令牌本体）。供自动化验证核对「带协议网址配令牌后能否用纯 host 命中」。
+            QJsonObject hosts;
+            const QVariantMap th = m_core->m_settings->webTokenHosts();
+            for (auto it = th.constBegin(); it != th.constEnd(); ++it) {
+                const QString h = it.key();
+                QJsonObject one;
+                one["scheme"] = it.value().toString();
+                one["access"] = m_core->m_settings->webTokenAccess(h);
+                one["siteScheme"] = m_core->m_settings->webSiteScheme(h);
+                one["apiTemplateSet"] = !m_core->m_settings->webApiTemplate(h).isEmpty();
+                one["searchTemplateSet"] = !m_core->m_settings->webSearchTemplate(h).isEmpty();
+                hosts.insert(h, one);
+            }
+            w["tokenHosts"] = hosts;
         }
         reply["web"] = w;
         m_core->replyTo(reply, client);

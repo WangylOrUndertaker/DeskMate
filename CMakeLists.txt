@@ -116,6 +116,7 @@ set(DESKMATE_INTEGRATION_SOURCES
     integration/WebPolicy.cpp
     integration/HtmlToText.cpp
     integration/MarkdownRender.cpp
+    integration/SiteSearchFormat.cpp
 )
 set(DESKMATE_INTEGRATION_HEADERS
     integration/IConnector.h
@@ -137,6 +138,7 @@ set(DESKMATE_INTEGRATION_HEADERS
     integration/WebPolicy.h
     integration/HtmlToText.h
     integration/MarkdownRender.h
+    integration/SiteSearchFormat.h
     integration/FeishuConnector.h
 )
 set(DESKMATE_FEATURES_SOURCES
@@ -355,6 +357,8 @@ add_executable(unit-tests
     integration/FeishuErrorText.h
     integration/MarkdownRender.cpp
     integration/MarkdownRender.h
+    integration/SiteSearchFormat.cpp
+    integration/SiteSearchFormat.h
     platform/DataPaths.cpp
     platform/DataPaths.h
     interfaces/TextCatalog.cpp
