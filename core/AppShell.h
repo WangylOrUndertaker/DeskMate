@@ -181,7 +181,13 @@ public:
     QJsonObject chipStateJson() const;
     // 读对话页 /技能菜单状态（skillMenuOpen/skillList 长度/输入框文本），
     // 供断言"输入 / 真的弹出了菜单"。规则仍在 QML，这里只读结果。
+    // T-996 追加：固定高度/滚动只读快照（skillRowH/skillMaxRows/skillVisibleRows/
+    // skillListH/skillMenuH + popupHeight/popupWidth + scrollAvailable/scrollContentY/
+    // scrollContentHeight/scrollViewportHeight/scrollScrollable）。
     QJsonObject skillMenuStateJson() const;
+    // T-996：测试用，把 /技能菜单滚动区滚到指定 contentY（复用 ScrollArea.scrollToForTest）。
+    // 供 verify_markdown_render.py / E64 断言"长菜单能滚动、能滚到底"。返回是否成功。
+    bool skillScrollToForTest(double y);
 
     // ---- 任务完成通知出口（T-934 接通；原 T-288 半成品）--------------
     // 链路：扩展（待办完成 / WorkBuddy 任务完成）→ CapabilityBus::notify()
