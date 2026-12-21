@@ -232,7 +232,7 @@ SiteApiUrlResult expandSiteApiTemplate(const QString &apiTemplate, const QUrl &p
         api.replace(QLatin1String("{title}"), QString::fromUtf8(QUrl::toPercentEncoding(title)));
     }
     if (api.contains(QLatin1Char('{'))) {
-        out.error = QStringLiteral("API URL 模板有未识别的占位符，请到设置页检查该域名的模板配置。");
+        out.error = QStringLiteral("API URL 模板有未识别的占位符，请检查规则目录里站点模板规则文档中该域名的模板配置。");
         return out;
     }
     out.url = api;

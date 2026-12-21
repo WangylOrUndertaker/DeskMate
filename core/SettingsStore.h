@@ -1,4 +1,4 @@
-#ifndef SETTINGSSTORE_H
+﻿#ifndef SETTINGSSTORE_H
 #define SETTINGSSTORE_H
 
 #include <QObject>
@@ -7,12 +7,13 @@
 #include <QStringList>
 #include <QVariantMap>
 #include <QMutex>
+#include "core/SiteTemplateDoc.h"
 
 namespace DeskMate {
 
 // T-950 / B9：迁移逻辑抽成纯函数，可无头单测（不碰用户真实配置）。
 // 老 JSON（无 schemaVersion）→ 补版本号，原字段保留；只升不降。
-// 返回迁移后的 JSON；kSchemaVersion 当前=3（v1 补版本号 / v2 去白名单限额 / v3 站点键规范化）。
+// 返回迁移后的 JSON；kSchemaVersion 当前=4（v1 补版本号 / v2 去白名单限额 / v3 站点键规范化 / v4 站点模板迁入规则文档）。
 QJsonObject migrateSettingsJson(const QJsonObject &root);
 
 // T-997 / D-114：站点键规范化纯函数（站点元数据/凭据键/检索 host 共用同一口径）。
@@ -121,22 +122,23 @@ public:
     Q_INVOKABLE QString webSiteScheme(const QString &host) const;
     Q_INVOKABLE void setWebSiteScheme(const QString &host, const QString &scheme);
 
+    // D-115：规则目录里的站点模板规则文档状态（诊断/自测/验证用）。
+    // path 空=规则目录里没有该文档；error 非空=文档存在但解析失败；sites=解析出的域名数。
+    Q_INVOKABLE QVariantMap siteTemplateDocState();
+
     // T-997：旧设置里带协议/路径的站点键（原样 → 规范化）迁移备忘；
     // WebReadExtension 启动时据此把旧凭据键 web.token.<原样>.read 搬到规范键后清空。
     QVariantMap webLegacyCredentialHosts() const;
     void clearWebLegacyCredentialHosts();
 
-    // 站点 API URL 模板（D-102）：某些站点令牌只对 API 生效，用户自配映射模板。
-    // 占位符 {scheme}/{host}/{path}/{query}/{seg:N}/{title}/{param:name}；空=按普通网页抓取。
+    // 站点模板（D-115 / T-998）：配置只来自规则目录里的规则文档「站点模板规则.md」
+    //（见 core/SiteTemplateDoc.h；启动 initialize 时加载，规则目录/mtime 变化自动重读）。
+    // 界面不再提供模板输入；规则目录里没配该域时返回空（只配令牌 = 读不了/搜不了，符合预期）。
+    // 读取 API 模板（D-102）：占位符 {scheme}/{host}/{path}/{query}/{seg:N}/{title}/{param:name}；空=按普通网页抓取。
     Q_INVOKABLE QString webApiTemplate(const QString &host) const;
-    Q_INVOKABLE void setWebApiTemplate(const QString &host, const QString &tpl);
-
-    // 站点检索 URL 模板（D-108 / T-991；D-109 默认化）：按标题/关键词在该站点内搜索的 API 映射。
-    // 占位符 {scheme}/{host}/{query}（query 自动 URL 编码）；**空=用内置通用默认模板**
-    //（{scheme}://{host}/search?q={query}，D-109 用户「默认除了写入其他权限都支持」）。
-    // 用户为该域配的模板优先覆盖默认。代码零站点知识，任意 REST 站点同法适配。
+    // 站点检索 URL 模板（D-108 / D-109）：占位符 {scheme}/{host}/{query}（query 自动 URL 编码）；
+    // 空=文档未配该域检索模板 → search_site 用内置通用默认模板兜底。
     Q_INVOKABLE QString webSearchTemplate(const QString &host) const;
-    Q_INVOKABLE void setWebSearchTemplate(const QString &host, const QString &tpl);
 
     // ---- 本地路径（D-103 / T-986）----
     // 保存路径：write_file 相对文件名的落盘根目录。默认 %LOCALAPPDATA%/DeskMate，
@@ -184,7 +186,7 @@ private:
     void touchAndSave();
     void migrate();   // T-938：前向迁移（读旧写新）
 
-    static constexpr int kSchemaVersion = 3;
+    static constexpr int kSchemaVersion = 4;
     QString m_configPathOverride;   // T-950：测试注入路径（空=用默认）
     QJsonObject m_root;
     bool m_loaded = false;
@@ -197,6 +199,17 @@ private:
     // 与 GUI 线程写配置（设置页 setter）并发。递归锁：touchAndSave→save 嵌套、
     // getter 内部互调（如 webSearchEndpoint 读 m_root）均安全。
     mutable QMutex m_mutex{QMutex::Recursive};
+
+    // D-115 / T-998：站点模板（读取 API 模板/检索模板/站点协议）只来自规则目录里的
+    // 规则文档（「站点模板规则.md」），规则目录变更或文件 mtime 变化时自动重读。
+    // 文档在 initialize 时加载一次（启动/登录），之后按 mtime 惰性刷新（worker 线程安全）。
+    void loadSiteTemplateDocLocked() const;
+    mutable QString m_siteDocPath;
+    mutable qint64 m_siteDocMtimeMs = 0;
+    mutable qint64 m_siteDocSize = -1;
+    mutable bool m_siteDocLoaded = false;
+    mutable QMap<QString, SiteTemplateEntry> m_siteDocSites;
+    mutable QString m_siteDocError;
 };
 
 } // namespace DeskMate

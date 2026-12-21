@@ -9,6 +9,7 @@
 #include <QDateTime>
 
 #include "core/SettingsStore.h"
+#include "core/SiteTemplateDoc.h"
 #include "features/todo/TodoIntent.h"
 #include "features/rules/RuleMatch.h"
 #include "integration/FeishuDateRange.h"
@@ -201,7 +202,7 @@ private slots:
         legacy["autoStart"] = false;
         legacy["llmModel"] = QStringLiteral("glm-5.3-flash");
         const QJsonObject migrated = migrateSettingsJson(legacy);
-        QCOMPARE(migrated.value("schemaVersion").toInt(), 3);   // D-114 起当前版本=3
+        QCOMPARE(migrated.value("schemaVersion").toInt(), 4);   // D-115 起当前版本=4
         QCOMPARE(migrated.value("taskNotification").toBool(), true);
         QCOMPARE(migrated.value("autoStart").toBool(), false);
         QCOMPARE(migrated.value("llmModel").toString(), QStringLiteral("glm-5.3-flash"));
@@ -210,11 +211,11 @@ private slots:
     void settingsMigrateIdempotent()
     {
         // 已是当前版本的文件再迁移不变（只升不降）
-        QJsonObject v3;
-        v3["schemaVersion"] = 3;
-        v3["taskNotification"] = false;
-        const QJsonObject again = migrateSettingsJson(v3);
-        QCOMPARE(again.value("schemaVersion").toInt(), 3);
+        QJsonObject v4;
+        v4["schemaVersion"] = 4;
+        v4["taskNotification"] = false;
+        const QJsonObject again = migrateSettingsJson(v4);
+        QCOMPARE(again.value("schemaVersion").toInt(), 4);
         QCOMPARE(again.value("taskNotification").toBool(), false);
     }
 
@@ -235,7 +236,7 @@ private slots:
         QFile r(path);
         QVERIFY(r.open(QIODevice::ReadOnly));
         const QJsonObject saved = QJsonDocument::fromJson(r.readAll()).object();
-        QCOMPARE(saved.value("schemaVersion").toInt(), 3);   // save() 写 kSchemaVersion（=3）
+        QCOMPARE(saved.value("schemaVersion").toInt(), 4);   // save() 写 kSchemaVersion（=4）
     }
 
     // ---- D2：LLM 错误文案纯函数（T-950）----
@@ -502,8 +503,10 @@ private slots:
         QVERIFY(normalizeWebHost(QStringLiteral("http://")).isEmpty());
     }
 
-    void settingsV2ToV3NormalizesSiteKeys()
+    void settingsV2ToV4NormalizesSiteKeysAndDropsOldTemplates()
     {
+        // T-998 / D-115：v2 → v4。v3 段把站点键规范化（并保留待迁凭据备忘），
+        // v4 段移除旧模板键（模板改由规则目录的规则文档配置），保留 webSiteSchemes。
         QJsonObject v2;
         v2["schemaVersion"] = 2;
         QJsonObject hosts;
@@ -515,27 +518,32 @@ private slots:
         QJsonObject api;
         api["http://wiki.example.com/"] = QStringLiteral("{scheme}://{host}/api/{param:pageId}");
         v2["webApiTemplates"] = api;
+        QJsonObject search;
+        search["http://wiki.example.com/"] = QStringLiteral("{scheme}://{host}/s?q={query}");
+        v2["webSearchTemplates"] = search;
         const QJsonObject m = migrateSettingsJson(v2);
-        QCOMPARE(m.value("schemaVersion").toInt(), 3);
+        QCOMPARE(m.value("schemaVersion").toInt(), 4);
         const QJsonObject mh = m.value("webTokenHosts").toObject();
         QCOMPARE(mh.value("wiki.example.com").toString(), QStringLiteral("bearer"));
         QVERIFY(!mh.contains("http://Wiki.Example.com/"));
         QCOMPARE(m.value("webTokenAccess").toObject().value("wiki.example.com").toString(),
                  QStringLiteral("read"));
-        QCOMPARE(m.value("webApiTemplates").toObject().value("wiki.example.com").toString(),
-                 QStringLiteral("{scheme}://{host}/api/{param:pageId}"));
+        // v4：settings 里的旧模板键被移除（模板只在规则目录的规则文档里配）
+        QVERIFY(!m.contains("webApiTemplates"));
+        QVERIFY(!m.contains("webSearchTemplates"));
         QCOMPARE(m.value("webSiteSchemes").toObject().value("wiki.example.com").toString(),
                  QStringLiteral("http"));
         // 旧键 → 规范键的凭据迁移备忘（供 WebReadExtension 搬凭据键）
         const QJsonObject legacy = m.value("webLegacyCredentialHosts").toObject();
         QCOMPARE(legacy.value("webTokenHosts\nhttp://Wiki.Example.com/").toString(),
                  QStringLiteral("wiki.example.com"));
-        // 幂等：v3 再迁移不变，且不重复生成备忘
+        // 幂等：v4 再迁移不变，且不重复生成备忘
         const QJsonObject again = migrateSettingsJson(m);
-        QCOMPARE(again.value("schemaVersion").toInt(), 3);
+        QCOMPARE(again.value("schemaVersion").toInt(), 4);
         QCOMPARE(again.value("webTokenHosts").toObject().value("wiki.example.com").toString(),
                  QStringLiteral("bearer"));
         QCOMPARE(again.value("webLegacyCredentialHosts").toObject().size(), legacy.size());
+        QVERIFY(!again.contains("webApiTemplates"));
     }
 
     void settingsSiteMetadataNormalized()
@@ -549,17 +557,164 @@ private slots:
         QCOMPARE(st.webSiteScheme(QStringLiteral("wiki.example.com")), QStringLiteral("http"));
         st.setWebTokenAccess(QStringLiteral("http://Wiki.Example.com/"), QStringLiteral("write"));
         QCOMPARE(st.webTokenAccess(QStringLiteral("wiki.example.com")), QStringLiteral("write"));
-        st.setWebApiTemplate(QStringLiteral("http://Wiki.Example.com/"), QStringLiteral("a/{param:pageId}"));
-        QCOMPARE(st.webApiTemplate(QStringLiteral("wiki.example.com")), QStringLiteral("a/{param:pageId}"));
-        st.setWebSearchTemplate(QStringLiteral("https://Search.Example.com/x"), QStringLiteral("s?q={query}"));
-        QCOMPARE(st.webSearchTemplate(QStringLiteral("search.example.com")), QStringLiteral("s?q={query}"));
-        QCOMPARE(st.webSiteScheme(QStringLiteral("search.example.com")), QStringLiteral("https"));
         st.removeWebTokenHost(QStringLiteral("http://Wiki.Example.com/"));
         QVERIFY(st.webTokenScheme(QStringLiteral("wiki.example.com")).isEmpty());
         QCOMPARE(st.webTokenAccess(QStringLiteral("wiki.example.com")), QStringLiteral("read"));
         QVERIFY(st.webSiteScheme(QStringLiteral("wiki.example.com")).isEmpty());
-        QCOMPARE(st.webApiTemplate(QStringLiteral("wiki.example.com")), QStringLiteral("a/{param:pageId}"));
         QVERIFY(st.webLegacyCredentialHosts().isEmpty());
+    }
+
+    // ---- T-998 / D-115：站点模板规则文档（规则目录里的 站点模板规则.md）----
+    void siteTemplateDocFileNameIsFixed()
+    {
+        QCOMPARE(siteTemplateDocFileName(), QStringLiteral("站点模板规则.md"));
+    }
+
+    void siteTemplateDocParseFenceAndComments()
+    {
+        // 头部注释（<!-- --> 可跨行）+ 独立行 // # 注释 + ```json 围栏
+        const QString doc = QStringLiteral(
+            "<!--\n"
+            "站点模板规则.md\n"
+            "作用：为已配令牌的站点配置读取 API 模板 / 检索模板 / 站点协议。\n"
+            "-->\n"
+            "# 这一行是井号注释\n"
+            "// 这一行是斜杠注释\n"
+            "\n"
+            "```json\n"
+            "{\n"
+            "  \"sites\": {\n"
+            "    \"Wiki.Example.COM\": {\n"
+            "      \"apiTemplate\": \"{scheme}://{host}/api/{param:pageId}\",\n"
+            "      \"searchTemplate\": \"{scheme}://{host}/s?q={query}\",\n"
+            "      \"scheme\": \"http\"\n"
+            "    }\n"
+            "  }\n"
+            "}\n"
+            "```\n");
+        const SiteTemplateDocResult r = parseSiteTemplateDoc(doc);
+        QVERIFY(r.error.isEmpty());
+        QCOMPARE(r.sites.size(), 1);
+        const SiteTemplateEntry e = r.sites.value(QStringLiteral("wiki.example.com"));
+        QCOMPARE(e.apiTemplate, QStringLiteral("{scheme}://{host}/api/{param:pageId}"));
+        QCOMPARE(e.searchTemplate, QStringLiteral("{scheme}://{host}/s?q={query}"));
+        QCOMPARE(e.scheme, QStringLiteral("http"));
+    }
+
+    void siteTemplateDocSitesWrapperAndShorthand()
+    {
+        // 裸写对象（无围栏）+ host 归一（带协议/大写/默认端口）+ 简写键 api/search/字符串=检索模板
+        const QString doc = QStringLiteral(
+            "{\"http://A.Example.com:80/\": {\"api\": \"api-a\", \"search\": \"s-a\"},"
+            " \"b.example.com:8080\": \"s-b\","
+            " \"c.example.com\": {\"scheme\": \"http\", \"unknown\": \"ignored\"},"
+            " \"d.example.com\": {\"apiTemplate\": \"\"}}");
+        const SiteTemplateDocResult r = parseSiteTemplateDoc(doc);
+        QVERIFY(r.error.isEmpty());
+        QCOMPARE(r.sites.size(), 3);   // d 全空忽略
+        QCOMPARE(r.sites.value(QStringLiteral("a.example.com")).apiTemplate, QStringLiteral("api-a"));
+        QCOMPARE(r.sites.value(QStringLiteral("a.example.com")).searchTemplate, QStringLiteral("s-a"));
+        QCOMPARE(r.sites.value(QStringLiteral("b.example.com:8080")).searchTemplate, QStringLiteral("s-b"));
+        QVERIFY(r.sites.value(QStringLiteral("b.example.com:8080")).apiTemplate.isEmpty());
+        QCOMPARE(r.sites.value(QStringLiteral("c.example.com")).scheme, QStringLiteral("http"));
+        QVERIFY(!r.sites.contains(QStringLiteral("d.example.com")));
+        // scheme 只认 http/https，其它值忽略
+        const SiteTemplateDocResult r2 = parseSiteTemplateDoc(
+            QStringLiteral("{\"e.example.com\": {\"scheme\": \"ftp\", \"api\": \"x\"}}"));
+        QVERIFY(r2.sites.value(QStringLiteral("e.example.com")).scheme.isEmpty());
+        QCOMPARE(r2.sites.value(QStringLiteral("e.example.com")).apiTemplate, QStringLiteral("x"));
+    }
+
+    void siteTemplateDocBadJsonReportsError()
+    {
+        const SiteTemplateDocResult r = parseSiteTemplateDoc(QStringLiteral("{\"sites\": {"));
+        QVERIFY(!r.error.isEmpty());
+        QVERIFY(r.sites.isEmpty());
+        // 非对象 JSON 也是坏结构
+        const SiteTemplateDocResult r2 = parseSiteTemplateDoc(QStringLiteral("[1,2,3]"));
+        QVERIFY(r2.sites.isEmpty());
+        // 没有配置块（纯注释/空文）→ 空映射且 error 空（=未配置）
+        const SiteTemplateDocResult r3 = parseSiteTemplateDoc(QStringLiteral("<!-- 只有说明 -->\n# 注释\n"));
+        QVERIFY(r3.error.isEmpty());
+        QVERIFY(r3.sites.isEmpty());
+    }
+
+    void siteTemplateDocMissingFileIsEmpty()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(findSiteTemplateDocPath(dir.path()).isEmpty());
+        const SiteTemplateDocResult r = loadSiteTemplateDoc(dir.path());
+        QVERIFY(r.error.isEmpty());
+        QVERIFY(r.sites.isEmpty());
+        QVERIFY(findSiteTemplateDocPath(dir.path() + QStringLiteral("/no_such_dir")).isEmpty());
+    }
+
+    void settingsWebTemplatesFromRuleDoc()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        SettingsStore st(dir.filePath("settings.json"));
+        const QString savedRuleDir = st.ruleDir();
+        QTemporaryDir rules;
+        QVERIFY(rules.isValid());
+        st.setRuleDir(rules.path());
+        // 规则目录里没有规则文档 → 模板为空、诊断态 path 空（只配令牌读不了/搜不了，属预期）
+        QVERIFY(st.webApiTemplate(QStringLiteral("wiki.example.com")).isEmpty());
+        QVERIFY(st.webSearchTemplate(QStringLiteral("wiki.example.com")).isEmpty());
+        QVERIFY(st.siteTemplateDocState().value(QStringLiteral("path")).toString().isEmpty());
+        QCOMPARE(st.siteTemplateDocState().value(QStringLiteral("sites")).toInt(), 0);
+        // 写入规则文档（注释头 + JSON 块）
+        const QString docPath = rules.filePath(siteTemplateDocFileName());
+        {
+            QFile f(docPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QStringLiteral(
+                "<!-- 说明：站点模板规则，每次启动读取 -->\n"
+                "```json\n"
+                "{\"sites\": {\n"
+                "  \"http://Wiki.Example.com/\": {\n"
+                "    \"apiTemplate\": \"{scheme}://{host}/api/{param:pageId}\", \n"
+                "    \"searchTemplate\": \"s?q={query}\", \n"
+                "    \"scheme\": \"http\"\n"
+                "  },\n"
+                "  \"search.example.com\": \"x?q={query}\"\n"
+                "}}\n"
+                "```\n").toUtf8());
+            f.close();
+        }
+        // 按规则目录/mtime 惰性重读：不用重启即生效
+        QCOMPARE(st.webApiTemplate(QStringLiteral("wiki.example.com")),
+                 QStringLiteral("{scheme}://{host}/api/{param:pageId}"));
+        // 带协议网址作 host 也命中
+        QCOMPARE(st.webApiTemplate(QStringLiteral("http://Wiki.Example.com/")),
+                 QStringLiteral("{scheme}://{host}/api/{param:pageId}"));
+        QCOMPARE(st.webSearchTemplate(QStringLiteral("wiki.example.com")), QStringLiteral("s?q={query}"));
+        QCOMPARE(st.webSearchTemplate(QStringLiteral("search.example.com")), QStringLiteral("x?q={query}"));
+        QVERIFY(st.webApiTemplate(QStringLiteral("search.example.com")).isEmpty());
+        // 站点协议：settings 里没记时回落规则文档的 scheme
+        QCOMPARE(st.webSiteScheme(QStringLiteral("wiki.example.com")), QStringLiteral("http"));
+        // settings 里记过协议优先（配令牌时填的完整网址协议不被规则文档覆盖）
+        st.setWebSiteScheme(QStringLiteral("wiki.example.com"), QStringLiteral("https"));
+        QCOMPARE(st.webSiteScheme(QStringLiteral("wiki.example.com")), QStringLiteral("https"));
+        // 诊断态
+        QVariantMap state = st.siteTemplateDocState();
+        QCOMPARE(state.value(QStringLiteral("path")).toString(), docPath);
+        QVERIFY(state.value(QStringLiteral("error")).toString().isEmpty());
+        QCOMPARE(state.value(QStringLiteral("sites")).toInt(), 2);
+        // 坏文档：容错不崩，旧映射清空 + error 非空（等 mtime 走一格再写）
+        QTest::qWait(30);
+        {
+            QFile f(docPath);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("{ bad json");
+            f.close();
+        }
+        QVERIFY(st.webApiTemplate(QStringLiteral("wiki.example.com")).isEmpty());
+        state = st.siteTemplateDocState();
+        QVERIFY(!state.value(QStringLiteral("error")).toString().isEmpty());
+        QCOMPARE(state.value(QStringLiteral("sites")).toInt(), 0);
+        st.setRuleDir(savedRuleDir);
     }
 
     void cleanSiteTextStripsHighlightEntities()

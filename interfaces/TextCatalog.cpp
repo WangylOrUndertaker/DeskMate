@@ -323,14 +323,14 @@ const QString kTruncatedNote = QStringLiteral(
     "\n（注意：正文过长已截断，以上仅为页面开头部分，不要当作完整内容。）");
 const QString kLoginWallApiHint = QStringLiteral(
     "若该站点的令牌只对其 API 接口生效（网页本身总要求登录），"
-    "可到设置页「站点令牌→高级选项」为该域名配置「读取 API 模板」，之后 fetch_url 会按模板走 API 取正文。");
+    "可在规则目录的「站点模板规则.md」里为该域名配置「读取 API 模板」，之后 fetch_url 会按模板走 API 取正文。");
 // ---- 站点内检索（D-108 / T-991；D-109 默认化）----
 const QString kSearchToolTitle = QStringLiteral("搜站点");
 const QString kSearchToolDesc = QStringLiteral(
     "在用户已配只读令牌的站点内按关键词/标题搜索，返回候选页面的标题与链接。"
     "host 为已配令牌的域名，query 为搜索词。拿到链接后用 fetch_url 读正文。"
     "仅当用户要在某站点找内容且没给链接时调用；配了只读令牌即可搜（默认通用检索模板，"
-    "特殊站点用户可自配模板覆盖）。");
+    "特殊站点可在规则目录的「站点模板规则.md」里配检索模板覆盖）。");
 const QString kSearchNeedQuery = QStringLiteral(
     "请给出搜索关键词，如 /搜站点 wiki.example.com 客户配置");
 const QString kSearchNeedHost = QStringLiteral(
@@ -339,7 +339,7 @@ const QString kSearchNoToken = QStringLiteral(
     "域名 %1 还没配访问令牌，无法带身份检索。请到设置页「站点令牌」为该域添加只读令牌后重试。");
 const QString kSearchFail = QStringLiteral(
     "站点检索请求失败：%1。可能是令牌失效、检索地址不对或站点不可达。"
-    "请检查设置页该域的令牌；特殊站点可在「站点令牌→高级选项」自配检索模板。我不会编造搜索结果。");
+    "请检查设置页该域的令牌；特殊站点可在规则目录的「站点模板规则.md」里配检索模板。我不会编造搜索结果。");
 const QString kSearchEmpty = QStringLiteral(
     "站点检索「%1」没有返回结果。请换关键词重试，或确认该内容确实存在于该站点。");
 const QString kSearchHead = QStringLiteral(

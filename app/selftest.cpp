@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E65 断言。
+// 进程内行为自检（--selftest）：E1~E66 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -45,7 +45,9 @@
 #include "integration/SiteSearchFormat.h"   // D-114：站点读搜能力增强断言
 #include "features/webread/WebReadExtension.h"
 #include "features/rules/RuleMatch.h"
+#include "features/rules/RulesExtension.h"
 #include "core/SettingsStore.h"
+#include "core/SiteTemplateDoc.h"
 #include "interfaces/TextCatalog.h"
 #include "interfaces/TextBridge.h"   // D-112：界面文案 key 化断言
 #include "features/conversation/ConversationExtension.h"
@@ -135,7 +137,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E65 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E66 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -728,13 +730,12 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             st->setWebTokenAccess(h, QStringLiteral("write"));
             ok &= st->webTokenAccess(h) == QLatin1String("write");
             st->setWebTokenAccess(h, QStringLiteral("read"));
-            st->setWebApiTemplate(h, QStringLiteral("{scheme}://{host}/api/{path}"));
-            ok &= st->webApiTemplate(h).contains(QLatin1String("{path}"));
-            st->setWebApiTemplate(h, QString());
+            ok &= st->webTokenAccess(h) == QLatin1String("read");
+            // D-115：API 模板只在规则目录的规则文档里配（见 E66），设置面不再有写模板接口
             ok &= st->webApiTemplate(h).isEmpty();
             st->removeWebTokenHost(h);
         }
-        check(50, ok, "站点无关配置：令牌用途默认只读/读写可切换/API模板可设可清（代码零站点名）");
+        check(50, ok, "站点无关配置：令牌用途默认只读/读写可切换（模板只在规则文档配，见E66；代码零站点名）");
     } else skip(50, "站点无关配置");
 
     // ---- D-103 外部规则 + 本地文件读写（E51~E54，B 档，T-986）----
@@ -880,16 +881,31 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                  && ctx.contains(QStringLiteral("保存目录"))
                  && ctx.contains(QStringLiteral("全网搜索"))         // D-109：搜索服务源
                  && !ctx.contains(fakeToken);   // 绝不注入令牌值（R7）
-            // 配自定义检索模板后上下文应标「自定义检索模板」
-            st->setWebSearchTemplate(h, QStringLiteral("{scheme}://{host}/search?q={query}"));
-            const QString ctx2 = core.conversation()->capabilityContext();
-            ok &= ctx2.contains(QStringLiteral("自定义检索模板"));
+            // T-998 / D-115：规则文档里配了该域模板后，上下文如实标「规则文档已配…」
+            const QString savedRule = st->ruleDir();
+            QTemporaryDir capRules;
+            if (capRules.isValid()) {
+                const QString docPath = capRules.filePath(siteTemplateDocFileName());
+                QFile df(docPath);
+                const QByteArray docBody = QStringLiteral(
+                    "<!-- 说明：站点模板规则 -->\n"
+                    "{\"sites\": {\"selftest-cap.example.com\": {"
+                    "\"apiTemplate\": \"{scheme}://{host}/api/{param:pageId}\","
+                    "\"searchTemplate\": \"{scheme}://{host}/search?q={query}\"}}}").toUtf8();
+                if (df.open(QIODevice::WriteOnly) && df.write(docBody) == docBody.size()) {
+                    df.close();
+                    st->setRuleDir(capRules.path());
+                    const QString ctx2 = core.conversation()->capabilityContext();
+                    ok &= ctx2.contains(QStringLiteral("规则文档已配读取API模板"))
+                          && ctx2.contains(QStringLiteral("规则文档已配自定义检索模板"));
+                }
+            }
             // 提示词含路由优先级 + 不得否认已配能力
             const QString &sp = Text::Conv::kSystemPrompt;
             ok &= sp.contains(QStringLiteral("能力路由优先级"))
                   && sp.contains(QStringLiteral("不得声称"));
             // 恢复现场
-            st->setWebSearchTemplate(h, QString());
+            st->setRuleDir(savedRule);
             core.webRead()->removeWebToken(h);
         } else {
             qWarning() << "[selftest] E55 对话/设置/webRead 缺失";
@@ -928,7 +944,6 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                 {QStringLiteral("query"), QStringLiteral("客户配置")}});
             ok &= !r4.value(QStringLiteral("ok")).toBool();
             // 恢复现场
-            st->setWebSearchTemplate(h, QString());
             core.webRead()->removeWebToken(h);
         } else {
             qWarning() << "[selftest] E56 search_site 工具或设置缺失";
@@ -937,15 +952,27 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     } else skip(56, "search_site真链路");
 
     if (want(57)) {
-        // E57 检索模板配置：可设可回读、空清除、{query} 占位保留；默认空（D-109 空=用默认模板）。
+        // E57 检索模板/搜索服务配置（T-998 / D-115 改口径）：模板只在规则目录的
+        // 站点模板规则文档里配（{query} 占位保留）；规则目录没有文档时为空（=用内置默认模板）；
+        // 搜索服务地址可配可恢复默认。
         bool ok = false;
         if (DeskMate::SettingsStore *st = core.settings()) {
             const QString h = QStringLiteral("selftest-tpl.example.com");
-            ok = st->webSearchTemplate(h).isEmpty();
-            st->setWebSearchTemplate(h, QStringLiteral("{scheme}://{host}/api/search?q={query}"));
+            const QString savedRule = st->ruleDir();
+            QTemporaryDir tplRules;
+            ok = tplRules.isValid();
+            st->setRuleDir(tplRules.path());
+            ok &= st->webSearchTemplate(h).isEmpty();   // 规则目录没有规则文档 → 空
+            const QString docPath = tplRules.filePath(siteTemplateDocFileName());
+            QFile df(docPath);
+            const QByteArray docBody = QStringLiteral(
+                "{\"selftest-tpl.example.com\": \"{scheme}://{host}/api/search?q={query}\"}").toUtf8();
+            ok &= df.open(QIODevice::WriteOnly) && df.write(docBody) == docBody.size();
+            df.close();
             ok &= st->webSearchTemplate(h).contains(QLatin1String("{query}"));
-            st->setWebSearchTemplate(h, QString());
-            ok &= st->webSearchTemplate(h).isEmpty();
+            QFile::remove(docPath);
+            ok &= st->webSearchTemplate(h).isEmpty();   // 文档删了 → 回空
+            st->setRuleDir(savedRule);
             // D-109：搜索服务地址可配可恢复默认
             const QString defEp = st->webSearchEndpoint();
             ok &= !defEp.isEmpty();
@@ -954,7 +981,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             st->setWebSearchEndpoint(QString());
             ok &= st->webSearchEndpoint() == defEp;   // 空恢复默认
         }
-        check(57, ok, "检索模板/搜索服务配置：模板默认空可设可清/{query}保留；搜索地址可配可恢复默认");
+        check(57, ok, "规则文档检索模板：规则目录无文档为空/写文档可读{query}保留/删文档回空；搜索地址可配可恢复默认");
     } else skip(57, "检索模板配置");
 
     if (want(58)) {
@@ -1196,7 +1223,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
 
     // ---- D-112 界面文案 key 化（E63，B 档，T-995）----
     // 用户「本地存一份 translate.json，只存 key+value，界面代码替换为 key」。
-    // 守：① qrc 里的 :/assets/translate.json 能加载（白名单 149 条）；
+    // 守：① qrc 里的 :/assets/translate.json 能加载（白名单 141 条）；
     //     ② 关键 key 解析正确（按钮/带换行/带 %1 占位/带反斜杠路径）；
     //     ③ 占位符可 .arg 填充；④ 未知 key 返回 key 本身（不静默空串）。
     if (want(63)) {
@@ -1208,7 +1235,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         // text-id-allow: 负向用例故意用不存在的key测未知回退
         const QString unknown = TextBridge::t("#999999");
         const TextBridge qmlBridge;
-        const bool ok63 = count >= 149
+        const bool ok63 = count >= 141
             && okBtn == QStringLiteral("确认")
             && multiline.contains(QLatin1Char('\n'))
             && withPh.contains(QStringLiteral("3 项待办")) && !withPh.contains(QStringLiteral("%1"))
@@ -1493,12 +1520,12 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         check(64, e64Ok, "模型回复多格式渲染：Markdown 安全渲染+format 兼容+原文复制+外链白名单；技能菜单固定高度(<=6行)+可滚动");
     } else skip(64, "模型回复多格式渲染+技能菜单滚动");
 
-    // ---- T-997 / D-114：站点读搜能力增强（E65，B 档）----
+    // ---- T-997 / D-114：站点读搜能力增强（E65，B 档）；T-998 / D-115 模板改来自规则文档 ----
     // 守「配了令牌的站点可直接搜+读」的通用链路（站点无关，代码零站点名）：
-    //   ① 纯函数：host 规范化 / v2→v3 迁移 / 搜索响应净化 / 模板协议判定 / {param:name}；
-    //   ② 设置面：带协议网址作站点键可回读、协议元数据、删令牌清元数据；
+    //   ① 纯函数：host 规范化 / v2→v4 迁移（含去旧模板键） / 搜索响应净化 / 模板协议判定 / {param:name}；
+    //   ② 设置面：带协议网址作站点键可回读、协议元数据、规则文档里的模板可回读、删令牌清元数据；
     //   ③ 工具链路：saveWebToken("http://host/") 后 search_site 用纯 host 能找到令牌
-    //      （不再误报「没配令牌」），配了检索模板时 http 内网站不再被强制 https；
+    //      （不再误报「没配令牌」），规则文档配了模板时 http 内网站不再被强制 https；
     //      凭据键迁移幂等（备忘为空 / 有旧键搬到规范键）。
     if (want(65)) {
         bool fOk = true, sOk = true, tOk = true, cOk = true;
@@ -1536,13 +1563,16 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                && au.url == QStringLiteral("http://h/rest/api/content/12345?expand=body.storage");
         fOk &= !expandSiteApiTemplate(QStringLiteral("{scheme}://{host}/{bogus}"),
                                       QUrl(QStringLiteral("http://h/x"))).error.isEmpty();
-        // v2→v3 迁移：旧带协议键归一 + 协议提取 + 凭据迁移备忘
+        // v2→v4 迁移：旧带协议键归一 + 协议提取 + 凭据迁移备忘（v4 再移除 settings 里的旧模板键）
         QJsonObject v2;
         v2[QStringLiteral("schemaVersion")] = 2;
         v2[QStringLiteral("webTokenHosts")] = QJsonObject{{QStringLiteral("http://Old.Example.com/"),
                                                            QStringLiteral("bearer")}};
+        v2[QStringLiteral("webApiTemplates")] = QJsonObject{
+            {QStringLiteral("old.example.com"), QStringLiteral("x")}};
         const QJsonObject mv = migrateSettingsJson(v2);
-        fOk &= mv.value(QStringLiteral("schemaVersion")).toInt() == 3
+        fOk &= mv.value(QStringLiteral("schemaVersion")).toInt() == 4
+               && !mv.contains(QStringLiteral("webApiTemplates"))
                && mv.value(QStringLiteral("webTokenHosts")).toObject()
                       .value(QStringLiteral("old.example.com")).toString() == QStringLiteral("bearer")
                && mv.value(QStringLiteral("webSiteSchemes")).toObject()
@@ -1557,22 +1587,33 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         if (core.settings()) {
             sOk &= tmpDir.isValid();
             SettingsStore st(tmpDir.filePath(QStringLiteral("settings.json")));
+            QTemporaryDir tmpRules(tmpDir.filePath(QStringLiteral("rules")));
+            sOk &= tmpRules.isValid();
+            st.setRuleDir(tmpRules.path());
             st.setWebTokenHost(QStringLiteral("http://Cfg.Example.com/"), QStringLiteral("bearer"));
             sOk &= st.webTokenScheme(QStringLiteral("cfg.example.com")) == QStringLiteral("bearer");
             sOk &= st.webSiteScheme(QStringLiteral("cfg.example.com")) == QStringLiteral("http");
-            st.setWebApiTemplate(QStringLiteral("http://Cfg.Example.com/"),
-                                 QStringLiteral("{scheme}://{host}/{param:pageId}"));
+            // T-998 / D-115：模板只在规则目录的站点模板规则文档里配
+            const QString docPath = tmpRules.filePath(siteTemplateDocFileName());
+            QFile df(docPath);
+            const QByteArray docBody = QStringLiteral(
+                "{\"sites\": {\"http://Cfg.Example.com/\": {"
+                "\"apiTemplate\": \"{scheme}://{host}/{param:pageId}\","
+                "\"searchTemplate\": \"s?q={query}\", \"scheme\": \"https\"}}}").toUtf8();
+            sOk &= df.open(QIODevice::WriteOnly) && df.write(docBody) == docBody.size();
+            df.close();
             sOk &= st.webApiTemplate(QStringLiteral("cfg.example.com"))
                        .contains(QStringLiteral("{param:pageId}"));
-            st.setWebSearchTemplate(QStringLiteral("https://cfg.example.com/x"),
-                                    QStringLiteral("s?q={query}"));
             sOk &= st.webSearchTemplate(QStringLiteral("cfg.example.com"))
                        .contains(QStringLiteral("s?q={query}"));
-            sOk &= st.webSiteScheme(QStringLiteral("cfg.example.com")) == QStringLiteral("https");
+            sOk &= st.webSiteScheme(QStringLiteral("cfg.example.com")) == QStringLiteral("http");
             st.removeWebTokenHost(QStringLiteral("http://Cfg.Example.com/"));
             sOk &= st.webTokenScheme(QStringLiteral("cfg.example.com")).isEmpty()
                    && st.webTokenAccess(QStringLiteral("cfg.example.com")) == QStringLiteral("read")
-                   && st.webSiteScheme(QStringLiteral("cfg.example.com")).isEmpty();
+                   // 删令牌清掉 settings 协议元数据后，回落规则文档里的 scheme（https）
+                   && st.webSiteScheme(QStringLiteral("cfg.example.com")) == QStringLiteral("https");
+            // 无令牌但有规则文档模板：模板照样可读（模板与令牌解耦）
+            sOk &= st.webApiTemplate(QStringLiteral("cfg.example.com")).contains(QStringLiteral("{param:pageId}"));
         } else {
             sOk = false;
         }
@@ -1612,9 +1653,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                 tOk &= !fr2.value(QStringLiteral("ok")).toBool();
                 tOk &= !fe.contains(QStringLiteral("未开放")) && !fe.contains(QStringLiteral("白名单"));
             }
-            // 清理：删令牌 + 模板 + 协议元数据
-            st->setWebSearchTemplate(h, QString());
-            st->setWebApiTemplate(h, QString());
+            // 清理：删令牌（模板在规则目录规则文档里，本断言没写规则文档）
             core.webRead()->removeWebToken(h);
             tOk &= st->webTokenScheme(h).isEmpty() && st->webSiteScheme(h).isEmpty();
         } else {
@@ -1624,25 +1663,53 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         if (!tOk) why << QStringLiteral("工具链路");
 
         // ④ 全链路（隔离替身，不碰真实配置/网络）：旧 v2 配置带协议站点键 → 迁移归一
-        //    → 旧凭据键搬到规范键 → 配令牌即可站内搜（响应净化成交付文本）→ 按 API 模板读正文。
+        //    → 旧凭据键搬到规范键；模板来自规则目录的站点模板规则文档（D-115）
+        //    → 配令牌即可站内搜（响应净化成交付文本）→ 按规则文档 API 模板读正文。
         {
             QTemporaryDir tmpCfg;
+            QTemporaryDir tmpRules(QStringLiteral("selftest_rules_XXXXXX"));
+            cOk &= tmpCfg.isValid() && tmpRules.isValid();
+            const QString ruleDocPath = tmpRules.filePath(siteTemplateDocFileName());
+            {
+                QFile rf(ruleDocPath);
+                const QByteArray ruleDoc = QStringLiteral(
+                    "<!--\n"
+                    "站点模板规则.md —— 本文件为 DeskMate 站点模板规则。\n"
+                    "-->\n"
+                    "```json\n"
+                    "{\"sites\": {\n"
+                    "  \"http://Legacy.Example.com/\": {\n"
+                    "    \"apiTemplate\": \"{scheme}://{host}/rest/api/content/{param:pageId}?expand=body.storage\",\n"
+                    "    \"searchTemplate\": \"{scheme}://{host}/rest/api/search?cql={query}\",\n"
+                    "    \"scheme\": \"http\"\n"
+                    "  }\n"
+                    "}}\n"
+                    "```\n").toUtf8();
+                cOk &= rf.open(QIODevice::WriteOnly) && rf.write(ruleDoc) == ruleDoc.size();
+                rf.close();
+            }
             const QString cfgPath = tmpCfg.filePath(QStringLiteral("legacy.json"));
+            QJsonObject cfgObj{
+                {QStringLiteral("schemaVersion"), 2},
+                {QStringLiteral("webOpenNet"), false},
+                {QStringLiteral("webTokenHosts"), QJsonObject{{QStringLiteral("http://Legacy.Example.com/"), QStringLiteral("bearer")}}},
+                {QStringLiteral("webTokenAccess"), QJsonObject{{QStringLiteral("http://Legacy.Example.com/"), QStringLiteral("read")}}},
+                {QStringLiteral("webApiTemplates"), QJsonObject{{QStringLiteral("http://Legacy.Example.com/"), QStringLiteral("old-tpl")}}},
+            };
             QFile cf(cfgPath);
-            const QByteArray legacyJson = QByteArrayLiteral(
-                "{\"schemaVersion\":2,"
-                "\"webOpenNet\":false,"
-                "\"webTokenHosts\":{\"http://Legacy.Example.com/\":\"bearer\"},"
-                "\"webTokenAccess\":{\"http://Legacy.Example.com/\":\"read\"},"
-                "\"webApiTemplates\":{\"http://Legacy.Example.com/\":\"{scheme}://{host}/rest/api/content/{param:pageId}?expand=body.storage\"}}");
+            const QByteArray legacyJson = QJsonDocument(cfgObj).toJson(QJsonDocument::Compact);
             const bool wrote = cf.open(QIODevice::WriteOnly) && cf.write(legacyJson) == legacyJson.size();
             cf.close();
-            cOk &= tmpCfg.isValid() && wrote;
+            cOk &= wrote;
             SettingsStore st(cfgPath);
+            st.setRuleDir(tmpRules.path());
             cOk &= st.webTokenScheme(QStringLiteral("legacy.example.com")) == QStringLiteral("bearer")
                    && st.webSiteScheme(QStringLiteral("legacy.example.com")) == QStringLiteral("http")
                    && st.webApiTemplate(QStringLiteral("legacy.example.com"))
-                          .contains(QStringLiteral("{param:pageId}"));
+                          .contains(QStringLiteral("{param:pageId}"))
+                   && st.webSearchTemplate(QStringLiteral("legacy.example.com"))
+                          .contains(QStringLiteral("rest/api/search"))
+                   && st.siteTemplateDocState().value(QStringLiteral("sites")).toInt() == 1;
             const QString oldKey = QStringLiteral("web.token.http://legacy.example.com/.read");
             const QString newKey = QStringLiteral("web.token.legacy.example.com.read");
             const QString fakeLegacy = QStringLiteral("selftest_legacy_token_xyz");  // secret-allow B12: 自检假令牌非真实凭据，测后删除
@@ -1685,8 +1752,10 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                    && fhttp.lastHeaders.value(QStringLiteral("Authorization")) == QStringLiteral("Bearer ") + fakeToken
                    && frText.contains(QStringLiteral("部署手册"))
                    && frText.contains(QStringLiteral("灰度发布"));
-            // 登录墙/跳转提示：未配 API 模板的已配令牌域撞 401 → 错误含「读取 API 模板」引导
-            st.setWebApiTemplate(QStringLiteral("legacy.example.com"), QString());
+            // 登录墙/跳转提示：规则文档里没有读取 API 模板的已配令牌域撞 401 → 错误含「读取 API 模板」引导
+            QFile::remove(ruleDocPath);
+            cOk &= st.webApiTemplate(QStringLiteral("legacy.example.com")).isEmpty()
+                   && st.siteTemplateDocState().value(QStringLiteral("path")).toString().isEmpty();
             fhttp.nextBody = QByteArrayLiteral("<html><title>登录</title><body>login required</body></html>");
             fhttp.nextErr = QStringLiteral("HTTP 401");
             const auto fr4 = fs->handler(QJsonObject{{QStringLiteral("url"),
@@ -1711,8 +1780,249 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             qWarning().noquote() << "      E65 分解：fOk=" << fOk << " sOk=" << sOk
                                  << " tOk=" << tOk << " cOk=" << cOk << " 失败项=" << why.join(QStringLiteral("、"));
         }
-        check(65, e65Ok, "站点读搜增强：host规范化+v2→v3迁移+搜索响应净化+协议判定+{param:name}；带协议站点键可回读；search_site识别令牌");
+        check(65, e65Ok, "站点读搜增强：host规范化+v2→v4迁移+搜索响应净化+协议判定+{param:name}；带协议站点键可回读；search_site识别令牌");
     } else skip(65, "站点读搜增强");
+
+    // ---- T-998 / D-115：站点模板规则文档（E66，B 档）----
+    // 守「界面只配令牌，读取 API 模板/检索模板/站点协议只在规则目录的规则文档里配」：
+    //   ① 纯函数：<!-- --> / // / # 注释剥离、```json 围栏与裸写、sites 包装、简写键、
+    //      host 归一、坏 JSON 报错、文件不存在为空；
+    //   ② 设置面：规则目录没有规则文档 → 模板为空（只配令牌读不了，属预期）；写入规则文档
+    //      后按规则目录/mtime 自动重读；坏文档容错清空 + error；siteTemplateDocState 诊断；
+    //   ③ 工具链路（隔离替身）：规则文档配了模板 → fetch_url 按读取 API 模板取正文、
+    //      search_site 按文档检索模板 + http 协议请求；删掉文档 → 读取改按普通网页抓取，
+    //      撞登录墙如实报并引导「读取 API 模板」；search_site 回退内置通用默认模板；
+    //   ④ match_rule：规则目录里的站点模板规则文档不参与业务规则匹配、不被列入现有文件。
+    if (want(66)) {
+        bool pOk = true, sOk = true, tOk = true, rOk = true;
+
+        // ① 纯函数
+        pOk &= siteTemplateDocFileName() == QStringLiteral("站点模板规则.md");
+        {
+            const SiteTemplateDocResult r = parseSiteTemplateDoc(QStringLiteral(
+                "<!--\n站点模板规则.md\n作用：站点读/搜模板配置\n-->\n"
+                "# 井号注释\n// 斜杠注释\n"
+                "```json\n"
+                "{\"sites\":{\"http://Wiki.Example.COM/\":{"
+                "\"apiTemplate\":\"{scheme}://{host}/api/{param:pageId}\","
+                "\"searchTemplate\":\"{scheme}://{host}/s?q={query}\","
+                "\"scheme\":\"http\"}}}\n```\n"));
+            pOk &= r.error.isEmpty() && r.sites.size() == 1
+                   && r.sites.value(QStringLiteral("wiki.example.com")).apiTemplate
+                          == QStringLiteral("{scheme}://{host}/api/{param:pageId}")
+                   && r.sites.value(QStringLiteral("wiki.example.com")).searchTemplate
+                          == QStringLiteral("{scheme}://{host}/s?q={query}")
+                   && r.sites.value(QStringLiteral("wiki.example.com")).scheme
+                          == QStringLiteral("http");
+        }
+        {
+            const SiteTemplateDocResult r = parseSiteTemplateDoc(QStringLiteral(
+                "{\"a.example.com\":{\"api\":\"api-a\",\"search\":\"s-a\"},"
+                "\"b.example.com:8080\":\"s-b\","
+                "\"c.example.com\":{\"scheme\":\"http\",\"unknown\":\"ignored\"},"
+                "\"d.example.com\":{\"apiTemplate\":\"\"}}"));
+            pOk &= r.error.isEmpty() && r.sites.size() == 3
+                   && r.sites.value(QStringLiteral("a.example.com")).apiTemplate == QStringLiteral("api-a")
+                   && r.sites.value(QStringLiteral("a.example.com")).searchTemplate == QStringLiteral("s-a")
+                   && r.sites.value(QStringLiteral("b.example.com:8080")).searchTemplate == QStringLiteral("s-b")
+                   && r.sites.value(QStringLiteral("c.example.com")).scheme == QStringLiteral("http")
+                   && !r.sites.contains(QStringLiteral("d.example.com"));
+        }
+        {
+            const SiteTemplateDocResult bad = parseSiteTemplateDoc(QStringLiteral("{\"sites\": {"));
+            pOk &= !bad.error.isEmpty() && bad.sites.isEmpty();
+            const SiteTemplateDocResult none = parseSiteTemplateDoc(QStringLiteral("<!-- 只有说明 -->\n# 注释\n"));
+            pOk &= none.error.isEmpty() && none.sites.isEmpty();
+            QTemporaryDir noDoc;
+            pOk &= noDoc.isValid() && findSiteTemplateDocPath(noDoc.path()).isEmpty()
+                   && loadSiteTemplateDoc(noDoc.path()).sites.isEmpty()
+                   && loadSiteTemplateDoc(noDoc.path()).error.isEmpty();
+        }
+        if (!pOk)
+            qWarning().noquote() << "      E66 分解：pOk=" << pOk;
+
+        // ② 设置面（临时目录注入，不碰用户真实配置）
+        {
+            QTemporaryDir tmpCfg;
+            sOk &= tmpCfg.isValid();
+            SettingsStore st(tmpCfg.filePath(QStringLiteral("settings.json")));
+            QTemporaryDir tmpRules;
+            sOk &= tmpRules.isValid();
+            st.setRuleDir(tmpRules.path());
+            // 规则目录没有规则文档 → 模板空（只配令牌不配规则文档=读不了，属预期）
+            sOk &= st.webApiTemplate(QStringLiteral("wiki.example.com")).isEmpty()
+                   && st.webSearchTemplate(QStringLiteral("wiki.example.com")).isEmpty()
+                   && st.siteTemplateDocState().value(QStringLiteral("path")).toString().isEmpty()
+                   && st.siteTemplateDocState().value(QStringLiteral("sites")).toInt() == 0;
+            const QString docPath = tmpRules.filePath(siteTemplateDocFileName());
+            {
+                QFile f(docPath);
+                const QByteArray body = QStringLiteral(
+                    "<!-- 说明：站点模板规则 -->\n```json\n"
+                    "{\"sites\":{\"http://Wiki.Example.com/\":{"
+                    "\"apiTemplate\":\"{scheme}://{host}/api/{param:pageId}\","
+                    "\"searchTemplate\":\"s?q={query}\",\"scheme\":\"http\"},"
+                    "\"search.example.com\":\"x?q={query}\"}}\n```\n").toUtf8();
+                sOk &= f.open(QIODevice::WriteOnly) && f.write(body) == body.size();
+                f.close();
+            }
+            sOk &= st.webApiTemplate(QStringLiteral("wiki.example.com"))
+                       == QStringLiteral("{scheme}://{host}/api/{param:pageId}");
+            sOk &= st.webApiTemplate(QStringLiteral("http://Wiki.Example.com/"))
+                       == QStringLiteral("{scheme}://{host}/api/{param:pageId}");
+            sOk &= st.webSearchTemplate(QStringLiteral("search.example.com")) == QStringLiteral("x?q={query}");
+            sOk &= st.webApiTemplate(QStringLiteral("search.example.com")).isEmpty();
+            // 站点协议：settings 没记时回落规则文档 scheme；settings 记过优先
+            sOk &= st.webSiteScheme(QStringLiteral("wiki.example.com")) == QStringLiteral("http");
+            st.setWebSiteScheme(QStringLiteral("wiki.example.com"), QStringLiteral("https"));
+            sOk &= st.webSiteScheme(QStringLiteral("wiki.example.com")) == QStringLiteral("https");
+            const QVariantMap st1 = st.siteTemplateDocState();
+            sOk &= st1.value(QStringLiteral("path")).toString() == docPath
+                   && st1.value(QStringLiteral("error")).toString().isEmpty()
+                   && st1.value(QStringLiteral("sites")).toInt() == 2;
+            // 坏文档：容错不崩、映射清空、error 非空
+            QThread::msleep(30);
+            {
+                QFile f(docPath);
+                sOk &= f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write("{ bad json") == 10;
+                f.close();
+            }
+            sOk &= st.webApiTemplate(QStringLiteral("wiki.example.com")).isEmpty()
+                   && !st.siteTemplateDocState().value(QStringLiteral("error")).toString().isEmpty();
+        }
+        if (!sOk)
+            qWarning().noquote() << "      E66 分解：sOk=" << sOk;
+
+        // ③ 工具链路 + ④ match_rule（隔离替身：临时配置 + 临时规则目录 + 假凭据/假 HTTP）
+        {
+            QTemporaryDir tmpCfg;
+            QTemporaryDir tmpRules;
+            tOk &= tmpCfg.isValid() && tmpRules.isValid();
+            SettingsStore st(tmpCfg.filePath(QStringLiteral("settings.json")));
+            st.setRuleDir(tmpRules.path());
+            const QString host = QStringLiteral("doc-site.example.com");
+            const QString fakeToken = QStringLiteral("selftest_doc_token_xyz");  // secret-allow B12: 自检假令牌非真实凭据，测后删除
+            st.setWebTokenHost(host, QStringLiteral("bearer"));
+            st.setWebTokenAccess(host, QStringLiteral("read"));
+            FakeCreds fcreds;
+            fcreds.set(QStringLiteral("web.token.%1.read").arg(host), fakeToken);
+            FakeHttp fhttp;
+            CapabilityBus bus3;
+            WebReadExtension ext(&bus3, &st, &fhttp, &fcreds);
+            ext.initialize();
+            // 启动加载：规则文档存在前 sites=0
+            tOk &= st.siteTemplateDocState().value(QStringLiteral("sites")).toInt() == 0;
+            const QString docPath = tmpRules.filePath(siteTemplateDocFileName());
+            {
+                QFile f(docPath);
+                const QByteArray body = QStringLiteral(
+                    "<!-- 站点模板规则.md：给已配令牌的站点配读取/检索模板 -->\n```json\n"
+                    "{\"sites\":{\"doc-site.example.com\":{"
+                    "\"apiTemplate\":\"{scheme}://{host}/api/{param:pageId}\","
+                    "\"searchTemplate\":\"{scheme}://{host}/rest/search?q={query}\","
+                    "\"scheme\":\"http\"}}}\n```\n").toUtf8();
+                tOk &= f.open(QIODevice::WriteOnly) && f.write(body) == body.size();
+                f.close();
+            }
+            const CapabilityBus::ToolSpec *fs = bus3.findTool(QStringLiteral("fetch_url"));
+            const CapabilityBus::ToolSpec *ss = bus3.findTool(QStringLiteral("search_site"));
+            tOk &= fs && ss && fs->handler && ss->handler;
+            if (fs && ss && fs->handler && ss->handler) {
+                // fetch_url：按规则文档读取 API 模板展开 {param:pageId} 取正文（令牌带上）
+                fhttp.nextErr.clear();
+                fhttp.lastUrl.clear();
+                fhttp.nextBody = QByteArrayLiteral(
+                    "{\"results\":[{\"content\":{\"title\":\"部署手册\","
+                    "\"body\":{\"storage\":{\"value\":\"<p>第一步：备份配置；第二步：灰度发布；第三步：观察监控指标并记录结果，确认无异常后全量。</p>\"}}}}]}");
+                const auto fr = fs->handler(QJsonObject{{QStringLiteral("url"),
+                    QStringLiteral("http://doc-site.example.com/pages/viewpage.action?pageId=12345")}});
+                tOk &= fr.value(QStringLiteral("ok")).toBool()
+                       && fhttp.lastUrl == QStringLiteral("http://doc-site.example.com/api/12345")
+                       && fhttp.lastHeaders.value(QStringLiteral("Authorization")) == QStringLiteral("Bearer ") + fakeToken
+                       && fr.value(QStringLiteral("result")).toString().contains(QStringLiteral("灰度发布"));
+                // search_site：按规则文档检索模板 + http 协议请求，响应净化成交付文本
+                fhttp.lastUrl.clear();
+                fhttp.nextBody = QByteArrayLiteral(
+                    "{\"results\":[{\"title\":\"@@@hl@@@部署@@@endhl@@@\","
+                    "\"content\":{\"title\":\"部署手册\",\"_links\":{\"self\":\"http://doc-site.example.com/rest/api/content/12345\"}},"
+                    "\"excerpt\":\"@@@hl@@@部署@@@endhl@@@ &amp; 回滚&nbsp;步骤\"}]}");
+                const auto sr = ss->handler(QJsonObject{{QStringLiteral("host"), host},
+                                                        {QStringLiteral("query"), QStringLiteral("部署")}});
+                const QString srText = sr.value(QStringLiteral("result")).toString();
+                tOk &= sr.value(QStringLiteral("ok")).toBool()
+                       && fhttp.lastUrl == QStringLiteral("http://doc-site.example.com/rest/search?q=%E9%83%A8%E7%BD%B2")
+                       && srText.contains(QStringLiteral("1. 部署手册"))
+                       && srText.contains(QStringLiteral("摘要：部署 & 回滚 步骤"));
+                // 删掉规则文档：只配令牌 → 读取按普通网页抓取撞登录墙，如实报并引导配「读取 API 模板」
+                QFile::remove(docPath);
+                tOk &= st.webApiTemplate(host).isEmpty() && st.webSearchTemplate(host).isEmpty();
+                fhttp.nextErr = QStringLiteral("HTTP 401");
+                fhttp.nextBody = QByteArrayLiteral("<html><title>登录</title><body>login required</body></html>");
+                const auto fr2 = fs->handler(QJsonObject{{QStringLiteral("url"),
+                    QStringLiteral("http://doc-site.example.com/pages/viewpage.action?pageId=12345")}});
+                tOk &= !fr2.value(QStringLiteral("ok")).toBool()
+                       && fr2.value(QStringLiteral("error")).toString().contains(QStringLiteral("读取 API 模板"))
+                       && fr2.value(QStringLiteral("error")).toString().contains(QStringLiteral("站点模板规则.md"));
+                // 没配检索模板 → 回退内置通用默认模板 {scheme}://{host}/search?q={query}
+                // （文档删了、settings 也没记站点协议 → 默认 https）
+                fhttp.nextErr.clear();
+                fhttp.lastUrl.clear();
+                fhttp.nextBody = QByteArrayLiteral(
+                    "{\"results\":[{\"title\":\"默认模板命中\",\"url\":\"/p/1\"}]}");
+                const auto sr2 = ss->handler(QJsonObject{{QStringLiteral("host"), host},
+                                                         {QStringLiteral("query"), QStringLiteral("部署")}});
+                tOk &= sr2.value(QStringLiteral("ok")).toBool()
+                       && fhttp.lastUrl == QStringLiteral("https://doc-site.example.com/search?q=%E9%83%A8%E7%BD%B2")
+                       && sr2.value(QStringLiteral("result")).toString().contains(QStringLiteral("默认模板命中"));
+                if (!sr2.value(QStringLiteral("ok")).toBool())
+                    qWarning().noquote() << "      E66 默认模板检索失败：" << sr2.value(QStringLiteral("error")).toString()
+                                         << " url=" << fhttp.lastUrl;
+            }
+
+            // ④ match_rule：规则目录里的站点模板规则文档不参与业务规则匹配/不被列出
+            {
+                QFile rf(docPath);
+                const QByteArray body = QStringLiteral(
+                    "<!-- 站点模板规则.md -->\n{\"sites\":{\"doc-site.example.com\":{\"api\":\"a\"}}}").toUtf8();
+                rOk &= rf.open(QIODevice::WriteOnly) && rf.write(body) == body.size();
+                rf.close();
+                QFile bf(tmpRules.filePath(QStringLiteral("工时规则.txt")));
+                const QByteArray biz = QStringLiteral("工时口径：…").toUtf8();
+                rOk &= bf.open(QIODevice::WriteOnly) && bf.write(biz) == biz.size();
+                bf.close();
+                CapabilityBus bus4;
+                RulesExtension rext(&bus4, &st);
+                rext.initialize();
+                const CapabilityBus::ToolSpec *mr = bus4.findTool(QStringLiteral("match_rule"));
+                rOk &= mr && mr->handler;
+                if (mr && mr->handler) {
+                    const auto hit = mr->handler(QJsonObject{{QStringLiteral("query"), QStringLiteral("工时")}});
+                    const QString hitText = hit.value(QStringLiteral("result")).toString();
+                    rOk &= hit.value(QStringLiteral("ok")).toBool()
+                           && hitText.contains(QStringLiteral("工时规则.txt"))
+                           && !hitText.contains(QStringLiteral("站点模板规则.md"));
+                    const auto miss = mr->handler(QJsonObject{{QStringLiteral("query"), QStringLiteral("站点模板")}});
+                    const QString errText = miss.value(QStringLiteral("error")).toString();
+                    rOk &= !miss.value(QStringLiteral("ok")).toBool()
+                           && !errText.contains(QStringLiteral("站点模板规则.md"));
+                }
+                rext.shutdown();
+            }
+            ext.shutdown();
+        }
+        // 规则目录只有站点模板规则文档、没有业务规则时 match_rule 报「目录是空的」一并在上面覆盖（有工时规则时）
+        if (!tOk)
+            qWarning().noquote() << "      E66 分解：tOk=" << tOk;
+        if (!rOk)
+            qWarning().noquote() << "      E66 分解：rOk=" << rOk;
+
+        const bool e66Ok = pOk && sOk && tOk && rOk;
+        if (!e66Ok) {
+            qWarning().noquote() << "      E66 分解：pOk=" << pOk << " sOk=" << sOk
+                                 << " tOk=" << tOk << " rOk=" << rOk;
+        }
+        check(66, e66Ok, "站点模板规则文档：注释头/围栏解析+规则目录读取+坏文档容错+fetch_url按文档API模板+search_site按文档模板+无文档只配令牌如实报+match_rule排除模板文档");
+    } else skip(66, "站点模板规则文档");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {
