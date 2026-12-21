@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E66） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E67） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -100,9 +100,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 |---|---|---|
 | （本轮无退役） | C 档候选 E3/E16/E24 仅登记于注册表 CANDIDATES，未退役 | T-972 待确认 |
 
-**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E66：
+**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E67：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E66）：
+[DeskMate][selftest] 主窗行为断言（E1~E67）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -118,13 +118,13 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E66 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E67 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E66 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E67 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64、T-997 补 E65、T-998 补 E66，现 E1~E66）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64、T-997 补 E65、T-998 补 E66、T-999 补 E67，现 E1~E67）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -197,6 +197,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E64 模型回复多格式渲染+技能菜单滚动 | D-113 / T-996 | ① Markdown 纯函数：标题/行内强调/代码块转义 `<script>`/永不 `<img>` 且过滤 `file://`/危险协议不生成 `href=`/http(s) 放行/表格 `align="right"`/列表+任务列表（`\u2611` `\u2610`）/引用 `bgcolor=`/坏输入降级转义+`hadUnsafeContent`+`warnings`/6000 行截断 `truncated` + `plain.size()<=20009`/`isSafeExternalUrl` 8 例/`renderPlainTextHtml` 不解析 Markdown；② ConversationExtension：`injectMessageWithFormatForTest` format=markdown 且 content 原文、默认 format（assistant→markdown/user→plain）、未知 `weird-fmt` 回退 plain、旧历史空 format assistant 按 markdown、`renderMessageHtml`/`renderStreamingHtml` 输出、`openExternalLink` 拒 `javascript:`/`file:`/`data:`/`//`、`copyMessageToClipboard` 复制原文、`simulateFinishedForTest` 后 format=markdown、`clearHistory`；③ 技能菜单真实 QML 路径：`open-chat`→`chat-input /`→`skill-menu-state` 断言 `skillMenuOpen`/`skillCount>=4`、`skillRowH>0 && skillMaxRows>0 && skillMaxRows<=6`、`skillVisibleRows==min(skillCount,skillMaxRows)`、`skillListH≈visRows*rowH`、`skillMenuH` 在 `[listH, listH+60]`、`popupH≈menuH && popupH<=listH+60`、`scrollAvailable`；条数>6 时 `scrollable && scrollH>viewH+1 && viewH≈listH`、`skill-scroll 100000` 后 `contentY>0` 且不超 `scrollContentHeight-scrollViewportHeight+1`、`skill-scroll 0` 后 `contentY<=0.5`；条数≤6 时 `!scrollable`；清空输入后 `skillMenuOpen==false`。守「模型回复 Markdown 安全渲染、新旧 format 兼容、外链白名单、技能菜单固定最大高度+可滚动」 |
 | E65 站点读搜增强 | D-114 / T-997 | ① 纯函数：`normalizeWebHost` 各形态（无协议补 http、带协议/尾斜杠/大小写/非默认端口/空）；`cleanSiteText` 去 `@@@hl@@@`/数字与命名实体/零宽与不换行空格；`formatSiteSearchJson` 识别 `results[].content` 包装与扁平 `items`、相对链接以 origin 补全、`maxHits` 截断、空数组 `recognized=true` 且 0 条、非列表回退 `recognized=false`；`siteSearchHitsToText` 编号候选；`resolveSiteScheme` 模板字面协议 > 站点显式协议 > https；`expandSearchUrl` 对 `{query}` 编码；`expandSiteApiTemplate` 展开 `{param:pageId}`/`{seg:N}`/`{title}`、缺省参数为空、未识别占位符报错；v2→v4 迁移规范化四个站点映射键、提取显式协议入 `webSiteSchemes`、记录旧凭据键备忘且幂等（并删旧 `webApiTemplates`/`webSearchTemplates` 键，D-115）。② 设置面：带协议网址作站点键可回读（`webTokenScheme`/`webSiteScheme`/access）、删令牌同步清 `webTokenAccess`/`webSiteSchemes`（站点协议回落规则文档 `scheme`）。③ 工具链路：`saveWebToken("http://…/", bearer, read)` 后 `search_site` 用纯 host 或带协议网址均识别令牌；未配域错误含「令牌」；`fetch_url` 对已配令牌站点不报「未开放/白名单」。④ 隔离替身全链路（FakeCreds/FakeHttp/CapabilityBus/WebReadExtension）：旧带协议凭据键搬到规范键并清备忘、`search_site` 输出干净编号列表（无 `@@@hl@@@`）、`fetch_url` 按规则文档的读取 API 模板展开 `{param:pageId}` 读正文（`Authorization: Bearer` 头与请求 URL 断言）、删规则文档后撞 401 与登录外壳空壳页错误含「读取 API 模板」（规则目录规则文档引导）。守「配了只读令牌且规则目录配了模板即可搜→读；旧配置/旧凭据自动迁移；站点无关」 |
 | E66 站点模板规则文档 | D-115 / T-998 | ① 纯函数（`core/SiteTemplateDoc`）：文件名固定 `站点模板规则.md`；`<!-- -->`/`//`/`#` 注释剥离、```` ```json ```` 围栏与裸写 JSON 均可解析；顶层 `sites` 包装与直接 host 映射、对象项（`apiTemplate`/`searchTemplate`/`scheme`，简写 `api`/`search`，未知键忽略、空项忽略）与字符串简写（=检索模板）；host 按 `normalizeWebHost` 同口径归一；无配置块→空映射且无 error；坏 JSON/结构不完整→空映射+error；无文件→空映射。② 设置面（临时配置+临时规则目录）：规则目录无文档→模板为空（只配令牌读不了，属预期）、诊断态 path 空/sites 0；写入文档后 `webApiTemplate`/`webSearchTemplate` 按 host 回读（带协议/大小写 host 同样命中）；站点协议 settings 没记时回落文档 `scheme`、settings 记过优先；`siteTemplateDocState` 报 `{path,error,sites}`；坏文档容错清空映射+error 非空；规则目录或文件 mtime/大小变化自动重读。③ 工具链路（隔离替身）：规则文档配读取 API 模板+检索模板+`scheme:http` → `fetch_url` 按 `http://…/api/{param:pageId}` 带 `Authorization: Bearer` 取正文、`search_site` 按文档检索模板请求并输出净化候选；删文档后 `fetch_url` 改按普通网页抓取、撞 401 错误含「读取 API 模板」与「站点模板规则.md」，`search_site` 回退内置通用默认模板 `{scheme}://{host}/search?q={query}`。④ `match_rule`：规则目录里的 `站点模板规则.md` 不参与业务规则匹配、命中结果与「现有文件」错误里都不出现。守「界面只配令牌，读取 API 模板/检索模板/站点协议只在规则目录的规则文档里配；规则目录没配模板只配令牌读不了，属预期」 |
+| E67 对话列表性能与体验 | D-116 / T-999 | ① 分页窗口：历史容量 500（FIFO 丢最旧，满 500 再追加丢最早一条）/首屏 30（`loadedStart=总-30`、`hasMoreOlder=true`、窗口=尾部最近 30 条、`messages()` 仍全量、`visibleMessages()`=窗口）/`loadOlder()` 默认 +25 且扩页后顺序严格递增、可扩到最早（`hasMoreOlder=false`、窗口=全量、`loadedStart=0`）、到最早再调返回 0；② 日期/时间：带时间消息出 `timeLabel`（`HH:mm` 5 字符带冒号）；跨天首条 `dateLabel`（昨天=`#000460`、今天=`#000442`），同日非首条 `dateLabel` 空但 `dateText` 有值；③ 思考/工具折叠数据：思考增量累积、工具步骤 `{name,args,result,ok}`（成功/失败标记）随 assistant 消息落盘，正文不含思考/工具结果，落盘后清空不跨轮残留，清空对话后历史为空；④ 渲染缓存：`renderMessageHtml` 同输入同主题结果一致（命中不改变结果）、换主题缓存失效；⑤ `ConversationMessageModel` 单测：`resetRows/appendRow/prependRows/removeFirst/clearAll` 行数与顺序、`roleNames` 暴露 `msgDateLabel`、按角色取 `content`；⑥ 真实 QML 路径（`open-chat` 注入 50 条）：`scroll-state` 的 ScrollArea 可达且可滚、`atBottom=true` 且与目标底距 ≤2px、`thumbOpacity>0`（滚动条可见，不再空闲全透明）；`conv-page-state` 初始 `loadedCount=30/total=50/hasMoreOlder=true`；⑦ 滚到顶（`scroll-to 0`）触发分页 `loadedCount>=50/loadedStart=0`；切待办页再回对话页页面重建 → 再次首屏置底（每次进入/打开对话页都触发一轮）。守「对话页打开即底部、滚动条可见、历史分页加载不卡顿、日期时间分隔、思考/工具折叠卡片、每次进入置底」 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -494,7 +495,7 @@ python tools\test\verify_t970_ipc.py
 |------|------|
 | `activate`（或空行） | `{"ok":true,"cmd":"activate"}` + 激活窗口 |
 | `status` | `{"ok":true,"status":{shell/settings/state/...}}`（外壳/设置/扩展状态快照）。**当前页的读路径是 `status.status.shell.page`**，多一层 `status` 键——不是顶层 `page`，也不是 `shell`。本轮连猜错两次 |
-| `scroll-state` | `{"ok":true,"scroll":{page,available,contentY,contentHeight,viewportHeight,atBottom,scrollable}}`（D-90：读当前页 ScrollArea 滚动几何，只读诊断；不在可滚动页时 available=false） |
+| `scroll-state` | `{"ok":true,"scroll":{page,available,contentY,contentHeight,viewportHeight,atBottom,scrollable,thumbOpacity,nearTop}}`（D-90：读当前页 ScrollArea 滚动几何，只读诊断；不在可滚动页时 available=false；D-116/T-999 增 `thumbOpacity`（滚动条滑块可见度，`>0`=可见）与 `nearTop`（是否靠近顶部，触发分页），查找 ScrollArea 优先可见实例） |
 | `scroll-to <y>` | `{"ok":bool}`（D-90：测试用，把当前页 ScrollArea 滚到指定 contentY，模拟用户滚动；夹到合法范围） |
 | `quit` | `{"ok":true}` 后进程退出，退出码 0 |
 | `open-settings` / `open-features` / `open-chat` | `{"ok":true}` + 切到对应页（自动化截图用） |
@@ -529,6 +530,11 @@ python tools\test\verify_t970_ipc.py
 | `conv-inject <role> \| <content>` | `{"ok":true,"before":int}`（测试专用：不经网络注入消息；D-113 起 content 里的 `\n` 转义解码为真换行，供注入多行 Markdown） |
 | `conv-html <index>` | `{"ok":true,"index":int,"role":"...","format":"markdown\|plain","content":"...","html":"..."}`（D-113：只读诊断——返回第 index 条消息的 format 与按 `renderMessageHtml` 渲染出的安全 HTML 子集；越界 `ok:false`） |
 | `conv-truncate <n>` | `{"ok":true}`（测试专用：截断历史到前 n 条） |
+| `conv-inject-time <role> \| <isoTime> \| <content>` | `{"ok":true,"before":int}`（D-116/T-999：注入带指定时间的消息，供分页/日期分隔/消息时间构造跨天历史；同时打开对话页） |
+| `conv-sim-reasoning <text>` | `{"ok":true}`（D-116/T-999：模拟本轮回答的思考过程增量，折叠卡片数据源） |
+| `conv-sim-tool <name>\|<args>\|<result>\|<0/1>` | `{"ok":true}`（D-116/T-999：模拟本轮一次工具调用步骤，`0/1`=失败/成功） |
+| `conv-finish <text>` | `{"ok":true}`（D-116/T-999：走真实 onFinished 路径落一条 assistant 回复，把累积的思考/工具元数据随消息保存） |
+| `conv-page-state` | `{"ok":true,"total":int,"loadedStart":int,"loadedCount":int,"hasMoreOlder":bool,"messageCount":int,"visible":[{role,time,timeLabel,dateLabel,hasReasoning,toolCount}],"scroll":{...}}`（D-116/T-999：只读诊断——分页窗口/模型行数/窗口元数据/滚动条可见性） |
 | `conn-check-state` | 连接状态诊断 |
 | `feishu-status` | 飞书连接状态 / 能力表 |
 | `feishu-set-app <appId> \| <appSecret>` | 写飞书应用凭证 |
@@ -659,7 +665,7 @@ python tools\test\verify_t970_ipc.py
 ```
 测试人/AL：
 测试日期：
-自动化测试：编译[ ] 自检(E1~E66)[ ] 截图核对[ ] 数据链路[ ]
+自动化测试：编译[ ] 自检(E1~E67)[ ] 截图核对[ ] 数据链路[ ]
 人工测试：M1[ ] M2[ ] M3[ ] M4[ ] T5[ ] T6[ ] T6b[ ] T8[ ]
 发现问题：（描述+复现步骤）
 结论：通过 / 有条件通过（列条件）/ 不通过（列阻塞项）
