@@ -86,6 +86,10 @@ TRIGGERS = {
     65: ["integration/SiteSearchFormat", "features/webread/", "core/SettingsStore",
          "ui/qml/SiteTokenCard.qml", "ui/assets/translate.json", "interfaces/TextCatalog",
          "tools/test/unit_tests.cpp"],  # 站点读搜能力增强：地址规范化+通用响应净化（D-114）
+    66: ["core/SiteTemplateDoc", "core/SettingsStore", "features/webread/", "features/rules/",
+         "core/CommandChannel", "core/AppCore", "interfaces/TextCatalog",
+         "integration/SiteSearchFormat", "ui/qml/SiteTokenCard.qml", "ui/assets/translate.json",
+         "tools/test/unit_tests.cpp"],  # 站点模板规则文档：模板只在规则目录规则文档里配（D-115）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

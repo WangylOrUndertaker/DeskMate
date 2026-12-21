@@ -118,9 +118,10 @@ bool applySiteAuth(const QString &host, SettingsStore *settings,
     return true;
 }
 
-// 通用站点 API 取数（D-102）：某些站点的令牌只对 REST API 生效，HTML 页面仍跳
-// 登录墙。代码**不内置任何具体站点的适配**——由用户在设置页为该域名配置
-// 「API URL 模板」，模板里用 {path}/{query}/{host}/{scheme}/{param:name} 占位符描述映射。
+// 通用站点 API 取数（D-102；T-998 模板来源改为规则目录的规则文档）：某些站点的令牌只对
+// REST API 生效，HTML 页面仍跳登录墙。代码**不内置任何具体站点的适配**——用户在规则
+// 目录的站点模板规则文档里为该域名配置「读取 API 模板」，模板里用
+// {path}/{query}/{host}/{scheme}/{param:name} 占位符描述映射。
 // T-997：模板展开抽到 integration/SiteSearchFormat（纯函数，可单测）；
 // 响应解析兼容两类通用 JSON 形态：
 //   · 单对象 {title, body.storage.value}（知识库页面类 REST）
@@ -220,6 +221,9 @@ void WebReadExtension::initialize()
         return;
     m_initialized = true;
     migrateLegacyCredentialKeys();   // T-997 / D-114：旧带协议站点键的凭据搬到规范键
+    // T-998 / D-115：每次启动读取规则目录里的站点模板规则文档（模板只在规则文档里配）。
+    if (m_settings)
+        m_settings->siteTemplateDocState();
     registerTools();
 }
 
@@ -421,12 +425,12 @@ void WebReadExtension::registerTools()
         const QUrl pageUrl(d.normalizedUrl);
         const QString host = normalizeWebHost(pageUrl.host());
         const bool hasAuth = applySiteAuth(host, settings, creds, headers);
-        // T-997 / D-114：已配令牌但撞登录墙且没配 API 模板时，提示里补一句可配模板的指引
+        // T-997 / D-114：已配令牌但撞登录墙且规则文档里没配读取 API 模板时，提示里补一句可配模板的指引
         const QString apiHint = (hasAuth && settings->webApiTemplate(host).isEmpty())
             ? Text::Web::kLoginWallApiHint : QString();
 
-        // 站点 API 模式（D-102）：用户为该域名配置了 API URL 模板时走模板取数，
-        // 不抓 HTML（某些站点令牌只对 API 生效）。代码不内置任何具体站点适配。
+        // 站点 API 模式（D-102；T-998 模板来自规则目录的规则文档）：该域名在规则文档里配了
+        // 读取 API 模板时走模板取数，不抓 HTML（某些站点令牌只对 API 生效）。代码不内置任何具体站点适配。
         const QString apiTemplate = settings->webApiTemplate(host);
         if (hasAuth && !apiTemplate.isEmpty()) {
             const QString token = readSiteToken(host, settings, creds);
@@ -502,8 +506,8 @@ void WebReadExtension::registerTools()
     // ---- D-108 / T-991；D-109 默认化：站点内检索（search_site，取数类 B8）----
     // 通用方案：任意 REST 站点配「只读令牌」即可按关键词搜→fetch_url 读。
     // D-109 用户「默认除了写入，其他权限都支持」：**无需手配检索模板**——
-    // 内置通用默认模板 {scheme}://{host}/search?q={query} 兜底，用户模板可覆盖。
-    // 代码零站点知识（B11）：默认模板是通用形态，特殊站点由用户模板描述。
+    // 内置通用默认模板 {scheme}://{host}/search?q={query} 兜底；规则文档里的检索模板可覆盖。
+    // 代码零站点知识（B11）：默认模板是通用形态，特殊站点由规则目录的规则文档描述（T-998）。
     CapabilityBus::ToolSpec search;
     search.name = QStringLiteral("search_site");
     search.category = QStringLiteral("web");
@@ -562,7 +566,7 @@ void WebReadExtension::registerTools()
         const QString token = readSiteToken(host, settings, creds);
         if (scheme.isEmpty() || token.isEmpty())
             return fail(Text::Web::kSearchNoToken.arg(host));
-        // D-109：用户模板优先；未配则用内置通用默认模板（不再拒绝「未配检索模板」）。
+        // D-109：规则文档里的检索模板优先（T-998）；未配则用内置通用默认模板（不再拒绝「未配检索模板」）。
         QString tpl = settings->webSearchTemplate(host);
         if (tpl.isEmpty())
             tpl = QStringLiteral("{scheme}://{host}/search?q={query}");

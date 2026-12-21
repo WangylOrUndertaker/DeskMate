@@ -3,6 +3,7 @@
 #include "interfaces/TextCatalog.h"
 #include "core/CapabilityBus.h"
 #include "core/SettingsStore.h"
+#include "core/SiteTemplateDoc.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -124,8 +125,14 @@ void RulesExtension::registerTools()
             return fail(Text::Rules::kDirMissing.arg(ruleDir));
 
         QDir dir(ruleDir);
-        const QFileInfoList entries = dir.entryInfoList(QDir::Files | QDir::NoDotAndDotDot,
-                                                        QDir::Name);
+        QFileInfoList entries = dir.entryInfoList(QDir::Files | QDir::NoDotAndDotDot,
+                                                  QDir::Name);
+        // T-998 / D-115：规则目录里的站点模板规则文档是软件配置，不是业务规则，不参与 match_rule。
+        const QString tplDoc = siteTemplateDocFileName();
+        for (int i = entries.size() - 1; i >= 0; --i) {
+            if (entries.at(i).fileName() == tplDoc)
+                entries.removeAt(i);
+        }
         if (entries.isEmpty())
             return fail(Text::Rules::kDirEmpty.arg(ruleDir));
 
