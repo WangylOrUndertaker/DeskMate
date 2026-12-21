@@ -45,6 +45,8 @@ public:
     Q_INVOKABLE void saveWebToken(const QString &host, const QString &scheme,
                                   const QString &secret, const QString &access = QStringLiteral("read"));
     Q_INVOKABLE void removeWebToken(const QString &host);
+    // T-997 / D-114：按设置迁移留下的备忘把旧凭据键搬到规范 host 键（幂等，initialize 自动调用）。
+    Q_INVOKABLE void migrateLegacyCredentialKeys();
 
     // ---- 全网搜索 Key 管理（设置页 SearchServiceCard 调用，D-109）----
     // Key 本体只写凭据管理器（键 web.searchKey，R7/B12 不落明文）；

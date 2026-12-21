@@ -16,6 +16,7 @@
 #include "integration/LlmErrorText.h"
 #include "integration/FeishuErrorText.h"
 #include "integration/MarkdownRender.h"
+#include "integration/SiteSearchFormat.h"
 #include <QTemporaryDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -200,7 +201,7 @@ private slots:
         legacy["autoStart"] = false;
         legacy["llmModel"] = QStringLiteral("glm-5.3-flash");
         const QJsonObject migrated = migrateSettingsJson(legacy);
-        QCOMPARE(migrated.value("schemaVersion").toInt(), 2);   // D-109 起当前版本=2
+        QCOMPARE(migrated.value("schemaVersion").toInt(), 3);   // D-114 起当前版本=3
         QCOMPARE(migrated.value("taskNotification").toBool(), true);
         QCOMPARE(migrated.value("autoStart").toBool(), false);
         QCOMPARE(migrated.value("llmModel").toString(), QStringLiteral("glm-5.3-flash"));
@@ -209,11 +210,11 @@ private slots:
     void settingsMigrateIdempotent()
     {
         // 已是当前版本的文件再迁移不变（只升不降）
-        QJsonObject v2;
-        v2["schemaVersion"] = 2;
-        v2["taskNotification"] = false;
-        const QJsonObject again = migrateSettingsJson(v2);
-        QCOMPARE(again.value("schemaVersion").toInt(), 2);
+        QJsonObject v3;
+        v3["schemaVersion"] = 3;
+        v3["taskNotification"] = false;
+        const QJsonObject again = migrateSettingsJson(v3);
+        QCOMPARE(again.value("schemaVersion").toInt(), 3);
         QCOMPARE(again.value("taskNotification").toBool(), false);
     }
 
@@ -234,7 +235,7 @@ private slots:
         QFile r(path);
         QVERIFY(r.open(QIODevice::ReadOnly));
         const QJsonObject saved = QJsonDocument::fromJson(r.readAll()).object();
-        QCOMPARE(saved.value("schemaVersion").toInt(), 1);   // save() 写 kSchemaVersion（=1）
+        QCOMPARE(saved.value("schemaVersion").toInt(), 3);   // save() 写 kSchemaVersion（=3）
     }
 
     // ---- D2：LLM 错误文案纯函数（T-950）----
@@ -484,6 +485,196 @@ private slots:
         const QString html2 = renderPlainTextHtml(QStringLiteral("<script>&"), t, &unsafe2);
         QVERIFY(!html2.contains(QStringLiteral("<script")));
         QVERIFY(html2.contains(QStringLiteral("&lt;script&gt;&amp;")));
+    }
+
+    // ---- T-997 / D-114：站点读搜能力增强（地址规范化 / 关键响应净化 / 模板展开）----
+    void normalizeWebHostForms()
+    {
+        QCOMPARE(normalizeWebHost(QStringLiteral("http://Example.COM/")), QStringLiteral("example.com"));
+        QCOMPARE(normalizeWebHost(QStringLiteral("https://example.com/a/b?x=1")), QStringLiteral("example.com"));
+        QCOMPARE(normalizeWebHost(QStringLiteral("  Example.com  ")), QStringLiteral("example.com"));
+        QCOMPARE(normalizeWebHost(QStringLiteral("Example.com:8080")), QStringLiteral("example.com:8080"));
+        QCOMPARE(normalizeWebHost(QStringLiteral("http://example.com:80/")), QStringLiteral("example.com"));
+        QCOMPARE(normalizeWebHost(QStringLiteral("https://example.com:443/x")), QStringLiteral("example.com"));
+        QCOMPARE(normalizeWebHost(QStringLiteral("https://example.com:8443/x")), QStringLiteral("example.com:8443"));
+        QVERIFY(normalizeWebHost(QString()).isEmpty());
+        QVERIFY(normalizeWebHost(QStringLiteral("   ")).isEmpty());
+        QVERIFY(normalizeWebHost(QStringLiteral("http://")).isEmpty());
+    }
+
+    void settingsV2ToV3NormalizesSiteKeys()
+    {
+        QJsonObject v2;
+        v2["schemaVersion"] = 2;
+        QJsonObject hosts;
+        hosts["http://Wiki.Example.com/"] = QStringLiteral("bearer");
+        v2["webTokenHosts"] = hosts;
+        QJsonObject acc;
+        acc["http://Wiki.Example.com/"] = QStringLiteral("read");
+        v2["webTokenAccess"] = acc;
+        QJsonObject api;
+        api["http://wiki.example.com/"] = QStringLiteral("{scheme}://{host}/api/{param:pageId}");
+        v2["webApiTemplates"] = api;
+        const QJsonObject m = migrateSettingsJson(v2);
+        QCOMPARE(m.value("schemaVersion").toInt(), 3);
+        const QJsonObject mh = m.value("webTokenHosts").toObject();
+        QCOMPARE(mh.value("wiki.example.com").toString(), QStringLiteral("bearer"));
+        QVERIFY(!mh.contains("http://Wiki.Example.com/"));
+        QCOMPARE(m.value("webTokenAccess").toObject().value("wiki.example.com").toString(),
+                 QStringLiteral("read"));
+        QCOMPARE(m.value("webApiTemplates").toObject().value("wiki.example.com").toString(),
+                 QStringLiteral("{scheme}://{host}/api/{param:pageId}"));
+        QCOMPARE(m.value("webSiteSchemes").toObject().value("wiki.example.com").toString(),
+                 QStringLiteral("http"));
+        // 旧键 → 规范键的凭据迁移备忘（供 WebReadExtension 搬凭据键）
+        const QJsonObject legacy = m.value("webLegacyCredentialHosts").toObject();
+        QCOMPARE(legacy.value("webTokenHosts\nhttp://Wiki.Example.com/").toString(),
+                 QStringLiteral("wiki.example.com"));
+        // 幂等：v3 再迁移不变，且不重复生成备忘
+        const QJsonObject again = migrateSettingsJson(m);
+        QCOMPARE(again.value("schemaVersion").toInt(), 3);
+        QCOMPARE(again.value("webTokenHosts").toObject().value("wiki.example.com").toString(),
+                 QStringLiteral("bearer"));
+        QCOMPARE(again.value("webLegacyCredentialHosts").toObject().size(), legacy.size());
+    }
+
+    void settingsSiteMetadataNormalized()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        SettingsStore st(dir.filePath("settings.json"));
+        st.setWebTokenHost(QStringLiteral("http://Wiki.Example.com/"), QStringLiteral("bearer"));
+        QCOMPARE(st.webTokenScheme(QStringLiteral("wiki.example.com")), QStringLiteral("bearer"));
+        QCOMPARE(st.webTokenScheme(QStringLiteral("http://Wiki.Example.com/")), QStringLiteral("bearer"));
+        QCOMPARE(st.webSiteScheme(QStringLiteral("wiki.example.com")), QStringLiteral("http"));
+        st.setWebTokenAccess(QStringLiteral("http://Wiki.Example.com/"), QStringLiteral("write"));
+        QCOMPARE(st.webTokenAccess(QStringLiteral("wiki.example.com")), QStringLiteral("write"));
+        st.setWebApiTemplate(QStringLiteral("http://Wiki.Example.com/"), QStringLiteral("a/{param:pageId}"));
+        QCOMPARE(st.webApiTemplate(QStringLiteral("wiki.example.com")), QStringLiteral("a/{param:pageId}"));
+        st.setWebSearchTemplate(QStringLiteral("https://Search.Example.com/x"), QStringLiteral("s?q={query}"));
+        QCOMPARE(st.webSearchTemplate(QStringLiteral("search.example.com")), QStringLiteral("s?q={query}"));
+        QCOMPARE(st.webSiteScheme(QStringLiteral("search.example.com")), QStringLiteral("https"));
+        st.removeWebTokenHost(QStringLiteral("http://Wiki.Example.com/"));
+        QVERIFY(st.webTokenScheme(QStringLiteral("wiki.example.com")).isEmpty());
+        QCOMPARE(st.webTokenAccess(QStringLiteral("wiki.example.com")), QStringLiteral("read"));
+        QVERIFY(st.webSiteScheme(QStringLiteral("wiki.example.com")).isEmpty());
+        QCOMPARE(st.webApiTemplate(QStringLiteral("wiki.example.com")), QStringLiteral("a/{param:pageId}"));
+        QVERIFY(st.webLegacyCredentialHosts().isEmpty());
+    }
+
+    void cleanSiteTextStripsHighlightEntities()
+    {
+        const QString raw = QStringLiteral("@@@hl@@@部署@@@endhl@@@ &amp; 配置&nbsp;&#39;x&#39; &#x4E2D;\u00a0\u00a0y");
+        QCOMPARE(cleanSiteText(raw), QStringLiteral("部署 & 配置 'x' 中 y"));
+        QCOMPARE(cleanSiteText(QStringLiteral("&quot;a&quot; &lt;b&gt;")), QStringLiteral("\"a\" <b>"));
+    }
+
+    void formatSiteSearchJsonWrapped()
+    {
+        const QByteArray body = QByteArrayLiteral(
+            "{\"results\":[{"
+            "\"title\":\"@@@hl@@@T@@@endhl@@@\","
+            "\"content\":{\"id\":\"1\",\"title\":\"Clean Title\","
+            "\"_links\":{\"self\":\"http://h/rest/api/content/1\",\"webui\":\"/pages/1\"}},"
+            "\"excerpt\":\"@@@hl@@@部署@@@endhl@@@ &amp; 发布&nbsp;说明\","
+            "\"url\":\"/pages/viewpage.action?pageId=1\"}]}");
+        const SiteSearchFormatResult r = formatSiteSearchJson(body, QStringLiteral("http://h"));
+        QVERIFY(r.recognized);
+        QCOMPARE(r.hits.size(), 1);
+        QCOMPARE(r.hits.at(0).title, QStringLiteral("Clean Title"));
+        QCOMPARE(r.hits.at(0).link, QStringLiteral("http://h/rest/api/content/1"));
+        QCOMPARE(r.hits.at(0).summary, QStringLiteral("部署 & 发布 说明"));
+    }
+
+    void formatSiteSearchJsonFlatItemsAndFallback()
+    {
+        const QByteArray items = QByteArrayLiteral(
+            "{\"items\":[{\"title\":\"A\",\"url\":\"/a\",\"description\":\"d\"},"
+            "{\"title\":\"B\",\"html_url\":\"https://x/b\",\"summary\":\"s\"}]}");
+        const SiteSearchFormatResult r = formatSiteSearchJson(items, QStringLiteral("http://h"));
+        QVERIFY(r.recognized);
+        QCOMPARE(r.hits.size(), 2);
+        QCOMPARE(r.hits.at(0).link, QStringLiteral("http://h/a"));
+        QCOMPARE(r.hits.at(0).summary, QStringLiteral("d"));
+        QCOMPARE(r.hits.at(1).link, QStringLiteral("https://x/b"));
+        // maxHits 截断
+        QCOMPARE(formatSiteSearchJson(items, QStringLiteral("http://h"), 1).hits.size(), 1);
+        // 空数组：识别为列表形态但无候选
+        const SiteSearchFormatResult empty = formatSiteSearchJson(QByteArrayLiteral("{\"results\":[]}"));
+        QVERIFY(empty.recognized);
+        QVERIFY(empty.hits.isEmpty());
+        // 非列表形态 → 交调用方回退原文
+        QVERIFY(!formatSiteSearchJson(QByteArrayLiteral("<html>登录</html>")).recognized);
+        QVERIFY(!formatSiteSearchJson(QByteArrayLiteral("{\"title\":\"single\"}")).recognized);
+    }
+
+    void siteSearchHitsToTextFormats()
+    {
+        SiteSearchFormatResult r;
+        r.recognized = true;
+        SiteSearchHit a;
+        a.title = QStringLiteral("标题一");
+        a.link = QStringLiteral("http://h/p/1");
+        a.summary = QStringLiteral("摘要一");
+        SiteSearchHit b;
+        b.link = QStringLiteral("http://h/p/2");
+        r.hits << a << b;
+        const QString txt = siteSearchHitsToText(r);
+        QVERIFY(txt.contains(QStringLiteral("1. 标题一")));
+        QVERIFY(txt.contains(QStringLiteral("链接：http://h/p/1")));
+        QVERIFY(txt.contains(QStringLiteral("摘要：摘要一")));
+        QVERIFY(txt.contains(QStringLiteral("2. (无标题)")));
+    }
+
+    void resolveSiteSchemePrefersLiteralAndSiteScheme()
+    {
+        QCOMPARE(resolveSiteScheme(QStringLiteral("{scheme}://{host}/search?q={query}"),
+                                   QStringLiteral("http")), QStringLiteral("http"));
+        QCOMPARE(resolveSiteScheme(QStringLiteral("http://{host}/x"), QStringLiteral("https")),
+                 QStringLiteral("http"));
+        QCOMPARE(resolveSiteScheme(QStringLiteral("https://{host}"), QStringLiteral("http")),
+                 QStringLiteral("https"));
+        QCOMPARE(resolveSiteScheme(QStringLiteral("{scheme}://{host}"), QString()), QStringLiteral("https"));
+        QCOMPARE(resolveSiteScheme(QStringLiteral("  HTTP://{host}"), QStringLiteral("https")),
+                 QStringLiteral("http"));
+    }
+
+    void expandSearchUrlEncodesQuery()
+    {
+        const QString u = expandSearchUrl(QStringLiteral("{scheme}://{host}/rest/api/search?cql={query}"),
+                                          QStringLiteral("http"),
+                                          QStringLiteral("wiki.example.com"),
+                                          QStringLiteral("部署 文档"));
+        QCOMPARE(u, QStringLiteral("http://wiki.example.com/rest/api/search?cql=%E9%83%A8%E7%BD%B2%20%E6%96%87%E6%A1%A3"));
+    }
+
+    void expandSiteApiTemplateParam()
+    {
+        const QUrl page(QStringLiteral("http://h/pages/viewpage.action?pageId=12345"));
+        const SiteApiUrlResult r = expandSiteApiTemplate(
+            QStringLiteral("{scheme}://{host}/rest/api/content/{param:pageId}?expand=body.storage"), page);
+        QVERIFY(r.error.isEmpty());
+        QCOMPARE(r.url, QStringLiteral("http://h/rest/api/content/12345?expand=body.storage"));
+        // 缺省参数为空
+        const SiteApiUrlResult r2 = expandSiteApiTemplate(
+            QStringLiteral("{scheme}://{host}/x?a={param:missing}"), page);
+        QVERIFY(r2.error.isEmpty());
+        QCOMPARE(r2.url, QStringLiteral("http://h/x?a="));
+        // 未识别占位符 → 报错
+        const SiteApiUrlResult r3 = expandSiteApiTemplate(
+            QStringLiteral("{scheme}://{host}/{bogus}"), page);
+        QVERIFY(r3.url.isEmpty());
+        QVERIFY(!r3.error.isEmpty());
+        // {seg:N} / {title} / {path}
+        const QUrl doc(QStringLiteral("https://h/a/b%20c/My+Page.html?x=1&y=2"));
+        const SiteApiUrlResult r4 = expandSiteApiTemplate(
+            QStringLiteral("{scheme}://{host}/{seg:0}/{title}?q={query}"), doc);
+        QVERIFY(r4.error.isEmpty());
+        QCOMPARE(r4.url, QStringLiteral("https://h/a/My%20Page?q=x=1&y=2"));
+        // 无占位符原样返回
+        const SiteApiUrlResult r5 = expandSiteApiTemplate(QStringLiteral("http://h/plain"), page);
+        QVERIFY(r5.error.isEmpty());
+        QCOMPARE(r5.url, QStringLiteral("http://h/plain"));
     }
 };
 

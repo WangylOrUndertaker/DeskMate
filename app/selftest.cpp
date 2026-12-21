@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E64 断言。
+// 进程内行为自检（--selftest）：E1~E65 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -42,6 +42,7 @@
 #include "integration/WebPolicy.h"
 #include "integration/HtmlToText.h"
 #include "integration/MarkdownRender.h"   // D-113：模型回复多格式渲染断言
+#include "integration/SiteSearchFormat.h"   // D-114：站点读搜能力增强断言
 #include "features/webread/WebReadExtension.h"
 #include "features/rules/RuleMatch.h"
 #include "core/SettingsStore.h"
@@ -49,9 +50,56 @@
 #include "interfaces/TextBridge.h"   // D-112：界面文案 key 化断言
 #include "features/conversation/ConversationExtension.h"
 #include "features/manual/FeatureManual.h"
+#include "integration/ICredentialStore.h"
+#include "integration/IHttpClient.h"
+#include <QMap>
 #include "Diagnostics.h"
 
 namespace DeskMate {
+
+namespace {
+// T-997 / D-114：E65 全链路用隔离替身（不碰真实凭据、不真联网）。
+class FakeCreds : public ICredentialStore
+{
+public:
+    QMap<QString, QString> map;
+    bool set(const QString &key, const QString &secret) override
+    { map.insert(key, secret); return true; }
+    std::optional<QString> get(const QString &key) const override
+    {
+        const auto it = map.constFind(key);
+        if (it == map.constEnd())
+            return std::nullopt;
+        return *it;
+    }
+    bool remove(const QString &key) override { map.remove(key); return true; }
+};
+
+class FakeHttp : public IHttpClient
+{
+public:
+    QString lastUrl;
+    QMap<QString, QString> lastHeaders;
+    QByteArray nextBody;
+    QString nextErr;   // 非空：模拟 HTTP 错误状态（4xx 带响应体时仍返回 body）
+    QString lastError() const override { return nextErr; }
+    std::optional<QByteArray> get(const QString &url,
+                                  const QMap<QString, QString> &headers = {},
+                                  int timeoutMs = 10000) override
+    {
+        Q_UNUSED(timeoutMs);
+        lastUrl = url;
+        lastHeaders = headers;
+        if (nextBody.isEmpty() && !nextErr.isEmpty())
+            return std::nullopt;
+        return nextBody;
+    }
+    std::optional<QByteArray> post(const QString &, const QByteArray &,
+                                   const QMap<QString, QString> & = {},
+                                   int = 10000) override
+    { return std::nullopt; }
+};
+} // namespace
 
 // A 档核心契约（18 条）——与 assertion_registry.py CORE 一致（check-doc-sync [1] 对账）。
 // 任何产品代码改动必跑：托盘/切页/待办/提醒/通知的静默失效兜底。
@@ -87,7 +135,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E64 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E65 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -1444,6 +1492,227 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         }
         check(64, e64Ok, "模型回复多格式渲染：Markdown 安全渲染+format 兼容+原文复制+外链白名单；技能菜单固定高度(<=6行)+可滚动");
     } else skip(64, "模型回复多格式渲染+技能菜单滚动");
+
+    // ---- T-997 / D-114：站点读搜能力增强（E65，B 档）----
+    // 守「配了令牌的站点可直接搜+读」的通用链路（站点无关，代码零站点名）：
+    //   ① 纯函数：host 规范化 / v2→v3 迁移 / 搜索响应净化 / 模板协议判定 / {param:name}；
+    //   ② 设置面：带协议网址作站点键可回读、协议元数据、删令牌清元数据；
+    //   ③ 工具链路：saveWebToken("http://host/") 后 search_site 用纯 host 能找到令牌
+    //      （不再误报「没配令牌」），配了检索模板时 http 内网站不再被强制 https；
+    //      凭据键迁移幂等（备忘为空 / 有旧键搬到规范键）。
+    if (want(65)) {
+        bool fOk = true, sOk = true, tOk = true, cOk = true;
+        QStringList why;
+
+        // ① 纯函数
+        fOk &= normalizeWebHost(QStringLiteral("http://Example.COM/")) == QStringLiteral("example.com");
+        fOk &= normalizeWebHost(QStringLiteral("https://example.com:443/a?b=1")) == QStringLiteral("example.com");
+        fOk &= normalizeWebHost(QStringLiteral("Example.com:8080")) == QStringLiteral("example.com:8080");
+        fOk &= normalizeWebHost(QString()).isEmpty();
+        fOk &= cleanSiteText(QStringLiteral("@@@hl@@@部署@@@endhl@@@ &amp; 发布&nbsp;说明"))
+               == QStringLiteral("部署 & 发布 说明");
+        const SiteSearchFormatResult fr = formatSiteSearchJson(QByteArrayLiteral(
+            "{\"results\":[{\"title\":\"@@@hl@@@T@@@endhl@@@\","
+            "\"content\":{\"title\":\"干净标题\",\"_links\":{\"self\":\"/rest/api/content/1\"}},"
+            "\"excerpt\":\"@@@hl@@@摘要@@@endhl@@@\"}]}"),
+            QStringLiteral("http://h"));
+        fOk &= fr.recognized && fr.hits.size() == 1
+               && fr.hits.at(0).title == QStringLiteral("干净标题")
+               && fr.hits.at(0).link == QStringLiteral("http://h/rest/api/content/1")
+               && fr.hits.at(0).summary == QStringLiteral("摘要");
+        fOk &= !formatSiteSearchJson(QByteArrayLiteral("<html>login</html>")).recognized;
+        fOk &= resolveSiteScheme(QStringLiteral("{scheme}://{host}/s?q={query}"),
+                                 QStringLiteral("http")) == QStringLiteral("http");
+        fOk &= resolveSiteScheme(QStringLiteral("https://{host}/s"), QStringLiteral("http"))
+               == QStringLiteral("https");
+        fOk &= expandSearchUrl(QStringLiteral("{scheme}://{host}/s?q={query}"),
+                               QStringLiteral("http"), QStringLiteral("h"),
+                               QStringLiteral("部署 文档"))
+               == QStringLiteral("http://h/s?q=%E9%83%A8%E7%BD%B2%20%E6%96%87%E6%A1%A3");
+        const SiteApiUrlResult au = expandSiteApiTemplate(
+            QStringLiteral("{scheme}://{host}/rest/api/content/{param:pageId}?expand=body.storage"),
+            QUrl(QStringLiteral("http://h/pages/viewpage.action?pageId=12345")));
+        fOk &= au.error.isEmpty()
+               && au.url == QStringLiteral("http://h/rest/api/content/12345?expand=body.storage");
+        fOk &= !expandSiteApiTemplate(QStringLiteral("{scheme}://{host}/{bogus}"),
+                                      QUrl(QStringLiteral("http://h/x"))).error.isEmpty();
+        // v2→v3 迁移：旧带协议键归一 + 协议提取 + 凭据迁移备忘
+        QJsonObject v2;
+        v2[QStringLiteral("schemaVersion")] = 2;
+        v2[QStringLiteral("webTokenHosts")] = QJsonObject{{QStringLiteral("http://Old.Example.com/"),
+                                                           QStringLiteral("bearer")}};
+        const QJsonObject mv = migrateSettingsJson(v2);
+        fOk &= mv.value(QStringLiteral("schemaVersion")).toInt() == 3
+               && mv.value(QStringLiteral("webTokenHosts")).toObject()
+                      .value(QStringLiteral("old.example.com")).toString() == QStringLiteral("bearer")
+               && mv.value(QStringLiteral("webSiteSchemes")).toObject()
+                      .value(QStringLiteral("old.example.com")).toString() == QStringLiteral("http")
+               && mv.value(QStringLiteral("webLegacyCredentialHosts")).toObject()
+                      .value(QStringLiteral("webTokenHosts\nhttp://Old.Example.com/")).toString()
+                      == QStringLiteral("old.example.com");
+        if (!fOk) why << QStringLiteral("纯函数");
+
+        // ② 设置面（用临时目录注入，不碰用户真实配置）
+        QTemporaryDir tmpDir;
+        if (core.settings()) {
+            sOk &= tmpDir.isValid();
+            SettingsStore st(tmpDir.filePath(QStringLiteral("settings.json")));
+            st.setWebTokenHost(QStringLiteral("http://Cfg.Example.com/"), QStringLiteral("bearer"));
+            sOk &= st.webTokenScheme(QStringLiteral("cfg.example.com")) == QStringLiteral("bearer");
+            sOk &= st.webSiteScheme(QStringLiteral("cfg.example.com")) == QStringLiteral("http");
+            st.setWebApiTemplate(QStringLiteral("http://Cfg.Example.com/"),
+                                 QStringLiteral("{scheme}://{host}/{param:pageId}"));
+            sOk &= st.webApiTemplate(QStringLiteral("cfg.example.com"))
+                       .contains(QStringLiteral("{param:pageId}"));
+            st.setWebSearchTemplate(QStringLiteral("https://cfg.example.com/x"),
+                                    QStringLiteral("s?q={query}"));
+            sOk &= st.webSearchTemplate(QStringLiteral("cfg.example.com"))
+                       .contains(QStringLiteral("s?q={query}"));
+            sOk &= st.webSiteScheme(QStringLiteral("cfg.example.com")) == QStringLiteral("https");
+            st.removeWebTokenHost(QStringLiteral("http://Cfg.Example.com/"));
+            sOk &= st.webTokenScheme(QStringLiteral("cfg.example.com")).isEmpty()
+                   && st.webTokenAccess(QStringLiteral("cfg.example.com")) == QStringLiteral("read")
+                   && st.webSiteScheme(QStringLiteral("cfg.example.com")).isEmpty();
+        } else {
+            sOk = false;
+        }
+        if (!sOk) why << QStringLiteral("设置面");
+
+        // ③ 工具链路：配令牌时用户填带协议网址 → search_site 用纯 host 能找到令牌
+        const CapabilityBus::ToolSpec *searchSpec = core.bus()->findTool(QStringLiteral("search_site"));
+        const CapabilityBus::ToolSpec *fetchSpec = core.bus()->findTool(QStringLiteral("fetch_url"));
+        if (searchSpec && searchSpec->handler && core.settings() && core.webRead()) {
+            DeskMate::SettingsStore *st = core.settings();
+            const QString h = QStringLiteral("selftest-site.example.com");
+            const QString hUrl = QStringLiteral("http://selftest-site.example.com/");
+            const QString fakeToken = QStringLiteral("selftest_site_fake_token_xyz");  // secret-allow B12: 自检假令牌非真实凭据，测后删除
+            core.webRead()->saveWebToken(hUrl, QStringLiteral("bearer"), fakeToken,
+                                         QStringLiteral("read"));
+            tOk &= st->webTokenScheme(h) == QStringLiteral("bearer");
+            tOk &= st->webSiteScheme(h) == QStringLiteral("http");
+            // 纯 host 搜：不再报「没配访问令牌」（.invalid 抓取失败或模板不合也属预期，只判令牌识别）
+            const auto r1 = searchSpec->handler(QJsonObject{
+                {QStringLiteral("host"), h}, {QStringLiteral("query"), QStringLiteral("部署")}});
+            const QString e1 = r1.value(QStringLiteral("error")).toString();
+            tOk &= !e1.contains(QStringLiteral("没配访问令牌")) && !e1.contains(QStringLiteral("未配"));
+            // 带协议网址作 host 搜：同样识别令牌
+            const auto r2 = searchSpec->handler(QJsonObject{
+                {QStringLiteral("host"), hUrl}, {QStringLiteral("query"), QStringLiteral("部署")}});
+            tOk &= !r2.value(QStringLiteral("error")).toString().contains(QStringLiteral("没配访问令牌"));
+            // 未配域仍如实报令牌引导
+            const auto r3 = searchSpec->handler(QJsonObject{
+                {QStringLiteral("host"), QStringLiteral("selftest-unknown.example.com")},
+                {QStringLiteral("query"), QStringLiteral("部署")}});
+            tOk &= r3.value(QStringLiteral("error")).toString().contains(QStringLiteral("令牌"));
+            // fetch_url：配了令牌（无 API 模板）访问不可解析域 → 失败但是网络原因，不是闸门拒绝
+            if (fetchSpec && fetchSpec->handler) {
+                const auto fr2 = fetchSpec->handler(QJsonObject{
+                    {QStringLiteral("url"), QStringLiteral("http://selftest-site.example.com/pages/1")}});
+                const QString fe = fr2.value(QStringLiteral("error")).toString();
+                tOk &= !fr2.value(QStringLiteral("ok")).toBool();
+                tOk &= !fe.contains(QStringLiteral("未开放")) && !fe.contains(QStringLiteral("白名单"));
+            }
+            // 清理：删令牌 + 模板 + 协议元数据
+            st->setWebSearchTemplate(h, QString());
+            st->setWebApiTemplate(h, QString());
+            core.webRead()->removeWebToken(h);
+            tOk &= st->webTokenScheme(h).isEmpty() && st->webSiteScheme(h).isEmpty();
+        } else {
+            tOk = false;
+            why << QStringLiteral("工具链路");
+        }
+        if (!tOk) why << QStringLiteral("工具链路");
+
+        // ④ 全链路（隔离替身，不碰真实配置/网络）：旧 v2 配置带协议站点键 → 迁移归一
+        //    → 旧凭据键搬到规范键 → 配令牌即可站内搜（响应净化成交付文本）→ 按 API 模板读正文。
+        {
+            QTemporaryDir tmpCfg;
+            const QString cfgPath = tmpCfg.filePath(QStringLiteral("legacy.json"));
+            QFile cf(cfgPath);
+            const QByteArray legacyJson = QByteArrayLiteral(
+                "{\"schemaVersion\":2,"
+                "\"webOpenNet\":false,"
+                "\"webTokenHosts\":{\"http://Legacy.Example.com/\":\"bearer\"},"
+                "\"webTokenAccess\":{\"http://Legacy.Example.com/\":\"read\"},"
+                "\"webApiTemplates\":{\"http://Legacy.Example.com/\":\"{scheme}://{host}/rest/api/content/{param:pageId}?expand=body.storage\"}}");
+            const bool wrote = cf.open(QIODevice::WriteOnly) && cf.write(legacyJson) == legacyJson.size();
+            cf.close();
+            cOk &= tmpCfg.isValid() && wrote;
+            SettingsStore st(cfgPath);
+            cOk &= st.webTokenScheme(QStringLiteral("legacy.example.com")) == QStringLiteral("bearer")
+                   && st.webSiteScheme(QStringLiteral("legacy.example.com")) == QStringLiteral("http")
+                   && st.webApiTemplate(QStringLiteral("legacy.example.com"))
+                          .contains(QStringLiteral("{param:pageId}"));
+            const QString oldKey = QStringLiteral("web.token.http://legacy.example.com/.read");
+            const QString newKey = QStringLiteral("web.token.legacy.example.com.read");
+            const QString fakeLegacy = QStringLiteral("selftest_legacy_token_xyz");  // secret-allow B12: 自检假令牌非真实凭据，测后删除
+            FakeCreds fcreds;
+            fcreds.set(oldKey, fakeLegacy);
+            FakeHttp fhttp;
+            CapabilityBus bus2;
+            WebReadExtension ext(&bus2, &st, &fhttp, &fcreds);
+            ext.initialize();
+            // 旧键已搬到规范键并删除，迁移备忘清空
+            cOk &= fcreds.get(newKey).value_or(QString()) == fakeLegacy
+                   && !fcreds.get(oldKey).has_value()
+                   && st.webLegacyCredentialHosts().isEmpty();
+            // search_site：纯 host 能找到令牌，经 http 协议 + 自定义模板请求，响应净化成交付文本
+            const CapabilityBus::ToolSpec *ss = bus2.findTool(QStringLiteral("search_site"));
+            const CapabilityBus::ToolSpec *fs = bus2.findTool(QStringLiteral("fetch_url"));
+            const QString fakeToken = QStringLiteral("selftest_legacy_token_xyz");  // secret-allow B12: 自检假令牌非真实凭据，测后删除
+            fhttp.nextBody = QByteArrayLiteral(
+                "{\"results\":[{\"title\":\"@@@hl@@@部署@@@endhl@@@\","
+                "\"content\":{\"title\":\"部署手册\",\"_links\":{\"self\":\"http://legacy.example.com/rest/api/content/12345\"}},"
+                "\"excerpt\":\"@@@hl@@@部署@@@endhl@@@ &amp; 回滚&nbsp;步骤\"}]}");
+            const auto sr = ss->handler(QJsonObject{{QStringLiteral("host"), QStringLiteral("legacy.example.com")},
+                                                    {QStringLiteral("query"), QStringLiteral("部署")}});
+            const QString srText = sr.value(QStringLiteral("result")).toString();
+            cOk &= sr.value(QStringLiteral("ok")).toBool()
+                   && srText.contains(QStringLiteral("1. 部署手册"))
+                   && srText.contains(QStringLiteral("http://legacy.example.com/rest/api/content/12345"))
+                   && srText.contains(QStringLiteral("摘要：部署 & 回滚 步骤"))
+                   && !srText.contains(QStringLiteral("@@@hl@@@"));
+            // fetch_url：按 API 模板展开 {param:pageId} 取正文（http 内网站、开关关但已配令牌放行）
+            fhttp.lastUrl.clear();
+            fhttp.nextBody = QByteArrayLiteral(
+                "{\"results\":[{\"content\":{\"title\":\"部署手册\",\"body\":{\"storage\":{\"value\":"
+                "\"<p>第一步：备份配置；第二步：灰度发布；第三步：观察监控指标并记录结果，确认无异常后全量。</p>\"}}}}]}");
+            const auto fr3 = fs->handler(QJsonObject{{QStringLiteral("url"),
+                QStringLiteral("http://legacy.example.com/pages/viewpage.action?pageId=12345")}});
+            const QString frText = fr3.value(QStringLiteral("result")).toString();
+            cOk &= fr3.value(QStringLiteral("ok")).toBool()
+                   && fhttp.lastUrl == QStringLiteral("http://legacy.example.com/rest/api/content/12345?expand=body.storage")
+                   && fhttp.lastHeaders.value(QStringLiteral("Authorization")) == QStringLiteral("Bearer ") + fakeToken
+                   && frText.contains(QStringLiteral("部署手册"))
+                   && frText.contains(QStringLiteral("灰度发布"));
+            // 登录墙/跳转提示：未配 API 模板的已配令牌域撞 401 → 错误含「读取 API 模板」引导
+            st.setWebApiTemplate(QStringLiteral("legacy.example.com"), QString());
+            fhttp.nextBody = QByteArrayLiteral("<html><title>登录</title><body>login required</body></html>");
+            fhttp.nextErr = QStringLiteral("HTTP 401");
+            const auto fr4 = fs->handler(QJsonObject{{QStringLiteral("url"),
+                QStringLiteral("http://legacy.example.com/pages/viewpage.action?pageId=12345")}});
+            cOk &= !fr4.value(QStringLiteral("ok")).toBool()
+                   && fr4.value(QStringLiteral("error")).toString().contains(QStringLiteral("读取 API 模板"));
+            // 已配令牌抓普通网页只拿到登录页空壳（200 但正文很短）→ 引导补 API 模板
+            fhttp.nextErr.clear();
+            fhttp.nextBody = QByteArrayLiteral("<html><head><title>Sign in</title></head><body><p>tiny</p></body></html>");
+            const auto fr5 = fs->handler(QJsonObject{{QStringLiteral("url"),
+                QStringLiteral("http://legacy.example.com/pages/viewpage.action?pageId=12345")}});
+            cOk &= !fr5.value(QStringLiteral("ok")).toBool()
+                   && fr5.value(QStringLiteral("error")).toString().contains(QStringLiteral("读取 API 模板"));
+            const auto sr2 = ss->handler(QJsonObject{{QStringLiteral("host"), QStringLiteral("legacy.example.com")},
+                                                     {QStringLiteral("query"), QStringLiteral("部署")}});
+            Q_UNUSED(sr2);
+        }
+        if (!cOk) why << QStringLiteral("全链路/凭据迁移");
+
+        const bool e65Ok = fOk && sOk && tOk && cOk;
+        if (!e65Ok) {
+            qWarning().noquote() << "      E65 分解：fOk=" << fOk << " sOk=" << sOk
+                                 << " tOk=" << tOk << " cOk=" << cOk << " 失败项=" << why.join(QStringLiteral("、"));
+        }
+        check(65, e65Ok, "站点读搜增强：host规范化+v2→v3迁移+搜索响应净化+协议判定+{param:name}；带协议站点键可回读；search_site识别令牌");
+    } else skip(65, "站点读搜增强");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {

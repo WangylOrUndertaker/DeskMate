@@ -83,6 +83,9 @@ TRIGGERS = {
     64: ["integration/MarkdownRender", "features/conversation/", "ui/qml/pages/ChatPage.qml",
          "ui/qml/ThemeTokens.qml", "ui/assets/translate.json", "core/AppShell", "core/CommandChannel",
          "tools/test/unit_tests.cpp"],  # 模型回复多格式渲染+技能菜单滚动固定高度（D-113）
+    65: ["integration/SiteSearchFormat", "features/webread/", "core/SettingsStore",
+         "ui/qml/SiteTokenCard.qml", "ui/assets/translate.json", "interfaces/TextCatalog",
+         "tools/test/unit_tests.cpp"],  # 站点读搜能力增强：地址规范化+通用响应净化（D-114）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----
