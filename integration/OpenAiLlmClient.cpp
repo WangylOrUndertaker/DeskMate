@@ -159,6 +159,7 @@ void OpenAiLlmClient::resetRequestState()
 {
     m_buffer.clear();
     m_fullText.clear();
+    m_reasoningText.clear();
     m_sawDone = false;
     m_sawReasoningOnly = false;   // T-924：每轮重置，否则上一轮的判定会污染这一轮
     m_replyImages.clear();   // T-255：每次请求重置，避免上一轮的图串到这一轮
@@ -435,14 +436,28 @@ void OpenAiLlmClient::onReadyRead()
                 == QLatin1String("tool_calls"))
             m_sawToolCalls = true;
 
+        // T-999（D-116）：思考过程增量（不同厂商字段名不同：reasoning / reasoning_content）。
+        // 单独累积并经 reasoningReceived 报出——上层落进 assistant 消息的折叠卡片，
+        // 不再像 T-924 之前那样直接丢弃（只留一个 boolean 判空回复）。
+        {
+            const QJsonValue rv = deltaObj.contains(QStringLiteral("reasoning"))
+                ? deltaObj.value(QStringLiteral("reasoning"))
+                : deltaObj.value(QStringLiteral("reasoning_content"));
+            const QString rdelta = rv.isString() ? rv.toString() : QString();
+            if (!rdelta.isEmpty()) {
+                m_reasoningText += rdelta;
+                m_sawReasoningOnly = true;
+                emit reasoningReceived(m_activeId, rdelta);
+            } else if (deltaObj.contains(QStringLiteral("reasoning"))
+                       || deltaObj.contains(QStringLiteral("reasoning_content"))) {
+                // T-924：确实有 reasoning 字段但为空帧——保持"出现过思考过程"的判据不变。
+                m_sawReasoningOnly = true;
+            }
+        }
         const QString delta = consumeContent(deltaObj.value(QStringLiteral("content")), m_activeId);
         if (!delta.isEmpty()) {
             m_fullText += delta;
             emit deltaReceived(m_activeId, delta);
-        } else if (deltaObj.contains(QStringLiteral("reasoning"))) {
-            // T-924：只出思维链、正文为空的现象见头文件 m_sawReasoningOnly 的说明。
-            // 仅在"确实有内容但不在 content 里"时置位，空帧不置位，避免误判。
-            m_sawReasoningOnly = true;
         }
     }
 }

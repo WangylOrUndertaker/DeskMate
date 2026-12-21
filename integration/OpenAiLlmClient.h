@@ -86,6 +86,7 @@ private:
     QTimer *m_connectTimer = nullptr;
     QByteArray m_buffer;         // SSE 按行切分前的残留字节（跨 readyRead 拼接）
     QString m_fullText;          // 本次请求已收到的增量文本之和（finished 时一次性给出）
+    QString m_reasoningText;     // T-999：本次请求已收到的思考过程增量之和（诊断/日志用）
     bool m_sawDone = false;      // 是否收到 data: [DONE]
 
     // T-924：记录本次流是否出现过 **只给 reasoning、不给 content** 的增量。

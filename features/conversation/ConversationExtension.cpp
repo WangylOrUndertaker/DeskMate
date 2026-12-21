@@ -1,5 +1,8 @@
 #include "ConversationExtension.h"
 #include "interfaces/TextCatalog.h"
+#include "interfaces/TextBridge.h"   // T-999：日期分隔（今天/昨天）走文案表
+#include <QCryptographicHash>
+#include <algorithm>
 
 #include "platform/DataPaths.h"   // D-111：运行时文件一律进保存根
 #include "integration/ICredentialStore.h"
@@ -49,6 +52,28 @@ QString prettyTime(const QString &iso)
         return Text::Conv::kDaysAgo.arg(secs / 86400);
     return t.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
 }
+
+// T-999（D-116）：日期分隔行文案——今天/昨天走文案表，其余按日期格式化。
+QString dateGroupLabel(const QDate &d)
+{
+    const QDate today = QDate::currentDate();
+    if (d == today)
+        return TextBridge::t("#000442");   // 今天
+    if (d == today.addDays(-1))
+        return TextBridge::t("#000460");   // 昨天
+    if (d.year() == today.year())
+        return d.toString(QStringLiteral("M月d日"));
+    return d.toString(QStringLiteral("yyyy年M月d日"));
+}
+
+// T-999：折叠卡片里展示的参数/结果摘要——截断到可读长度，避免把整篇文件塞进历史 JSON。
+QString clipSummary(const QString &s, int maxLen)
+{
+    const QString t = s.trimmed();
+    if (t.size() <= maxLen)
+        return t;
+    return t.left(maxLen) + QStringLiteral("…");
+}
 } // namespace
 
 ConversationExtension::ConversationExtension(ILlmClient *llm, ICredentialStore *creds,
@@ -63,6 +88,14 @@ ConversationExtension::ConversationExtension(ILlmClient *llm, ICredentialStore *
         m_intent = new IntentResolver(m_bus);
         m_intent->loadLearned(DataPaths::intentLearnFile());   // D-111
     }
+    // T-999（D-116）：流式渲染节流定时器（合并 streamingChanged，避免每个 token 重算 HTML）。
+    m_streamTimer = new QTimer(this);
+    m_streamTimer->setSingleShot(true);
+    m_streamTimer->setInterval(60);
+    connect(m_streamTimer, &QTimer::timeout, this, [this]() { emit streamingChanged(); });
+    // T-999（D-116）：可见窗口增量模型（QML Repeater 的数据源）。
+    // 构造即建好，保证 QML 首次绑定 messageModel 时非空（CONSTANT 属性不会变更通知）。
+    m_model = new ConversationMessageModel(this);
 }
 
 ConversationExtension::~ConversationExtension()
@@ -103,6 +136,8 @@ void ConversationExtension::initialize()
         connect(m_llm, &ILlmClient::failed, this, &ConversationExtension::onFailed);
         // D-92：模型调用工具 → 执行 → 回传续问
         connect(m_llm, &ILlmClient::toolCallsReceived, this, &ConversationExtension::onToolCalls);
+        // T-999（D-116）：模型思考过程增量（reasoning / reasoning_content）→ 折叠卡片
+        connect(m_llm, &ILlmClient::reasoningReceived, this, &ConversationExtension::onReasoning);
         // T-255：模型回复里带的图片（多模态数组形式）。先攒着，finished 时随消息一起落盘——
         // 边流式边追加消息会让气泡闪烁，且半张图配半句话的中间态没有意义。
         connect(m_llm, &ILlmClient::imageReceived, this,
@@ -514,6 +549,15 @@ void ConversationExtension::load()
     // D-92：customEnabled 键不再读取（免费通道已删，配置齐全即生效）。
     // 旧文件里残留的该键随下次 save() 自然消失，无需迁移逻辑。
     m_history = root.value(QStringLiteral("messages")).toArray();
+    // T-999（D-116）：历史超出保留上限时只留最近 kMaxMessages 条（旧文件可能更长）；
+    // 读入即取最近一页作为首屏可见窗口，更早的要等用户上滚 loadOlder()。
+    while (m_history.size() > kMaxMessages)
+        m_history.removeAt(0);
+    // T-999：全量行缓存按全量历史重建（日期分隔以全量为基准），模型重置为尾部首屏窗口。
+    m_loadedCount = kInitialWindow;
+    rebuildAllRows();
+    resetModelToWindow();
+    m_htmlCache.clear();
 }
 
 void ConversationExtension::save()
@@ -559,31 +603,99 @@ QJsonArray ConversationExtension::messagesJson() const
 // 必须转成 QVariantList —— 每个元素是 QVariantMap，QML 里用 modelData.role 访问。
 QVariantList ConversationExtension::messages() const
 {
+    // T-999：全量行缓存由 rebuildAllRows()/appendMessageFull 维护，直接返回（含日期分隔）。
+    return m_allRows;
+}
+
+QVariantList ConversationExtension::visibleMessages() const
+{
+    // T-999：可见窗口 = 全量行缓存的尾部切片（窗口大小由模型行数派生）。
+    return m_allRows.mid(qBound(0, loadedStart(), m_allRows.size()));
+}
+
+QVariantList ConversationExtension::buildMessageList(int from, int to) const
+{
     QVariantList list;
-    list.reserve(m_history.size());
-    for (const QJsonValue &v : m_history) {
-        const QJsonObject o = v.toObject();
-        const QString role = o.value(QStringLiteral("role")).toString();
-        QVariantMap item;
-        item.insert(QStringLiteral("role"), role);
-        item.insert(QStringLiteral("content"), o.value(QStringLiteral("content")).toString());
-        // T-996（D-113）：format 字段——缺省按角色补默认（旧历史没有该字段），
-        // 未知值回退 plain；渲染结果不落盘，QML 用 format+content 现算。
-        item.insert(QStringLiteral("format"),
-                    normalizeFormat(role, o.value(QStringLiteral("format")).toString()));
-        // T-240：把图片路径交给 QML 渲染缩略图。
-        // QML 侧用 file:// 前缀交给 Image 直接读本地文件，不需要额外接口。
-        QStringList imgs;
-        const QJsonArray arr = o.value(QStringLiteral("images")).toArray();
-        for (const QJsonValue &iv : arr) {
-            const QString p = iv.toString();
-            if (!p.isEmpty())
-                imgs.append(p);
-        }
-        item.insert(QStringLiteral("images"), imgs);
-        list.append(item);
-    }
+    const int lo = qBound(0, from, m_history.size());
+    const int hi = qBound(lo, to, m_history.size());
+    list.reserve(hi - lo);
+    QDate prevDate;
+    for (int i = lo; i < hi; ++i)
+        list.append(makeRow(m_history.at(i).toObject(), &prevDate));
     return list;
+}
+
+QVariantMap ConversationExtension::makeRow(const QJsonObject &o, QDate *prevDate) const
+{
+    const QString role = o.value(QStringLiteral("role")).toString();
+    QVariantMap item;
+    item.insert(QStringLiteral("role"), role);
+    item.insert(QStringLiteral("content"), o.value(QStringLiteral("content")).toString());
+    // T-996（D-113）：format 字段——缺省按角色补默认（旧历史没有该字段），
+    // 未知值回退 plain；渲染结果不落盘，QML 用 format+content 现算。
+    item.insert(QStringLiteral("format"),
+                normalizeFormat(role, o.value(QStringLiteral("format")).toString()));
+    // T-240：把图片路径交给 QML 渲染缩略图。
+    // QML 侧用 file:// 前缀交给 Image 直接读本地文件，不需要额外接口。
+    QStringList imgs;
+    const QJsonArray arr = o.value(QStringLiteral("images")).toArray();
+    for (const QJsonValue &iv : arr) {
+        const QString p = iv.toString();
+        if (!p.isEmpty())
+            imgs.append(p);
+    }
+    item.insert(QStringLiteral("images"), imgs);
+
+    // ---- T-999（D-116）：时间与日期分隔 ----
+    // time 为 ISO 字符串（旧历史没有该字段 → 空串，QML 不显示时间也不插日期分隔）；
+    // label 是展示用本地时间 "HH:mm"；dateLabel 非空表示这条是该日期的第一条
+    //（渲染日期分隔行：今天/昨天/日期）。用 C++ 格式化而不是 QML 的 new Date()
+    // 解析 ISO——QML 对带时区的 ISO 串解析在各 Qt 版本上行为不一致。
+    const QString iso = o.value(QStringLiteral("time")).toString();
+    QString timeLabel, dateLabel, dateText;
+    if (!iso.isEmpty()) {
+        const QDateTime dt = QDateTime::fromString(iso, Qt::ISODate);
+        if (dt.isValid()) {
+            const QDateTime local = dt.toLocalTime();
+            timeLabel = local.toString(QStringLiteral("HH:mm"));
+            const QDate d = local.date();
+            dateText = dateGroupLabel(d);
+            if (prevDate && d != *prevDate) {
+                dateLabel = dateText;
+                *prevDate = d;
+            }
+        }
+    }
+    item.insert(QStringLiteral("time"), iso);
+    item.insert(QStringLiteral("timeLabel"), timeLabel);
+    item.insert(QStringLiteral("dateLabel"), dateLabel);
+    // T-999：dateText 是该条所属日期组文案（始终有值）——分页窗口的首行即使不是
+    // 全量历史里的「该日第一条」（dateLabel 为空），QML 也用它在窗口顶部兜底画分隔行。
+    item.insert(QStringLiteral("dateText"), dateText);
+
+    // ---- T-999（D-116）：思考过程与工具调用步骤（折叠卡片）----
+    item.insert(QStringLiteral("reasoning"), o.value(QStringLiteral("reasoning")).toString());
+    item.insert(QStringLiteral("tools"), o.value(QStringLiteral("tools")).toArray().toVariantList());
+    return item;
+}
+
+void ConversationExtension::rebuildAllRows()
+{
+    // T-999：日期分隔依赖"上一条的日期"，所以全量行缓存必须从 0 连续构建——
+    // 分页窗口切到任意起点，取到的 dateLabel 都与全量历史一致（不会因窗口起点误插分隔）。
+    m_allRows = QVariantList();
+    m_allRows.reserve(m_history.size());
+    QDate prevDate;
+    for (int i = 0; i < m_history.size(); ++i)
+        m_allRows.append(makeRow(m_history.at(i).toObject(), &prevDate));
+}
+
+void ConversationExtension::resetModelToWindow()
+{
+    if (!m_model)
+        return;
+    const int start = qBound(0, m_history.size() - m_loadedCount, m_history.size());
+    m_model->resetRows(m_allRows.mid(start));
 }
 
 bool ConversationExtension::supportsImages() const
@@ -869,6 +981,7 @@ bool ConversationExtension::dispatchChat(const QList<ChatMessage> &context)
     // D-92：工具循环状态初始化（本轮上下文随 tool 结果增长）
     m_toolContext = context;
     m_toolRound = 0;
+    clearTurnMeta();   // T-999：新一轮开始，清上一轮（若残留）的思考/工具元数据
 
     m_lastContext = context;
     m_activeRequest = m_llm->chat(context, buildToolsJson());
@@ -1021,10 +1134,14 @@ void ConversationExtension::cancel()
     m_toolRound = 0;
     if (!m_streamingText.isEmpty()) {
         // 已生成的部分内容落为一条 assistant 消息，不丢弃
-        appendMessage(QStringLiteral("assistant"), m_streamingText, m_pendingReplyImages,
-                      QStringLiteral("markdown"));
+        appendMessageFull(QStringLiteral("assistant"), m_streamingText, m_pendingReplyImages,
+                          QStringLiteral("markdown"), QString(), m_pendingReasoning,
+                          m_pendingToolSteps);
         save();
     }
+    clearTurnMeta();
+    if (m_streamTimer)
+        m_streamTimer->stop();
     m_streamingText.clear();
     m_pendingReplyImages.clear();   // T-255：取消后必须清，否则图会挂到下一轮回复上
     if (m_busy) {
@@ -1041,7 +1158,14 @@ void ConversationExtension::onDelta(int requestId, const QString &text)
     if (requestId != m_activeRequest)
         return;
     m_streamingText += text;
-    emit streamingChanged();
+    // T-999（D-116）：流式渲染节流——逐 token 触发 streamingChanged 会让 QML 每帧
+    // 整段重算 Markdown HTML（卡顿来源之一）；合并到 60ms 一次，肉眼仍连续。
+    if (m_streamTimer) {
+        if (!m_streamTimer->isActive())
+            m_streamTimer->start();
+    } else {
+        emit streamingChanged();
+    }
 }
 
 void ConversationExtension::onFinished(int requestId, const QString &fullText)
@@ -1086,9 +1210,14 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
     // T-255：把这一轮收到的图片挂到 assistant 消息上。
     // 用成员列表而不是从 fullText 里挖——图片是流式过程中由 imageReceived 单独收下的，
     // 落盘时机与文字无关（图可能先到）。
-    appendMessage(QStringLiteral("assistant"), fullText, m_pendingReplyImages,
-                  QStringLiteral("markdown"));
+    // T-999（D-116）：本轮思考过程与工具步骤一并随消息落盘（折叠卡片数据源）。
+    appendMessageFull(QStringLiteral("assistant"), fullText, m_pendingReplyImages,
+                      QStringLiteral("markdown"), QString(), m_pendingReasoning,
+                      m_pendingToolSteps);
     m_pendingReplyImages.clear();
+    clearTurnMeta();
+    if (m_streamTimer)
+        m_streamTimer->stop();
     m_toolContext.clear();   // D-92：本轮结束，清工具循环状态
     m_toolRound = 0;
     // D-94：**正常回复必须清除旧错误**。否则上一轮撞工具上限/空回复设的红条
@@ -1187,10 +1316,21 @@ void ConversationExtension::runNextTool()
             ChatMessage toolMsg;
             toolMsg.role = QStringLiteral("tool");
             toolMsg.toolCallId = tc.id;
-            toolMsg.content = result.value(QStringLiteral("ok")).toBool()
+            const bool ok = result.value(QStringLiteral("ok")).toBool();
+            toolMsg.content = ok
                 ? result.value(QStringLiteral("result")).toString()
                 : Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString());
             m_toolContext.append(toolMsg);
+            // T-999（D-116）：工具步骤摘要随消息落盘（名称/参数/结果/是否成功），
+            // 气泡里渲染成可折叠卡片；参数与结果截断，避免把整篇文件写进历史。
+            {
+                QJsonObject step;
+                step.insert(QStringLiteral("name"), tc.name);
+                step.insert(QStringLiteral("args"), clipSummary(tc.arguments, 200));
+                step.insert(QStringLiteral("result"), clipSummary(toolMsg.content, 300));
+                step.insert(QStringLiteral("ok"), ok);
+                m_pendingToolSteps.append(step);
+            }
 
             const CapabilityBus::ToolSpec *spec = m_bus->findTool(tc.name);
             if (spec && spec->directResult) {
@@ -1210,7 +1350,11 @@ void ConversationExtension::finishToolBatch()
     m_toolBatchActive = false;
     if (m_batchAllDirect && !m_batchDirectReply.isEmpty()) {
         // 全部是直呈工具：结果直接给用户，不再续问模型。
-        appendMessage(QStringLiteral("assistant"), m_batchDirectReply.trimmed(), QStringLiteral("plain"));
+        // T-999：工具步骤与思考过程随这条直呈消息落盘（折叠卡片可回看）。
+        appendMessageFull(QStringLiteral("assistant"), m_batchDirectReply.trimmed(),
+                          QStringList(), QStringLiteral("plain"), QString(),
+                          m_pendingReasoning, m_pendingToolSteps);
+        clearTurnMeta();
         m_toolContext.clear();
         m_toolRound = 0;
         m_busy = false;
@@ -1251,8 +1395,11 @@ void ConversationExtension::onFailed(int requestId, const QString &message)
     m_activeRequest = 0;
 
     m_streamingText.clear();
+    if (m_streamTimer)
+        m_streamTimer->stop();
     // T-255：失败时图片也不该留下——这条回复根本没成，图挂上去等于凭空多一张来源不明的图
     m_pendingReplyImages.clear();
+    clearTurnMeta();
     m_toolContext.clear();   // D-92：失败须中断工具循环
     m_toolRound = 0;
     m_busy = false;
@@ -1273,8 +1420,12 @@ void ConversationExtension::truncateHistoryForTest(int length)
 {
     while (m_history.size() > length)
         m_history.removeAt(m_history.size() - 1);
+    rebuildAllRows();
+    resetModelToWindow();
     save();
     emit messagesChanged();
+    emit visibleMessagesChanged();
+    emit pageChanged();
 }
 
 void ConversationExtension::injectErrorForTest(const QString &msg)
@@ -1350,11 +1501,37 @@ MarkdownTheme ConversationExtension::themeFromMap(const QVariantMap &map)
 QString ConversationExtension::renderMessageHtml(const QString &content, const QString &format,
                                                  const QVariantMap &theme) const
 {
+    // T-999（D-116）：渲染缓存——同一条消息（内容/格式/主题不变）只解析一次。
+    // 卡顿根因之一：QML 每次绑定重算都跨 C++ 全量解析 Markdown；缓存键含主题，
+    // 主题变（换令牌/改配置重载）自然失效，无需显式清理。
+    QCryptographicHash h(QCryptographicHash::Sha1);
+    h.addData(content.toUtf8());
+    h.addData("\n#fmt=");
+    h.addData(format.toUtf8());
+    h.addData("\n#theme=");
+    QStringList keys = theme.keys();
+    std::sort(keys.begin(), keys.end());
+    for (const QString &k : keys) {
+        h.addData(k.toUtf8());
+        h.addData("=");
+        h.addData(theme.value(k).toString().toUtf8());
+        h.addData(";");
+    }
+    const QString cacheKey = QString::fromLatin1(h.result().toHex());
+    const auto hit = m_htmlCache.constFind(cacheKey);
+    if (hit != m_htmlCache.constEnd())
+        return hit.value();
+
     const MarkdownTheme t = themeFromMap(theme);
+    QString html;
     if (normalizeFormat(QStringLiteral("assistant"), format) == QLatin1String("markdown"))
-        return markdownToHtml(content, t);
-    // plain：用户消息/本地直呈/未知格式——转义 + 换行 → <br> + http(s) 裸链
-    return renderPlainTextHtml(content, t);
+        html = markdownToHtml(content, t);
+    else   // plain：用户消息/本地直呈/未知格式——转义 + 换行 → <br> + http(s) 裸链
+        html = renderPlainTextHtml(content, t);
+    if (m_htmlCache.size() > 600)
+        m_htmlCache.clear();
+    m_htmlCache.insert(cacheKey, html);
+    return html;
 }
 
 QString ConversationExtension::renderStreamingHtml(const QString &text, const QVariantMap &theme) const
@@ -1381,6 +1558,30 @@ int ConversationExtension::injectMessageWithFormatForTest(const QString &role, c
     return before;
 }
 
+int ConversationExtension::injectMessageWithTimeForTest(const QString &role, const QString &content,
+                                                        const QString &isoTime)
+{
+    const int before = m_history.size();
+    appendMessageFull(role, content, QStringList(), QString(), isoTime, QString(), QJsonArray());
+    return before;
+}
+
+void ConversationExtension::simulateReasoningForTest(const QString &text)
+{
+    m_pendingReasoning += text;
+}
+
+void ConversationExtension::simulateToolStepForTest(const QString &name, const QString &args,
+                                                    const QString &result, bool ok)
+{
+    QJsonObject step;
+    step.insert(QStringLiteral("name"), name);
+    step.insert(QStringLiteral("args"), clipSummary(args, 200));
+    step.insert(QStringLiteral("result"), clipSummary(result, 300));
+    step.insert(QStringLiteral("ok"), ok);
+    m_pendingToolSteps.append(step);
+}
+
 QString ConversationExtension::renderMessageBody(const QString &raw) const
 {
     // T-996（D-113）：逻辑收口到 MarkdownRender::renderPlainTextHtml（转义→换行<br>→
@@ -1391,11 +1592,19 @@ QString ConversationExtension::renderMessageBody(const QString &raw) const
 void ConversationExtension::appendMessage(const QString &role, const QString &content,
                                           const QString &format)
 {
-    appendMessage(role, content, QStringList(), format);
+    appendMessageFull(role, content, QStringList(), format, QString(), QString(), QJsonArray());
 }
 
 void ConversationExtension::appendMessage(const QString &role, const QString &content,
                                           const QStringList &imagePaths, const QString &format)
+{
+    appendMessageFull(role, content, imagePaths, format, QString(), QString(), QJsonArray());
+}
+
+void ConversationExtension::appendMessageFull(const QString &role, const QString &content,
+                                              const QStringList &imagePaths, const QString &format,
+                                              const QString &isoTime, const QString &reasoning,
+                                              const QJsonArray &tools)
 {
     QJsonObject o;
     o.insert(QStringLiteral("role"), role);
@@ -1411,18 +1620,107 @@ void ConversationExtension::appendMessage(const QString &role, const QString &co
             arr.append(p);
         o.insert(QStringLiteral("images"), arr);
     }
+    // T-999（D-116）：时间戳随消息落盘；旧历史缺该字段时 QML 不显示时间也不插分隔。
+    o.insert(QStringLiteral("time"), isoTime.isEmpty()
+        ? QDateTime::currentDateTime().toString(Qt::ISODate) : isoTime);
+    // T-999：思考过程与工具调用步骤随 assistant 消息落盘，供气泡渲染可折叠卡片；
+    // 不参与 buildContext 发回模型（只是展示元数据，不是回答正文）。
+    if (!reasoning.isEmpty())
+        o.insert(QStringLiteral("reasoning"), reasoning);
+    if (!tools.isEmpty())
+        o.insert(QStringLiteral("tools"), tools);
+    // 窗口语义：m_loadedCount = 可见窗口条数（尾部窗口），不变式：
+    //   model.count() == min(m_loadedCount, m_history.size()) 且 model 行 == m_allRows 尾部切片。
     m_history.append(o);
-    while (m_history.size() > kMaxMessages)
+    // T-999（D-116）：增量维护全量行缓存与可见窗口模型——
+    // 新消息只 append 一行（已有 delegate 全部保留，不重建），窗口满/ FIFO 截断才丢头部。
+    // dateLabel 按全量历史最后一条有效日期算，与 rebuildAllRows() 的口径一致。
+    QDate prevDate;
+    for (int i = m_history.size() - 2; i >= 0; --i) {
+        const QString iso = m_history.at(i).toObject().value(QStringLiteral("time")).toString();
+        const QDateTime dt = QDateTime::fromString(iso, Qt::ISODate);
+        if (dt.isValid()) {
+            prevDate = dt.toLocalTime().date();
+            break;
+        }
+    }
+    const QVariantMap row = makeRow(o, &prevDate);
+    m_allRows.append(row);
+    int dropped = 0;
+    while (m_history.size() > kMaxMessages) {
         m_history.removeAt(0);
+        if (!m_allRows.isEmpty())
+            m_allRows.removeFirst();
+        ++dropped;
+    }
+    if (m_model) {
+        if (dropped == 0 && m_model->count() < m_loadedCount) {
+            // 窗口还没填满（历史短）：直接追加一行。
+            m_model->appendRow(row);
+        } else {
+            // 窗口已满（尾部滑动：丢头一条、追加新的一条）或 FIFO 截断了 dropped 条。
+            const int dropCount = qMax(dropped, 1);
+            for (int i = 0; i < dropCount; ++i)
+                m_model->removeFirst();
+            m_model->appendRow(row);
+        }
+    }
     emit messagesChanged();
+    emit visibleMessagesChanged();
+    emit pageChanged();
+}
+
+void ConversationExtension::clearTurnMeta()
+{
+    m_pendingReasoning.clear();
+    m_pendingToolSteps = QJsonArray();
+}
+
+void ConversationExtension::onReasoning(int requestId, const QString &text)
+{
+    if (requestId == m_connCheckRequestId)
+        return;   // 自检请求的思考过程不进对话
+    if (requestId != m_activeRequest)
+        return;
+    m_pendingReasoning += text;
+}
+
+int ConversationExtension::loadOlder(int count)
+{
+    const int want = count > 0 ? count : kPageSize;
+    const int older = loadedStart();
+    if (older <= 0 || !m_model)
+        return 0;
+    const int n = qMin(want, older);
+    const int start = older - n;
+    const QVariantList rows = m_allRows.mid(start, n);
+    if (rows.isEmpty())
+        return 0;
+    // T-999（D-116）：纯头部插入 n 行（增量，不动已有 delegate）。
+    // 窗口首行的日期分隔由上层的「index===0 且 dateText 非空」兜底渲染，
+    // 因此这里不修改行内 dateLabel（全量缓存保持与 rebuildAllRows 完全一致）。
+    m_model->prependRows(rows);
+    // 窗口纳入的行数 = 模型行数（尾部窗口语义，m_loadedCount 与模型保持一致）。
+    m_loadedCount = m_model->count();
+    emit visibleMessagesChanged();
+    emit pageChanged();
+    return n;
 }
 
 void ConversationExtension::clearHistory()
 {
     cancel();
     m_history = QJsonArray();
+    m_allRows.clear();
+    m_loadedCount = kInitialWindow;
+    if (m_model)
+        m_model->clearAll();
+    clearTurnMeta();
+    m_htmlCache.clear();
     save();
     emit messagesChanged();
+    emit visibleMessagesChanged();
+    emit pageChanged();
 }
 
 } // namespace DeskMate

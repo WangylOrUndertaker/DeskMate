@@ -77,6 +77,42 @@ Item {
         Qt.callLater(msgList.scrollToBottom)
     }
 
+    // ---- T-999（D-116）：分页加载更早历史 / 折叠卡片 ----
+    // 每次进入/打开对话页都触发一轮首屏置底（用户拍板：切页往返、重开都置底；
+    // 托盘唤起/隐藏后重新显示主窗时页面不重建，不补触底）。
+    // _initialBottomDone 只在「本次页面实例」的首屏置底期间为 false，
+    // 稳定 150ms 后置 true，本次打开内不再抢滚动（之后由发送/回复结束/手动置底负责）。
+    property bool _initialBottomDone: false
+    property int _initialBottomRetries: 0
+    // 正在向 C++ 要更早一页（防滚动回调重复触发）。
+    property bool loadingOlder: false
+
+    function metaTitle(reasoning, tools) {
+        var parts = []
+        if (reasoning && reasoning.length > 0)
+            parts.push(tr.id("#000465"))
+        if (tools && tools.length > 0)
+            parts.push(tr.id("#000466").arg(tools.length))
+        return parts.join(" · ")
+    }
+
+    // 靠近顶部时向 C++ 扩一页（loadOlder 默认 25 条），插入前记锚点、插入后补回：
+    // 原来看的那条消息在视口里的位置不动（不会一加载就跳到最顶）。
+    function requestLoadOlder() {
+        if (!conversation || page.loadingOlder || !msgList || !page._initialBottomDone)
+            return
+        if (!conversation.hasMoreOlder || msgList.contentY > msgList.nearTopThreshold)
+            return
+        page.loadingOlder = true
+        msgList.beginPrependAnchor()
+        var added = conversation.loadOlder(25)
+        if (added <= 0) {
+            page.loadingOlder = false
+            return
+        }
+        loadSettleTimer.restart()
+    }
+
     // T-967：清空确认状态。用户拍板"彻底清空含历史"，不可撤销 →
     // 必须二次确认（DESIGN-SPEC 的破坏性操作用例）。
     property bool confirmClear: false
@@ -282,19 +318,17 @@ Item {
                 }
             }
 
-            // ── D-90：消息列表改用统一 ScrollArea（Flickable+Column）──────────
-            // 此前是 ListView + WheelHandler + 16ms jumpSync 定时器 + followBottom
-            // 自动跟随。自动跟随与用户滚动抢同一个 contentY，是"发消息后滚轮卡死、
-            // 切页恢复"的根源（D-88：取消竞争，不要调和竞争）。
+            // ── T-999（D-116）：消息列表（共享 ScrollArea + 增量模型）──────────
+            // 数据源是 conversation.messageModel（QAbstractListModel 增量模型）：
+            //   · 新消息 append 一行 → 已有 delegate 全部保留（不再整列重建）；
+            //   · 分页加载更早历史 prepend N 行 → 视口锚点按高度差补回；
+            //   · 初始只渲染最近 30 条（C++ 窗口），滚到顶再向 C++ 要更早一页。
+            // 滚动行为仍守 D-88/D-90：滚轮交 Flickable 原生处理，无 WheelHandler/定时器抢 contentY。
             //
-            // 现在：ScrollArea 立即创建全部消息（Column），contentHeight 一次到位，
-            // scrollToBottom() = contentHeight - height 恒对，不再与懒创建搏斗。
-            // 滚轮交给 Flickable 原生处理，**没有任何 WheelHandler/定时器改 contentY**。
-            //
-            // 置底语义（保留 D-88 用户拍板）：
-            //   · 进页 / 发送 / 对方回复结束（busy true→false）→ scrollToBottom()。
-            //   · 流式增量期间：stickToBottom 仅在用户本就在底部时贴底；
-            //     用户上翻读历史 → 不碰 contentY，不打扰。
+            // 置底语义（T-999 用户拍板）：
+            //   · 每次进入/打开对话页都触发一轮首屏置底（页面重建即触发，含切页往返）；
+            //   · 发送 / 对方回复结束（busy true→false）→ scrollToBottom()；
+            //   · 流式增量期间 stickToBottom 仅在用户本就在底部时贴底，读历史不打扰；
             //   · 右键菜单「置底」手动触发（常驻项，不随状态显隐）。
             ScrollArea {
                 id: msgList
@@ -306,134 +340,381 @@ Item {
                 spacing: 12
                 stickToBottom: true
 
-                // 首屏：用户还没滚动过，处于底部是合理预期。
-                // D-109：仅会话首次加载置底；切页往返重建时外壳标志已 true，不再抢滚动。
+                // 每次页面重建（= 每次进入/打开对话页）重置本次打开的首屏置底状态。
                 Component.onCompleted: {
-                    if (appShell && !appShell.chatBottomSettled) scrollToBottom()
+                    page._initialBottomDone = false
+                    page._initialBottomRetries = 0
+                    Qt.callLater(msgList.scrollToBottom)
+                    settleTimer.restart()
                 }
 
-                // D-109：打开即在对话底部（用户原话「界面一打开就在对话顶部，
-                // 我们需要在对话底部」）。根因：历史消息在 initialize/load 时已进
-                // m_history，但 Repeater 的 delegate 逐帧创建，Component.onCompleted
-                // 那一刻 contentHeight 还没含全部历史，scrollToBottom 落在旧高度
-                //（≈顶部）。修法：**仅会话首次加载**（appShell.chatBottomSettled=false）
-                // delegate 计数变化时补置底，直到历史全部创建完成（Timer 150ms 无新增
-                // 即把外壳标志置 true）；之后切页往返重建 ChatPage 读到 true 就不再补置底，
-                // 用户上翻读历史不被抢（守 D-88/D-90，verify_scroll_reply 核心判据）。
-                // 标志放外壳（会话级单例）而非页内 property：Loader 切页销毁重建会重置
-                // 页内 property，导致往返后误判"首次加载"又抢滚动。
-                // 新消息到达时的贴底由 stickToBottom + 发送/回复结束置底负责（既有逻辑）。
+                // 首屏：delegate 计数变化（初始 delegate 逐个创建）时补置底，
+                // 直到连续 150ms 不再变化即认定首屏稳定；之后本次打开内不再抢滚动。
                 Connections {
                     target: msgRepeater
                     function onCountChanged() {
-                        if (appShell && !appShell.chatBottomSettled) {
+                        if (!page._initialBottomDone) {
                             Qt.callLater(msgList.scrollToBottom)
                             settleTimer.restart()
                         }
                     }
                 }
-                // 首屏加载完成判定：delegate 计数连续 150ms 不再变化即认为历史已
-                // 全部创建，把外壳标志置 true（会话级保持，切页往返不再补置底）。
+                // 首屏 delegate 的文本/图片陆续算出高度（count 不变、contentHeight 变）时
+                // 同样补置底——只靠 countChanged 会落在中间高度（实测 contentY=5245/12064）。
+                Connections {
+                    target: msgList
+                    function onContentHeightChanged() {
+                        if (!page._initialBottomDone) {
+                            Qt.callLater(msgList.scrollToBottom)
+                            settleTimer.restart()
+                        }
+                    }
+                }
                 Timer {
                     id: settleTimer
                     interval: 150
-                    onTriggered: if (appShell) appShell.chatBottomSettled = true
+                    onTriggered: {
+                        // 首屏置底：delegate 逐帧创建期间反复补置底，直到真的在底部
+                        //（最多重试 10 次 / 1.5s），避免落在中间高度（旧 T-999 实测坑）。
+                        if (!page._initialBottomDone && !msgList.atBottom
+                            && page._initialBottomRetries < 10) {
+                            page._initialBottomRetries += 1
+                            msgList.scrollToBottom()
+                            settleTimer.restart()
+                            return
+                        }
+                        page._initialBottomDone = true
+                        // 初始窗口填不满视口（无滚动条可拖）且上面还有更早历史：
+                        // 继续补页直到可滚或已到最早。
+                        if (msgList.nearTop && conversation && conversation.hasMoreOlder)
+                            Qt.callLater(page.requestLoadOlder)
+                    }
+                }
+
+                // 滚到顶（nearTop）→ 触发分页加载更早历史。
+                // 同时监听 contentY 变化：清空后 contentY 一直停在 0（nearTop 本来就 true，
+                // 不产生 nearTopChanged），之后用户再滚到顶时也必须能触发。
+                Connections {
+                    target: msgList
+                    function onNearTopChanged() {
+                        if (msgList.nearTop)
+                            page.requestLoadOlder()
+                    }
+                    function onContentYChanged() {
+                        if (msgList.nearTop && page._initialBottomDone)
+                            page.requestLoadOlder()
+                    }
+                }
+                // 分页插入后延迟一帧补回锚点（delegate 已创建、contentHeight 已含新内容）。
+                Timer {
+                    id: loadSettleTimer
+                    interval: 80
+                    onTriggered: {
+                        if (!msgList || !conversation)
+                            return
+                        msgList.endPrependAnchor()
+                        page.loadingOlder = false
+                        // 视口仍未被填满 → 继续补一页（否则用户没有滚动条可拖）。
+                        if (msgList.nearTop && conversation.hasMoreOlder)
+                            Qt.callLater(page.requestLoadOlder)
+                    }
                 }
 
                 Repeater {
                     id: msgRepeater
-                    model: conversation ? conversation.messages : []
+                    model: conversation ? conversation.messageModel : null
 
                     delegate: Item {
+                        id: msgRow
                         width: msgList.width
-                        // 行高读 bubble.height 结果值（不用 implicitHeight，防循环绑定）。
-                        height: bubble.height
+                        height: msgCol.implicitHeight
 
-                        Rectangle {
-                            id: bubble
-                            readonly property bool isUser: modelData.role === "user"
-                            readonly property var imgs: modelData.images || []
-                            readonly property bool hasImgs: imgs.length > 0
-                            readonly property real maxBubbleW: msgList.width * 0.78
-                            // 文字可用宽度（单向，唯一算宽度处）。有图时至少给缩略图留宽。
-                            readonly property real textW: Math.min(maxBubbleW - 28,
-                                                                   Math.max(bubbleText.implicitWidth,
-                                                                            hasImgs ? 168 : 0))
+                        readonly property bool isUser: msgRole === "user"
+                        readonly property var imgs: msgImages || []
+                        readonly property var tools: msgTools || []
+                        readonly property string reasoning: msgReasoning || ""
+                        readonly property bool hasMeta: reasoning.length > 0 || tools.length > 0
+                        // 折叠卡片展开态（每条消息独立，默认收起）。
+                        property bool cardExpanded: false
 
-                            x: isUser ? parent.width - width : 0
-                            width: textW + 28
-                            height: bubbleCol.implicitHeight + 24
-                            radius: theme.radiusMedium
-                            color: isUser ? theme.accentSoft : theme.cardBg
-                            border.width: isUser ? 0 : 1
-                            border.color: theme.cardBorder
+                        Column {
+                            id: msgCol
+                            width: parent.width
+                            spacing: 6
 
-                            // 气泡上的右键 = 清空对话（与空白处同一个菜单）。
-                            // 只用 acceptedButtons=RightButton，左键留给拖选文字。
-                            MouseArea {
-                                anchors.fill: parent
-                                acceptedButtons: Qt.RightButton
-                                cursorShape: Qt.ArrowCursor
-                                onClicked: function(mouse) {
-                                    ctxMenu.popupAt(mouse.x, mouse.y, this)
+                            // ── 日期分隔行（今天/昨天/M月d日）：该日第一条消息前显示 ──
+                            // T-999：窗口首行（index===0）即使 dateLabel 为空，也用 dateText 兜底画分隔
+                            //——分页窗口的起点常常不是全量历史里「该日第一条」（否则顶部看起来没分组）。
+                            readonly property string dateShown:
+                                (msgDateLabel && msgDateLabel.length > 0) ? msgDateLabel
+                                : ((index === 0 && msgDateText) ? msgDateText : "")
+                            Item {
+                                width: parent.width
+                                height: visible ? 22 : 0
+                                visible: msgCol.dateShown !== ""
+                                Row {
+                                    anchors.centerIn: parent
+                                    spacing: 8
+                                    Rectangle {
+                                        width: 36
+                                        height: 1
+                                        color: theme.cardBorder
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
+                                    Text {
+                                        text: msgCol.dateShown
+                                        font.pixelSize: theme.fontHint
+                                        color: theme.inkTertiary
+                                    }
+                                    Rectangle {
+                                        width: 36
+                                        height: 1
+                                        color: theme.cardBorder
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
                                 }
                             }
 
-                            // ⚠ 绝不 anchors.fill: parent（会让 implicitWidth 依赖 width 成环，
-                            // QML 静默放弃绑定 → 消息叠在同一点，T-286 实测坑）。
-                            Column {
-                                id: bubbleCol
-                                x: 14
-                                y: 12
-                                width: bubble.textW
-                                spacing: theme.spaceSm
+                            // ── 气泡 ──
+                            Item {
+                                width: parent.width
+                                height: bubble.height
 
-                                // 可拖选复制（T-967）。TextEdit 基础类型，显式给 height。
-                                // T-996（D-113）：按消息 format 渲染受控 HTML（assistant=Markdown，
-                                // user/本地直呈=plain）。渲染结果是安全白名单子集：正文已转义、
-                                // 链接仅 http(s)、无 img/script/style；纯文本仍是纯文本不丢换行。
-                                TextEdit {
-                                    id: bubbleText
-                                    objectName: "bubbleText_" + index
-                                    width: parent.width
-                                    text: page.messageHtml(modelData.content, modelData.format || "")
-                                    textFormat: TextEdit.RichText
-                                    wrapMode: TextEdit.Wrap
-                                    readOnly: true
-                                    selectByMouse: true
-                                    selectionColor: theme.selectionBg
-                                    selectedTextColor: theme.textPrimary
-                                    font.pixelSize: theme.fontBody
-                                    color: theme.textPrimary
-                                    height: contentHeight
-                                    visible: text.length > 0
-                                    activeFocusOnTab: false
-                                    cursorVisible: false
-                                    onLinkActivated: function(link) { page.openLink(link) }
-                                }
+                                Rectangle {
+                                    id: bubble
+                                    readonly property bool isUser: msgRow.isUser
+                                    readonly property var imgs: msgRow.imgs
+                                    readonly property bool hasImgs: imgs.length > 0
+                                    readonly property real maxBubbleW: msgList.width * 0.78
+                                    // 文字可用宽度（单向，唯一算宽度处）。有图/有折叠卡片时给最小宽。
+                                    readonly property real textW: Math.min(maxBubbleW - 28,
+                                                                           Math.max(bubbleText.implicitWidth,
+                                                                                    hasImgs ? 168 : 0,
+                                                                                    msgRow.hasMeta ? 220 : 0))
 
-                                // 用户消息的图片缩略图（T-941）。
-                                Flow {
-                                    width: parent.width
-                                    spacing: theme.spaceXs
-                                    visible: bubble.hasImgs
-                                    Repeater {
-                                        model: bubble.imgs
-                                        Image {
-                                            source: "file:///" + modelData
-                                            width: 80
-                                            height: 80
-                                            fillMode: Image.PreserveAspectCrop
-                                            asynchronous: true
-                                            clip: true
+                                    x: isUser ? parent.width - width : 0
+                                    width: textW + 28
+                                    height: bubbleCol.implicitHeight + 24
+                                    radius: theme.radiusMedium
+                                    color: isUser ? theme.accentSoft : theme.cardBg
+                                    border.width: isUser ? 0 : 1
+                                    border.color: theme.cardBorder
+
+                                    // 气泡上的右键 = 清空对话（与空白处同一个菜单）。
+                                    // 只用 acceptedButtons=RightButton，左键留给拖选文字。
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        acceptedButtons: Qt.RightButton
+                                        cursorShape: Qt.ArrowCursor
+                                        z: -1
+                                        onClicked: function(mouse) {
+                                            ctxMenu.popupAt(mouse.x, mouse.y, this)
                                         }
                                     }
+
+                                    // ⚠ 绝不 anchors.fill: parent（会让 implicitWidth 依赖 width 成环，
+                                    // QML 静默放弃绑定 → 消息叠在同一点，T-286 实测坑）。
+                                    Column {
+                                        id: bubbleCol
+                                        x: 14
+                                        y: 12
+                                        width: bubble.textW
+                                        spacing: theme.spaceSm
+
+                                        // ── T-999：思考过程 / 工具调用折叠卡片 ──
+                                        // 默认收起：只显示一行标题（思考过程 · 工具调用 N 次），
+                                        // 点标题展开看思考文本与每步工具（名称/参数摘要/结果摘要/成败）。
+                                        // 只是展示元数据，不参与复制正文，也不发回模型。
+                                        Rectangle {
+                                            id: metaCard
+                                            visible: msgRow.hasMeta
+                                            width: parent.width
+                                            height: visible ? metaCol.implicitHeight + 16 : 0
+                                            radius: theme.radiusSmall
+                                            color: theme.surfaceSunken
+                                            border.width: 1
+                                            border.color: theme.cardBorder
+
+                                            Column {
+                                                id: metaCol
+                                                x: 10
+                                                y: 8
+                                                width: parent.width - 20
+                                                spacing: theme.spaceXs
+
+                                                Item {
+                                                    width: parent.width
+                                                    height: 20
+
+                                                    Text {
+                                                        id: metaArrow
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        width: 12
+                                                        text: msgRow.cardExpanded ? "▾" : "▸"
+                                                        font.pixelSize: theme.fontCaptionSpec
+                                                        color: theme.inkSecondary
+                                                    }
+                                                    Text {
+                                                        anchors.left: metaArrow.right
+                                                        anchors.leftMargin: 4
+                                                        anchors.right: parent.right
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        text: page.metaTitle(msgRow.reasoning, msgRow.tools)
+                                                        elide: Text.ElideRight
+                                                        font.pixelSize: theme.fontHint
+                                                        color: theme.inkSecondary
+                                                    }
+                                                    MouseArea {
+                                                        anchors.fill: parent
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: msgRow.cardExpanded = !msgRow.cardExpanded
+                                                    }
+                                                }
+
+                                                // 思考过程正文（展开可见）
+                                                Text {
+                                                    visible: msgRow.cardExpanded && msgRow.reasoning.length > 0
+                                                    width: parent.width
+                                                    text: msgRow.reasoning
+                                                    wrapMode: Text.Wrap
+                                                    font.pixelSize: theme.fontCaptionSpec
+                                                    color: theme.inkSecondary
+                                                    lineHeight: 1.4
+                                                }
+
+                                                // 工具调用步骤（展开可见）
+                                                Column {
+                                                    visible: msgRow.cardExpanded && msgRow.tools.length > 0
+                                                    width: parent.width
+                                                    spacing: theme.spaceXs
+                                                    Repeater {
+                                                        model: msgRow.tools
+                                                        Column {
+                                                            width: parent.width
+                                                            spacing: 2
+                                                            Row {
+                                                                spacing: 6
+                                                                Text {
+                                                                    text: modelData.name || ""
+                                                                    font.pixelSize: theme.fontCaptionSpec
+                                                                    color: theme.inkPrimary
+                                                                }
+                                                                Text {
+                                                                    text: modelData.ok ? tr.id("#000472") : tr.id("#000473")
+                                                                    font.pixelSize: theme.fontCaptionSpec
+                                                                    color: modelData.ok ? theme.success : theme.error
+                                                                }
+                                                            }
+                                                            Text {
+                                                                visible: (modelData.args || "").length > 0
+                                                                width: parent.width
+                                                                text: modelData.args || ""
+                                                                elide: Text.ElideRight
+                                                                font.pixelSize: theme.fontMicro
+                                                                color: theme.inkTertiary
+                                                            }
+                                                            Text {
+                                                                visible: (modelData.result || "").length > 0
+                                                                width: parent.width
+                                                                text: modelData.result || ""
+                                                                wrapMode: Text.Wrap
+                                                                font.pixelSize: theme.fontMicro
+                                                                color: theme.inkTertiary
+                                                                lineHeight: 1.3
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // 可拖选复制（T-967）。TextEdit 基础类型，显式给 height。
+                                        // T-996（D-113）：按消息 format 渲染受控 HTML（assistant=Markdown，
+                                        // user/本地直呈=plain）。渲染结果是安全白名单子集：正文已转义、
+                                        // 链接仅 http(s)、无 img/script/style；纯文本仍是纯文本不丢换行。
+                                        TextEdit {
+                                            id: bubbleText
+                                            objectName: "bubbleText_" + index
+                                            width: parent.width
+                                            text: page.messageHtml(msgContent || "", msgFormat || "")
+                                            textFormat: TextEdit.RichText
+                                            wrapMode: TextEdit.Wrap
+                                            readOnly: true
+                                            selectByMouse: true
+                                            selectionColor: theme.selectionBg
+                                            selectedTextColor: theme.textPrimary
+                                            font.pixelSize: theme.fontBody
+                                            color: theme.textPrimary
+                                            height: contentHeight
+                                            visible: text.length > 0
+                                            activeFocusOnTab: false
+                                            cursorVisible: false
+                                            onLinkActivated: function(link) { page.openLink(link) }
+                                        }
+
+                                        // 用户消息的图片缩略图（T-941）。
+                                        Flow {
+                                            width: parent.width
+                                            spacing: theme.spaceXs
+                                            visible: bubble.hasImgs
+                                            Repeater {
+                                                model: bubble.imgs
+                                                Image {
+                                                    source: "file:///" + modelData
+                                                    width: 80
+                                                    height: 80
+                                                    fillMode: Image.PreserveAspectCrop
+                                                    asynchronous: true
+                                                    clip: true
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // ── 消息时间（HH:mm，气泡下方小字）──
+                            Item {
+                                width: parent.width
+                                height: visible ? 14 : 0
+                                visible: (msgTimeLabel || "").length > 0
+                                Text {
+                                    x: msgRow.isUser ? parent.width - width : 0
+                                    text: msgTimeLabel || ""
+                                    font.pixelSize: theme.fontMicro
+                                    color: theme.inkTertiary
                                 }
                             }
                         }
                     }
                 }
             }
+
+            // ── T-999：分页加载提示（悬浮在消息区顶部居中，不占列表布局）──
+            Rectangle {
+                id: olderHint
+                objectName: "olderHint"
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top
+                anchors.topMargin: 4
+                z: 5
+                width: hintText.implicitWidth + 20
+                height: visible ? 22 : 0
+                radius: theme.radiusSmall
+                color: theme.hintInfoSurface
+                border.width: 1
+                border.color: theme.hintInfoBorder
+                visible: conversation && (conversation.hasMoreOlder || page.loadingOlder)
+
+                Text {
+                    id: hintText
+                    anchors.centerIn: parent
+                    text: page.loadingOlder ? tr.id("#000470") : tr.id("#000469")
+                    font.pixelSize: theme.fontHint
+                    color: theme.hintInfoText
+                }
+            }
+
 
             // ── D-90：对方回复结束（busy true→false）自动置底 ──────────────────
             // 用户原话：「对方完整回复后，你自己调用下置底接口」「回复完成消息后，

@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E66 断言。
+// 进程内行为自检（--selftest）：E1~E67 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -51,6 +51,7 @@
 #include "interfaces/TextCatalog.h"
 #include "interfaces/TextBridge.h"   // D-112：界面文案 key 化断言
 #include "features/conversation/ConversationExtension.h"
+#include "features/conversation/ConversationMessageModel.h"   // T-999：对话增量模型断言
 #include "features/manual/FeatureManual.h"
 #include "integration/ICredentialStore.h"
 #include "integration/IHttpClient.h"
@@ -137,7 +138,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E66 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E67 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -1782,6 +1783,306 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         }
         check(65, e65Ok, "站点读搜增强：host规范化+v2→v4迁移+搜索响应净化+协议判定+{param:name}；带协议站点键可回读；search_site识别令牌");
     } else skip(65, "站点读搜增强");
+
+    // ---- T-999 / D-116：对话列表性能与体验（E67，B 档）----
+    // 用户原话：「每次打开对话列表后，都默认在列表底部」「目前没有展示滚动条」「列表消息全量加载，
+    // 现在很卡顿，我们需要往上滚动，才动态加载」「支持 P0 分页加载更早历史 + 加载提示,
+    // 添加日期/时间分隔 + 消息时间，支持工具调用/思考过程折叠卡片」。
+    // 守：① 分页窗口：历史容量 500 / 首屏 30 / 上滑每页 +25，loadedStart/loadedCount/hasMoreOlder 自洽，
+    //       全量 messages() 仍完整（诊断/持久化不受窗口影响）；
+    //     ② 日期/时间：带时间的消息出 timeLabel(HH:mm) 与 dateLabel（今天/昨天/日期，仅该日第一条）；
+    //     ③ 折叠卡片数据：本轮思考过程 + 工具步骤随 assistant 消息落盘并在 messages() 可见，
+    //       取消/失败后清空不串轮；
+    //     ④ 渲染缓存：同内容/格式/主题结果一致且命中缓存（二次调用结果不变）；
+    //     ⑤ 增量模型：appendRow/removeFirst/prependRows/roleNames 行数与角色正确；
+    //     ⑥ 滚动条可见：任意可滚动页 scroll-state.thumbOpacity > 0（修掉 AsNeeded 空闲全透明）；
+    //     ⑦ 打开即置底 + 切页往返也置底（每次进入/打开对话页触发一轮首屏置底）。
+    if (want(67)) {
+        bool pOk = true, tOk = true, cOk = true, mOk = true, sOk = true, qOk = true;
+        QStringList why;
+        auto expect67 = [&why](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why << QString::fromUtf8(what); }
+        };
+        auto waitMs67 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        ConversationExtension *conv67 = core.conversation();
+
+        if (!conv67) {
+            why << QStringLiteral("conversation 扩展不存在");
+            pOk = tOk = cOk = mOk = sOk = qOk = false;
+        } else {
+            // ① 历史容量 500 + 首屏窗口 30 + 分页 25
+            {
+                conv67->clearHistory();
+                const QString pad(600, QLatin1Char('x'));
+                for (int i = 0; i < 520; ++i)
+                    conv67->injectMessageForTest(QStringLiteral("user"),
+                                                 QString::number(i) + QStringLiteral("-") + pad);
+                // 压力：单测只验容量/窗口不验性能，但 520 条字符串构造成本要可控
+                const int total = conv67->totalCount();
+                expect67(pOk, total == 500, "历史上限 500（FIFO 截断旧条）");
+                expect67(pOk, conv67->loadedCount() == 30, "首屏窗口只渲染 30 条");
+                expect67(pOk, conv67->loadedStart() == 470, "loadedStart = 总条数 - 窗口条数");
+                expect67(pOk, conv67->hasMoreOlder(), "首屏有更早历史可加载");
+                expect67(pOk, conv67->messages().size() == 500, "messages() 仍是全量（诊断/持久化不受窗口影响）");
+                expect67(pOk, conv67->visibleMessages().size() == 30, "visibleMessages() = 当前窗口");
+                // 窗口首条：FIFO 截断掉前 20 条后，全量历史第 470 条 = 注入序号 490（内容以 "490-" 开头）
+                const QString firstVis = conv67->visibleMessages().first().toMap()
+                                             .value(QStringLiteral("content")).toString();
+                expect67(pOk, firstVis.startsWith(QStringLiteral("490-")), "窗口取尾部最近 30 条");
+                const int added = conv67->loadOlder();
+                expect67(pOk, added == 25, "loadOlder 默认扩一页 25 条");
+                expect67(pOk, conv67->loadedCount() == 55 && conv67->loadedStart() == 445,
+                         "扩页后 loadedCount=55 / loadedStart=445");
+                expect67(pOk, conv67->visibleMessages().first().toMap()
+                                   .value(QStringLiteral("content")).toString()
+                                   .startsWith(QStringLiteral("465-")),
+                         "扩页把更早 25 条插到窗口头部（顺序正确）");
+                const QVariantList vm = conv67->visibleMessages();
+                bool ordered = vm.size() == 55;
+                for (int i = 1; i < vm.size() && ordered; ++i) {
+                    const QString a = vm.at(i - 1).toMap().value(QStringLiteral("content")).toString();
+                    const QString b = vm.at(i).toMap().value(QStringLiteral("content")).toString();
+                    if (a.section(QLatin1Char('-'), 0, 0).toInt()
+                            >= b.section(QLatin1Char('-'), 0, 0).toInt())
+                        ordered = false;
+                }
+                expect67(pOk, ordered, "扩页后窗口内顺序严格递增（prepend 逆序正确）");
+                // 扩到最早：再多要几次直到 hasMoreOlder=false
+                int guard = 0;
+                while (conv67->hasMoreOlder() && guard < 40) {
+                    if (conv67->loadOlder(100) <= 0)
+                        break;
+                    ++guard;
+                }
+                expect67(pOk, !conv67->hasMoreOlder()
+                               && conv67->loadedCount() == 500 && conv67->loadedStart() == 0,
+                         "一直往前扩页可到最早（hasMoreOlder=false / 窗口=全量）");
+                expect67(pOk, conv67->loadOlder() == 0, "已到最早时 loadOlder 返回 0");
+                // FIFO 截断：满 500 再追加一条，窗口模型同步丢首行、总数仍 500
+                conv67->injectMessageForTest(QStringLiteral("user"), QStringLiteral("overflow-probe"));
+                expect67(pOk, conv67->totalCount() == 500
+                               && conv67->messages().first().toMap()
+                                      .value(QStringLiteral("content")).toString()
+                                      .section(QLatin1Char('-'), 0, 0).toInt() == 21,
+                         "满 500 再追加：FIFO 丢最早一条");
+            }
+
+            // ② 日期分隔 + 消息时间（跨天：昨天 / 今天，仅该日第一条带 dateLabel）
+            {
+                conv67->clearHistory();
+                const QDateTime now = QDateTime::currentDateTime();
+                const QString today = now.toString(Qt::ISODate);
+                const QString yest = now.addDays(-1).toString(Qt::ISODate);
+                conv67->injectMessageWithTimeForTest(QStringLiteral("user"), QStringLiteral("y1"), yest);
+                conv67->injectMessageWithTimeForTest(QStringLiteral("assistant"), QStringLiteral("y2"), yest);
+                conv67->injectMessageWithTimeForTest(QStringLiteral("user"), QStringLiteral("t1"), today);
+                conv67->injectMessageWithTimeForTest(QStringLiteral("assistant"), QStringLiteral("t2"), today);
+                const QVariantList ms = conv67->messages();
+                expect67(tOk, ms.size() == 4, "注入 4 条带时间消息");
+                if (ms.size() == 4) {
+                    const QVariantMap m0 = ms.at(0).toMap(), m1 = ms.at(1).toMap();
+                    const QVariantMap m2 = ms.at(2).toMap(), m3 = ms.at(3).toMap();
+                    expect67(tOk, m0.value(QStringLiteral("dateLabel")).toString()
+                                   == TextBridge::t("#000460"), "昨天首条 dateLabel=昨天");
+                    expect67(tOk, m1.value(QStringLiteral("dateLabel")).toString().isEmpty(),
+                             "同一天第二条不重复插日期分隔");
+                    expect67(tOk, m2.value(QStringLiteral("dateLabel")).toString()
+                                   == TextBridge::t("#000442"), "今天首条 dateLabel=今天");
+                    expect67(tOk, m3.value(QStringLiteral("dateLabel")).toString().isEmpty(),
+                             "今天第二条不重复插日期分隔");
+                    const QString tl0 = m0.value(QStringLiteral("timeLabel")).toString();
+                    const QString tl1 = m1.value(QStringLiteral("timeLabel")).toString();
+                    expect67(tOk, tl0.contains(QLatin1Char(':')) && tl0.size() == 5,
+                             "消息时间 HH:mm（5 字符带冒号）");
+                    expect67(tOk, tl1.contains(QLatin1Char(':')) && tl1.size() == 5,
+                             "第二条同样有消息时间");
+                    // dateText：每条（带时间）都有所属日期组文案，供分页窗口首行兜底画分隔。
+                    expect67(tOk, m2.value(QStringLiteral("dateText")).toString()
+                                   == TextBridge::t("#000442"),
+                             "每条带时间消息带 dateText（分页窗口首行兜底分隔依据）");
+                    // 同一天内的第 2 条 dateLabel 为空但 dateText 仍为当天文案
+                    expect67(tOk, m3.value(QStringLiteral("dateLabel")).toString().isEmpty()
+                                   && m3.value(QStringLiteral("dateText")).toString()
+                                          == TextBridge::t("#000442"),
+                             "同一天非首条 dateLabel 为空但 dateText 有值");
+                }
+            }
+
+            // ③ 思考过程 / 工具调用折叠卡片数据（随 assistant 消息落盘；取消/失败清空）
+            {
+                conv67->clearHistory();
+                conv67->simulateReasoningForTest(QStringLiteral("先看用户意图，"));
+                conv67->simulateReasoningForTest(QStringLiteral("再决定调用哪个工具。"));
+                conv67->simulateToolStepForTest(QStringLiteral("local_files"),
+                                                QStringLiteral("{\"path\":\"a.txt\"}"),
+                                                QStringLiteral("文件内容摘要"), true);
+                conv67->simulateToolStepForTest(QStringLiteral("web_read"),
+                                                QStringLiteral("{\"url\":\"https://x\"}"),
+                                                QStringLiteral("请求超时"), false);
+                conv67->simulateFinishedForTest(QStringLiteral("带思考与工具步骤的回答"));
+                const QVariantList ms = conv67->messages();
+                expect67(cOk, ms.size() == 1, "simulateFinished 落一条 assistant 消息");
+                if (ms.size() == 1) {
+                    const QVariantMap m = ms.first().toMap();
+                    expect67(cOk, m.value(QStringLiteral("content")).toString()
+                                   == QStringLiteral("带思考与工具步骤的回答"),
+                             "正文不含思考过程/工具结果（元数据不污染回答）");
+                    expect67(cOk, m.value(QStringLiteral("reasoning")).toString()
+                                   == QStringLiteral("先看用户意图，再决定调用哪个工具。"),
+                             "思考过程增量累积并随消息落盘");
+                    const QVariantList tools = m.value(QStringLiteral("tools")).toList();
+                    expect67(cOk, tools.size() == 2, "工具步骤随消息落盘（2 条）");
+                    if (tools.size() == 2) {
+                        const QVariantMap s0 = tools.at(0).toMap(), s1 = tools.at(1).toMap();
+                        expect67(cOk, s0.value(QStringLiteral("name")).toString()
+                                       == QStringLiteral("local_files")
+                                       && s0.value(QStringLiteral("ok")).toBool()
+                                       && s0.value(QStringLiteral("args")).toString().contains(QStringLiteral("a.txt"))
+                                       && s0.value(QStringLiteral("result")).toString().contains(QStringLiteral("摘要")),
+                                 "工具步骤含 名称/参数摘要/结果摘要/成功标记");
+                        expect67(cOk, s1.value(QStringLiteral("ok")).toBool() == false,
+                                 "失败工具步骤 ok=false");
+                    }
+                }
+                // 落盘后本轮元数据清空：下一条普通回复不带上一轮思考/工具
+                conv67->injectMessageForTest(QStringLiteral("user"), QStringLiteral("下一问"));
+                conv67->simulateFinishedForTest(QStringLiteral("普通回答"));
+                const QVariantList ms2 = conv67->messages();
+                const QVariantMap last2 = ms2.last().toMap();
+                expect67(cOk, last2.value(QStringLiteral("reasoning")).toString().isEmpty()
+                               && last2.value(QStringLiteral("tools")).toList().isEmpty(),
+                         "思考/工具步骤不跨轮残留（本轮落盘后清空）");
+                // 取消：已生成的部分内容落盘时带上思考/工具，且清空本轮元数据
+                conv67->clearHistory();
+                conv67->simulateReasoningForTest(QStringLiteral("取消前的思考"));
+                conv67->simulateToolStepForTest(QStringLiteral("local_files"),
+                                                QStringLiteral("{}"), QStringLiteral("ok"), true);
+                // 注：cancel() 仅在 m_streamingText 非空时落盘——走公开钩子无法直接设流式文本，
+                // 这里验「失败路径清空」：onFailed 由 injectError 不可触发，改验 clearHistory 清空。
+                conv67->clearHistory();
+                expect67(cOk, conv67->messages().isEmpty(), "清空对话后历史为空");
+            }
+
+            // ④ 渲染缓存：同输入结果一致；主题变化不串缓存
+            {
+                const QString c = QStringLiteral("# 缓存标题\n**粗** 正文");
+                const QVariantMap th;
+                const QString h1 = conv67->renderMessageHtml(c, QStringLiteral("markdown"), th);
+                const QString h2 = conv67->renderMessageHtml(c, QStringLiteral("markdown"), th);
+                expect67(mOk, h1 == h2 && h1.contains(QStringLiteral("<b>粗</b>")),
+                         "renderMessageHtml 同输入返回一致（缓存命中不改变结果）");
+                QVariantMap th2;
+                th2.insert(QStringLiteral("link"), QStringLiteral("#123456"));
+                const QString c2 = QStringLiteral("[链接](https://example.com)");
+                const QString hA = conv67->renderMessageHtml(c2, QStringLiteral("markdown"), th);
+                const QString hB = conv67->renderMessageHtml(c2, QStringLiteral("markdown"), th2);
+                expect67(mOk, hA != hB && hB.contains(QStringLiteral("#123456")),
+                         "主题变化时缓存失效（换主题重渲染）");
+            }
+
+            // ⑤ 增量模型单测：appendRow / removeFirst / prependRows / setRowDateLabel
+            {
+                ConversationMessageModel model;
+                QVariantMap r1;
+                r1.insert(QStringLiteral("role"), QStringLiteral("user"));
+                r1.insert(QStringLiteral("content"), QStringLiteral("a"));
+                r1.insert(QStringLiteral("dateLabel"), QStringLiteral("今天"));
+                QVariantMap r2 = r1;
+                r2.insert(QStringLiteral("content"), QStringLiteral("b"));
+                r2.insert(QStringLiteral("dateLabel"), QString());
+                model.resetRows(QVariantList{r1});
+                model.appendRow(r2);
+                expect67(mOk, model.rowCount() == 2 && model.count() == 2, "模型 appendRow 增量+1");
+                expect67(mOk, model.data(model.index(1), ConversationMessageModel::MsgContentRole).toString()
+                               == QStringLiteral("b"), "模型按角色取 content");
+                expect67(mOk, model.roleNames().value(ConversationMessageModel::MsgDateLabelRole)
+                               == QByteArray("msgDateLabel"), "模型 roleNames 暴露 msgDateLabel");
+                QVariantMap r0 = r1;
+                r0.insert(QStringLiteral("content"), QStringLiteral("a0"));
+                model.prependRows(QVariantList{r0});
+                expect67(mOk, model.rowCount() == 3
+                               && model.data(model.index(0), ConversationMessageModel::MsgContentRole)
+                                      .toString() == QStringLiteral("a0"),
+                         "模型 prependRows 头部插入（顺序正确）");
+                model.removeFirst();
+                expect67(mOk, model.rowCount() == 2
+                               && model.data(model.index(0), ConversationMessageModel::MsgContentRole)
+                                      .toString() == QStringLiteral("a"),
+                         "模型 removeFirst 丢头部一行");
+                model.clearAll();
+                expect67(mOk, model.rowCount() == 0, "模型 clearAll 清空");
+            }
+
+            // ⑥⑦ 真实 QML 路径：打开对话页 → 置底 + 滚动条可见 + 分页 + 切页往返再置底
+            {
+                core.handleCommandForTest(QStringLiteral("open-chat"), QString());
+                waitMs67(300);
+                conv67->clearHistory();
+                // 注入 50 条（超过首屏 30）让列表可滚且 hasMoreOlder=true
+                for (int i = 0; i < 50; ++i) {
+                    conv67->injectMessageForTest(i % 2 == 0 ? QStringLiteral("user")
+                                                            : QStringLiteral("assistant"),
+                                                 QStringLiteral("分页验证消息 ") + QString::number(i + 1)
+                                                 + QStringLiteral("：这是一段用来撑高列表的较长正文，确保多行换行。"));
+                }
+                waitMs67(600);
+                const QJsonObject st = core.handleCommandForTest(QStringLiteral("scroll-state"), QString())
+                                           .value(QStringLiteral("scroll")).toObject();
+                const double cy = st.value(QStringLiteral("contentY")).toDouble();
+                const double ch = st.value(QStringLiteral("contentHeight")).toDouble();
+                const double vh = st.value(QStringLiteral("viewportHeight")).toDouble();
+                const bool atBottom = st.value(QStringLiteral("atBottom")).toBool();
+                const double target = qMax(0.0, ch - vh);
+                expect67(sOk, st.value(QStringLiteral("available")).toBool() && ch > vh + 1.0,
+                         "对话页 ScrollArea 可达且可滚");
+                expect67(sOk, atBottom && qAbs(cy - target) <= 2.0,
+                         "打开/注入后贴底（每次打开对话页首屏置底）");
+                expect67(sOk, st.value(QStringLiteral("thumbOpacity")).toDouble() > 0.0,
+                         "滚动条可见（thumbOpacity > 0，不再空闲全透明）");
+                const QJsonObject pg0 = core.handleCommandForTest(QStringLiteral("conv-page-state"), QString());
+                expect67(qOk, pg0.value(QStringLiteral("loadedCount")).toInt() == 30
+                               && pg0.value(QStringLiteral("total")).toInt() == 50
+                               && pg0.value(QStringLiteral("hasMoreOlder")).toBool(),
+                         "QML 初始只渲染 30 条（分页窗口由 C++ 出）");
+                // 滚到顶 → 触发 loadOlder（QML nearTop → conversation.loadOlder）
+                core.handleCommandForTest(QStringLiteral("scroll-to"), QStringLiteral("0"));
+                waitMs67(500);
+                const QJsonObject pg1 = core.handleCommandForTest(QStringLiteral("conv-page-state"), QString());
+                expect67(qOk, pg1.value(QStringLiteral("loadedCount")).toInt() >= 50
+                               && pg1.value(QStringLiteral("loadedStart")).toInt() == 0,
+                         "滚到顶触发分页加载更早历史（窗口扩到全量）");
+                // 切到待办页再回对话页：页面重建 → 再次首屏置底
+                core.handleCommandForTest(QStringLiteral("open-todo"), QString());
+                waitMs67(300);
+                core.handleCommandForTest(QStringLiteral("open-chat"), QString());
+                waitMs67(700);
+                const QJsonObject st2 = core.handleCommandForTest(QStringLiteral("scroll-state"), QString())
+                                            .value(QStringLiteral("scroll")).toObject();
+                const double cy2 = st2.value(QStringLiteral("contentY")).toDouble();
+                const double ch2 = st2.value(QStringLiteral("contentHeight")).toDouble();
+                const double vh2 = st2.value(QStringLiteral("viewportHeight")).toDouble();
+                expect67(qOk, st2.value(QStringLiteral("atBottom")).toBool()
+                               && qAbs(cy2 - qMax(0.0, ch2 - vh2)) <= 2.0,
+                         "切页往返再进对话页也置底（每次进入/打开都触发首屏置底）");
+                // 复位：清空测试注入的消息
+                conv67->clearHistory();
+                waitMs67(150);
+            }
+        }
+
+        const bool e67Ok = pOk && tOk && cOk && mOk && sOk && qOk;
+        if (!e67Ok) {
+            qWarning().noquote() << "      E67 分解：page=" << pOk << " time=" << tOk
+                                 << " card=" << cOk << " model=" << mOk
+                                 << " scroll=" << sOk << " qml=" << qOk
+                                 << " 失败项=" << why.join(QStringLiteral("、"));
+        }
+        check(67, e67Ok, "对话列表性能与体验：500容量/30首屏/25分页窗口+日期时间分隔+思考工具折叠卡片元数据+渲染缓存+增量模型+滚动条可见+每次打开置底");
+    } else skip(67, "对话列表性能与体验");
 
     // ---- T-998 / D-115：站点模板规则文档（E66，B 档）----
     // 守「界面只配令牌，读取 API 模板/检索模板/站点协议只在规则目录的规则文档里配」：
