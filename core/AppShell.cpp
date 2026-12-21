@@ -871,11 +871,21 @@ bool AppShell::setChatInputForTest(const QString &text)
     auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
     if (!quickWin) return false;
     const QList<QQuickItem *> hits = quickWin->findChildren<QQuickItem *>();
+    // T-996：Loader 切页重建时旧 ChatPage 可能还没销毁（deleteLater 等事件循环），
+    // 遍历顺序不保证当前页在前 → 优先取可见的那一个 chatInput。
+    QQuickItem *fallback = nullptr;
     for (QQuickItem *it : hits) {
         if (it->objectName() == QStringLiteral("chatInput")) {
-            it->setProperty("text", text);
-            return true;
+            if (it->isVisible()) {
+                it->setProperty("text", text);
+                return true;
+            }
+            if (!fallback) fallback = it;
         }
+    }
+    if (fallback) {
+        fallback->setProperty("text", text);
+        return true;
     }
     return false;
 }
@@ -892,22 +902,115 @@ QJsonObject AppShell::skillMenuStateJson() const
     out[QStringLiteral("available")] = true;
     out[QStringLiteral("page")] = currentPage();
     // ChatPage 根 Item 没有 objectName，但其 property 可读：遍历找含 skillMenuOpen 的项。
+    // 注意：Loader 切页重建时旧的 ChatPage 可能还没被销毁（仍挂在窗口对象树下），
+    // 且遍历顺序不保证当前页在前 → 优先取 visible 的那一项（当前生效的 ChatPage）。
     const QList<QQuickItem *> hits = quickWin->findChildren<QQuickItem *>();
+    QQuickItem *chatPage = nullptr;
+    QQuickItem *chatPageFallback = nullptr;
     for (QQuickItem *it : hits) {
         const QVariant open = it->property("skillMenuOpen");
         if (open.isValid()) {
-            out[QStringLiteral("skillMenuOpen")] = open.toBool();
-            out[QStringLiteral("skillCount")] = it->property("skillList").toList().size();
-            break;
+            if (it->isVisible()) { chatPage = it; break; }
+            if (!chatPageFallback) chatPageFallback = it;
         }
     }
+    if (!chatPage) chatPage = chatPageFallback;
+    if (chatPage) {
+        out[QStringLiteral("pageVisible")] = chatPage->isVisible();
+        out[QStringLiteral("pageCandidates")] = [&hits]() {
+            int n = 0;
+            for (QQuickItem *it : hits)
+                if (it->property("skillMenuOpen").isValid()) ++n;
+            return n;
+        }();
+        out[QStringLiteral("skillMenuOpen")] = chatPage->property("skillMenuOpen").toBool();
+        out[QStringLiteral("skillCount")] = chatPage->property("skillList").toList().size();
+        // T-996：固定高度规则（行高/最大行数/可见行数/列表高/菜单高）。
+        // 规则仍在 QML，这里只读结果；断言"条数再多也不超过最大行数"。
+        out[QStringLiteral("skillRowH")] = chatPage->property("skillRowH").toInt();
+        out[QStringLiteral("skillMaxRows")] = chatPage->property("skillMaxRows").toInt();
+        out[QStringLiteral("skillVisibleRows")] = chatPage->property("skillVisibleRows").toInt();
+        out[QStringLiteral("skillListH")] = chatPage->property("skillListH").toDouble();
+        out[QStringLiteral("skillMenuH")] = chatPage->property("skillMenuH").toDouble();
+    }
+    QQuickItem *inputFallback = nullptr;
     for (QQuickItem *it : hits) {
         if (it->objectName() == QStringLiteral("chatInput")) {
-            out[QStringLiteral("inputText")] = it->property("text").toString();
-            break;
+            if (it->isVisible()) {
+                out[QStringLiteral("inputText")] = it->property("text").toString();
+                inputFallback = nullptr;
+                break;
+            }
+            if (!inputFallback) inputFallback = it;
         }
     }
+    if (inputFallback && !out.contains(QStringLiteral("inputText")))
+        out[QStringLiteral("inputText")] = inputFallback->property("text").toString();
+    // T-996：菜单弹层实际渲染高度（objectName=skillMenuPopup 设在 Popup 上——
+    // Popup 是 QObject 不是 QQuickItem，按 QObject 递归找；visible 时才是最终值）。
+    // 同 chatPage：Loader 切页时旧 ChatPage 的 Popup 可能尚未销毁 → 优先取 visible 的。
+    const QList<QObject *> objs = quickWin->findChildren<QObject *>();
+    QObject *popup = nullptr;
+    QObject *popupFallback = nullptr;
+    for (QObject *o : objs) {
+        if (o->objectName() == QStringLiteral("skillMenuPopup")) {
+            if (o->property("visible").toBool()) { popup = o; break; }
+            if (!popupFallback) popupFallback = o;
+        }
+    }
+    if (!popup) popup = popupFallback;
+    if (popup) {
+        out[QStringLiteral("popupHeight")] = popup->property("height").toDouble();
+        out[QStringLiteral("popupWidth")] = popup->property("width").toDouble();
+        out[QStringLiteral("popupVisible")] = popup->property("visible").toBool();
+    }
+    // T-996：菜单内滚动区（objectName=skillMenuScroll，共享 ScrollArea，D-90/R9）。
+    QObject *scroll = nullptr;
+    QObject *scrollFallback = nullptr;
+    for (QObject *o : objs) {
+        if (o->objectName() == QStringLiteral("skillMenuScroll")) {
+            QQuickItem *qi = qobject_cast<QQuickItem *>(o);
+            if (qi && qi->isVisible()) { scroll = o; break; }
+            if (!scrollFallback) scrollFallback = o;
+        }
+    }
+    if (!scroll) scroll = scrollFallback;
+    if (scroll) {
+        out[QStringLiteral("scrollAvailable")] = true;
+        out[QStringLiteral("scrollContentY")] = scroll->property("contentY").toDouble();
+        out[QStringLiteral("scrollContentHeight")] = scroll->property("contentHeight").toDouble();
+        out[QStringLiteral("scrollViewportHeight")] = scroll->property("viewportHeight").toDouble();
+        out[QStringLiteral("scrollScrollable")] = scroll->property("scrollable").toBool();
+    }
     return out;
+}
+
+bool AppShell::skillScrollToForTest(double y)
+{
+    // T-996：测试用，把 /技能菜单滚动区（objectName=skillMenuScroll）滚到指定 contentY。
+    // 复用 ScrollArea.scrollToForTest(y)（夹到合法范围）；菜单未弹出/控件未创建时返回 false。
+    // 注：Popup 的 contentItem 在 popupItem 下（是 QObject 子树，未必在 QQuickItem 直系），
+    // 所以按 QObject 递归找（QQuickItem 也是 QObject，invokeMethod 同样可用）。
+    // 同 chatPage：可能有旧页残留的同名项 → 优先取可见的 QQuickItem。
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    const QList<QObject *> objs = quickWin->findChildren<QObject *>();
+    QObject *fallback = nullptr;
+    for (QObject *o : objs) {
+        if (o->objectName() == QStringLiteral("skillMenuScroll")) {
+            QQuickItem *qi = qobject_cast<QQuickItem *>(o);
+            if (qi && qi->isVisible()) {
+                QMetaObject::invokeMethod(o, "scrollToForTest", Q_ARG(QVariant, y));
+                return true;
+            }
+            if (!fallback) fallback = o;
+        }
+    }
+    if (fallback) {
+        QMetaObject::invokeMethod(fallback, "scrollToForTest", Q_ARG(QVariant, y));
+        return true;
+    }
+    return false;
 }
 
 bool AppShell::pickSkillForTest(int idx)

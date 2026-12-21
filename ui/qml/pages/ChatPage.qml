@@ -96,6 +96,57 @@ Item {
     property var skillList: []
     property int skillIndex: 0
 
+    // ---- T-996（D-113）：模型回复多格式渲染（Markdown/富文本/代码块/表格/链接…）----
+    // 颜色/字号不写死在 C++：这里把 ThemeTokens 令牌组装成主题对象，传 C++ 纯函数
+    // （integration/MarkdownRender）产出受控 HTML；气泡/流式用 RichText 展示。
+    readonly property var mdTheme: ({
+        "text": theme.textPrimary,
+        "link": theme.mdLink,
+        "codeBg": theme.mdCodeBg,
+        "codeText": theme.mdCodeText,
+        "inlineCodeBg": theme.mdInlineCodeBg,
+        "inlineCodeText": theme.mdInlineCodeText,
+        "quoteText": theme.mdQuoteText,
+        "quoteBg": theme.mdQuoteBg,
+        "tableBorder": theme.mdTableBorder,
+        "tableHeadBg": theme.mdTableHeadBg,
+        "rule": theme.mdRule,
+        "imageLabel": tr.id("#000459"),
+        "bodyPx": theme.fontBody,
+        "headingMaxPx": theme.mdHeadingMaxPx
+    })
+    function messageHtml(content, format) {
+        if (!conversation) return ""
+        return conversation.renderMessageHtml(content, format, page.mdTheme)
+    }
+    function openLink(url) {
+        if (conversation) conversation.openExternalLink(url)
+    }
+
+    // ---- T-996：/技能菜单滚动 + 固定（最大）高度 ----
+    // 原来 height = 条数 * 64（13 条 → 844px，比窗口还高，弹出就被裁）。
+    // 现在最多显示 skillMaxRows 行，超出在菜单内滚动（共享 ScrollArea，D-90/R9）；
+    // 头部说明固定在滚动区上方不随内容滚走。
+    readonly property int skillRowH: 64
+    readonly property int skillMaxRows: 6
+    readonly property int skillPadV: 6
+    readonly property int skillHeadH: 20
+    readonly property int skillVisibleRows: Math.min(Math.max(page.skillList.length, 0), page.skillMaxRows)
+    readonly property real skillListH: page.skillVisibleRows * page.skillRowH
+    readonly property real skillMenuH: page.skillPadV * 2 + page.skillHeadH + 2 + page.skillListH
+    // 键盘上下移动选中项时把该项滚进视口（纯写 ScrollArea 的既有测试接口，不改滚动逻辑）。
+    function ensureSkillVisible(idx) {
+        if (idx < 0 || !skillScroll) return
+        var top = idx * page.skillRowH
+        var bottom = top + page.skillRowH - 2
+        var curY = skillScroll.contentY
+        var vh = skillScroll.viewportHeight
+        if (top < curY)
+            skillScroll.scrollToForTest(top)
+        else if (bottom > curY + vh)
+            skillScroll.scrollToForTest(bottom - vh)
+    }
+
     // ---- D-95 Ph3：富 chip 状态（命令词=原子对象，与普通文本分离）----
     property string chipCommand: ""      // 当前 chip 命令显示名（空=无 chip）
     property string chipToolName: ""     // chip 对应工具稳定名
@@ -338,11 +389,15 @@ Item {
                                 spacing: theme.spaceSm
 
                                 // 可拖选复制（T-967）。TextEdit 基础类型，显式给 height。
+                                // T-996（D-113）：按消息 format 渲染受控 HTML（assistant=Markdown，
+                                // user/本地直呈=plain）。渲染结果是安全白名单子集：正文已转义、
+                                // 链接仅 http(s)、无 img/script/style；纯文本仍是纯文本不丢换行。
                                 TextEdit {
                                     id: bubbleText
+                                    objectName: "bubbleText_" + index
                                     width: parent.width
-                                    text: modelData.content
-                                    textFormat: TextEdit.PlainText
+                                    text: page.messageHtml(modelData.content, modelData.format || "")
+                                    textFormat: TextEdit.RichText
                                     wrapMode: TextEdit.Wrap
                                     readOnly: true
                                     selectByMouse: true
@@ -354,6 +409,7 @@ Item {
                                     visible: text.length > 0
                                     activeFocusOnTab: false
                                     cursorVisible: false
+                                    onLinkActivated: function(link) { page.openLink(link) }
                                 }
 
                                 // 用户消息的图片缩略图（T-941）。
@@ -480,18 +536,28 @@ Item {
                 }
             }
 
+            // T-996（D-113）：流式回复是模型输出（Markdown），每次增量重算整段受控 HTML
+            // 用 RichText 展示（标题/加粗/列表/代码块/链接与最终消息一致，不再"流式纯文本、
+            // 落盘后变富文本"闪一下）。Text 的 RichText 支持 linkActivated。
             Text {
                 id: streamText
+                objectName: "streamingText"
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: streamHead.bottom
                 anchors.topMargin: 4
-                text: conversation ? conversation.streamingText : ""
+                text: {
+                    if (!conversation || conversation.streamingText === "")
+                        return ""
+                    return conversation.renderStreamingHtml(conversation.streamingText, page.mdTheme)
+                }
+                textFormat: Text.RichText
                 font.pixelSize: theme.fontBody
                 color: theme.inkSecondary
                 wrapMode: Text.Wrap
                 lineHeight: 1.5
                 visible: text.length > 0
+                onLinkActivated: function(link) { page.openLink(link) }
             }
         }
 
@@ -639,11 +705,13 @@ Item {
                         if (ev.key === Qt.Key_Down) {
                             ev.accepted = true
                             page.skillIndex = (page.skillIndex + 1) % page.skillList.length
+                            page.ensureSkillVisible(page.skillIndex)
                             return
                         }
                         if (ev.key === Qt.Key_Up) {
                             ev.accepted = true
                             page.skillIndex = (page.skillIndex - 1 + page.skillList.length) % page.skillList.length
+                            page.ensureSkillVisible(page.skillIndex)
                             return
                         }
                         if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) {
@@ -997,21 +1065,28 @@ Item {
         }
     }
 
-    // ---- D-92：/技能菜单 ----
+    // ---- D-92：/技能菜单；T-996：固定（最大）高度 + 内部滚动 ----
     // 输入 / 弹出，列出可本地执行的技能（无 AI 也能用）。
     // 尺寸给死值（T-969 教训：background.implicitWidth 反推 contentItem 会成环，
-    // 菜单静默缩成 12×12）。行高 44，高度按行数算。
+    // 菜单静默缩成 12×12）。
+    //
+    // T-996 用户原话："这个技能列表，你需要支持滚动啊，然后固定高度，现在这个太长了"。
+    // 之前 height = 条数 * 64（13 条 = 844px，比 760px 窗口还高，超窗部分直接看不见）。
+    // 现在：高度只跟可见行数走（最多 skillMaxRows 行，13 条 → 6 行，约 420px），
+    // 头部说明固定在上方，列表放进共享 ScrollArea（D-90/R9：统一滚动条/边界/滚轮），
+    // 键盘上下键选中项超出视口时由 page.ensureSkillVisible 滚进可见区。
     Popup {
         id: skillMenu
+        objectName: "skillMenuPopup"
         visible: page.skillMenuOpen
         padding: 0
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         parent: Overlay.overlay
 
         readonly property int menuW: 300
-        readonly property int rowH: 64   // D-95 Ph3：三行卡片（命令+标签/说明/示例）
+        readonly property int rowH: page.skillRowH   // D-95 Ph3：三行卡片（命令+标签/说明/示例）
         width: menuW
-        height: Math.max(1, page.skillList.length) * rowH + 12
+        height: page.skillMenuH
 
         // 弹在输入框正上方（左对齐输入区）。mapToItem 到 overlay 再夹进窗口。
         onVisibleChanged: {
@@ -1033,8 +1108,8 @@ Item {
         contentItem: Column {
             id: skillCol
             spacing: 2
-            topPadding: 6
-            bottomPadding: 6
+            topPadding: page.skillPadV
+            bottomPadding: page.skillPadV
             leftPadding: 6
             rightPadding: 6
 
@@ -1043,80 +1118,92 @@ Item {
             // 菜单只是帮你发现有哪些能力、看真实示例。
             Text {
                 width: skillMenu.menuW - 12
+                height: page.skillHeadH
                 text: tr.id("#000079")
                 font.pixelSize: theme.fontHint
                 color: theme.inkTertiary
                 leftPadding: 4
                 bottomPadding: 2
+                elide: Text.ElideRight
             }
 
-            Repeater {
-                model: page.skillList
-                delegate: Rectangle {
-                    width: skillMenu.menuW - 12
-                    height: skillMenu.rowH - 2
-                    radius: theme.radiusSmall
-                    // 键盘高亮项与悬停项同一套语言（选中=浅橙底）
-                    color: (index === page.skillIndex || skillHover.hovered)
-                           ? theme.accentSoft : "transparent"
+            // 列表滚动区：高度 = 可见行数 * 行高（由 page.skillMenuH 约定），
+            // 条目全部塞进共享 ScrollArea 的 Column（D-90：立即创建、无懒加载高度漂移）。
+            ScrollArea {
+                id: skillScroll
+                objectName: "skillMenuScroll"
+                width: skillMenu.menuW - 12
+                height: page.skillListH
+                spacing: 2
 
-                    HoverHandler { id: skillHover; cursorShape: Qt.PointingHandCursor }
+                Repeater {
+                    model: page.skillList
+                    delegate: Rectangle {
+                        width: skillScroll.width
+                        height: page.skillRowH - 2
+                        radius: theme.radiusSmall
+                        // 键盘高亮项与悬停项同一套语言（选中=浅橙底）
+                        color: (index === page.skillIndex || skillHover.hovered)
+                               ? theme.accentSoft : "transparent"
 
-                    Column {
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
+                        HoverHandler { id: skillHover; cursorShape: Qt.PointingHandCursor }
 
-                        // D-95 Ph3：结构化卡片——命令名 + 分类标签。
-                        Row {
-                            spacing: 6
-                            Text {
-                                text: "/" + modelData.title
-                                font.pixelSize: theme.fontBody
-                                font.bold: true
-                                color: theme.textPrimary
-                            }
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: tagText.implicitWidth + 8
-                                height: 16
-                                radius: theme.radiusSmall
-                                color: theme.accentSoft
+                        Column {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+
+                            // D-95 Ph3：结构化卡片——命令名 + 分类标签。
+                            Row {
+                                spacing: 6
                                 Text {
-                                    id: tagText
-                                    anchors.centerIn: parent
-                                    text: tr.id("#000080")
-                                    font.pixelSize: theme.fontHint
-                                    color: theme.accent
+                                    text: "/" + modelData.title
+                                    font.pixelSize: theme.fontBody
+                                    font.bold: true
+                                    color: theme.textPrimary
+                                }
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: tagText.implicitWidth + 8
+                                    height: 16
+                                    radius: theme.radiusSmall
+                                    color: theme.accentSoft
+                                    Text {
+                                        id: tagText
+                                        anchors.centerIn: parent
+                                        text: tr.id("#000080")
+                                        font.pixelSize: theme.fontHint
+                                        color: theme.accent
+                                    }
                                 }
                             }
+                            // 一句话说明（description，精炼）。
+                            Text {
+                                width: parent.width
+                                text: modelData.description
+                                font.pixelSize: theme.fontHint
+                                color: theme.inkTertiary
+                                elide: Text.ElideRight
+                            }
+                            // D-95：真实示例（examples 派生，G-SRC 同源）。
+                            Text {
+                                width: parent.width
+                                text: modelData.example ? tr.id("#000081") + modelData.example : ""
+                                font.pixelSize: theme.fontHint
+                                color: theme.fieldPlaceholder
+                                elide: Text.ElideRight
+                                visible: (modelData.example || "") !== ""
+                            }
                         }
-                        // 一句话说明（description，精炼）。
-                        Text {
-                            width: parent.width
-                            text: modelData.description
-                            font.pixelSize: theme.fontHint
-                            color: theme.inkTertiary
-                            elide: Text.ElideRight
-                        }
-                        // D-95：真实示例（examples 派生，G-SRC 同源）。
-                        Text {
-                            width: parent.width
-                            text: modelData.example ? tr.id("#000081") + modelData.example : ""
-                            font.pixelSize: theme.fontHint
-                            color: theme.fieldPlaceholder
-                            elide: Text.ElideRight
-                            visible: (modelData.example || "") !== ""
-                        }
-                    }
 
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: page.pickSkill(index)
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: page.pickSkill(index)
+                        }
                     }
                 }
             }

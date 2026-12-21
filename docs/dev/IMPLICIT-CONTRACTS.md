@@ -41,6 +41,9 @@
 | `feishuAppIdField` / `feishuAppSecretField` / `feishuConnectButton` / `feishuDisconnectButton` / `feishuStateText` / `feishuLastOk` / `feishuErrorText` / `feishuRedirectHint` / `feishuAppReadyText` / `hintFeishu*` | FeishuSetupCard.qml | 飞书配置卡片控件（E2E 与真机验证已过，原名保留；T-982 删除 `feishuSaveAppButton`，凭证失焦自动保存） |
 | `todoDeleteConfirm` / `todoDeleteConfirmOk` / `todoDeleteConfirmCancel` | TodoPage.qml（ConfirmDialog） | 待办删除确认弹窗与确认/取消子按钮（T-982 改共享组件） |
 | `chatClearConfirm` / `chatClearConfirmOk` / `chatClearConfirmCancel` | ChatPage.qml（ConfirmDialog） | 聊天清空确认弹窗与确认/取消子按钮（T-982 改共享组件） |
+| `bubbleText_<index>` / `streamingText` | ChatPage.qml | 消息气泡（TextEdit RichText）与流式回复文本（Text RichText）（T-996 多格式渲染） |
+| `skillMenuPopup` | ChatPage.qml（Popup） | / 技能菜单弹窗（T-996 固定高度：`skillRowH:64`、`skillMaxRows:6`，高 `skillMenuH`）；**Popup 是 QObject 非 QQuickItem**，查找用 `findChildren<QObject*>()` |
+| `skillMenuScroll` | ChatPage.qml（ScrollArea） | / 技能菜单内部滚动区（T-996）；`skill-scroll <y>` 经 `ScrollArea.scrollToForTest` 驱动 |
 
 ---
 
@@ -52,7 +55,9 @@
 - 请求/响应均单行 JSON，`\n` 结尾。
 - 未知命令回 `{"ok":false,"cmd":"<原命令>","error":"未知命令"}`（不再假成功）。
 - 关键命令：`status` / `quit`（两条退出路径之一，必须真退出）/ `todo-say` / `tasks-say`（T-946）/
-  `conv-send` / `conv-send-images` / `feishu-query` / `feishu-status` / `open-chat|todo|features|settings`。
+  `conv-send` / `conv-send-images` / `feishu-query` / `feishu-status` / `open-chat|todo|features|settings` /
+  `conv-inject`（`\n` 转义解码为真换行，T-996）/ `conv-html <index>`（只读诊断：返回消息 format 与渲染 HTML，T-996）/
+  `skill-menu-state`（含固定高度与内部滚动几何，T-996）/ `skill-scroll <y>`（菜单滚动区滚到指定 contentY，T-996）。
 - **quit 信号接线**：`AppCore::quitRequested` → `app.quit()`（Bootstrap.cpp）。
   T-288 曾漏接这条 → quit 回 ok=true 但进程不退（e2e C3 表现为超时）。**两条退出路径分别接线**。
 
@@ -150,7 +155,8 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 | 本地时间注入（D-101） | buildContext 注入当前本地时间+星期（kTimeCtx），相对时间以本机为准 | ConversationExtension | E49 |
 | 工具执行线程模型（D-110） | 工具 handler 一律经 CapabilityBus.invokeToolAsync 在专属 worker 线程执行（禁 GUI 同步 invokeTool 网络工具）；结果 QueuedConnection 回调用方线程；投递目标须 moveToThread 到 worker 的上下文对象（QThread 对象本身在 GUI）；共享状态（配置/凭据/待办/飞书态/任务表）递归锁；HttpClient 请求队列多调用方排队；Scheduler 跨线程 BlockingQueuedConnection marshal 回 GUI；cancel 自增代号作废迟到回调；bus 析构先 join worker | CapabilityBus + ConversationExtension + CommandChannel + HttpClient + Scheduler | E59 + 约束27 |
 | 存储收口（D-111） | 运行时路径一律经 DataPaths（saveRoot 读引导文件 data-root.json，唯一固定锚点）；禁自拼 ~/.workbuddy/系统temp/QStandardPaths 可写位置；改保存路径 relocate 迁移已有内容（新数据不覆盖、**迁成功删旧**）再写引导文件；迁移走后台线程（启动 std::thread+waitMigration，改路径 QtConcurrent）不卡界面+完成系统通知；QML 缓存经 QML_DISK_CACHE_PATH 落 cache/；凭据只进凭据管理器；跨产品读取须 storage-allow B14 ≥6字理由；迁移幂等（.legacy-migrated 标记）只动 DeskMate 前缀文件（logs 与 WorkBuddy 共用不整搬）；integration 回复图目录经组合根注入（不依赖 platform） | DataPaths + SettingsStore + AppCore + Bootstrap + main + 各 features | E60/E61/E62 + B14 + 约束28 |
-| 界面文案 key 化（D-112） | `ui/assets/translate.json` 扁平 `{key:value}`（`#`+6 位数字，149 条）为界面文案唯一事实源，编译进 qrc `:/assets/translate.json`；QML 用上下文属性 `tr`（TextBridge，Bootstrap 在 engine.load 前注入）`tr.id("#xxxxxx")`，C++ 用 `TextBridge::t("#xxxxxx")`；占位符 `%1` 原样保留由调用方 `.arg()`，`\n` 为真换行；未知 key 返回 key 本身并 warn；QML 代码零 CJK、禁 `qsTr(`；`text-id-allow: <≥6字理由>` 可豁免；TextCatalog/安装器 .iss 不在此范围 | TextBridge + Bootstrap + translate.json + QML | E63 + check-text-id T1~T5 + 约束29 |
+| 界面文案 key 化（D-112） | `ui/assets/translate.json` 扁平 `{key:value}`（`#`+6 位数字，150 条）为界面文案唯一事实源，编译进 qrc `:/assets/translate.json`；QML 用上下文属性 `tr`（TextBridge，Bootstrap 在 engine.load 前注入）`tr.id("#xxxxxx")`，C++ 用 `TextBridge::t("#xxxxxx")`；占位符 `%1` 原样保留由调用方 `.arg()`，`\n` 为真换行；未知 key 返回 key 本身并 warn；QML 代码零 CJK、禁 `qsTr(`；`text-id-allow: <≥6字理由>` 可豁免；TextCatalog/安装器 .iss 不在此范围 | TextBridge + Bootstrap + translate.json + QML | E63 + check-text-id T1~T5 + 约束29 |
+| 模型回复多格式渲染（D-113） | 消息结构 `{role, content, format, images?}`：`format` 只认 `markdown`/`plain`，assistant 缺省 markdown、其余 plain，未知非空值 warn 回退 plain，旧历史 `messages()` 现算兼容，渲染不落盘，复制/上下文用原文；渲染走 `integration/MarkdownRender` 纯函数（仅 QtCore，白名单标签、原始 HTML 全转义、永不 `<img>`、链接仅 http/https 经 `isSafeExternalUrl`、6000 行截断、坏输入降级记 `warnings`）；`ConversationExtension::renderMessageHtml/renderStreamingHtml/openExternalLink`（拒 `javascript:`/`file:`/`data:`/`//`）；ChatPage 气泡/流式 RichText + `onLinkActivated`；诊断 `skill-menu-state` 增几何字段、`skill-scroll <y>`；`translate.json` `#000459`=「[图片]」 | MarkdownRender + ConversationExtension + ChatPage + ThemeTokens | E64 + unit_tests(46) + verify_markdown_render + 约束30 |
 | 技能菜单非必需（D-98） | / 菜单是**可选浏览入口**，不是使用前置步骤；纯自然语言即可触发全部能力（有AI走function calling，无AI走IntentResolver） | ChatPage / ConversationExtension | E35-E40 + 实测三例 |
 
 **免费通道已彻底删除**：仅付费 OpenAI 兼容接口；configured=customReady（地址+模型+密钥齐全）；未配置给引导，/技能仍可用。defaultBaseUrl/customEnabled/usingDefault/authOptional/conv-custom 不得复活。

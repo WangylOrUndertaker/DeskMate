@@ -15,6 +15,7 @@
 #include "integration/FeishuCapabilities.h"
 #include "integration/LlmErrorText.h"
 #include "integration/FeishuErrorText.h"
+#include "integration/MarkdownRender.h"
 #include <QTemporaryDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -199,7 +200,7 @@ private slots:
         legacy["autoStart"] = false;
         legacy["llmModel"] = QStringLiteral("glm-5.3-flash");
         const QJsonObject migrated = migrateSettingsJson(legacy);
-        QCOMPARE(migrated.value("schemaVersion").toInt(), 1);
+        QCOMPARE(migrated.value("schemaVersion").toInt(), 2);   // D-109 起当前版本=2
         QCOMPARE(migrated.value("taskNotification").toBool(), true);
         QCOMPARE(migrated.value("autoStart").toBool(), false);
         QCOMPARE(migrated.value("llmModel").toString(), QStringLiteral("glm-5.3-flash"));
@@ -207,12 +208,12 @@ private slots:
 
     void settingsMigrateIdempotent()
     {
-        // 已是 v1 的文件再迁移不变（只升不降）
-        QJsonObject v1;
-        v1["schemaVersion"] = 1;
-        v1["taskNotification"] = false;
-        const QJsonObject again = migrateSettingsJson(v1);
-        QCOMPARE(again.value("schemaVersion").toInt(), 1);
+        // 已是当前版本的文件再迁移不变（只升不降）
+        QJsonObject v2;
+        v2["schemaVersion"] = 2;
+        v2["taskNotification"] = false;
+        const QJsonObject again = migrateSettingsJson(v2);
+        QCOMPARE(again.value("schemaVersion").toInt(), 2);
         QCOMPARE(again.value("taskNotification").toBool(), false);
     }
 
@@ -233,7 +234,7 @@ private slots:
         QFile r(path);
         QVERIFY(r.open(QIODevice::ReadOnly));
         const QJsonObject saved = QJsonDocument::fromJson(r.readAll()).object();
-        QCOMPARE(saved.value("schemaVersion").toInt(), 1);
+        QCOMPARE(saved.value("schemaVersion").toInt(), 1);   // save() 写 kSchemaVersion（=1）
     }
 
     // ---- D2：LLM 错误文案纯函数（T-950）----
@@ -330,6 +331,159 @@ private slots:
         QVERIFY(save.endsWith(QStringLiteral("/DeskMate")));
         QVERIFY(rule.endsWith(QStringLiteral("/DeskMateRule")));
         QVERIFY(save.contains(QStringLiteral("AppData/Local")));
+    }
+
+    // ---- D-113 / T-996：Markdown 多格式渲染纯函数 ----
+    void markdownTitle()
+    {
+        const MarkdownTheme t;
+        const auto r = renderMarkdown(QStringLiteral("# 标题"), t);
+        QVERIFY(r.html.contains(QStringLiteral("font-weight:bold")));
+        QVERIFY(r.html.contains(QStringLiteral("标题")));
+        QVERIFY(r.html.contains(QStringLiteral("font-size:18px")));
+        QCOMPARE(r.blockCount, 1);
+    }
+
+    void markdownInlineEmphasis()
+    {
+        const MarkdownTheme t;
+        const QString html = markdownToHtml(QStringLiteral("**粗** *斜* ~~删~~ `code`"), t);
+        QVERIFY(html.contains(QStringLiteral("<b>粗</b>")));
+        QVERIFY(html.contains(QStringLiteral("<i>斜</i>")));
+        QVERIFY(html.contains(QStringLiteral("<s>删</s>")));
+        QVERIFY(html.contains(QStringLiteral("<code")));
+        QVERIFY(html.contains(QStringLiteral("code</code>")));
+    }
+
+    void markdownCodeBlockEscapesHtml()
+    {
+        const MarkdownTheme t;
+        const QString src = QStringLiteral("```cpp\n<script>alert(1)</script>\nint x = 1;\n```");
+        const auto r = renderMarkdown(src, t);
+        QVERIFY(!r.html.contains(QStringLiteral("<script")));
+        QVERIFY(r.html.contains(QStringLiteral("&lt;script&gt;")));
+        QVERIFY(r.html.contains(QStringLiteral("int x = 1;")));
+        QVERIFY(r.html.contains(QStringLiteral("white-space:pre-wrap")));
+    }
+
+    void markdownImagesNeverImgTag()
+    {
+        const MarkdownTheme t;
+        const QString html = markdownToHtml(
+            QStringLiteral("![图](https://example.com/a.png) ![坏](file:///C:/x.png)"), t);
+        QVERIFY(!html.contains(QStringLiteral("<img")));
+        QVERIFY(html.contains(QStringLiteral("href=\"https://example.com/a.png\"")));
+        QVERIFY(!html.contains(QStringLiteral("file://")));
+        QVERIFY(html.contains(QStringLiteral("图")));
+    }
+
+    void markdownLinksOnlyHttp()
+    {
+        const MarkdownTheme t;
+        QVERIFY(markdownToHtml(QStringLiteral("[好](https://example.com/x)"), t)
+                    .contains(QStringLiteral("href=\"https://example.com/x\"")));
+        QVERIFY(!markdownToHtml(QStringLiteral("[坏](javascript:alert(1))"), t)
+                     .contains(QStringLiteral("href=")));
+        QVERIFY(!markdownToHtml(QStringLiteral("[坏](file:///C:/a)"), t)
+                     .contains(QStringLiteral("href=")));
+        QVERIFY(!markdownToHtml(QStringLiteral("[坏](data:text/html,1)"), t)
+                     .contains(QStringLiteral("href=")));
+        QVERIFY(!markdownToHtml(QStringLiteral("[坏](//evil.com/x)"), t)
+                     .contains(QStringLiteral("href=")));
+        QVERIFY(!markdownToHtml(QStringLiteral("[坏](http://a.com@evil.com)"), t)
+                     .contains(QStringLiteral("href=")));
+        // 裸链接自动识别 + 保留句末标点
+        const QString bare = markdownToHtml(QStringLiteral("见 https://example.com/a，好"), t);
+        QVERIFY(bare.contains(QStringLiteral("href=\"https://example.com/a\"")));
+        QVERIFY(bare.contains(QStringLiteral("，好")));
+    }
+
+    void markdownTable()
+    {
+        const MarkdownTheme t;
+        const QString src = QStringLiteral(
+            "| 名称 | 数量 |\n| :--- | ---: |\n| 苹果 | 3 |\n| 梨 | 5 |");
+        const auto r = renderMarkdown(src, t);
+        QVERIFY(r.html.contains(QStringLiteral("<table")));
+        QVERIFY(r.html.contains(QStringLiteral("<th")));
+        QVERIFY(r.html.contains(QStringLiteral("align=\"right\"")));
+        QVERIFY(r.html.contains(QStringLiteral("苹果")));
+        QVERIFY(r.html.contains(QStringLiteral("梨")));
+        QCOMPARE(r.blockCount, 1);
+    }
+
+    void markdownListAndTaskList()
+    {
+        const MarkdownTheme t;
+        const auto r = renderMarkdown(
+            QStringLiteral("- [x] 已完成\n- [ ] 未完成\n\n1. 第一\n2. 第二"), t);
+        QVERIFY(r.html.contains(QStringLiteral("<ul")));
+        QVERIFY(r.html.contains(QStringLiteral("<ol")));
+        QVERIFY(r.html.contains(QStringLiteral("\u2611")));
+        QVERIFY(r.html.contains(QStringLiteral("\u2610")));
+        QVERIFY(r.html.contains(QStringLiteral("<li>第一</li>")));
+    }
+
+    void markdownQuoteAndRule()
+    {
+        const MarkdownTheme t;
+        const auto r = renderMarkdown(QStringLiteral("> 引用一句\n\n---"), t);
+        QVERIFY(r.html.contains(QStringLiteral("bgcolor=")));
+        QVERIFY(r.html.contains(QStringLiteral("引用一句")));
+        QVERIFY(r.blockCount >= 2);   // 引用 + 分割线（子块计数含引用内段落，>=2）
+    }
+
+    void markdownMalformedDegrades()
+    {
+        const MarkdownTheme t;
+        // 未闭合围栏 / 坏强调 / 原始 HTML 一律降级为转义文本，不丢字
+        const auto r = renderMarkdown(QStringLiteral("**粗体没闭合 <b onclick=x>"), t);
+        QVERIFY(r.html.contains(QStringLiteral("**粗体没闭合")));
+        QVERIFY(!r.html.contains(QStringLiteral("<b onclick")));
+        QVERIFY(r.html.contains(QStringLiteral("&lt;b onclick=x&gt;")));
+        QVERIFY(r.hadUnsafeContent);
+        QVERIFY(!r.warnings.isEmpty());
+    }
+
+    void markdownTruncation()
+    {
+        const MarkdownTheme t;
+        QString big;
+        for (int i = 0; i < 6000; ++i)
+            big += QStringLiteral("一行十六个字的文字\n");
+        const auto r = renderMarkdown(big, t);
+        QVERIFY(r.truncated);
+        QVERIFY(r.plain.size() <= 20001 + 8);
+        QVERIFY(!r.warnings.isEmpty());
+    }
+
+    void urlSafety()
+    {
+        QVERIFY(isSafeExternalUrl(QStringLiteral("https://example.com/a?b=1")));
+        QVERIFY(isSafeExternalUrl(QStringLiteral("http://127.0.0.1:8080")));
+        QVERIFY(!isSafeExternalUrl(QStringLiteral("javascript:alert(1)")));
+        QVERIFY(!isSafeExternalUrl(QStringLiteral("file:///C:/x")));
+        QVERIFY(!isSafeExternalUrl(QStringLiteral("data:text/html,1")));
+        QVERIFY(!isSafeExternalUrl(QStringLiteral("//example.com")));
+        QVERIFY(!isSafeExternalUrl(QStringLiteral("https://a.com@evil.com")));
+        QVERIFY(!isSafeExternalUrl(QStringLiteral("https://exa mple.com")));
+    }
+
+    void plainTextRender()
+    {
+        const MarkdownTheme t;
+        bool unsafe = false;
+        const QString html = renderPlainTextHtml(
+            QStringLiteral("第一行 **不解析**\n第二行 https://example.com/x。"), t, &unsafe);
+        QVERIFY(!unsafe);
+        QVERIFY(html.contains(QStringLiteral("**不解析**")));
+        QVERIFY(html.contains(QStringLiteral("<br>")));
+        QVERIFY(html.contains(QStringLiteral("href=\"https://example.com/x\"")));
+        QVERIFY(html.contains(QStringLiteral("。")));
+        bool unsafe2 = false;
+        const QString html2 = renderPlainTextHtml(QStringLiteral("<script>&"), t, &unsafe2);
+        QVERIFY(!html2.contains(QStringLiteral("<script")));
+        QVERIFY(html2.contains(QStringLiteral("&lt;script&gt;&amp;")));
     }
 };
 

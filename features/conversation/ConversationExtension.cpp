@@ -13,6 +13,8 @@
 #include <QJsonDocument>
 #include <QUuid>
 #include <QRegularExpression>
+// T-996（D-113）：外链点击走系统浏览器（先过 isSafeExternalUrl 白名单）
+#include <QDesktopServices>
 // T-253：粘贴发图需要读剪贴板与转码图片
 #include <QClipboard>
 #include <QGuiApplication>
@@ -152,7 +154,7 @@ bool ConversationExtension::runSlashCommand(const QString &text)
     const QString name = m_bus->resolveCommand(word);
     if (name.isEmpty()) {
         appendMessage(QStringLiteral("user"), trimmed);
-        appendMessage(QStringLiteral("assistant"), Text::Conv::kNoSkill.arg(word));
+        appendMessage(QStringLiteral("assistant"), Text::Conv::kNoSkill.arg(word), QStringLiteral("plain"));
         save();
         emit messagesChanged();
         return true;
@@ -189,7 +191,8 @@ void ConversationExtension::finishLocalTool(const QString &userText, const QJson
     Q_UNUSED(userText)   // 用户消息已在发起时记录
     if (!result.value(QStringLiteral("ok")).toBool()) {
         appendMessage(QStringLiteral("assistant"),
-                      Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString()));
+                      Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString()),
+                      QStringLiteral("plain"));
         save();
         emit messagesChanged();
         return;
@@ -200,7 +203,7 @@ void ConversationExtension::finishLocalTool(const QString &userText, const QJson
     // D-93 ③ 问句路由：提取后剩余自然语言（"这个文件是什么"）不丢弃。
     // 有 AI 且为取数工具 → 工具结果+问句交模型续答；否则直呈结果（附问句提示）。
     if (!leftover.isEmpty() && !directResult && m_llm && m_llm->isConfigured()) {
-        appendMessage(QStringLiteral("assistant"), resultText);
+        appendMessage(QStringLiteral("assistant"), resultText, QStringLiteral("plain"));
         save();
         emit messagesChanged();
         // 复用发送管线：问句进历史，工具结果已在上下文（assistant 消息）。
@@ -208,9 +211,10 @@ void ConversationExtension::finishLocalTool(const QString &userText, const QJson
         return;
     }
 
-    appendMessage(QStringLiteral("assistant"), resultText);
+    appendMessage(QStringLiteral("assistant"), resultText, QStringLiteral("plain"));
     if (!leftover.isEmpty())
-        appendMessage(QStringLiteral("assistant"), Text::Conv::kLeftoverHint.arg(leftover));
+        appendMessage(QStringLiteral("assistant"), Text::Conv::kLeftoverHint.arg(leftover),
+                      QStringLiteral("plain"));
     save();
     emit messagesChanged();
 }
@@ -236,7 +240,7 @@ bool ConversationExtension::tryLocalNaturalLanguage(const QString &text)
             m_intent->correct(trimmed, m_lastLocalTool);
             saveLearned();
             appendMessage(QStringLiteral("user"), trimmed);
-            appendMessage(QStringLiteral("assistant"), Text::Conv::kCorrected);
+            appendMessage(QStringLiteral("assistant"), Text::Conv::kCorrected, QStringLiteral("plain"));
             save();
             emit messagesChanged();
             return true;
@@ -249,7 +253,7 @@ bool ConversationExtension::tryLocalNaturalLanguage(const QString &text)
     if (r.blocked) {
         appendMessage(QStringLiteral("user"), trimmed);
         appendMessage(QStringLiteral("assistant"),
-                      Text::Conv::kBlocked.arg(r.blockReason));
+                      Text::Conv::kBlocked.arg(r.blockReason), QStringLiteral("plain"));
         save();
         emit messagesChanged();
         return true;
@@ -271,7 +275,7 @@ bool ConversationExtension::tryLocalNaturalLanguage(const QString &text)
                     return;   // 已被 cancel/清历史作废
                 if (result.value(QStringLiteral("ok")).toBool()) {
                     appendMessage(QStringLiteral("assistant"),
-                                  result.value(QStringLiteral("result")).toString());
+                                  result.value(QStringLiteral("result")).toString(), QStringLiteral("plain"));
                     m_intent->remember(toolName, toolArgs);
                     m_lastLocalTool = toolName;
                     m_lastLocalUtterance = trimmed;
@@ -283,7 +287,8 @@ bool ConversationExtension::tryLocalNaturalLanguage(const QString &text)
                 } else {
                     appendMessage(QStringLiteral("assistant"),
                                   Text::Conv::kExecFailed.arg(
-                                      result.value(QStringLiteral("error")).toString()));
+                                      result.value(QStringLiteral("error")).toString()),
+                                  QStringLiteral("plain"));
                 }
                 save();
                 emit messagesChanged();
@@ -293,7 +298,7 @@ bool ConversationExtension::tryLocalNaturalLanguage(const QString &text)
 
     // 中/低置信或未命中 → 候选推荐（top1-3 + 真实示例），不瞎执行。
     appendMessage(QStringLiteral("user"), trimmed);
-    appendMessage(QStringLiteral("assistant"), buildCandidateReply(r));
+    appendMessage(QStringLiteral("assistant"), buildCandidateReply(r), QStringLiteral("plain"));
     save();
     emit messagesChanged();
     return true;
@@ -558,9 +563,14 @@ QVariantList ConversationExtension::messages() const
     list.reserve(m_history.size());
     for (const QJsonValue &v : m_history) {
         const QJsonObject o = v.toObject();
+        const QString role = o.value(QStringLiteral("role")).toString();
         QVariantMap item;
-        item.insert(QStringLiteral("role"), o.value(QStringLiteral("role")).toString());
+        item.insert(QStringLiteral("role"), role);
         item.insert(QStringLiteral("content"), o.value(QStringLiteral("content")).toString());
+        // T-996（D-113）：format 字段——缺省按角色补默认（旧历史没有该字段），
+        // 未知值回退 plain；渲染结果不落盘，QML 用 format+content 现算。
+        item.insert(QStringLiteral("format"),
+                    normalizeFormat(role, o.value(QStringLiteral("format")).toString()));
         // T-240：把图片路径交给 QML 渲染缩略图。
         // QML 侧用 file:// 前缀交给 Image 直接读本地文件，不需要额外接口。
         QStringList imgs;
@@ -893,7 +903,7 @@ void ConversationExtension::startFeishuBridgeAsync(const QString &trimmed,
             if (!cap.isEmpty()) {
                 // T-943 / D-79：缺日期反问是程序给出的确定事实，直接回复不走模型。
                 if (feishuErr == feishuDateClarification()) {
-                    appendMessage(QStringLiteral("assistant"), feishuErr, QStringList());
+                    appendMessage(QStringLiteral("assistant"), feishuErr, QStringList(), QStringLiteral("plain"));
                     save();
                     emit streamingChanged();
                     emit messagesChanged();
@@ -1011,7 +1021,8 @@ void ConversationExtension::cancel()
     m_toolRound = 0;
     if (!m_streamingText.isEmpty()) {
         // 已生成的部分内容落为一条 assistant 消息，不丢弃
-        appendMessage(QStringLiteral("assistant"), m_streamingText, m_pendingReplyImages);
+        appendMessage(QStringLiteral("assistant"), m_streamingText, m_pendingReplyImages,
+                      QStringLiteral("markdown"));
         save();
     }
     m_streamingText.clear();
@@ -1075,7 +1086,8 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
     // T-255：把这一轮收到的图片挂到 assistant 消息上。
     // 用成员列表而不是从 fullText 里挖——图片是流式过程中由 imageReceived 单独收下的，
     // 落盘时机与文字无关（图可能先到）。
-    appendMessage(QStringLiteral("assistant"), fullText, m_pendingReplyImages);
+    appendMessage(QStringLiteral("assistant"), fullText, m_pendingReplyImages,
+                  QStringLiteral("markdown"));
     m_pendingReplyImages.clear();
     m_toolContext.clear();   // D-92：本轮结束，清工具循环状态
     m_toolRound = 0;
@@ -1119,7 +1131,7 @@ void ConversationExtension::onToolCalls(int requestId, const QList<ToolCall> &ca
         m_toolContext.clear();
         m_toolRound = 0;
         if (!partial.isEmpty())
-            appendMessage(QStringLiteral("assistant"), partial.trimmed());
+            appendMessage(QStringLiteral("assistant"), partial.trimmed(), QStringLiteral("plain"));
         m_lastError = Text::Conv::kToolLoopLimit;
         emit busyChanged();
         emit errorChanged();
@@ -1198,7 +1210,7 @@ void ConversationExtension::finishToolBatch()
     m_toolBatchActive = false;
     if (m_batchAllDirect && !m_batchDirectReply.isEmpty()) {
         // 全部是直呈工具：结果直接给用户，不再续问模型。
-        appendMessage(QStringLiteral("assistant"), m_batchDirectReply.trimmed());
+        appendMessage(QStringLiteral("assistant"), m_batchDirectReply.trimmed(), QStringLiteral("plain"));
         m_toolContext.clear();
         m_toolRound = 0;
         m_busy = false;
@@ -1280,60 +1292,117 @@ void ConversationExtension::simulateFinishedForTest(const QString &fullText)
     onFinished(999999, fullText);
 }
 
-QString ConversationExtension::renderMessageBody(const QString &raw) const
+// ---- T-996（D-113）：模型回复多格式渲染 ----
+
+QString ConversationExtension::normalizeFormat(const QString &role, const QString &format)
 {
-    // 见头文件里的安全契约。三个步骤的顺序不可调换：
-    //   转义 → 换行 → 链接。若先插 <a> 再转义，标签自己会被转义成文字；
-    //   若先转义再换行没问题，但换行必须在链接之前，否则 URL 里若含 \n 会被误插 <br>。
-    QString s = raw;
-
-    // 1) 转义（& 必须第一个，否则会把后面 &lt; 的 & 再转一次）
-    s.replace(QLatin1Char('&'), QLatin1String("&amp;"));
-    s.replace(QLatin1Char('<'), QLatin1String("&lt;"));
-    s.replace(QLatin1Char('>'), QLatin1String("&gt;"));
-
-    // 2) 换行 → <br>。StyledText 是富文本排版，裸 \n 会被当普通空白折叠。
-    s.replace(QLatin1String("\r\n"), QLatin1String("\n"));
-    s.replace(QLatin1Char('\n'), QLatin1String("<br>"));
-
-    // 3) 链接。只认 http(s)：模型被诱导输出 file:///C:/... 时不能变成可点链接，
-    //    否则等于给模型一个"让用户点开本地文件"的能力。
-    static const QRegularExpression urlRe(
-        QStringLiteral("\\b(https?://[^\\s<>\"'&]+)"));
-    QString out;
-    out.reserve(s.size() + 32);
-    int last = 0;
-    auto it = urlRe.globalMatch(s);
-    while (it.hasNext()) {
-        const QRegularExpressionMatch m = it.next();
-        out += s.mid(last, m.capturedStart() - last);
-        QString url = m.captured(1);
-        // 句末标点不吞进链接："看这里 https://x.com。" 的句号留作正文。
-        // **必须包含中文标点**：模型用中文回答，句末是"。"而不是"."，
-        // 只剥 ASCII 会把句号粘进 href，链接直接打不开（E23 负向验证抓到的）。
-        while (!url.isEmpty()
-               && QStringLiteral(".,;:!?)]}。，；：！？、）】》\"'").contains(url.back()))
-            url.chop(1);
-        out += QStringLiteral("<a href=\"%1\">%1</a>").arg(url);
-        // 被切掉的标点原样补回
-        out += m.captured(1).mid(url.size());
-        last = m.capturedEnd();
+    const QString f = format.trimmed().toLower();
+    if (f == QLatin1String("markdown") || f == QLatin1String("md"))
+        return QStringLiteral("markdown");
+    if (f == QLatin1String("plain") || f == QLatin1String("text"))
+        return QStringLiteral("plain");
+    if (!f.isEmpty()) {
+        // 未知格式值：回退纯文本并留痕（渲染仍稳定，不影响对话流程）
+        qWarning().noquote() << "[DeskMate][conversation] 未知消息格式，回退 plain：" << format;
+        return QStringLiteral("plain");
     }
-    out += s.mid(last);
-    return out;
+    // 缺省（旧历史没有 format 字段）：模型回复按 markdown（用户原话"他们返回的好像是md格式的"），
+    // 用户消息与本地直呈按 plain（不把用户的 * 号/中文标点当 Markdown 语法解析）。
+    return role == QLatin1String("assistant") ? QStringLiteral("markdown")
+                                               : QStringLiteral("plain");
 }
 
-void ConversationExtension::appendMessage(const QString &role, const QString &content)
+MarkdownTheme ConversationExtension::themeFromMap(const QVariantMap &map)
 {
-    appendMessage(role, content, QStringList());
+    MarkdownTheme t;   // C++ 默认兜底
+    auto str = [&map](const QString &key, QString *out) {
+        if (!map.contains(key))
+            return;
+        const QString v = map.value(key).toString().trimmed();
+        if (!v.isEmpty())
+            *out = v;
+    };
+    str(QStringLiteral("text"), &t.textColor);
+    str(QStringLiteral("link"), &t.linkColor);
+    str(QStringLiteral("codeBg"), &t.codeBg);
+    str(QStringLiteral("codeText"), &t.codeText);
+    str(QStringLiteral("inlineCodeBg"), &t.inlineCodeBg);
+    str(QStringLiteral("inlineCodeText"), &t.inlineCodeText);
+    str(QStringLiteral("quoteText"), &t.quoteText);
+    str(QStringLiteral("quoteBg"), &t.quoteBg);
+    str(QStringLiteral("tableBorder"), &t.tableBorder);
+    str(QStringLiteral("tableHeadBg"), &t.tableHeadBg);
+    str(QStringLiteral("rule"), &t.ruleColor);
+    str(QStringLiteral("imageLabel"), &t.imageLabel);
+    if (map.contains(QStringLiteral("bodyPx"))) {
+        const int v = map.value(QStringLiteral("bodyPx")).toInt();
+        if (v > 0)
+            t.bodyPx = v;
+    }
+    if (map.contains(QStringLiteral("headingMaxPx"))) {
+        const int v = map.value(QStringLiteral("headingMaxPx")).toInt();
+        if (v > 0)
+            t.headingMaxPx = v;
+    }
+    return t;
+}
+
+QString ConversationExtension::renderMessageHtml(const QString &content, const QString &format,
+                                                 const QVariantMap &theme) const
+{
+    const MarkdownTheme t = themeFromMap(theme);
+    if (normalizeFormat(QStringLiteral("assistant"), format) == QLatin1String("markdown"))
+        return markdownToHtml(content, t);
+    // plain：用户消息/本地直呈/未知格式——转义 + 换行 → <br> + http(s) 裸链
+    return renderPlainTextHtml(content, t);
+}
+
+QString ConversationExtension::renderStreamingHtml(const QString &text, const QVariantMap &theme) const
+{
+    // 流式回复是模型输出（Markdown），每次增量都重算整段（输入有上限、纯函数足够快）。
+    return markdownToHtml(text, themeFromMap(theme));
+}
+
+bool ConversationExtension::openExternalLink(const QString &url)
+{
+    const QString u = url.trimmed();
+    if (!isSafeExternalUrl(u)) {
+        qWarning().noquote() << "[DeskMate][conversation] 拒绝打开非 http(s) 链接：" << u.left(80);
+        return false;
+    }
+    return QDesktopServices::openUrl(QUrl(u));
+}
+
+int ConversationExtension::injectMessageWithFormatForTest(const QString &role, const QString &content,
+                                                          const QString &format)
+{
+    const int before = m_history.size();
+    appendMessage(role, content, QStringList(), format);
+    return before;
+}
+
+QString ConversationExtension::renderMessageBody(const QString &raw) const
+{
+    // T-996（D-113）：逻辑收口到 MarkdownRender::renderPlainTextHtml（转义→换行<br>→
+    // 仅 http(s) 裸链自动成 <a>），保留本签名兼容旧调用点与 E23 断言。
+    return renderPlainTextHtml(raw, MarkdownTheme());
 }
 
 void ConversationExtension::appendMessage(const QString &role, const QString &content,
-                                          const QStringList &imagePaths)
+                                          const QString &format)
+{
+    appendMessage(role, content, QStringList(), format);
+}
+
+void ConversationExtension::appendMessage(const QString &role, const QString &content,
+                                          const QStringList &imagePaths, const QString &format)
 {
     QJsonObject o;
     o.insert(QStringLiteral("role"), role);
     o.insert(QStringLiteral("content"), content);
+    // T-996（D-113）：只落原始 content + format 标记，不落渲染 HTML（历史文件保持轻量、
+    // 主题变了也能按当下主题重渲染）；旧历史缺 format 时 messages() 按角色补默认。
+    o.insert(QStringLiteral("format"), normalizeFormat(role, format));
     if (!imagePaths.isEmpty()) {
         // 只存路径不存 base64：图片可能几 MB，存进来会让对话历史文件膨胀、
         // 且每次请求都重新序列化。渲染时按路径直接读缩略图。

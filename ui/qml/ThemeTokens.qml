@@ -227,6 +227,23 @@ QtObject {
     readonly property color scrollThumbHover: "#0000003D"
     readonly property int scrollBarWidth: 6
 
+    // ---- Markdown / 富文本消息令牌（T-996 / D-113）----
+    // 模型回复的 Markdown 渲染由 integration/MarkdownRender.{h,cpp} 纯函数产出
+    // 受控 HTML；颜色/字号不写死在 C++，由对话页把这里的令牌组装成主题对象传入。
+    // 这样"唯一视觉事实源"仍是本文件：改主题只改这里，不动渲染逻辑。
+    // 色值均与暖白体系（surfaceCard/ink/border）同色系，不是冷灰。
+    readonly property color mdLink: "#2F6FB0"          // 链接色（白底对比度 ≥ 4.5:1）
+    readonly property color mdCodeBg: "#F0EDE7"        // 代码块整卡底色
+    readonly property color mdCodeText: "#3A3630"      // 代码块文字
+    readonly property color mdInlineCodeBg: "#F1EEE8"  // 行内代码底色
+    readonly property color mdInlineCodeText: "#5A4A3C" // 行内代码文字
+    readonly property color mdQuoteText: "#6E675E"     // 引用文字
+    readonly property color mdQuoteBg: "#F3F1EC"       // 引用整卡底色
+    readonly property color mdTableBorder: "#D8D2C8"   // 表格边框
+    readonly property color mdTableHeadBg: "#F0EDE7"   // 表头底色
+    readonly property color mdRule: "#D8D2C8"          // 分割线
+    readonly property int mdHeadingMaxPx: 18           // 一级标题字号上限（h1=18 … h6=正文字号）
+
     // ---- 皮肤色（T-279 起已移除）----
     // 这三个令牌原本是宠物调色板在 QML 侧的镜像，唯一用途是给设置页的皮肤色块
     // 上色（不让色块写魔数）。T-279 删除皮肤选择后色块不存在了，

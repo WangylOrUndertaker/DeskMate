@@ -115,6 +115,7 @@ set(DESKMATE_INTEGRATION_SOURCES
     integration/FeishuConnector.cpp
     integration/WebPolicy.cpp
     integration/HtmlToText.cpp
+    integration/MarkdownRender.cpp
 )
 set(DESKMATE_INTEGRATION_HEADERS
     integration/IConnector.h
@@ -135,6 +136,7 @@ set(DESKMATE_INTEGRATION_HEADERS
     integration/FeishuOAuthBackend.h
     integration/WebPolicy.h
     integration/HtmlToText.h
+    integration/MarkdownRender.h
     integration/FeishuConnector.h
 )
 set(DESKMATE_FEATURES_SOURCES
@@ -351,6 +353,14 @@ add_executable(unit-tests
     integration/LlmErrorText.h
     integration/FeishuErrorText.cpp
     integration/FeishuErrorText.h
+    integration/MarkdownRender.cpp
+    integration/MarkdownRender.h
+    platform/DataPaths.cpp
+    platform/DataPaths.h
+    interfaces/TextCatalog.cpp
+    interfaces/TextBridge.cpp
+    interfaces/TextBridge.h
+    interfaces/TextCatalog.h
 )
 target_link_libraries(unit-tests PRIVATE Qt5::Core Qt5::Test)
 target_include_directories(unit-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
