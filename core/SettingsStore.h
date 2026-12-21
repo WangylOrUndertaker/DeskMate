@@ -12,8 +12,14 @@ namespace DeskMate {
 
 // T-950 / B9：迁移逻辑抽成纯函数，可无头单测（不碰用户真实配置）。
 // 老 JSON（无 schemaVersion）→ 补版本号，原字段保留；只升不降。
-// 返回迁移后的 JSON；kSchemaVersion 当前=1。
+// 返回迁移后的 JSON；kSchemaVersion 当前=3（v1 补版本号 / v2 去白名单限额 / v3 站点键规范化）。
 QJsonObject migrateSettingsJson(const QJsonObject &root);
+
+// T-997 / D-114：站点键规范化纯函数（站点元数据/凭据键/检索 host 共用同一口径）。
+// 用户可能填「wiki.example.com」「http://wiki.example.com/」「https://wiki.example.com/path」，
+// 统一抽成小写域名（含非默认端口，如 host:8080；不带协议/路径/尾斜杠）。
+// 空串/无效返回空串。代码零站点知识（纯 URL 解析，不内置任何站点名）。
+QString normalizeWebHost(const QString &raw);
 
 // 设置存储：持久化到用户配置的保存根下 settings.json（D-111，DataPaths 唯一事实源）。
 // 持久化范围：位置、皮肤、设置项、引导完成标记、本地埋点。
@@ -109,8 +115,19 @@ public:
     Q_INVOKABLE QString webTokenAccess(const QString &host) const;   // "read"|"write"，默认 read
     Q_INVOKABLE void setWebTokenAccess(const QString &host, const QString &access);
 
+    // 站点访问协议（T-997 / D-114）：用户配令牌/模板时如果填了完整网址，记下它是
+    // http 还是 https（host → "http"/"https"）；没填过返回空串（调用方回退 https）。
+    // 让「只认明文 http 的内网站点」在默认模板下也能用对协议（不被迫把 http 写死进模板）。
+    Q_INVOKABLE QString webSiteScheme(const QString &host) const;
+    Q_INVOKABLE void setWebSiteScheme(const QString &host, const QString &scheme);
+
+    // T-997：旧设置里带协议/路径的站点键（原样 → 规范化）迁移备忘；
+    // WebReadExtension 启动时据此把旧凭据键 web.token.<原样>.read 搬到规范键后清空。
+    QVariantMap webLegacyCredentialHosts() const;
+    void clearWebLegacyCredentialHosts();
+
     // 站点 API URL 模板（D-102）：某些站点令牌只对 API 生效，用户自配映射模板。
-    // 占位符 {scheme}/{host}/{path}/{query}/{seg:N}/{title}；空=按普通网页抓取。
+    // 占位符 {scheme}/{host}/{path}/{query}/{seg:N}/{title}/{param:name}；空=按普通网页抓取。
     Q_INVOKABLE QString webApiTemplate(const QString &host) const;
     Q_INVOKABLE void setWebApiTemplate(const QString &host, const QString &tpl);
 
@@ -167,7 +184,7 @@ private:
     void touchAndSave();
     void migrate();   // T-938：前向迁移（读旧写新）
 
-    static constexpr int kSchemaVersion = 1;
+    static constexpr int kSchemaVersion = 3;
     QString m_configPathOverride;   // T-950：测试注入路径（空=用默认）
     QJsonObject m_root;
     bool m_loaded = false;
