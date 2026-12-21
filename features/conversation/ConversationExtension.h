@@ -4,10 +4,12 @@
 #include <QObject>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QVariantMap>
 #include <QDateTime>
 
 #include "interfaces/IFeature.h"
 #include "integration/ILlmClient.h"
+#include "integration/MarkdownRender.h"   // D-113：模型回复多格式渲染
 #include "core/CapabilityBus.h"
 #include "core/IntentResolver.h"
 
@@ -37,7 +39,7 @@ class ConversationExtension : public QObject, public IFeature
     Q_PROPERTY(QString streamingText READ streamingText NOTIFY streamingChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY errorChanged)
     Q_PROPERTY(bool configured READ configured NOTIFY configChanged)
-    Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged)   // 每项 {role, content}
+    Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged)   // 每项 {role, content, format, images}
     Q_PROPERTY(QString apiBaseUrl READ apiBaseUrl NOTIFY configChanged)
     Q_PROPERTY(QString apiModel READ apiModel NOTIFY configChanged)
     Q_PROPERTY(bool apiKeySet READ apiKeySet NOTIFY configChanged)
@@ -199,6 +201,7 @@ public:
     Q_INVOKABLE void simulateFinishedForTest(const QString &fullText);
 
     // T-254：把消息正文转成"链接可点、其余照旧"的安全富文本（供 QML 的 StyledText 用）。
+    // T-996（D-113）：保留签名但转调统一纯文本渲染 renderPlainTextHtml（逻辑只有一份）。
     //
     // 为什么放在 C++ 而不是 QML 的 JS 函数：
     //   ① **可被断言覆盖**。安全边界放在 QML 里，C++ 自测够不着，只能靠人肉看——
@@ -211,6 +214,30 @@ public:
     //   · \n 必须转成 <br> —— StyledText 走富文本排版，裸 \n 会被折叠成空格，
     //     模型回复里的段落分隔会全部消失（T-254 自查实测：176 字回复少 2 行）
     Q_INVOKABLE QString renderMessageBody(const QString &raw) const;
+
+    // ---- T-996（D-113）：模型回复多格式渲染 ----
+    // 消息项字段语义（messages() 每项）：
+    //   role:    "user" | "assistant"
+    //   content: 原文（持久化/复制/上下文只认它；渲染结果不落盘，渲染期派生）
+    //   format:  "markdown" | "plain"（可选；缺省按角色补：assistant→markdown，其余→plain；
+    //            未知值回退 "plain"，保证旧历史与未来的新值都能稳定显示）
+    //   images:  本地图片路径数组（可选）
+    //
+    // renderMessageHtml：按 format 选渲染器（markdown→MarkdownRender；plain→转义+换行+裸链），
+    //   输出"安全受控 HTML 子集"（无 img/script/style，链接仅 http/https）。
+    // theme：QML 从 ThemeTokens 传主题对象（键：text/link/codeBg/codeText/inlineCodeBg/
+    //   inlineCodeText/quoteText/quoteBg/tableBorder/tableHeadBg/ruleColor/imageLabel/bodyPx/
+    //   headingMaxPx）；空对象用 C++ 默认兜底。
+    Q_INVOKABLE QString renderMessageHtml(const QString &content, const QString &format,
+                                          const QVariantMap &theme) const;
+    // 流式回复（模型输出）按 Markdown 渲染；同上 theme。
+    Q_INVOKABLE QString renderStreamingHtml(const QString &text, const QVariantMap &theme) const;
+    // 外链点击入口（QML onLinkActivated 调用）：先过 isSafeExternalUrl（仅 http/https 且有 host），
+    // 通过才交 QDesktopServices 打开系统浏览器；返回是否已发起打开。危险协议一律拒绝并返回 false。
+    Q_INVOKABLE bool openExternalLink(const QString &url);
+    // 测试钩子：按指定 format 注入一条消息（验证 markdown/plain 两条渲染路径）。
+    Q_INVOKABLE int injectMessageWithFormatForTest(const QString &role, const QString &content,
+                                                   const QString &format);
 
 signals:
     void busyChanged();
@@ -258,9 +285,16 @@ private:
     void save();
     void applyConfigToClient();
     void refreshApiKeyFlag();                 // 从凭据管理器刷新 m_apiKeySet
-    void appendMessage(const QString &role, const QString &content);
+    // T-996（D-113）：format 可选，空=按角色补默认（assistant→markdown，其余→plain）；
+    // 本地工具结果/错误直呈显式传 "plain"，避免把工具原文当 Markdown 解析。
+    void appendMessage(const QString &role, const QString &content, const QString &format = QString());
     // 带图片的消息（图片只存路径，base64 只在真正发请求时才生成）
-    void appendMessage(const QString &role, const QString &content, const QStringList &imagePaths);
+    void appendMessage(const QString &role, const QString &content, const QStringList &imagePaths,
+                       const QString &format = QString());
+    // D-113：消息格式归一化（"markdown"/"plain"；空值按角色补默认；未知值回退 plain）
+    static QString normalizeFormat(const QString &role, const QString &format);
+    // D-113：QML 主题对象 → MarkdownTheme（缺键用 C++ 默认兜底）
+    static MarkdownTheme themeFromMap(const QVariantMap &map);
     // D-92：把注册表工具声明转成 OpenAI tools 数组；组装 system+历史上下文
     QJsonArray buildToolsJson() const;
     QList<ChatMessage> buildContext() const;
