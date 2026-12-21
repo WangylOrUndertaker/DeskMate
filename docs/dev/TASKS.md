@@ -193,6 +193,8 @@
 
 | T-998 | 站点模板配置迁入规则目录规则文档（界面只配令牌） | 功能 | P0 | 能力 | 已交付 | **验收**：①`core/SiteTemplateDoc.*` 纯函数（仅 QtCore）：规则目录固定文件名 `站点模板规则.md`；`<!-- -->`（可跨行）/独立行 `//`、`#` 注释剥离；```` ```json ```` 围栏与裸写均可解析；顶层 `sites` 包装或直接 host 映射；对象项（`apiTemplate`/`searchTemplate`/`scheme`=`http`\|`https`，简写 `api`/`search`，未知键与空项忽略）或字符串简写；host 同 `normalizeWebHost` 口径归一；坏 JSON/结构不完整→空映射+error；无文件→空映射；②`SettingsStore`：模板只来自规则文档（按规则目录+文件 mtime+大小缓存惰性重读），`webSiteScheme` settings 优先、空则回落文档 `scheme`，`siteTemplateDocState()` 报 `{path,error,sites}`，删除模板 setter 与旧 settings 模板键；**v4 迁移**删 `webApiTemplates`/`webSearchTemplates`、保留 `webSiteSchemes`；③`CommandChannel` 删 `web-api-set`/`web-search-set`、`web-state` 增 `siteTemplateDoc`；`WebReadExtension::initialize()` 启动加载；`RulesExtension::match_rule` 排除模板文档；④界面 `SiteTokenCard.qml` 去「高级选项」整块、`translate.json` 141 条，引导话术/能力上下文指向规则目录「站点模板规则.md」；⑤断言 E66 四部分全 PASS、unit-tests 62 passed（+6 slots）、`verify_site_search.py`/`verify_web_search.py` 改走规则目录临时文档；⑥用户真实规则目录 `F:/DeskMateCache/DeskMateRuler/站点模板规则.md` 启动即读取（仓库内无该文件），未配模板只配令牌读不了/检索走默认模板属预期；⑦E1~E66 全 PASS 退出码 0、preflight 全绿 | — | D-115（用户：模板配置配到规则目录、每次登录读取；界面去掉高级配置；规则目录配了模板才能读搜、没配只配令牌读不了属预期；模板规则文件放用户规则目录不放代码路径） |
 
+| T-999 | 对话列表性能与体验优化（分页加载/每次打开置底/滚动条/时间分隔/工具思考折叠） | 功能 | P0 | 表现 | 已交付 | **验收**：①`features/conversation/ConversationExtension.*` 分页窗口：历史容量 500（FIFO 截旧）/首屏 30/分页 25，`visibleMessages/totalCount/loadedCount/loadedStart/hasMoreOlder/loadOlder`，`messages()` 仍全量；②新 `ConversationMessageModel` 增量模型（`resetRows/appendRow/prependRows/removeFirst/clearAll`，roleNames 暴露 `msgDateLabel` 等），QML Repeater 绑定 `conversation.messageModel`；③消息元数据 `time/timeLabel(HH:mm)/dateLabel(今天/昨天/日期，仅跨天首条)/dateText`、本轮 `reasoning`/`tools` 随 assistant 消息落盘且不污染正文、不跨轮残留；`renderMessageHtml` 渲染缓存（同输入一致、换主题失效）；④`ScrollArea` 初置底/height 0→N 贴底/nearTop/锚点补偿；`AppScrollBar` 可见策略+`thumbOpacity`（0.55/1.0，空闲可见）；`ChatPage` 分页/顶部加载提示/日期分隔/消息时间/折叠卡片 `metaCard`/每次进入重建置底（`Component.onCompleted`+settleTimer）、`contentYChanged` 补分页触发、`dateShown` 判空；⑤`AppShell::scrollStateJson/scrollToForTest` 优先可见实例 + `thumbOpacity/nearTop`；`CommandChannel` 新增 `conv-inject-time`/`conv-sim-reasoning`/`conv-sim-tool`/`conv-finish`/`conv-page-state`；⑥`translate.json` 148 条（+#000460/#000465/#000466/#000469/#000470/#000472/#000473）；⑦断言 E67（分页窗口/日期时间/折叠元数据/渲染缓存/模型单测/真实 QML 贴底+滚动条可见+初始 30 条+滚到顶分页+切页往返再置底）全 PASS，`TRIGGERS[67]` 登记；模板唤起/重新显示主窗不补触底（用户明确不需要）；其余体验能力登记候选需求池 R-197~R-208；⑧E1~E67 全 PASS 退出码 0、preflight 全绿 | — | D-116（用户：每次进入/打开对话页都触发首屏置底；滚动条要展示；解决全量加载卡顿，支持 P0 分页加载更早历史+加载提示、日期/时间分隔+消息时间、工具调用/思考过程折叠卡片；其余放待办/需求池） |
+
 ### 缺陷（AI 内部处理，不单独向用户汇报）
 
 | ID | 标题 | 类型 | 优先级 | 层 | 状态 | 验收标准 | 依赖 | 来源 |
@@ -282,7 +284,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 205 |
+| 任务总数 | 206 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。

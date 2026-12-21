@@ -91,6 +91,9 @@ public:
 signals:
     // 收到一段增量文本（逐字输出）
     void deltaReceived(int requestId, const QString &text);
+    // T-999（D-116）：收到一段模型思考过程（reasoning / reasoning_content 增量）。
+    // 与正文分开报：正文进气泡，思考过程进可折叠卡片，不混在回答里。
+    void reasoningReceived(int requestId, const QString &text);
     // T-255：回复中途收到一张图片（模型返回 image_url / 多模态数组形式时）。
     // 为什么单独一个信号而不是塞进 finished：流式回复的图可能先于文字到达，
     // 也可能有多张；单独信号能让调用方立刻落盘并渲染，不必等整条回复结束。

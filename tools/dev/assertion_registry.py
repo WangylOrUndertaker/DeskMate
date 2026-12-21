@@ -90,6 +90,10 @@ TRIGGERS = {
          "core/CommandChannel", "core/AppCore", "interfaces/TextCatalog",
          "integration/SiteSearchFormat", "ui/qml/SiteTokenCard.qml", "ui/assets/translate.json",
          "tools/test/unit_tests.cpp"],  # 站点模板规则文档：模板只在规则目录规则文档里配（D-115）
+    67: ["features/conversation/", "ui/qml/pages/ChatPage.qml", "ui/qml/AppScrollBar.qml",
+         "ui/qml/ScrollArea.qml", "ui/qml/ThemeTokens.qml", "ui/assets/translate.json",
+         "core/AppShell", "core/CommandChannel", "integration/OpenAiLlmClient",
+         "integration/ILlmClient.h", "tools/test/unit_tests.cpp"],  # 对话列表性能/分页/时间分隔/折叠卡片/滚动条/打开置底（D-116）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

@@ -1061,6 +1061,115 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
+    // conv-inject-time <role> | <isoTime> | <content>（T-999 / D-116）：注入带指定时间的
+    // 消息，供分页/日期分隔/消息时间验证构造跨天历史。同时打开对话页。
+    if (cmd == QStringLiteral("conv-inject-time")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            const QStringList parts = arg.split(QLatin1Char('|'));
+            const QString role = parts.size() > 0 ? parts.at(0).trimmed() : QStringLiteral("user");
+            const QString iso = parts.size() > 1 ? parts.at(1).trimmed() : QString();
+            QString content = parts.size() > 2 ? parts.mid(2).join(QLatin1Char('|')).trimmed() : QString();
+            content.replace(QStringLiteral("\\n"), QStringLiteral("\n"));
+            reply["before"] = m_core->m_conversation->injectMessageWithTimeForTest(role, content, iso);
+            m_core->m_conversation->openPanel();
+            reply["ok"] = true;
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // conv-sim-reasoning <text>（T-999 / D-116）：模拟本轮回答的思考过程增量（折叠卡片数据源）。
+    if (cmd == QStringLiteral("conv-sim-reasoning")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            m_core->m_conversation->simulateReasoningForTest(arg);
+            reply["ok"] = true;
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // conv-sim-tool <name>|<args>|<result>|<0/1>（T-999 / D-116）：模拟本轮一次工具调用步骤。
+    if (cmd == QStringLiteral("conv-sim-tool")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            const QStringList parts = arg.split(QLatin1Char('|'));
+            const QString name = parts.size() > 0 ? parts.at(0).trimmed() : QString();
+            const QString args = parts.size() > 1 ? parts.at(1).trimmed() : QString();
+            const QString result = parts.size() > 2 ? parts.at(2).trimmed() : QString();
+            const bool ok = parts.size() > 3 ? parts.at(3).trimmed() == QStringLiteral("1") : true;
+            m_core->m_conversation->simulateToolStepForTest(name, args, result, ok);
+            reply["ok"] = true;
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // conv-finish <text>（T-999 / D-116）：走真实 onFinished 路径落一条 assistant 回复
+    //（把上面累积的思考过程/工具步骤随消息落盘，供折叠卡片截图/断言）。
+    if (cmd == QStringLiteral("conv-finish")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            QString text = arg.trimmed();
+            text.replace(QStringLiteral("\\n"), QStringLiteral("\n"));
+            m_core->m_conversation->simulateFinishedForTest(text.isEmpty()
+                ? QStringLiteral("ok") : text);
+            reply["ok"] = true;
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // conv-page-state（T-999 / D-116）：只读诊断——分页窗口/模型行数/滚动条可见性。
+    if (cmd == QStringLiteral("conv-page-state")) {
+        QJsonObject reply;
+        reply["ok"] = true;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            ConversationExtension *c = m_core->m_conversation;
+            reply["total"] = c->totalCount();
+            reply["loadedStart"] = c->loadedStart();
+            reply["loadedCount"] = c->loadedCount();
+            reply["hasMoreOlder"] = c->hasMoreOlder();
+            // 模型行数即 loadedCount（= m_model->count()），与 loadedStart 对照即可。
+            reply["messageCount"] = c->messagesJson().size();
+            // 可见窗口各行的关键元数据（供跨天/时间/折叠卡片断言）。
+            const QVariantList vis = c->visibleMessages();
+            QJsonArray metas;
+            for (const QVariant &v : vis) {
+                const QVariantMap m = v.toMap();
+                QJsonObject o;
+                o["role"] = m.value(QStringLiteral("role")).toString();
+                o["time"] = m.value(QStringLiteral("time")).toString();
+                o["timeLabel"] = m.value(QStringLiteral("timeLabel")).toString();
+                o["dateLabel"] = m.value(QStringLiteral("dateLabel")).toString();
+                o["hasReasoning"] = !m.value(QStringLiteral("reasoning")).toString().isEmpty();
+                o["toolCount"] = m.value(QStringLiteral("tools")).toList().size();
+                metas.append(o);
+            }
+            reply["visible"] = metas;
+        } else {
+            reply["ok"] = false;
+        }
+        if (m_core->m_shell)
+            reply["scroll"] = m_core->m_shell->scrollStateJson();
+        m_core->replyTo(reply, client);
+        return;
+    }
+
     // conv-html <index>（T-996 / D-113）：只读诊断——返回第 index 条消息的
     // format 与按当前规则渲染出的 HTML（与 QML 气泡同一渲染入口 renderMessageHtml）。
     // 供 verify_markdown_render.py 经 IPC 断言"Markdown 真被解析成标签、原文 HTML 被转义"。

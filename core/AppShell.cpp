@@ -408,15 +408,7 @@ void AppShell::setCurrentPage(const QString &page)
     emit currentPageChanged();
 }
 
-// D-109：对话首屏置底完成标志（会话级，跨切页保持）。
-// ChatPage 的 Loader 切页销毁重建后读此外壳标志，true 则不再补置底（不抢用户滚动）。
-void AppShell::setChatBottomSettled(bool v)
-{
-    if (m_chatBottomSettled == v)
-        return;
-    m_chatBottomSettled = v;
-    emit chatBottomSettledChanged();
-}
+// T-999（D-116）：D-109 的 setChatBottomSettled 已删除（置底改为每次打开对话页触发）。
 
 void AppShell::showWindow()
 {
@@ -822,11 +814,18 @@ QJsonObject AppShell::scrollStateJson() const
         return out;
     }
 
+    // T-999：Loader 切页重建时旧页可能还没销毁（同 setChatInputForTest 先例），
+    // findChildren 顺序不保证当前页在前 → 优先取可见的那个 ScrollArea。
     QQuickItem *area = nullptr;
+    QQuickItem *fallback = nullptr;
     const QList<QQuickItem *> hits = scope->findChildren<QQuickItem *>();
     for (QQuickItem *it : hits) {
-        if (it->objectName() == target) { area = it; break; }
+        if (it->objectName() == target) {
+            if (it->isVisible()) { area = it; break; }
+            if (!fallback) fallback = it;
+        }
     }
+    if (!area) area = fallback;
     if (!area) {
         out[QStringLiteral("available")] = false;
         return out;
@@ -839,6 +838,10 @@ QJsonObject AppShell::scrollStateJson() const
     out[QStringLiteral("viewportHeight")] = area->property("viewportHeight").toDouble();
     out[QStringLiteral("atBottom")] = area->property("atBottom").toBool();
     out[QStringLiteral("scrollable")] = area->property("scrollable").toBool();
+    // T-999（D-116）：滚动条可见性诊断——AppScrollBar 的 thumbOpacity（0=不可见），
+    // 以及是否已滚到接近顶部（分页加载更早历史的触发条件）。
+    out[QStringLiteral("thumbOpacity")] = area->property("thumbOpacity").toDouble();
+    out[QStringLiteral("nearTop")] = area->property("nearTop").toBool();
     return out;
 }
 
@@ -854,13 +857,21 @@ bool AppShell::scrollToForTest(double y)
     else if (page == QStringLiteral("features")) target = QStringLiteral("featureEntryList");
     else if (page == QStringLiteral("settings")) target = QStringLiteral("settingsScroll");
     if (target.isEmpty()) return false;
+    // T-999：优先操作当前可见页的 ScrollArea，避免命中尚未销毁的旧页实例。
+    QQuickItem *hit = nullptr;
+    QQuickItem *fallback = nullptr;
     const QList<QQuickItem *> hits = quickWin->findChildren<QQuickItem *>();
     for (QQuickItem *it : hits) {
         if (it->objectName() == target) {
-            // 调 QML 的 scrollToForTest(y)（夹到合法范围）。
-            QMetaObject::invokeMethod(it, "scrollToForTest", Q_ARG(QVariant, y));
-            return true;
+            if (it->isVisible()) { hit = it; break; }
+            if (!fallback) fallback = it;
         }
+    }
+    if (!hit) hit = fallback;
+    if (hit) {
+        // 调 QML 的 scrollToForTest(y)（夹到合法范围）。
+        QMetaObject::invokeMethod(hit, "scrollToForTest", Q_ARG(QVariant, y));
+        return true;
     }
     return false;
 }
