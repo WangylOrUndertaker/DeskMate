@@ -205,7 +205,7 @@ void AppCore::setupExtensions()
         ICredentialStore *cs = m_credentialStore;
         m_conversation->setCapabilityContextProvider([st, f, cs]() -> QString {
             QStringList lines;
-            // ① 站点令牌（host→鉴权方式 + 读取API模板有无；D-109 检索默认即可搜）
+            // ① 站点令牌（host→鉴权方式 + 规则文档里的模板有无；D-109 检索默认即可搜）
             const QVariantMap hosts = st->webTokenHosts();
             if (hosts.isEmpty()) {
                 lines << QStringLiteral("- 站点令牌：未配置（需登录站点须先在设置页配令牌）");
@@ -216,13 +216,14 @@ void AppCore::setupExtensions()
                         .arg(h, st->webTokenAccess(h) == QLatin1String("write")
                                   ? QStringLiteral("只写") : QStringLiteral("只读"),
                              it.value().toString());
+                    // T-998 / D-115：模板来自规则目录的站点模板规则文档；未配时读网页可能撞登录墙。
                     if (!st->webApiTemplate(h).isEmpty())
-                        line += QStringLiteral("，已配读取API模板（fetch_url 自动走API）");
-                    // D-109：配只读令牌即可 search_site 搜（默认通用模板）；用户模板可覆盖。
+                        line += QStringLiteral("，规则文档已配读取API模板（fetch_url 自动走API）");
+                    // D-109：配只读令牌即可 search_site 搜（默认通用模板）；规则文档模板可覆盖。
                     if (st->webTokenAccess(h) != QLatin1String("write")) {
                         line += st->webSearchTemplate(h).isEmpty()
                             ? QStringLiteral("，可 search_site 按关键词搜（默认检索模板）")
-                            : QStringLiteral("，可 search_site 按关键词搜（已配自定义检索模板）");
+                            : QStringLiteral("，可 search_site 按关键词搜（规则文档已配自定义检索模板）");
                     }
                     lines << line;
                 }

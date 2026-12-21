@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.21)
+﻿cmake_minimum_required(VERSION 3.21)
 
 # 版本号与 README.md 的「版本」行必须一致（T-291）。
 # 改名前是 SpiritPet 0.3.0；T-288 删宠物后 README 已写 v0.4.0，这里却停在 0.3.0，
@@ -61,6 +61,7 @@ set(DESKMATE_CORE_SOURCES
     core/CommandChannel.cpp
     core/AppShell.cpp
     core/SettingsStore.cpp
+    core/SiteTemplateDoc.cpp
     core/CapabilityBus.cpp
     core/ExtensionManager.cpp
     core/IntentResolver.cpp
@@ -70,6 +71,7 @@ set(DESKMATE_CORE_HEADERS
     core/CommandChannel.h
     core/AppShell.h
     core/SettingsStore.h
+    core/SiteTemplateDoc.h
     core/CapabilityBus.h
     core/ExtensionManager.h
     core/IntentResolver.h
@@ -339,6 +341,8 @@ add_executable(unit-tests
     tools/test/unit_tests.cpp
     core/SettingsStore.cpp
     core/SettingsStore.h
+    core/SiteTemplateDoc.cpp
+    core/SiteTemplateDoc.h
     features/todo/TodoIntent.cpp
     features/todo/TodoIntent.h
     features/rules/RuleMatch.cpp

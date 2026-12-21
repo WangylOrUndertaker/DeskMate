@@ -191,6 +191,8 @@
 
 | T-997 | 站点读搜能力增强：地址规范化+通用响应净化 | 功能 | P0 | 能力 | 已交付 | **验收**：①`normalizeWebHost`（core/SettingsStore 纯函数）+ 全部站点元数据 getter/setter 与 `search_site`/`fetch_url`/`saveWebToken`/`removeWebToken`/`readSiteToken` 统一规范化 host；设置 v2→v3 迁移规范化 `webTokenHosts`/`webTokenAccess`/`webApiTemplates`/`webSearchTemplates` 键、提取显式协议入 `webSiteSchemes`、记录旧凭据键备忘且幂等；`migrateLegacyCredentialKeys` 旧带协议凭据键搬到规范键并清备忘；②`integration/SiteSearchFormat.*` 纯函数（仅 QtCore）：`cleanSiteText`（去 `@@@hl@@@`/实体/零宽）、`formatSiteSearchJson`（`results`/`items` 包装、相对链接补全、`maxHits`、非列表回退原文）、`siteSearchHitsToText` 编号列表、`resolveSiteScheme`、`expandSearchUrl`（`{query}` 编码）、`expandSiteApiTemplate`（`{scheme}/{host}/{path}/{query}/{param:name}/{seg:N}/{title}`，未识别占位符报错）；③`search_site` 输出干净候选列表（`kSearchMoreNote`）；`fetchSiteApi` 兼容 `results[].content` 与 `{param:name}`；`fetch_url` 撞 302/登录墙/登录外壳空壳页追加 `kLoginWallApiHint`（配「读取 API 模板」引导）；④`web-state` 增 `tokenHosts` 诊断（规范 host→scheme/access/siteScheme/模板是否配置，绝不含令牌值）；⑤`translate.json` `#000064`/`#000065` 文案订正；⑥断言 E65 四部分全 PASS、unit-tests 56 passed（+10 slots）、`verify_site_search.py` 全过、真实站点只读实测可搜→读（scratch 不进库）；⑦E1~E65 全 PASS 退出码 0、preflight 全绿 | — | D-114（用户：已配 API Key 的站点应支持读能力，配置后可直接通过该站点搜索查询文档） |
 
+| T-998 | 站点模板配置迁入规则目录规则文档（界面只配令牌） | 功能 | P0 | 能力 | 已交付 | **验收**：①`core/SiteTemplateDoc.*` 纯函数（仅 QtCore）：规则目录固定文件名 `站点模板规则.md`；`<!-- -->`（可跨行）/独立行 `//`、`#` 注释剥离；```` ```json ```` 围栏与裸写均可解析；顶层 `sites` 包装或直接 host 映射；对象项（`apiTemplate`/`searchTemplate`/`scheme`=`http`\|`https`，简写 `api`/`search`，未知键与空项忽略）或字符串简写；host 同 `normalizeWebHost` 口径归一；坏 JSON/结构不完整→空映射+error；无文件→空映射；②`SettingsStore`：模板只来自规则文档（按规则目录+文件 mtime+大小缓存惰性重读），`webSiteScheme` settings 优先、空则回落文档 `scheme`，`siteTemplateDocState()` 报 `{path,error,sites}`，删除模板 setter 与旧 settings 模板键；**v4 迁移**删 `webApiTemplates`/`webSearchTemplates`、保留 `webSiteSchemes`；③`CommandChannel` 删 `web-api-set`/`web-search-set`、`web-state` 增 `siteTemplateDoc`；`WebReadExtension::initialize()` 启动加载；`RulesExtension::match_rule` 排除模板文档；④界面 `SiteTokenCard.qml` 去「高级选项」整块、`translate.json` 141 条，引导话术/能力上下文指向规则目录「站点模板规则.md」；⑤断言 E66 四部分全 PASS、unit-tests 62 passed（+6 slots）、`verify_site_search.py`/`verify_web_search.py` 改走规则目录临时文档；⑥用户真实规则目录 `F:/DeskMateCache/DeskMateRuler/站点模板规则.md` 启动即读取（仓库内无该文件），未配模板只配令牌读不了/检索走默认模板属预期；⑦E1~E66 全 PASS 退出码 0、preflight 全绿 | — | D-115（用户：模板配置配到规则目录、每次登录读取；界面去掉高级配置；规则目录配了模板才能读搜、没配只配令牌读不了属预期；模板规则文件放用户规则目录不放代码路径） |
+
 ### 缺陷（AI 内部处理，不单独向用户汇报）
 
 | ID | 标题 | 类型 | 优先级 | 层 | 状态 | 验收标准 | 依赖 | 来源 |
@@ -280,7 +282,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 204 |
+| 任务总数 | 205 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。
