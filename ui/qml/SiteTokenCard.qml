@@ -2,12 +2,11 @@ import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 
-// 站点令牌卡片（D-101 / T-984，D-104 重构：从联网卡片拆出，多条目清晰化）。
+// 站点令牌卡片（D-101 / T-984，D-104 重构：从联网卡片拆出，多条目清晰化；D-115 只配令牌）。
 //
-// D-104 用户反馈："这部分乱乱的不知道该怎么做""令牌支持添加多个""api模板是干什么的我都不知道"。
-// 因此本卡片：
-//   · 令牌**列表化**：已配的令牌一行一条（域名+方式+用途+移除），添加表单在下方，可加多个；
-//   · API 模板**折叠进高级选项**，默认收起，并用大白话解释用途 + 给示例，不再吓人。
+// D-115 / T-998：界面只配令牌；读取 API 模板 / 检索模板 / 站点协议统一在规则目录的
+// 「站点模板规则.md」里配置（每次启动读取），本卡片不再提供模板编辑入口。
+//   · 令牌**列表化**：已配的令牌一行一条（域名+方式+用途+是否已配模板+移除），添加表单在下方，可加多个。
 //
 // 令牌本体只存 Windows 凭据管理器（R7 不落明文）；本卡片只显域名/方式/用途，不显令牌值。
 // 样式全走 ThemeTokens（R1/R2），输入框 selectByMouse（R10，FormField 自带）。
@@ -164,95 +163,6 @@ Rectangle {
                                          tokenAccess.currentIndex === 1 ? "write" : "read")
                     tokenValue.text = ""
                     tokenHost.text = ""
-                }
-            }
-        }
-
-        // ---- 高级选项：API 模板（默认折叠，大白话解释）----
-        TextButton {
-            objectName: "apiAdvancedToggle"
-            text: advanced.open ? tr.id("#000059") : tr.id("#000060")
-            onClicked: advanced.open = !advanced.open
-        }
-        Column {
-            id: advanced
-            property bool open: false
-            visible: open
-            width: parent.width
-            spacing: theme.spaceSm
-
-            Text {
-                width: parent.width
-                text: tr.id("#000061")
-                font.pixelSize: theme.fontHint
-                color: theme.inkTertiary
-                wrapMode: Text.Wrap
-                lineHeight: 1.4
-            }
-            RowLayout {
-                width: parent.width
-                spacing: theme.spaceSm
-                FormField {
-                    id: apiHost
-                    objectName: "webApiHost"
-                    Layout.preferredWidth: 150
-                    placeholderText: tr.id("#000062")
-                }
-                FormField {
-                    id: apiTpl
-                    objectName: "webApiTemplate"
-                    Layout.fillWidth: true
-                    placeholderText: tr.id("#000456")
-                }
-                SecondaryButton {
-                    objectName: "webApiSave"
-                    text: tr.id("#000063")
-                    enabled: apiHost.text.trim().length > 0
-                    onClicked: {
-                        if (petSettings) petSettings.setWebApiTemplate(apiHost.text.trim(), apiTpl.text)
-                    }
-                }
-            }
-            Text {
-                width: parent.width
-                text: tr.id("#000064")
-                font.pixelSize: theme.fontHint
-                color: theme.inkTertiary
-                wrapMode: Text.Wrap
-                lineHeight: 1.4
-            }
-
-            // ---- 检索模板（D-108；D-109 默认化）：配只读令牌即可搜，模板可选覆盖 ----
-            Text {
-                width: parent.width
-                text: tr.id("#000065")
-                font.pixelSize: theme.fontHint
-                color: theme.inkTertiary
-                wrapMode: Text.Wrap
-                lineHeight: 1.4
-            }
-            RowLayout {
-                width: parent.width
-                spacing: theme.spaceSm
-                FormField {
-                    id: searchHost
-                    objectName: "webSearchHost"
-                    Layout.preferredWidth: 150
-                    placeholderText: tr.id("#000062")
-                }
-                FormField {
-                    id: searchTpl
-                    objectName: "webSearchTemplate"
-                    Layout.fillWidth: true
-                    placeholderText: tr.id("#000457")
-                }
-                SecondaryButton {
-                    objectName: "webSearchSave"
-                    text: tr.id("#000063")
-                    enabled: searchHost.text.trim().length > 0
-                    onClicked: {
-                        if (petSettings) petSettings.setWebSearchTemplate(searchHost.text.trim(), searchTpl.text)
-                    }
                 }
             }
         }

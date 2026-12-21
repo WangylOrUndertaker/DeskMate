@@ -6,16 +6,19 @@
 ② 配只读令牌即可搜（D-109 默认通用模板兜底，不再拒绝「未配检索模板」）；
 ③ 缺 query 拒绝；④ 缺 host 拒绝；
 ⑤ web_search 未配 Key 拒绝且含「Key」引导；⑥ 配 Key 经闸门（取数类B8）；
-⑦ 检索模板可设可清（web-search-set）；⑧ 搜索服务地址可配可恢复默认。
-测后恢复用户原配置与令牌/Key（不污染）。令牌/Key 只进凭据管理器，脚本用假值验链路。
+⑦ 检索模板只在规则目录的站点模板规则文档里配（D-115 / T-998）：临时规则目录写文档
+   → 可读；删文档 → 回默认模板（仍不拒绝）；⑧ 搜索服务地址可配可恢复默认。
+测后恢复用户原配置（原规则目录）与令牌/Key（不污染）。令牌/Key 只进凭据管理器，脚本用假值验链路。
 
 用法：python tools/test/verify_web_search.py
 退出码：0 全过；1 有 FAIL。
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -28,6 +31,7 @@ EXE = os.path.join(ROOT, "build-ninja", "bin", "DeskMate.exe")
 HOST = "verify-search.example.com"
 FAKE_TOKEN = "verify_search_fake_not_real"  # secret-allow B12: 测试假令牌非真实凭据，测后删除
 FAKE_KEY = "verify_web_search_key_fake"     # secret-allow B12: 测试假Key非真实凭据，测后删除
+DOC_NAME = "站点模板规则.md"
 
 
 def start():
@@ -61,13 +65,17 @@ def main():
     reject_unknown(sys.argv, script_name="verify_web_search.py", max_positional=0)
     fails = []
     start()
+    tmp_rules = tempfile.mkdtemp(prefix="dm_verify_rules_")
+    saved_rule_dir = None
     try:
         st = ipc("web-state").get("web", {})
         saved_ep = st.get("searchEndpoint", "")
         saved_key_set = st.get("searchKeySet", False)
-        # 清掉可能残留的测试域配置
-        ipc("web-search-set %s|" % HOST)
+        paths = ipc("path-state").get("paths", {})
+        saved_rule_dir = paths.get("ruleDir", "")
+        # 清掉可能残留的测试域令牌；规则目录切到临时目录（不碰用户真实规则文档）
         ipc("web-token-remove %s" % HOST)
+        ipc("path-config %s|%s" % (paths.get("saveDir", ""), tmp_rules))
 
         # ① search_site 未配令牌 → 拒绝含「令牌」
         r = search(HOST, "客户配置")
@@ -99,11 +107,21 @@ def main():
         r = websearch("今天油价")
         check("web_search配Key经闸门（不真联网）",
               "还没配" not in str(r.get("error", "")), fails, str(r.get("error", ""))[:50])
-        # ⑧ 检索模板可设可清
-        ipc("web-search-set %s|{scheme}://{host}/rest/api/search?cql={query}" % HOST)
-        ipc("web-search-set %s|" % HOST)
+        # ⑦ 检索模板只在规则目录的规则文档里配：写文档 → searchTemplateSet=true；删文档 → 回默认模板
+        doc_path = os.path.join(tmp_rules, DOC_NAME)
+        with open(doc_path, "w", encoding="utf-8") as f:
+            f.write("<!-- " + DOC_NAME + " -->\n```json\n"
+                    + json.dumps({"sites": {HOST: {"searchTemplate": "{scheme}://{host}/rest/api/search?cql={query}"}}},
+                                 ensure_ascii=False, indent=2) + "\n```\n")
+        check("规则文档检索模板已读（searchTemplateSet）",
+              ipc("web-state").get("web", {}).get("tokenHosts", {}).get(HOST, {}).get("searchTemplateSet") is True,
+              fails)
+        os.remove(doc_path)
+        check("删规则文档后检索模板回空（searchTemplateSet=false）",
+              ipc("web-state").get("web", {}).get("tokenHosts", {}).get(HOST, {}).get("searchTemplateSet") is False,
+              fails)
         r = search(HOST, "客户配置")
-        check("清除模板后回默认（仍可搜，不拒绝）",
+        check("无规则文档时回默认模板（仍可搜，不拒绝）",
               "没配检索模板" not in str(r.get("error", "")), fails)
         # 恢复原配置
         ipc("web-search-endpoint-set %s" % saved_ep)
@@ -111,7 +129,14 @@ def main():
             ipc("web-search-key-set ")
         ipc("web-token-remove %s" % HOST)
     finally:
+        try:
+            if saved_rule_dir is not None:
+                cur_save = ipc("path-state").get("paths", {}).get("saveDir", "")
+                ipc("path-config %s|%s" % (cur_save, saved_rule_dir))
+        except Exception:
+            pass
         subprocess.run(["taskkill", "/IM", "DeskMate.exe", "/F"], capture_output=True)
+        shutil.rmtree(tmp_rules, ignore_errors=True)
     print()
     if fails:
         print(f"❌ {len(fails)} 项未过：{fails}")

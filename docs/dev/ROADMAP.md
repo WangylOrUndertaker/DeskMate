@@ -91,6 +91,7 @@
 | REQ-995 | [界面文案 key 化——translate.json 唯一事实源+硬门禁](requirements/REQ-995-ui-text-key.md) | P0 | 已交付（T-995，D-112） |
 | REQ-996 | [模型回复多格式渲染 + 技能菜单滚动固定高度](requirements/REQ-996-markdown-render-skill-menu.md) | P0 | 已交付（T-996，D-113） |
 | REQ-997 | [站点读搜能力增强：地址规范化+通用响应净化](requirements/REQ-997-site-read-search.md) | P0 | 已交付（T-997，D-114） |
+| REQ-998 | [站点模板配置迁入规则目录规则文档（界面只配令牌）](requirements/REQ-998-site-template-rule-doc.md) | P0 | 已交付（T-998，D-115） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）

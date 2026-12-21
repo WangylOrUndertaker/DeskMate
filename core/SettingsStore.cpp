@@ -1,6 +1,7 @@
-#include "SettingsStore.h"
+﻿#include "SettingsStore.h"
 
 #include "platform/DataPaths.h"   // D-111：存储根唯一事实源
+#include "core/SiteTemplateDoc.h"   // D-115：站点模板规则文档（规则目录）
 
 #include <QMutexLocker>
 #include <QtConcurrent/QtConcurrent>
@@ -15,6 +16,7 @@
 #include <QDateTime>
 #include <QUrl>
 #include <QSet>
+#include <QDebug>
 
 namespace DeskMate {
 
@@ -158,6 +160,16 @@ QJsonObject migrateSettingsJson(const QJsonObject &root)
         if (!legacy.isEmpty())
             out[QStringLiteral("webLegacyCredentialHosts")] = legacy;
         out[QStringLiteral("schemaVersion")] = 3;
+    }
+    if (ver < 4) {
+        // v3 → v4（D-115 / T-998）：站点模板改由规则目录规则文档配置（界面不再有高级选项）。
+        // 设置里的旧模板键不再被任何代码读取，迁移时清掉避免留下死配置（只配令牌即可用的
+        // 站点请在规则目录的「站点模板规则.md」里配置模板）。
+        out.remove(QStringLiteral("webApiTemplates"));
+        out.remove(QStringLiteral("webSearchTemplates"));
+        // 协议元数据保留（webSiteSchemes：配令牌时填的完整网址协议仍用于默认模板/API 回退）；
+        // 规则文档里的 scheme 优先于它（webSiteScheme 先读元数据再回退规则文档）。
+        out[QStringLiteral("schemaVersion")] = 4;
     }
     return out;
 }
@@ -496,7 +508,13 @@ QString SettingsStore::webSiteScheme(const QString &host) const
     if (h.isEmpty())
         return QString();
     const QJsonObject o = m_root.value("webSiteSchemes").toObject();
-    return o.value(h).toString();
+    const QString fromSettings = o.value(h).toString();
+    if (!fromSettings.isEmpty())
+        return fromSettings;
+    // D-115：令牌元数据没记协议时，回落到规则目录规则文档里该域的 scheme（http|https）。
+    loadSiteTemplateDocLocked();
+    const auto it = m_siteDocSites.constFind(h);
+    return it == m_siteDocSites.constEnd() ? QString() : it->scheme;
 }
 
 void SettingsStore::setWebSiteScheme(const QString &host, const QString &scheme)
@@ -539,74 +557,71 @@ void SettingsStore::clearWebLegacyCredentialHosts()
     touchAndSave();
 }
 
+// ---- 站点模板（D-115 / T-998）：只来自规则目录里的规则文档 ----
+// 文件约定名「站点模板规则.md」；启动 initialize 时加载一次，之后每次查询按
+// 规则目录/mtime 惰性重读（规则目录改了或文档改了自动生效）。worker 线程安全。
+void SettingsStore::loadSiteTemplateDocLocked() const
+{
+    const QString dirPath = ruleDir();
+    const QString path = findSiteTemplateDocPath(dirPath);
+    qint64 mtimeMs = 0;
+    qint64 size = -1;
+    if (!path.isEmpty()) {
+        const QFileInfo fi(path);
+        mtimeMs = fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : 0;
+        size = fi.exists() ? fi.size() : -1;
+    }
+    if (m_siteDocLoaded && path == m_siteDocPath && mtimeMs == m_siteDocMtimeMs
+        && size == m_siteDocSize)
+        return;
+    m_siteDocPath = path;
+    m_siteDocMtimeMs = mtimeMs;
+    m_siteDocSize = size;
+    m_siteDocLoaded = true;
+    if (path.isEmpty()) {
+        m_siteDocSites.clear();
+        m_siteDocError.clear();
+        return;
+    }
+    const SiteTemplateDocResult r = loadSiteTemplateDoc(dirPath);
+    m_siteDocSites = r.sites;
+    m_siteDocError = r.error;
+    if (!r.error.isEmpty())
+        qWarning().noquote() << QStringLiteral("[settings] ") << r.error;
+}
+
 QString SettingsStore::webApiTemplate(const QString &host) const
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString h = normalizeWebHost(host);
     if (h.isEmpty())
         return QString();
-    const QJsonObject o = m_root.value("webApiTemplates").toObject();
-    return o.value(h).toString();
+    loadSiteTemplateDocLocked();
+    const auto it = m_siteDocSites.constFind(h);
+    return it == m_siteDocSites.constEnd() ? QString() : it->apiTemplate;
 }
 
-void SettingsStore::setWebApiTemplate(const QString &host, const QString &tpl)
-{
-    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString h = normalizeWebHost(host);
-    if (h.isEmpty())
-        return;
-    const QString explicitSch = explicitSchemeOf(host);
-    if (!explicitSch.isEmpty()) {
-        QJsonObject schemes = m_root.value("webSiteSchemes").toObject();
-        if (schemes.value(h).toString() != explicitSch) {
-            schemes[h] = explicitSch;
-            m_root["webSiteSchemes"] = schemes;
-        }
-    }
-    QJsonObject o = m_root.value("webApiTemplates").toObject();
-    const QString t = tpl.trimmed();
-    if (t.isEmpty())
-        o.remove(h);
-    else
-        o[h] = t;
-    m_root["webApiTemplates"] = o;
-    touchAndSave();
-}
-
-// ---- 站点检索模板（D-108 / T-991）----
-// 与 webApiTemplate 同结构：host→模板字符串，空模板=清除。代码零站点知识。
+// ---- 站点检索模板（D-108 / D-115）：同结构，来自规则文档；空=用内置默认模板 ----
 QString SettingsStore::webSearchTemplate(const QString &host) const
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
     const QString h = normalizeWebHost(host);
     if (h.isEmpty())
         return QString();
-    const QJsonObject o = m_root.value("webSearchTemplates").toObject();
-    return o.value(h).toString();
+    loadSiteTemplateDocLocked();
+    const auto it = m_siteDocSites.constFind(h);
+    return it == m_siteDocSites.constEnd() ? QString() : it->searchTemplate;
 }
 
-void SettingsStore::setWebSearchTemplate(const QString &host, const QString &tpl)
+QVariantMap SettingsStore::siteTemplateDocState()
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString h = normalizeWebHost(host);
-    if (h.isEmpty())
-        return;
-    const QString explicitSch = explicitSchemeOf(host);
-    if (!explicitSch.isEmpty()) {
-        QJsonObject schemes = m_root.value("webSiteSchemes").toObject();
-        if (schemes.value(h).toString() != explicitSch) {
-            schemes[h] = explicitSch;
-            m_root["webSiteSchemes"] = schemes;
-        }
-    }
-    QJsonObject o = m_root.value("webSearchTemplates").toObject();
-    const QString t = tpl.trimmed();
-    if (t.isEmpty())
-        o.remove(h);
-    else
-        o[h] = t;
-    m_root["webSearchTemplates"] = o;
-    touchAndSave();
+    loadSiteTemplateDocLocked();
+    QVariantMap m;
+    m.insert(QStringLiteral("path"), m_siteDocPath);
+    m.insert(QStringLiteral("error"), m_siteDocError);
+    m.insert(QStringLiteral("sites"), m_siteDocSites.size());
+    return m;
 }
 
 // ---- 本地路径（D-103 / T-986；D-111 / T-994 收口到保存根）----

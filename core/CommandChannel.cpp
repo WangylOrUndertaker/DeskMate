@@ -478,6 +478,8 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
                 hosts.insert(h, one);
             }
             w["tokenHosts"] = hosts;
+            // T-998 / D-115：站点模板来自规则目录的规则文档；报该文档的诊断态（路径/错误/站点数）。
+            w["siteTemplateDoc"] = QJsonObject::fromVariantMap(m_core->m_settings->siteTemplateDocState());
         }
         reply["web"] = w;
         m_core->replyTo(reply, client);
@@ -537,39 +539,7 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
-    // web-api-set <host>|<template>：写站点 API URL 模板（D-102；空模板=清除）
-    if (cmd == QStringLiteral("web-api-set")) {
-        QJsonObject reply;
-        reply["cmd"] = cmd;
-        const int bar = arg.indexOf(QLatin1Char('|'));
-        if (bar < 0 || !m_core->m_settings) {
-            reply["ok"] = false;
-            reply["error"] = QStringLiteral("格式：web-api-set <host>|<template>");
-            m_core->replyTo(reply, client);
-            return;
-        }
-        m_core->m_settings->setWebApiTemplate(arg.left(bar), arg.mid(bar + 1));
-        reply["ok"] = true;
-        m_core->replyTo(reply, client);
-        return;
-    }
-
-    // web-search-set <host>|<template>：写站点检索 URL 模板（D-108；空模板=清除）
-    if (cmd == QStringLiteral("web-search-set")) {
-        QJsonObject reply;
-        reply["cmd"] = cmd;
-        const int bar = arg.indexOf(QLatin1Char('|'));
-        if (bar < 0 || !m_core->m_settings) {
-            reply["ok"] = false;
-            reply["error"] = QStringLiteral("格式：web-search-set <host>|<template>");
-            m_core->replyTo(reply, client);
-            return;
-        }
-        m_core->m_settings->setWebSearchTemplate(arg.left(bar), arg.mid(bar + 1));
-        reply["ok"] = true;
-        m_core->replyTo(reply, client);
-        return;
-    }
+    // T-998 / D-115：站点模板改为在规则目录的规则文档里配置，命令通道不再提供写模板命令。
 
     // web-token-remove <host>：移除站点令牌
     if (cmd == QStringLiteral("web-token-remove")) {
