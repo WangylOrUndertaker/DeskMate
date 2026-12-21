@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E62 断言。
+// 进程内行为自检（--selftest）：E1~E64 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -41,6 +41,7 @@
 #include "integration/FeishuDateRange.h"
 #include "integration/WebPolicy.h"
 #include "integration/HtmlToText.h"
+#include "integration/MarkdownRender.h"   // D-113：模型回复多格式渲染断言
 #include "features/webread/WebReadExtension.h"
 #include "features/rules/RuleMatch.h"
 #include "core/SettingsStore.h"
@@ -86,7 +87,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E62 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E64 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -1173,6 +1174,276 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                 << " unknown=" << unknown;
         check(63, ok63, "界面文案 key 化：translate.json 可从 qrc 加载+关键 key 解析正确+占位符可填充+未知 key 回退自身");
     } else skip(63, "界面文案 key 化");
+
+    // ---- D-113 模型回复多格式渲染 + /技能菜单滚动固定高度（E64，B 档，T-996）----
+    // 用户原话："请评估当前模型对话接口与数据结构是否支持多种返回内容类型，并完善对话窗口
+    // 对模型回复的解析、兼容和展示能力……他们返回的好像是md格式的。另外这个技能列表，
+    // 你需要支持滚动啊，然后固定高度，现在这个太长了"。
+    // 守：① Markdown 纯函数：标题/行内强调/代码块转义/表格/列表/引用/分割线/图片永不 <img>/
+    //       危险链接不生成 <a>/坏输入降级留痕/超长截断/纯文本渲染/外链白名单；
+    //     ② 对话扩展：format 字段（assistant 缺省 markdown、user 缺省 plain、未知回退 plain）、
+    //       模型回复(onFinished)落 markdown、按条复制仍是原文、渲染输出受控 HTML、拒绝危险外链；
+    //     ③ 技能菜单：高度封顶（最多 skillMaxRows 行）、条数超出时可滚动、滚动能生效且能回顶。
+    if (want(64)) {
+        bool mdOk = true;
+        QStringList mdWhy;
+        auto expect = [&mdOk, &mdWhy](bool cond, const char *what) {
+            if (!cond) { mdOk = false; mdWhy << QString::fromUtf8(what); }
+        };
+
+        // ---- ① Markdown 纯函数 ----
+        const MarkdownTheme mt;
+        const MarkdownRenderResult rTitle = renderMarkdown(QStringLiteral("# 标题"), mt);
+        expect(rTitle.html.contains(QStringLiteral("font-weight:bold"))
+                   && rTitle.html.contains(QStringLiteral("标题")), "标题");
+        const QString rInline = markdownToHtml(QStringLiteral("**粗** *斜* ~~删~~ `code`"), mt);
+        expect(rInline.contains(QStringLiteral("<b>粗</b>"))
+                   && rInline.contains(QStringLiteral("<i>斜</i>"))
+                   && rInline.contains(QStringLiteral("<s>删</s>"))
+                   && rInline.contains(QStringLiteral("<code")), "行内强调/删除线/行内代码");
+        const MarkdownRenderResult rCode = renderMarkdown(
+            QStringLiteral("```cpp\n<script>alert(1)</script>\nint x = 1;\n```"), mt);
+        expect(!rCode.html.contains(QStringLiteral("<script"))
+                   && rCode.html.contains(QStringLiteral("&lt;script&gt;"))
+                   && rCode.html.contains(QStringLiteral("int x = 1;")), "代码块转义 HTML");
+        const QString rImg = markdownToHtml(
+            QStringLiteral("![图](https://example.com/a.png) ![坏](file:///C:/x.png)"), mt);
+        expect(!rImg.contains(QStringLiteral("<img"))
+                   && !rImg.contains(QStringLiteral("file://"))
+                   && rImg.contains(QStringLiteral("图")), "图片永不生成 <img>");
+        const QString rLinkBad = markdownToHtml(
+            QStringLiteral("[坏](javascript:alert(1)) [坏2](file:///C:/a) [坏3](data:text/html,1) [坏4](//evil.com)"),
+            mt);
+        expect(!rLinkBad.contains(QStringLiteral("href=")), "危险协议/协议相对链接不生成 href");
+        expect(markdownToHtml(QStringLiteral("[好](https://example.com/x)"), mt)
+                   .contains(QStringLiteral("href=\"https://example.com/x\"")), "http(s) 链接放行");
+        const QString rTable = markdownToHtml(
+            QStringLiteral("| 名称 | 数量 |\n| :--- | ---: |\n| 苹果 | 3 |\n| 梨 | 5 |"), mt);
+        expect(rTable.contains(QStringLiteral("<table")) && rTable.contains(QStringLiteral("<th"))
+                   && rTable.contains(QStringLiteral("苹果"))
+                   && rTable.contains(QStringLiteral("align=\"right\"")), "GFM 表格+对齐");
+        const QString rList = markdownToHtml(
+            QStringLiteral("- [x] 已完成\n- [ ] 未完成\n\n1. 第一\n2. 第二"), mt);
+        expect(rList.contains(QStringLiteral("<ul")) && rList.contains(QStringLiteral("<ol"))
+                   && rList.contains(QStringLiteral("\u2611")) && rList.contains(QStringLiteral("\u2610"))
+                   && rList.contains(QStringLiteral("<li>第一</li>")), "列表+任务列表");
+        const MarkdownRenderResult rQuote = renderMarkdown(QStringLiteral("> 引用一句\n\n---"), mt);
+        expect(rQuote.html.contains(QStringLiteral("bgcolor="))
+                   && rQuote.html.contains(QStringLiteral("引用一句"))
+                   && rQuote.blockCount >= 2, "引用+分割线");
+        const MarkdownRenderResult rBad = renderMarkdown(QStringLiteral("**粗体没闭合 <b onclick=x>"), mt);
+        expect(rBad.html.contains(QStringLiteral("**粗体没闭合"))
+                   && !rBad.html.contains(QStringLiteral("<b onclick"))
+                   && rBad.html.contains(QStringLiteral("&lt;b onclick=x&gt;"))
+                   && rBad.hadUnsafeContent && !rBad.warnings.isEmpty(), "坏输入降级转义+留痕");
+        QString big;
+        for (int i = 0; i < 6000; ++i)
+            big += QStringLiteral("一行十六个字的文字\n");
+        const MarkdownRenderResult rBig = renderMarkdown(big, mt);
+        expect(rBig.truncated && rBig.plain.size() <= 20009 && !rBig.warnings.isEmpty(), "超长输入截断");
+        expect(isSafeExternalUrl(QStringLiteral("https://example.com/a?b=1"))
+                   && isSafeExternalUrl(QStringLiteral("http://127.0.0.1:8080"))
+                   && !isSafeExternalUrl(QStringLiteral("javascript:alert(1)"))
+                   && !isSafeExternalUrl(QStringLiteral("file:///C:/x"))
+                   && !isSafeExternalUrl(QStringLiteral("data:text/html,1"))
+                   && !isSafeExternalUrl(QStringLiteral("//example.com"))
+                   && !isSafeExternalUrl(QStringLiteral("https://a.com@evil.com"))
+                   && !isSafeExternalUrl(QStringLiteral("https://exa mple.com")), "外链白名单");
+        bool plainUnsafe = false;
+        const QString plainHtml = renderPlainTextHtml(
+            QStringLiteral("第一行 **不解析**\n第二行 https://example.com/x。"), mt, &plainUnsafe);
+        expect(!plainUnsafe
+                   && plainHtml.contains(QStringLiteral("**不解析**"))
+                   && plainHtml.contains(QStringLiteral("<br>"))
+                   && plainHtml.contains(QStringLiteral("href=\"https://example.com/x\""))
+                   && plainHtml.contains(QStringLiteral("。")), "纯文本渲染不解析 Markdown");
+
+        // ---- ② ConversationExtension：format 兼容 + 渲染 + 复制原文 + 外链安全 ----
+        bool convOk = true;
+        QStringList convWhy;
+        auto expectConv = [&convOk, &convWhy](bool cond, const char *what) {
+            if (!cond) { convOk = false; convWhy << QString::fromUtf8(what); }
+        };
+        ConversationExtension *conv = core.conversation();
+        if (!conv) {
+            convOk = false;
+            convWhy << QStringLiteral("conversation 扩展不存在");
+        } else {
+            conv->clearHistory();
+            const QString rawMd = QStringLiteral("# 标题\n**粗体** 与 [链接](https://example.com)");
+            // 模型回复默认（显式 markdown）
+            conv->injectMessageWithFormatForTest(QStringLiteral("assistant"), rawMd,
+                                                 QStringLiteral("markdown"));
+            QVariantList msgs = conv->messages();
+            expectConv(!msgs.isEmpty()
+                           && msgs.last().toMap().value(QStringLiteral("format")).toString()
+                                  == QStringLiteral("markdown"),
+                       "assistant 消息 format=markdown");
+            expectConv(!msgs.isEmpty()
+                           && msgs.last().toMap().value(QStringLiteral("content")).toString() == rawMd,
+                       "messages() 保留原文 content");
+            // 用户消息缺省 → plain
+            const int uIdx = conv->injectMessageForTest(QStringLiteral("user"),
+                                                        QStringLiteral("**用户**不解析"));
+            msgs = conv->messages();
+            expectConv(uIdx >= 0 && uIdx < msgs.size()
+                           && msgs.at(uIdx).toMap().value(QStringLiteral("format")).toString()
+                                  == QStringLiteral("plain"),
+                       "user 消息缺省 format=plain");
+            // 未知格式回退 plain（留痕但稳定）
+            const int wIdx = conv->injectMessageWithFormatForTest(
+                QStringLiteral("assistant"), QStringLiteral("未知格式文本"), QStringLiteral("weird-fmt"));
+            msgs = conv->messages();
+            expectConv(wIdx >= 0 && wIdx < msgs.size()
+                           && msgs.at(wIdx).toMap().value(QStringLiteral("format")).toString()
+                                  == QStringLiteral("plain"),
+                       "未知格式回退 plain");
+            // 渲染接口：markdown → 受控 HTML；plain / 未知 → 转义纯文本
+            const QString htmlMd = conv->renderMessageHtml(rawMd, QStringLiteral("markdown"),
+                                                           QVariantMap());
+            expectConv(htmlMd.contains(QStringLiteral("<b>粗体</b>"))
+                           && htmlMd.contains(QStringLiteral("href=\"https://example.com\""))
+                           && !htmlMd.contains(QStringLiteral("<script")),
+                       "renderMessageHtml(markdown) 输出受控 HTML");
+            const QString htmlPlain = conv->renderMessageHtml(QStringLiteral("**a** <b onclick=x>"),
+                                                              QStringLiteral("plain"), QVariantMap());
+            expectConv(htmlPlain.contains(QStringLiteral("**a**"))
+                           && htmlPlain.contains(QStringLiteral("&lt;b onclick=x&gt;"))
+                           && !htmlPlain.contains(QStringLiteral("<b>")),
+                       "renderMessageHtml(plain) 不解析 Markdown 且转义");
+            // 旧历史缺 format：assistant 空串按角色补 markdown（用户原话"他们返回的好像是md格式的"）
+            const QString htmlLegacy = conv->renderMessageHtml(
+                QStringLiteral("**旧回复**"), QString(), QVariantMap());
+            expectConv(htmlLegacy.contains(QStringLiteral("<b>旧回复</b>")),
+                       "旧历史缺 format 的 assistant 回复按 markdown 展示");
+            const QString htmlStream = conv->renderStreamingHtml(
+                QStringLiteral("# 流式\n- 第一项"), QVariantMap());
+            expectConv(htmlStream.contains(QStringLiteral("font-weight:bold"))
+                           && htmlStream.contains(QStringLiteral("<li>第一项</li>")),
+                       "renderStreamingHtml 按 Markdown 渲染");
+            // 外链安全：危险协议一律拒绝
+            expectConv(!conv->openExternalLink(QStringLiteral("javascript:alert(1)"))
+                           && !conv->openExternalLink(QStringLiteral("file:///C:/Windows/win.ini"))
+                           && !conv->openExternalLink(QStringLiteral("data:text/html,1"))
+                           && !conv->openExternalLink(QStringLiteral("//evil.example")),
+                       "openExternalLink 拒绝危险协议");
+            // 按条复制仍是原文（不把渲染 HTML 复制出去）
+            if (QClipboard *clip = QGuiApplication::clipboard()) {
+                QMimeData *backup = new QMimeData();
+                const QMimeData *saved = clip->mimeData();
+                if (saved) {
+                    if (saved->hasText()) backup->setText(saved->text());
+                    if (saved->hasHtml()) backup->setHtml(saved->html());
+                    if (saved->hasImage()) backup->setImageData(saved->imageData());
+                    if (saved->hasUrls()) backup->setUrls(saved->urls());
+                }
+                const bool copied = conv->copyMessageToClipboard(0);
+                expectConv(copied && clip->text() == rawMd,
+                           "copyMessageToClipboard 复制原文而非 HTML");
+                clip->setMimeData(backup);
+            } else {
+                expectConv(false, "剪贴板不可用");
+            }
+            // 真实 onFinished 路径：模型回复落 markdown
+            conv->simulateFinishedForTest(QStringLiteral("**模型回复**\n- 第一条"));
+            msgs = conv->messages();
+            expectConv(!msgs.isEmpty()
+                           && msgs.last().toMap().value(QStringLiteral("role")).toString()
+                                  == QStringLiteral("assistant")
+                           && msgs.last().toMap().value(QStringLiteral("format")).toString()
+                                  == QStringLiteral("markdown")
+                           && msgs.last().toMap().value(QStringLiteral("content")).toString()
+                                  == QStringLiteral("**模型回复**\n- 第一条"),
+                       "模型回复(onFinished)落 format=markdown");
+            conv->clearHistory();
+        }
+
+        // ---- ③ /技能菜单：固定（最大）高度 + 可滚动（真实 QML 路径）----
+        bool menuOk = true;
+        QStringList menuWhy;
+        auto expectMenu = [&menuOk, &menuWhy](bool cond, const char *what) {
+            if (!cond) { menuOk = false; menuWhy << QString::fromUtf8(what); }
+        };
+        auto waitMs = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        auto readMenu = [&core]() {
+            const QJsonObject r = core.handleCommandForTest(QStringLiteral("skill-menu-state"), QString());
+            return r.value(QStringLiteral("menu")).toObject();
+        };
+        core.handleCommandForTest(QStringLiteral("open-chat"), QString());
+        waitMs(250);
+        core.handleCommandForTest(QStringLiteral("chat-input"), QStringLiteral("/"));
+        waitMs(350);
+        const QJsonObject menu = readMenu();
+        const bool menuOpen = menu.value(QStringLiteral("skillMenuOpen")).toBool();
+        const int skillCnt = menu.value(QStringLiteral("skillCount")).toInt();
+        const int rowH = menu.value(QStringLiteral("skillRowH")).toInt();
+        const int maxRows = menu.value(QStringLiteral("skillMaxRows")).toInt();
+        const int visRows = menu.value(QStringLiteral("skillVisibleRows")).toInt();
+        const double listH = menu.value(QStringLiteral("skillListH")).toDouble();
+        const double menuH = menu.value(QStringLiteral("skillMenuH")).toDouble();
+        const double popupH = menu.value(QStringLiteral("popupHeight")).toDouble();
+        const bool scrollAvail = menu.value(QStringLiteral("scrollAvailable")).toBool();
+        const double scrollH = menu.value(QStringLiteral("scrollContentHeight")).toDouble();
+        const double viewH = menu.value(QStringLiteral("scrollViewportHeight")).toDouble();
+        const bool scrollable = menu.value(QStringLiteral("scrollScrollable")).toBool();
+        const int expectVis = qMin(skillCnt, maxRows);
+        expectMenu(menuOpen && skillCnt >= 4, "输入 / 弹出技能菜单");
+        expectMenu(rowH > 0 && maxRows > 0 && maxRows <= 6, "固定最大行数（<=6）");
+        expectMenu(visRows == expectVis, "可见行数 = min(技能数, 最大行数)");
+        expectMenu(listH >= expectVis * rowH - 0.5 && listH <= expectVis * rowH + 0.5,
+                   "列表高度 = 可见行数 * 行高");
+        expectMenu(menuH >= listH && menuH <= listH + 60.0, "菜单高度 = 列表高度 + 头部/内边距（不随条数无限增高）");
+        expectMenu(popupH > 0.0 && popupH <= listH + 60.0 && popupH <= menuH + 0.5 && popupH >= menuH - 0.5,
+                   "弹层实际高度 = 封顶后的菜单高度");
+        expectMenu(scrollAvail, "菜单内滚动区存在（共享 ScrollArea）");
+        if (skillCnt > maxRows) {
+            expectMenu(scrollable && scrollH > viewH + 1.0
+                           && viewH >= listH - 0.5 && viewH <= listH + 0.5,
+                       "条数超出时菜单可滚动（内容高 > 视口高）");
+            const bool scrollCall = core.handleCommandForTest(QStringLiteral("skill-scroll"),
+                                                              QStringLiteral("100000"))
+                                        .value(QStringLiteral("ok")).toBool();
+            waitMs(100);
+            const QJsonObject after = readMenu();
+            const double yMax = after.value(QStringLiteral("scrollContentY")).toDouble();
+            expectMenu(scrollCall && yMax > 0.0
+                           && yMax <= after.value(QStringLiteral("scrollContentHeight")).toDouble()
+                                          - after.value(QStringLiteral("scrollViewportHeight")).toDouble() + 1.0,
+                       "skill-scroll 能把菜单滚到底（contentY 变化并夹到合法范围）");
+            core.handleCommandForTest(QStringLiteral("skill-scroll"), QStringLiteral("0"));
+            waitMs(80);
+            const QJsonObject backTop = readMenu();
+            expectMenu(backTop.value(QStringLiteral("scrollContentY")).toDouble() <= 0.5,
+                       "skill-scroll 0 能回顶");
+        } else {
+            expectMenu(!scrollable, "条数未超最大行数时无需滚动");
+        }
+        // 清理：清空输入收起菜单
+        core.handleCommandForTest(QStringLiteral("chat-input"), QString());
+        waitMs(150);
+        expectMenu(readMenu().value(QStringLiteral("skillMenuOpen")).toBool() == false, "清空输入后菜单收起");
+
+        const bool e64Ok = mdOk && convOk && menuOk;
+        if (!e64Ok) {
+            qWarning().noquote() << "      E64 分解：markdown=" << mdOk << mdWhy.join(QStringLiteral("、"));
+            qWarning().noquote() << "      E64 分解：conversation=" << convOk << convWhy.join(QStringLiteral("、"));
+            qWarning().noquote() << "      E64 分解：menu=" << menuOk << menuWhy.join(QStringLiteral("、"))
+                << " open=" << menuOpen << " count=" << skillCnt << " rowH=" << rowH
+                << " maxRows=" << maxRows << " visRows=" << visRows << " listH=" << listH
+                << " menuH=" << menuH << " popupH=" << popupH << " scrollAvail=" << scrollAvail
+                << " scrollH=" << scrollH << " viewH=" << viewH << " scrollable=" << scrollable
+                << " inputText=[" << menu.value(QStringLiteral("inputText")).toString() << "]"
+                << " localSkills=" << (conv ? conv->localSkills().size() : -1)
+                << " page=" << menu.value(QStringLiteral("page")).toString()
+                << " pageVisible=" << menu.value(QStringLiteral("pageVisible")).toBool()
+                << " pageCandidates=" << menu.value(QStringLiteral("pageCandidates")).toInt();
+        }
+        check(64, e64Ok, "模型回复多格式渲染：Markdown 安全渲染+format 兼容+原文复制+外链白名单；技能菜单固定高度(<=6行)+可滚动");
+    } else skip(64, "模型回复多格式渲染+技能菜单滚动");
 
     // ---- T-967：剪贴板复制与"有图才贴图"（E28~E31，B 档）----
     if (want(28) || want(29) || want(30) || want(31)) {

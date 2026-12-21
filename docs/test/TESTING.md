@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E63） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E64） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -100,9 +100,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 |---|---|---|
 | （本轮无退役） | C 档候选 E3/E16/E24 仅登记于注册表 CANDIDATES，未退役 | T-972 待确认 |
 
-**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E63：
+**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E64：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E63）：
+[DeskMate][selftest] 主窗行为断言（E1~E64）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -118,13 +118,13 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E63 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E64 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E63 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E64 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31，现 E1~E63）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64，现 E1~E64）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -194,6 +194,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E61 改保存路径迁移 | D-111 / T-994 | 布置旧根（todos.json+logs/DeskMate.log+conversation.json）与新根预置同名新数据：① relocate 把旧根文件搬新根（moved≥2）且**迁成功的旧文件删除**（用户「迁移完成旧路径内容删掉」）；② 新根已存在的 conversation.json 不被覆盖、旧文件保留（避免丢新数据）；③ setSaveRoot 后新路径指新根（新内容落新根）。测后恢复用户真实保存根。守「改保存路径后已有内容迁新目录、迁成功删旧、新增内容存新目录（用户确认）」 |
 | E62 迁移后台线程 | D-111 / T-994 | ① migrateLegacyAsync 触发后台迁移后 waitMigration 能等到完成（幂等迁移<2s，不卡）；② 异步迁移期间 GUI 50ms 定时器能触发（事件循环不冻结）；③ lastMigrationMoved 记录搬动数（供迁移成功通知）。守「迁移用单独线程不卡界面、迁移成功给提示（用户要求）」 |
 | E63 文案 key 化 | D-112 / T-995 | ① qrc `:/assets/translate.json` 可加载且条目 ≥149；② `#000001`=确认、`#000112` 含换行、`#000115`.arg(3) 含「3 项待办」且无残留 %1、`#000438` 含 `C://note.txt`；③ 未知 key `#999999` 返回自身；④ 静态 `TextBridge::id("#000002")`=取消。守「界面文案一律走 key（translate.json 只存 key+value）」 |
+| E64 模型回复多格式渲染+技能菜单滚动 | D-113 / T-996 | ① Markdown 纯函数：标题/行内强调/代码块转义 `<script>`/永不 `<img>` 且过滤 `file://`/危险协议不生成 `href=`/http(s) 放行/表格 `align="right"`/列表+任务列表（`\u2611` `\u2610`）/引用 `bgcolor=`/坏输入降级转义+`hadUnsafeContent`+`warnings`/6000 行截断 `truncated` + `plain.size()<=20009`/`isSafeExternalUrl` 8 例/`renderPlainTextHtml` 不解析 Markdown；② ConversationExtension：`injectMessageWithFormatForTest` format=markdown 且 content 原文、默认 format（assistant→markdown/user→plain）、未知 `weird-fmt` 回退 plain、旧历史空 format assistant 按 markdown、`renderMessageHtml`/`renderStreamingHtml` 输出、`openExternalLink` 拒 `javascript:`/`file:`/`data:`/`//`、`copyMessageToClipboard` 复制原文、`simulateFinishedForTest` 后 format=markdown、`clearHistory`；③ 技能菜单真实 QML 路径：`open-chat`→`chat-input /`→`skill-menu-state` 断言 `skillMenuOpen`/`skillCount>=4`、`skillRowH>0 && skillMaxRows>0 && skillMaxRows<=6`、`skillVisibleRows==min(skillCount,skillMaxRows)`、`skillListH≈visRows*rowH`、`skillMenuH` 在 `[listH, listH+60]`、`popupH≈menuH && popupH<=listH+60`、`scrollAvailable`；条数>6 时 `scrollable && scrollH>viewH+1 && viewH≈listH`、`skill-scroll 100000` 后 `contentY>0` 且不超 `scrollContentHeight-scrollViewportHeight+1`、`skill-scroll 0` 后 `contentY<=0.5`；条数≤6 时 `!scrollable`；清空输入后 `skillMenuOpen==false`。守「模型回复 Markdown 安全渲染、新旧 format 兼容、外链白名单、技能菜单固定最大高度+可滚动」 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -504,7 +505,8 @@ python tools\test\verify_t970_ipc.py
 | `tool-list` | `{"ok":true,"tools":[{name,title,localCallable,directResult}]}`（D-92：列已注册工具，/菜单数据源核对） |
 | `tool-run <name>\|<argsJson>` | `{"ok":bool,"result":"...","error":"..."}`（D-92：执行一个工具，/菜单与断言共用同一 handler；argsJson 可空） |
 | `chat-input <text>` | `{"ok":bool}`（D-92：测试用，往对话页输入框写文本，触发 onTextChanged；输入 "/" 弹技能菜单） |
-| `skill-menu-state` | `{"ok":true,"menu":{available,page,skillMenuOpen,skillCount,inputText}}`（D-92：读 /技能菜单状态） |
+| `skill-menu-state` | `{"ok":true,"menu":{available,page,skillMenuOpen,skillCount,inputText,skillRowH,skillMaxRows,skillVisibleRows,skillListH,skillMenuH,pageVisible,pageCandidates,popupHeight,popupWidth,popupVisible,scrollAvailable,scrollContentY,scrollContentHeight,scrollViewportHeight,scrollScrollable}}`（D-92：读 /技能菜单状态；D-113 补固定高度几何与内部 ScrollArea 滚动几何——`popup*` 查 QObject 子树并优先可见实例） |
+| `skill-scroll <y>` | `{"ok":bool}`（D-113：测试用，把 /技能菜单滚动区滚到指定 contentY，复用 `ScrollArea.scrollToForTest` 夹到合法范围） |
 | `pick-skill <idx>` | `{"ok":bool}`（D-95 Ph3：测试用，调对话页 pickSkill(idx) 插入命令 chip） |
 | `chip-state` | `{"ok":true,"chip":{available,chipCommand,chipToolName,chipMissing,chipVisible,inputText,chipItemVisible}}`（D-95 Ph3：读命令 chip 状态） |
 | `web-state` | `{"ok":true,"web":{openNet,searchEndpoint,searchKeySet}}`（D-109：读全网开关状态+搜索服务地址+Key有无；去白名单/限额字段） |
@@ -524,7 +526,8 @@ python tools\test\verify_t970_ipc.py
 | `conv-check-model` | 真发一次最小请求验连通性（异步，结果走 conv-status） |
 | `conv-set-api <baseUrl> \| <model> \| <key>` | `{"ok":bool}`（写自定义接口配置；D-92 起 conv-custom 开关已删，配置齐全即生效） |
 | `conv-save` | `{"ok":true,"customReady":bool}`（落盘自定义配置与密钥） |
-| `conv-inject <role> \| <content>` | `{"ok":true,"before":int}`（测试专用：不经网络注入消息） |
+| `conv-inject <role> \| <content>` | `{"ok":true,"before":int}`（测试专用：不经网络注入消息；D-113 起 content 里的 `\n` 转义解码为真换行，供注入多行 Markdown） |
+| `conv-html <index>` | `{"ok":true,"index":int,"role":"...","format":"markdown\|plain","content":"...","html":"..."}`（D-113：只读诊断——返回第 index 条消息的 format 与按 `renderMessageHtml` 渲染出的安全 HTML 子集；越界 `ok:false`） |
 | `conv-truncate <n>` | `{"ok":true}`（测试专用：截断历史到前 n 条） |
 | `conn-check-state` | 连接状态诊断 |
 | `feishu-status` | 飞书连接状态 / 能力表 |
@@ -656,7 +659,7 @@ python tools\test\verify_t970_ipc.py
 ```
 测试人/AL：
 测试日期：
-自动化测试：编译[ ] 自检(E1~E63)[ ] 截图核对[ ] 数据链路[ ]
+自动化测试：编译[ ] 自检(E1~E64)[ ] 截图核对[ ] 数据链路[ ]
 人工测试：M1[ ] M2[ ] M3[ ] M4[ ] T5[ ] T6[ ] T6b[ ] T8[ ]
 发现问题：（描述+复现步骤）
 结论：通过 / 有条件通过（列条件）/ 不通过（列阻塞项）

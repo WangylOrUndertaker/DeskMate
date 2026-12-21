@@ -80,6 +80,9 @@ TRIGGERS = {
          "ui/qml/", "core/AppShell.cpp", "features/manual/", "features/localfiles/",
          "integration/FeishuCapabilities", "app/TodoAdapter.cpp", "platform/NativeFolderDialog.cpp",
          "core/AppCore.cpp"],  # 界面文案 key 化（D-112）
+    64: ["integration/MarkdownRender", "features/conversation/", "ui/qml/pages/ChatPage.qml",
+         "ui/qml/ThemeTokens.qml", "ui/assets/translate.json", "core/AppShell", "core/CommandChannel",
+         "tools/test/unit_tests.cpp"],  # 模型回复多格式渲染+技能菜单滚动固定高度（D-113）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

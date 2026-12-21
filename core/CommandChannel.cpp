@@ -172,6 +172,17 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
+    // skill-scroll <y>（T-996）：测试用，把 /技能菜单内滚动区滚到指定 contentY。
+    // 模拟用户滚动长菜单，供 E64 / verify_markdown_render.py 断言"固定高度+可滚动"。
+    if (cmd == QStringLiteral("skill-scroll")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        const double y = arg.toDouble();
+        reply["ok"] = m_core->m_shell ? m_core->m_shell->skillScrollToForTest(y) : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
     // skill-menu-state（D-92 / T-975）：读 /技能菜单状态（是否弹出/技能数/输入框文本）。
     if (cmd == QStringLiteral("skill-menu-state")) {
         QJsonObject reply;
@@ -1051,10 +1062,45 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         if (m_core->m_conversation) {
             const int sep = arg.indexOf(QStringLiteral("|"));
             const QString role = (sep < 0 ? QStringLiteral("user") : arg.left(sep).trimmed());
-            const QString content = (sep < 0 ? arg : arg.mid(sep + 1).trimmed());
+            QString content = (sep < 0 ? arg : arg.mid(sep + 1).trimmed());
+            // T-996：命令通道按行读，多行 Markdown 无法直接过管道——转义 `\n` 解码为真换行，
+            // 供 verify_markdown_render.py 注入多块 Markdown 回复（纯文本不含 `\n` 字面量，无副作用）。
+            content.replace(QStringLiteral("\\n"), QStringLiteral("\n"));
             reply["before"] = m_core->m_conversation->injectMessageForTest(role, content);
             m_core->m_conversation->openPanel();
             reply["ok"] = true;
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // conv-html <index>（T-996 / D-113）：只读诊断——返回第 index 条消息的
+    // format 与按当前规则渲染出的 HTML（与 QML 气泡同一渲染入口 renderMessageHtml）。
+    // 供 verify_markdown_render.py 经 IPC 断言"Markdown 真被解析成标签、原文 HTML 被转义"。
+    if (cmd == QStringLiteral("conv-html")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            const QVariantList list = m_core->m_conversation->messages();
+            int idx = arg.trimmed().isEmpty() ? list.size() - 1 : arg.trimmed().toInt();
+            if (idx < 0)
+                idx += list.size();
+            if (idx >= 0 && idx < list.size()) {
+                const QVariantMap m = list.at(idx).toMap();
+                reply["ok"] = true;
+                reply["index"] = idx;
+                reply["role"] = m.value(QStringLiteral("role")).toString();
+                reply["format"] = m.value(QStringLiteral("format")).toString();
+                reply["content"] = m.value(QStringLiteral("content")).toString();
+                reply["html"] = m_core->m_conversation->renderMessageHtml(
+                    m.value(QStringLiteral("content")).toString(),
+                    m.value(QStringLiteral("format")).toString(), QVariantMap());
+            } else {
+                reply["ok"] = false;
+                reply["error"] = QStringLiteral("下标越界");
+            }
         } else {
             reply["ok"] = false;
         }
