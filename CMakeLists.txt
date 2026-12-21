@@ -151,6 +151,7 @@ set(DESKMATE_FEATURES_SOURCES
     features/todo/TodoExtension.cpp
     features/todo/TodoIntent.cpp
     features/conversation/ConversationExtension.cpp
+    features/conversation/ConversationMessageModel.cpp
     features/feishu/FeishuExtension.cpp
     features/manual/FeatureManual.cpp
     features/localfiles/LocalFilesExtension.cpp
@@ -165,6 +166,7 @@ set(DESKMATE_FEATURES_HEADERS
     features/workbuddy/IpcClient.h
     features/todo/TodoExtension.h
     features/conversation/ConversationExtension.h
+    features/conversation/ConversationMessageModel.h
     features/feishu/FeishuExtension.h
     features/manual/FeatureManual.h
     features/localfiles/LocalFilesExtension.h
@@ -339,6 +341,8 @@ set_target_properties(todo-intent-test PROPERTIES
 # 纯逻辑无头可跑，不依赖 GUI/单实例——CI 与日常快速反馈的第一级。
 add_executable(unit-tests
     tools/test/unit_tests.cpp
+    features/conversation/ConversationMessageModel.cpp
+    features/conversation/ConversationMessageModel.h
     core/SettingsStore.cpp
     core/SettingsStore.h
     core/SiteTemplateDoc.cpp
