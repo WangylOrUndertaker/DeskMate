@@ -13,8 +13,70 @@
 #include <QJsonArray>
 #include <QSaveFile>
 #include <QDateTime>
+#include <QUrl>
+#include <QSet>
 
 namespace DeskMate {
+
+// T-997 / D-114：站点键规范化（全域共用口径：SettingsStore 站点元数据、
+// WebReadExtension 凭据键、检索/API 模板、QML 输入框经 setter 均走这里）。
+QString normalizeWebHost(const QString &raw)
+{
+    QString s = raw.trimmed();
+    if (s.isEmpty())
+        return QString();
+    // 没写协议时按「裸域名/ host:port / host/path」补一个临时协议再解析
+    if (!s.contains(QLatin1String("://")))
+        s.prepend(QStringLiteral("http://"));
+    const QUrl u(s, QUrl::StrictMode);
+    if (!u.isValid())
+        return QString();
+    const QString host = u.host().trimmed().toLower();
+    if (host.isEmpty())
+        return QString();
+    // 非默认端口保留（同机多端口站点视为不同站点）；默认端口归一为不带端口
+    const int port = u.port();
+    if (port > 0) {
+        const bool defaultPort = (u.scheme().toLower() == QLatin1String("http") && port == 80)
+            || (u.scheme().toLower() == QLatin1String("https") && port == 443);
+        if (!defaultPort)
+            return QStringLiteral("%1:%2").arg(host).arg(port);
+    }
+    return host;
+}
+
+namespace {
+
+// 用户输入里显式写的协议（http/https）；没写返回空串。
+QString explicitSchemeOf(const QString &raw)
+{
+    const QString s = raw.trimmed().toLower();
+    if (s.startsWith(QLatin1String("http://")))
+        return QStringLiteral("http");
+    if (s.startsWith(QLatin1String("https://")))
+        return QStringLiteral("https");
+    return QString();
+}
+
+// 规范化一个 host→值 映射的键，并把原始键→规范键记录到 legacy（不同才记）。
+QJsonObject normalizeHostMap(const QJsonObject &src, const QString &what,
+                             QJsonObject *legacy)
+{
+    QJsonObject out;
+    for (auto it = src.constBegin(); it != src.constEnd(); ++it) {
+        const QString rawKey = it.key();
+        const QString norm = normalizeWebHost(rawKey);
+        if (norm.isEmpty())
+            continue;
+        if (norm != rawKey && legacy)
+            (*legacy)[what + QLatin1Char('\n') + rawKey] = norm;
+        if (!out.contains(norm) || norm == rawKey)
+            out[norm] = it.value();
+    }
+    return out;
+}
+
+} // namespace
 
 SettingsStore::SettingsStore(QObject *parent)
     : QObject(parent)
@@ -47,6 +109,55 @@ QJsonObject migrateSettingsJson(const QJsonObject &root)
         out.remove(QStringLiteral("webDailyLimit"));
         out.remove(QStringLiteral("webUsage"));
         out[QStringLiteral("schemaVersion")] = 2;
+    }
+    if (ver < 3) {
+        // v2 → v3（D-114 / T-997）：站点键规范化——旧配置里用户可能把站点填成
+        // 「http://host/」「https://host/path」等完整网址，而读写侧一律按 host 精确查找，
+        // 导致「配了令牌却报没配」。迁移把 webTokenHosts / webTokenAccess /
+        // webApiTemplates / webSearchTemplates / webSiteSchemes 的键统一成 normalizeWebHost 口径；
+        // 用户显式写的 http/https 记进 webSiteSchemes（内网 http 站默认模板也用对协议）。
+        // 原样键 → 规范键 记进 webLegacyCredentialHosts（凭据键迁移备忘，完成即清），
+        // 元数据键清掉不残留（凭据本体只进凭据管理器，不落设置）。
+        QJsonObject legacy = out.value(QStringLiteral("webLegacyCredentialHosts")).toObject();
+        const QStringList maps = {
+            QStringLiteral("webTokenHosts"), QStringLiteral("webTokenAccess"),
+            QStringLiteral("webApiTemplates"), QStringLiteral("webSearchTemplates"),
+        };
+        for (const QString &k : maps) {
+            if (!out.value(k).isObject())
+                continue;
+            out[k] = normalizeHostMap(out.value(k).toObject(), k, &legacy);
+        }
+        // 显式协议：从原样的 host 键（令牌/模板/协议记录）里提取 http/https
+        QJsonObject schemes = out.value(QStringLiteral("webSiteSchemes")).toObject();
+        const QStringList srcKeys = {
+            QStringLiteral("webTokenHosts"), QStringLiteral("webTokenAccess"),
+            QStringLiteral("webApiTemplates"), QStringLiteral("webSearchTemplates"),
+            QStringLiteral("webSiteSchemes"),
+        };
+        for (const QString &k : srcKeys) {
+            const QJsonObject src = root.value(k).toObject();
+            for (auto it = src.constBegin(); it != src.constEnd(); ++it) {
+                const QString sch = explicitSchemeOf(it.key());
+                const QString norm = normalizeWebHost(it.key());
+                if (sch.isEmpty() || norm.isEmpty())
+                    continue;
+                if (!schemes.contains(norm) || normalizeWebHost(it.key()) == it.key())
+                    schemes[norm] = sch;
+            }
+        }
+        // 已有 webSiteSchemes 的键也规范化
+        QJsonObject normSchemes;
+        for (auto it = schemes.constBegin(); it != schemes.constEnd(); ++it) {
+            const QString norm = normalizeWebHost(it.key());
+            if (!norm.isEmpty())
+                normSchemes[norm] = it.value();
+        }
+        if (!normSchemes.isEmpty())
+            out[QStringLiteral("webSiteSchemes")] = normSchemes;
+        if (!legacy.isEmpty())
+            out[QStringLiteral("webLegacyCredentialHosts")] = legacy;
+        out[QStringLiteral("schemaVersion")] = 3;
     }
     return out;
 }
@@ -294,49 +405,78 @@ QVariantMap SettingsStore::webTokenHosts() const
 QString SettingsStore::webTokenScheme(const QString &host) const
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
+    const QString h = normalizeWebHost(host);
+    if (h.isEmpty())
+        return QString();
     const QJsonObject o = m_root.value("webTokenHosts").toObject();
-    return o.value(host.trimmed().toLower()).toString();
+    return o.value(h).toString();
 }
 
 void SettingsStore::setWebTokenHost(const QString &host, const QString &scheme)
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString h = host.trimmed().toLower();
+    const QString h = normalizeWebHost(host);
     const QString sc = scheme.trimmed().toLower();
     if (h.isEmpty() || sc.isEmpty())
         return;
+    const QString explicitSch = explicitSchemeOf(host);
+    QJsonObject schemes = m_root.value("webSiteSchemes").toObject();
+    bool touched = false;
+    if (!explicitSch.isEmpty() && schemes.value(h).toString() != explicitSch) {
+        schemes[h] = explicitSch;
+        m_root["webSiteSchemes"] = schemes;
+        touched = true;
+    }
     QJsonObject o = m_root.value("webTokenHosts").toObject();
-    if (o.value(h).toString() == sc)
-        return;
-    o[h] = sc;
-    m_root["webTokenHosts"] = o;
-    touchAndSave();
+    if (o.value(h).toString() != sc) {
+        o[h] = sc;
+        m_root["webTokenHosts"] = o;
+        touched = true;
+    }
+    if (touched)
+        touchAndSave();
 }
 
 void SettingsStore::removeWebTokenHost(const QString &host)
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString h = host.trimmed().toLower();
+    const QString h = normalizeWebHost(host);
+    if (h.isEmpty())
+        return;
     QJsonObject o = m_root.value("webTokenHosts").toObject();
     if (!o.contains(h))
         return;
     o.remove(h);
     m_root["webTokenHosts"] = o;
+    // 令牌没了，同键的用途/协议元数据一并清掉，不留死配置
+    QJsonObject acc = m_root.value("webTokenAccess").toObject();
+    if (acc.contains(h)) {
+        acc.remove(h);
+        m_root["webTokenAccess"] = acc;
+    }
+    QJsonObject schemes = m_root.value("webSiteSchemes").toObject();
+    if (schemes.contains(h)) {
+        schemes.remove(h);
+        m_root["webSiteSchemes"] = schemes;
+    }
     touchAndSave();
 }
 
 QString SettingsStore::webTokenAccess(const QString &host) const
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
+    const QString h = normalizeWebHost(host);
+    if (h.isEmpty())
+        return QStringLiteral("read");
     const QJsonObject o = m_root.value("webTokenAccess").toObject();
-    const QString a = o.value(host.trimmed().toLower()).toString();
+    const QString a = o.value(h).toString();
     return a.isEmpty() ? QStringLiteral("read") : a;
 }
 
 void SettingsStore::setWebTokenAccess(const QString &host, const QString &access)
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString h = host.trimmed().toLower();
+    const QString h = normalizeWebHost(host);
     const QString a = (access.trimmed().toLower() == QLatin1String("write"))
                           ? QStringLiteral("write") : QStringLiteral("read");
     if (h.isEmpty())
@@ -349,19 +489,80 @@ void SettingsStore::setWebTokenAccess(const QString &host, const QString &access
     touchAndSave();
 }
 
+QString SettingsStore::webSiteScheme(const QString &host) const
+{
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
+    const QString h = normalizeWebHost(host);
+    if (h.isEmpty())
+        return QString();
+    const QJsonObject o = m_root.value("webSiteSchemes").toObject();
+    return o.value(h).toString();
+}
+
+void SettingsStore::setWebSiteScheme(const QString &host, const QString &scheme)
+{
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
+    const QString h = normalizeWebHost(host);
+    const QString sc = scheme.trimmed().toLower();
+    if (h.isEmpty())
+        return;
+    QJsonObject o = m_root.value("webSiteSchemes").toObject();
+    if (sc != QLatin1String("http") && sc != QLatin1String("https")) {
+        if (!o.contains(h))
+            return;
+        o.remove(h);
+    } else {
+        if (o.value(h).toString() == sc)
+            return;
+        o[h] = sc;
+    }
+    m_root["webSiteSchemes"] = o;
+    touchAndSave();
+}
+
+QVariantMap SettingsStore::webLegacyCredentialHosts() const
+{
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
+    QVariantMap out;
+    const QJsonObject o = m_root.value("webLegacyCredentialHosts").toObject();
+    for (auto it = o.constBegin(); it != o.constEnd(); ++it)
+        out.insert(it.key(), it.value().toString());
+    return out;
+}
+
+void SettingsStore::clearWebLegacyCredentialHosts()
+{
+    QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
+    if (!m_root.contains(QStringLiteral("webLegacyCredentialHosts")))
+        return;
+    m_root.remove(QStringLiteral("webLegacyCredentialHosts"));
+    touchAndSave();
+}
+
 QString SettingsStore::webApiTemplate(const QString &host) const
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
+    const QString h = normalizeWebHost(host);
+    if (h.isEmpty())
+        return QString();
     const QJsonObject o = m_root.value("webApiTemplates").toObject();
-    return o.value(host.trimmed().toLower()).toString();
+    return o.value(h).toString();
 }
 
 void SettingsStore::setWebApiTemplate(const QString &host, const QString &tpl)
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString h = host.trimmed().toLower();
+    const QString h = normalizeWebHost(host);
     if (h.isEmpty())
         return;
+    const QString explicitSch = explicitSchemeOf(host);
+    if (!explicitSch.isEmpty()) {
+        QJsonObject schemes = m_root.value("webSiteSchemes").toObject();
+        if (schemes.value(h).toString() != explicitSch) {
+            schemes[h] = explicitSch;
+            m_root["webSiteSchemes"] = schemes;
+        }
+    }
     QJsonObject o = m_root.value("webApiTemplates").toObject();
     const QString t = tpl.trimmed();
     if (t.isEmpty())
@@ -377,16 +578,27 @@ void SettingsStore::setWebApiTemplate(const QString &host, const QString &tpl)
 QString SettingsStore::webSearchTemplate(const QString &host) const
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
+    const QString h = normalizeWebHost(host);
+    if (h.isEmpty())
+        return QString();
     const QJsonObject o = m_root.value("webSearchTemplates").toObject();
-    return o.value(host.trimmed().toLower()).toString();
+    return o.value(h).toString();
 }
 
 void SettingsStore::setWebSearchTemplate(const QString &host, const QString &tpl)
 {
     QMutexLocker lk(&m_mutex);   // D-110：GUI 写 vs worker 读
-    const QString h = host.trimmed().toLower();
+    const QString h = normalizeWebHost(host);
     if (h.isEmpty())
         return;
+    const QString explicitSch = explicitSchemeOf(host);
+    if (!explicitSch.isEmpty()) {
+        QJsonObject schemes = m_root.value("webSiteSchemes").toObject();
+        if (schemes.value(h).toString() != explicitSch) {
+            schemes[h] = explicitSch;
+            m_root["webSiteSchemes"] = schemes;
+        }
+    }
     QJsonObject o = m_root.value("webSearchTemplates").toObject();
     const QString t = tpl.trimmed();
     if (t.isEmpty())

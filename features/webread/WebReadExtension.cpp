@@ -6,6 +6,7 @@
 #include "integration/ICredentialStore.h"
 #include "integration/WebPolicy.h"
 #include "integration/HtmlToText.h"
+#include "integration/SiteSearchFormat.h"
 #include "interfaces/TextCatalog.h"
 
 #include <QJsonArray>
@@ -82,17 +83,21 @@ void applyAuthHeader(const QString &scheme, const QString &v,
 }
 
 // 取该域只读令牌（含旧键迁移）；空=未配或凭据缺失。抓取与检索共用（D-108）。
+// T-997 / D-114：host 一律经 normalizeWebHost 归一（设置键/凭据键/检索 host 同口径）。
 QString readSiteToken(const QString &host, SettingsStore *settings, ICredentialStore *creds)
 {
     if (!settings || !creds)
         return QString();
-    auto secret = creds->get(QStringLiteral("web.token.%1.read").arg(host.toLower()));
+    const QString h = normalizeWebHost(host);
+    if (h.isEmpty())
+        return QString();
+    auto secret = creds->get(QStringLiteral("web.token.%1.read").arg(h));
     // 旧键回退（D-102 前配的令牌无 .read 后缀）：读到即迁移到新键
     if (!secret.has_value() || secret->isEmpty()) {
-        secret = creds->get(QStringLiteral("web.token.%1").arg(host.toLower()));
+        secret = creds->get(QStringLiteral("web.token.%1").arg(h));
         if (secret.has_value() && !secret->isEmpty()) {
-            creds->set(QStringLiteral("web.token.%1.read").arg(host.toLower()), *secret);
-            creds->remove(QStringLiteral("web.token.%1").arg(host.toLower()));
+            creds->set(QStringLiteral("web.token.%1.read").arg(h), *secret);
+            creds->remove(QStringLiteral("web.token.%1").arg(h));
         }
     }
     return secret.value_or(QString());
@@ -113,25 +118,14 @@ bool applySiteAuth(const QString &host, SettingsStore *settings,
     return true;
 }
 
-// 展开检索模板（D-108）：{scheme}/{host}/{query} 占位符，query 自动 URL 编码。
-// 纯字符串替换，代码零站点知识——各站搜索接口参数名不同（q/query/search/cql…），
-// 由用户在模板里写死参数名，程序只负责把搜索词填进 {query}。
-QString expandSearchTemplate(const QString &tpl, const QString &scheme,
-                             const QString &host, const QString &query)
-{
-    QString url = tpl;
-    url.replace(QLatin1String("{scheme}"), scheme);
-    url.replace(QLatin1String("{host}"), host);
-    url.replace(QLatin1String("{query}"),
-                QString::fromUtf8(QUrl::toPercentEncoding(query)));
-    return url;
-}
-
 // 通用站点 API 取数（D-102）：某些站点的令牌只对 REST API 生效，HTML 页面仍跳
 // 登录墙。代码**不内置任何具体站点的适配**——由用户在设置页为该域名配置
-// 「API URL 模板」，模板里用 {path}/{query}/{host}/{scheme} 占位符描述映射。
-// 例（用户自填，代码不含站点名）：
-//   {scheme}://{host}/rest/api/content?spaceKey=…&title=…
+// 「API URL 模板」，模板里用 {path}/{query}/{host}/{scheme}/{param:name} 占位符描述映射。
+// T-997：模板展开抽到 integration/SiteSearchFormat（纯函数，可单测）；
+// 响应解析兼容两类通用 JSON 形态：
+//   · 单对象 {title, body.storage.value}（知识库页面类 REST）
+//   · {results:[…]} 列表（取首项；元素带 content 包装时取 content.title/body）
+//   · 其它对象 → 整段 JSON 当文本交模型（站点无关）
 // 模板缺省时不走 API 模式，按普通网页抓取。
 // 返回正文（HTML 或纯文本）+ 标题；失败返回空并给原因。
 struct SiteApiResult {
@@ -149,42 +143,12 @@ SiteApiResult fetchSiteApi(const QUrl &pageUrl, const QString &token,
     headers.insert(QStringLiteral("Accept"), QStringLiteral("application/json, text/html, */*"));
     headers.insert(QStringLiteral("User-Agent"), QStringLiteral("DeskMate/0.4"));
 
-    // 展开模板占位符（纯字符串替换，不执行任何模板逻辑）
-    QString api = apiTemplate;
-    api.replace(QLatin1String("{scheme}"), pageUrl.scheme());
-    api.replace(QLatin1String("{host}"), pageUrl.host()
-        + (pageUrl.port() > 0 ? QStringLiteral(":%1").arg(pageUrl.port()) : QString()));
-    api.replace(QLatin1String("{path}"), QString::fromUtf8(
-        QUrl::toPercentEncoding(pageUrl.path(), "/")));
-    api.replace(QLatin1String("{query}"), pageUrl.query());
-    // {seg:N} = 路径第 N 段（0 起）；{title} = 末段去扩展名、+转空格、解码
-    const QStringList seg = pageUrl.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
-    static const QRegularExpression reSeg(QStringLiteral("\\{seg:(\\d+)\\}"));
-    QString expanded;
-    int last = 0;
-    auto it = reSeg.globalMatch(api);
-    while (it.hasNext()) {
-        const auto m = it.next();
-        expanded += api.mid(last, m.capturedStart() - last);
-        const int idx = m.captured(1).toInt();
-        expanded += idx < seg.size() ? seg.at(idx) : QString();
-        last = m.capturedEnd();
-    }
-    expanded += api.mid(last);
-    api = expanded;
-    if (!seg.isEmpty()) {
-        QString lastSeg = seg.last();
-        lastSeg.replace(QLatin1Char('+'), QLatin1Char(' '));
-        QString title = QUrl::fromPercentEncoding(lastSeg.toUtf8());
-        const int dot = title.lastIndexOf(QLatin1Char('.'));
-        if (dot > 0)
-            title = title.left(dot);
-        api.replace(QLatin1String("{title}"), QString::fromUtf8(QUrl::toPercentEncoding(title)));
-    }
-    if (api.contains(QLatin1Char('{'))) {
-        out.error = QStringLiteral("API URL 模板有未识别的占位符，请到设置页检查该域名的模板配置。");
+    const SiteApiUrlResult u = expandSiteApiTemplate(apiTemplate, pageUrl);
+    if (!u.error.isEmpty()) {
+        out.error = u.error;
         return out;
     }
+    const QString api = u.url;
 
     const auto resp = http->get(api, headers, kFetchTimeoutMs);
     if (!resp.has_value()) {
@@ -194,9 +158,6 @@ SiteApiResult fetchSiteApi(const QUrl &pageUrl, const QString &token,
     const QByteArray body = *resp;
     const QJsonObject o = QJsonDocument::fromJson(body).object();
     if (!o.isEmpty()) {
-        // JSON 响应：优先识别知识库形态 单对象{title,body.storage.value} 或 {results:[…]}；
-        // D-105 修：其它形态（如代码托管平台的仓库对象，有 full_name/description 而无
-        // body/results）不再误报"空结果"——整段 JSON 当文本交模型自行解析（站点无关）。
         QJsonObject page;
         if (o.contains(QStringLiteral("body"))) {
             page = o;
@@ -206,7 +167,10 @@ SiteApiResult fetchSiteApi(const QUrl &pageUrl, const QString &token,
                 out.error = QStringLiteral("站点 API 返回空结果（令牌有效但无匹配内容）。请确认链接或模板。");
                 return out;
             }
-            page = results.at(0).toObject();
+            const QJsonObject first = results.at(0).toObject();
+            // 候选列表元素可能把页面字段包在 content 里（通用 REST 形态，站点无关）
+            page = first.value(QStringLiteral("content")).isObject()
+                ? first.value(QStringLiteral("content")).toObject() : first;
         } else {
             page = o;   // 通用 JSON 对象：整段交模型
         }
@@ -255,7 +219,53 @@ void WebReadExtension::initialize()
     if (m_initialized)
         return;
     m_initialized = true;
+    migrateLegacyCredentialKeys();   // T-997 / D-114：旧带协议站点键的凭据搬到规范键
     registerTools();
+}
+
+// T-997 / D-114：设置迁移（v2→v3）把旧站点键规范化的同时，把「原样键 → 规范键」
+// 记进了 webLegacyCredentialHosts；凭据管理器无法枚举，只能按这份备忘逐个搬：
+// 旧凭据键 web.token.<原样>.read/write → 搬到 web.token.<规范>.read/write（已有新键不覆盖）
+// 然后删旧键；全部处理完清空备忘。幂等：重复调用备忘为空即直接返回。
+void WebReadExtension::migrateLegacyCredentialKeys()
+{
+    if (!m_settings || !m_creds)
+        return;
+    const QVariantMap legacy = m_settings->webLegacyCredentialHosts();
+    if (legacy.isEmpty())
+        return;
+    for (auto it = legacy.constBegin(); it != legacy.constEnd(); ++it) {
+        // 键形态："<map>\n<原样键>"（迁移函数记的复合键），值=规范 host
+        QString raw = it.key();
+        const int nl = raw.indexOf(QLatin1Char('\n'));
+        if (nl >= 0)
+            raw = raw.mid(nl + 1);
+        const QString norm = it.value().toString();
+        if (raw.isEmpty() || norm.isEmpty() || raw == norm)
+            continue;
+        for (const QString &acc : {QStringLiteral("read"), QStringLiteral("write")}) {
+            const QString oldKey = QStringLiteral("web.token.%1.%2").arg(raw.toLower(), acc);
+            const QString newKey = QStringLiteral("web.token.%1.%2").arg(norm, acc);
+            const auto oldVal = m_creds->get(oldKey);
+            if (!oldVal.has_value() || oldVal->isEmpty())
+                continue;
+            const auto cur = m_creds->get(newKey);
+            if (!cur.has_value() || cur->isEmpty())
+                m_creds->set(newKey, *oldVal);
+            m_creds->remove(oldKey);
+        }
+        // 旧 D-102 前无后缀键 web.token.<原样>
+        const QString oldBare = QStringLiteral("web.token.%1").arg(raw.toLower());
+        const auto bareVal = m_creds->get(oldBare);
+        if (bareVal.has_value() && !bareVal->isEmpty()) {
+            const QString newKey = QStringLiteral("web.token.%1.read").arg(norm);
+            const auto cur = m_creds->get(newKey);
+            if (!cur.has_value() || cur->isEmpty())
+                m_creds->set(newKey, *bareVal);
+            m_creds->remove(oldBare);
+        }
+    }
+    m_settings->clearWebLegacyCredentialHosts();
 }
 
 void WebReadExtension::setEnabled(bool enabled)
@@ -290,7 +300,9 @@ void WebReadExtension::unregisterTools()
 void WebReadExtension::saveWebToken(const QString &host, const QString &scheme,
                                     const QString &secret, const QString &access)
 {
-    const QString h = host.trimmed().toLower();
+    // T-997 / D-114：host 经 normalizeWebHost 归一——用户填「http://host/」或
+    // 「https://host/path」也能存到与抓取侧一致的小写域名键；显式协议记入站点协议元数据。
+    const QString h = normalizeWebHost(host);
     const QString sc = scheme.trimmed().toLower();
     const QString v = secret.trimmed();
     const QString ac = (access.trimmed().toLower() == QLatin1String("write"))
@@ -300,13 +312,14 @@ void WebReadExtension::saveWebToken(const QString &host, const QString &scheme,
     // 先写凭据再写元数据：元数据在而凭据不在时，抓取侧会按"未配令牌"处理，
     // 不会出现"列表显示已配、实际拿不到"的假象。
     m_creds->set(QStringLiteral("web.token.%1.%2").arg(h, ac), v);
-    m_settings->setWebTokenHost(h, sc);
+    // 元数据写入传原始 host：setter 内部会规范化键，并从原始串提取显式协议（http/https）
+    m_settings->setWebTokenHost(host, sc);
     m_settings->setWebTokenAccess(h, ac);
 }
 
 void WebReadExtension::removeWebToken(const QString &host)
 {
-    const QString h = host.trimmed().toLower();
+    const QString h = normalizeWebHost(host);
     if (h.isEmpty() || !m_settings || !m_creds)
         return;
     m_creds->remove(QStringLiteral("web.token.%1.read").arg(h));
@@ -406,17 +419,18 @@ void WebReadExtension::registerTools()
                        QStringLiteral("text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5"));
         // D-101：站点令牌（PRIVATE-TOKEN / token / Bearer / Basic / Cookie，方式由用户配置）
         const QUrl pageUrl(d.normalizedUrl);
-        const QString host = pageUrl.host();
+        const QString host = normalizeWebHost(pageUrl.host());
         const bool hasAuth = applySiteAuth(host, settings, creds, headers);
+        // T-997 / D-114：已配令牌但撞登录墙且没配 API 模板时，提示里补一句可配模板的指引
+        const QString apiHint = (hasAuth && settings->webApiTemplate(host).isEmpty())
+            ? Text::Web::kLoginWallApiHint : QString();
 
         // 站点 API 模式（D-102）：用户为该域名配置了 API URL 模板时走模板取数，
         // 不抓 HTML（某些站点令牌只对 API 生效）。代码不内置任何具体站点适配。
         const QString apiTemplate = settings->webApiTemplate(host);
         if (hasAuth && !apiTemplate.isEmpty()) {
-            auto secret = creds->get(QStringLiteral("web.token.%1.read").arg(host.toLower()));
-            if (!secret.has_value() || secret->isEmpty())
-                secret = creds->get(QStringLiteral("web.token.%1").arg(host.toLower()));
-            const SiteApiResult sr = fetchSiteApi(pageUrl, secret.value_or(QString()),
+            const QString token = readSiteToken(host, settings, creds);
+            const SiteApiResult sr = fetchSiteApi(pageUrl, token,
                                                   settings->webTokenScheme(host), apiTemplate, http);
             if (!sr.error.isEmpty())
                 return fail(sr.error);
@@ -446,11 +460,13 @@ void WebReadExtension::registerTools()
             status = err.mid(5).trimmed().toInt();
         if (status >= 300 && status < 400) {
             // Qt5.15 默认不跟随重定向；这里如实报，不偷偷跟到别的地址
+            if (hasAuth && status == 302 && !apiHint.isEmpty())
+                return fail(Text::Web::kRedirect.arg(status) + apiHint);
             return fail(Text::Web::kRedirect.arg(status));
         }
         if (looksLikeLoginWall(QString::fromUtf8(body), status, d.normalizedUrl)) {
             // 已配令牌仍撞登录墙 → 令牌可能失效/权限不足，提示更具体
-            return fail(hasAuth ? Text::Web::kLoginWallWithToken : Text::Web::kLoginWall);
+            return fail((hasAuth ? Text::Web::kLoginWallWithToken : Text::Web::kLoginWall) + apiHint);
         }
         if (status >= 400)
             return fail(Text::Web::kHttpStatus.arg(status));
@@ -462,11 +478,11 @@ void WebReadExtension::registerTools()
         if (t.title.contains(QString::fromUtf8("\u767b\u5f55"))   // 登录
             || t.title.toLower().contains(QLatin1String("login"))
             || t.title.toLower().contains(QLatin1String("sign in"))) {
-            return fail(hasAuth ? Text::Web::kLoginWallWithToken : Text::Web::kLoginWall);
+            return fail((hasAuth ? Text::Web::kLoginWallWithToken : Text::Web::kLoginWall) + apiHint);
         }
         if (t.text.size() < 40) {
-            // SPA/JS 渲染空壳：如实报，不编造
-            return fail(Text::Web::kEmptyPage);
+            // SPA/JS 渲染空壳：如实报，不编造（T-997：已配令牌未配 API 模板时补配模板引导）
+            return fail(Text::Web::kEmptyPage + apiHint);
         }
 
         // 证据头：来源 + 抓取时间 + 截断标记 + 注入防护标注（模型须据此约束回答）
@@ -535,7 +551,8 @@ void WebReadExtension::registerTools()
         };
         if (!settings || !http || !creds)
             return fail(Text::Web::kNotReady);
-        const QString host = args.value(QStringLiteral("host")).toString().trimmed().toLower();
+        // T-997 / D-114：host 归一（接受「wiki.example.com」「http://wiki.example.com/」等形态）
+        const QString host = normalizeWebHost(args.value(QStringLiteral("host")).toString());
         const QString query = args.value(QStringLiteral("query")).toString().trimmed();
         if (host.isEmpty())
             return fail(Text::Web::kSearchNeedHost);
@@ -552,10 +569,10 @@ void WebReadExtension::registerTools()
 
         // 安全闸门（B10）：检索 URL 同样经 WebPolicy。search_site 的目标 host 已配令牌
         //（上面已校验），故 hostConfigured=true——即使全网开关关也放行（在配置的地方查）。
-        // {scheme} 默认 https；模板自带 http:// 前缀时尊重用户配置（内网站点）。
-        const QString sch = tpl.startsWith(QLatin1String("http://"))
-                                ? QStringLiteral("http") : QStringLiteral("https");
-        const QString apiUrl = expandSearchTemplate(tpl, sch, host, query);
+        // T-997：协议判定——模板自带 http:// 字面 → http；否则用用户配令牌时填的站点协议
+        //（http 内网站不会被强制 https）；都没写 → https。
+        const QString sch = resolveSiteScheme(tpl, settings->webSiteScheme(host));
+        const QString apiUrl = expandSearchUrl(tpl, sch, host, query);
         WebPolicyInput in;
         in.openNet = settings->webOpenNet();
         in.hostConfigured = true;   // search_site 只对已配令牌host调用
@@ -570,15 +587,30 @@ void WebReadExtension::registerTools()
         const auto resp = http->get(d.normalizedUrl, headers, kFetchTimeoutMs);
         if (!resp.has_value())
             return fail(Text::Web::kSearchFail.arg(http->lastError()));
-        // 结果整段交模型（站点无关）：JSON 数组/对象/HTML 都不解析成固定形态，
-        // 模型从中挑标题与链接再 fetch_url。空响应如实报。
         const QString body = QString::fromUtf8(*resp);
         if (body.trimmed().isEmpty())
             return fail(Text::Web::kSearchEmpty.arg(query));
+
+        // T-997：站点无关的响应净化。通用候选列表形态（results/items 数组）→ 抽出
+        // 干净标题（去高亮标记/实体）、链接（优先 REST self）、摘要，编号交模型；
+        // 其它形态（非 JSON/单对象/空数组）仍整段原文交模型自行解析。
+        const QUrl finalUrl(d.normalizedUrl);
+        const QString baseOrigin = QStringLiteral("%1://%2")
+            .arg(finalUrl.scheme(), finalUrl.authority());
+        const SiteSearchFormatResult fr = formatSiteSearchJson(*resp, baseOrigin);
         QString result = Text::Web::kSearchHead
             .arg(host, query,
                  QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd hh:mm")));
-        result += body.left(kMaxBodyBytes);
+        if (fr.recognized) {
+            if (fr.hits.isEmpty()) {
+                // 列表形态但一条可用候选都没有：按「无结果」如实报
+                return fail(Text::Web::kSearchEmpty.arg(query));
+            }
+            result += siteSearchHitsToText(fr);
+            result += Text::Web::kSearchMoreNote;
+        } else {
+            result += body.left(kMaxBodyBytes);
+        }
         out.insert(QStringLiteral("ok"), true);
         out.insert(QStringLiteral("result"), result);
         return out;

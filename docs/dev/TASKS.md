@@ -189,6 +189,8 @@
 | T-995 | 界面文案 key 化——translate.json 唯一事实源+硬门禁 | 功能 | P0 | 界面/基建 | 已交付 | **验收**：①`ui/assets/translate.json`（149 条：QML 116 中文+5 英文/占位串 + C++ 界面字 28）编入 qrc `:/assets/translate.json`；②QML 12 文件 134 处全部 `tr.id("#xxxxxx")`、零中文、无 `qsTr(`；C++ 28 处 `TextBridge::t("#xxxxxx")`；③门禁 `check-text-id.py` T1~T5（QML 零中文/禁 qsTr/键可解析/JSON 结构+占位符合法/C++ 键可解析），负向注入必红/正向绿；④E63（qrc 加载+关键 key 解析+占位符可填充+未知 key 回退自身）；⑤`check-ui-spec.py` R1 摘除文案 key 实参不误报；⑥E1~E63 全 PASS 退出码 0；⑦分层不破坏（TextBridge 仅 QtCore）；⑧B14 自测隔离收进 `DataPaths::enableSelfTestIsolation()`。TextCatalog/安装器 .iss 本轮不迁 | — | D-112（用户：translate.json 只存 key+value、界面代码替换为 key、后续新增文案都用 key） |
 | T-996 | 模型回复多格式渲染 + 技能菜单滚动固定高度 | 功能 | P0 | 界面/表现 | 已交付 | **验收**：①消息结构新增 `format`（markdown/plain，assistant 缺省 markdown、其余 plain，未知回退 plain，旧历史 `messages()` 现算兼容，渲染不落盘）；②`integration/MarkdownRender` 纯函数安全渲染（仅 QtCore）：标题/强调/行内代码/代码块/表格对齐/有序无序任务列表/引用/分割线/自动链接，白名单标签+原始 HTML 全转义+永不 `<img>`+链接仅 http/https 经 `isSafeExternalUrl`，坏输入降级记 `warnings`，6000 行截断；③ConversationExtension `renderMessageHtml/renderStreamingHtml/openExternalLink`（拒 `javascript:`/`file:`/`data:`/`//`），复制/上下文用原文；④ChatPage 气泡/流式 RichText 接入，技能菜单固定最大高度（`skillRowH:64`、`skillMaxRows:6`）+ 内部 ScrollArea（`skillMenuScroll`）可滚可回顶，键盘选择自动滚动可见；⑤断言 E64 三部分全 PASS、unit-tests 46 passed；⑥`verify_markdown_render.py` 真链路；⑦E1~E64 全 PASS 退出码 0、preflight 全绿 | — | D-113（用户：模型回复是 md 格式、评估数据结构多内容类型、适配常见消息格式；技能列表要支持滚动并固定高度） |
 
+| T-997 | 站点读搜能力增强：地址规范化+通用响应净化 | 功能 | P0 | 能力 | 已交付 | **验收**：①`normalizeWebHost`（core/SettingsStore 纯函数）+ 全部站点元数据 getter/setter 与 `search_site`/`fetch_url`/`saveWebToken`/`removeWebToken`/`readSiteToken` 统一规范化 host；设置 v2→v3 迁移规范化 `webTokenHosts`/`webTokenAccess`/`webApiTemplates`/`webSearchTemplates` 键、提取显式协议入 `webSiteSchemes`、记录旧凭据键备忘且幂等；`migrateLegacyCredentialKeys` 旧带协议凭据键搬到规范键并清备忘；②`integration/SiteSearchFormat.*` 纯函数（仅 QtCore）：`cleanSiteText`（去 `@@@hl@@@`/实体/零宽）、`formatSiteSearchJson`（`results`/`items` 包装、相对链接补全、`maxHits`、非列表回退原文）、`siteSearchHitsToText` 编号列表、`resolveSiteScheme`、`expandSearchUrl`（`{query}` 编码）、`expandSiteApiTemplate`（`{scheme}/{host}/{path}/{query}/{param:name}/{seg:N}/{title}`，未识别占位符报错）；③`search_site` 输出干净候选列表（`kSearchMoreNote`）；`fetchSiteApi` 兼容 `results[].content` 与 `{param:name}`；`fetch_url` 撞 302/登录墙/登录外壳空壳页追加 `kLoginWallApiHint`（配「读取 API 模板」引导）；④`web-state` 增 `tokenHosts` 诊断（规范 host→scheme/access/siteScheme/模板是否配置，绝不含令牌值）；⑤`translate.json` `#000064`/`#000065` 文案订正；⑥断言 E65 四部分全 PASS、unit-tests 56 passed（+10 slots）、`verify_site_search.py` 全过、真实站点只读实测可搜→读（scratch 不进库）；⑦E1~E65 全 PASS 退出码 0、preflight 全绿 | — | D-114（用户：已配 API Key 的站点应支持读能力，配置后可直接通过该站点搜索查询文档） |
+
 ### 缺陷（AI 内部处理，不单独向用户汇报）
 
 | ID | 标题 | 类型 | 优先级 | 层 | 状态 | 验收标准 | 依赖 | 来源 |
@@ -278,7 +280,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 203 |
+| 任务总数 | 204 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。
