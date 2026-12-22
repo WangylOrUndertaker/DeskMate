@@ -65,6 +65,7 @@
 | 多会话管理（新建/会话列表/切换/重命名/删除/搜索） | D-118 | REQ-914/T-914：会话元数据只常驻内存、正文按会话独立文件懒加载（仅激活会话进内存）；旧 `conversation.json` 自动迁为默认会话（.bak、幂等）；方案 A 更多菜单→左侧滑出 `ChatSessionPanel`；切换状态/上下文隔离、生成中切换保留已得部分；搜索不驻留并定位首条命中；E70 |
 | 对话附件拖放与粘贴、图片上限10张、时间角标与read_file分段 | D-119 | REQ-1000/T-1000：消息时间角标与日期分隔行同规则（今日/昨天/同年/跨年）；图片上限 4→10 张且输入区高度自适应；`read_file` 支持 `offset/limit` 分段（单次 1MB 上限）并对 docx/xlsx/pptx/pdf 如实拒绝；拖放/粘贴本地文件与文件夹进待发区（图片≤10、附件≤20），文本类嵌入上下文（64KB 软上限），文件夹只给路径，docx 等只作路径引用落盘 `files` 并在气泡渲染 chip；E71 |
 | 台账分片归档+selftest独立exe+CI构建冒烟（门禁固化） | D-120 | T-1002/T-1003：台账「历史正文」迁入任务卡与 `docs/archive/`，主表保留门禁依赖的列骨架+短摘要+指针，sp.py 运行时聚合现算；selftest.cpp 独立成 deskmate-selftest.exe（产品 exe 不再含测试代码），CI 加 windows runner 构建+单测冒烟；两项均固化为门禁，后期 AI 按此标准执行；**主流程逻辑不变** |
+| 流程图文字层叠修复（总览短摘要+子图换行） | D-121 | T-1006：总览门禁改短摘要不超列宽，长明细移子图自动换行+画布自适应，节点宽度自适应防溢出；流程定义不变仅渲染优化 |
 
 ---
 
@@ -976,4 +977,10 @@
 > 完整落地过程见 [D-120 归档](archive/directives/D-120.md)。
 
 关联：T-1002、T-1003、`docs/dev/TASKS.md`、`docs/test/DELIVERY.md`、`docs/DIRECTIVES.md`、`docs/dev/tasks/`、`docs/archive/`、`tools/dev/sp.py`、`tools/dev/check-ledger-shard.py`、`app/selftest.cpp`、`app/main.cpp`、`CMakeLists.txt`、`tools/dev/selftest.ps1`、`tools/dev/check-doc-sync.py`、`.github/workflows/`、D-50（脚本化下沉）、D-83（任务卡强制）、D-96（文档四规则）
+
+### D-121 流程图文字层叠修复：总览短摘要+子图明细换行（2026-12-22）
+
+> 结论：用户截图反馈总览图门禁明细单行超长、跨列叠字。修：STAGES 增 gate_summary 短摘要供总览（≤14 字按列宽换行），长明细移子图 wrap_detail 自动换行+画布高度自适应；rounded_rect/diamond/parallelogram 宽度自适应防溢出。流程定义（七阶段/门禁）不变，仅渲染布局优化（T-1006）。
+
+关联：T-1006、`tools/dev/gen-flowchart.py`、`流程图/`、D-91（流程图脚本生成）、D-96（流程变更联动）
 
