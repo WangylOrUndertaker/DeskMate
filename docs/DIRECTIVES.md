@@ -66,6 +66,7 @@
 | 对话附件拖放与粘贴、图片上限10张、时间角标与read_file分段 | D-119 | REQ-1000/T-1000：消息时间角标与日期分隔行同规则（今日/昨天/同年/跨年）；图片上限 4→10 张且输入区高度自适应；`read_file` 支持 `offset/limit` 分段（单次 1MB 上限）并对 docx/xlsx/pptx/pdf 如实拒绝；拖放/粘贴本地文件与文件夹进待发区（图片≤10、附件≤20），文本类嵌入上下文（64KB 软上限），文件夹只给路径，docx 等只作路径引用落盘 `files` 并在气泡渲染 chip；E71 |
 | 台账分片归档+selftest独立exe+CI构建冒烟（门禁固化） | D-120 | T-1002/T-1003：台账「历史正文」迁入任务卡与 `docs/archive/`，主表保留门禁依赖的列骨架+短摘要+指针，sp.py 运行时聚合现算；selftest.cpp 独立成 deskmate-selftest.exe（产品 exe 不再含测试代码），CI 加 windows runner 构建+单测冒烟；两项均固化为门禁，后期 AI 按此标准执行；**主流程逻辑不变** |
 | 流程图文字层叠修复（总览短摘要+子图换行） | D-121 | T-1006：总览门禁改短摘要不超列宽，长明细移子图自动换行+画布自适应，节点宽度自适应防溢出；流程定义不变仅渲染优化 |
+| 安全+架构+流程优化批次（门禁固化） | D-122 | T-1007~T-1012：sp.py 解析器修复+假测试改真+版本单源；决策队列量化（登记/阻塞+R4）；SSRF 补全+网络出口统一钩子（E72）；命令通道注册表+生产鉴权+管道ACL（E73）；TodoIntent 下沉+ConversationFormat 拆分+check-deps 同层规则；能加门禁的都加，不过度设计 |
 
 ---
 
@@ -983,4 +984,11 @@
 > 结论：用户截图反馈总览图门禁明细单行超长、跨列叠字。修：STAGES 增 gate_summary 短摘要供总览（≤14 字按列宽换行），长明细移子图 wrap_detail 自动换行+画布高度自适应；rounded_rect/diamond/parallelogram 宽度自适应防溢出。流程定义（七阶段/门禁）不变，仅渲染布局优化（T-1006）。
 
 关联：T-1006、`tools/dev/gen-flowchart.py`、`流程图/`、D-91（流程图脚本生成）、D-96（流程变更联动）
+
+### D-122 安全+架构+流程优化批次（门禁固化，不过度设计）（2026-12-22）
+
+> 结论：按评估报告落地六项。①T-1007 sp.py pending 兼容###/status 排除「知道」节、假迁移测试改真调 migrateSettingsJson、版本经 DESKMATE_VERSION 宏单源（check-doc-facts 守）；②T-1008 决策队列每项加登记日期+阻塞链，sp.py pending 输出积压天数，R4 门禁强制；③T-1009 HttpClient 手动重定向逐跳过闸门+QHostInfo 解析后私网复核+组合根注入 WebPolicy 钩子（E72）；④T-1011 命令通道注册表化（81 if 链→reg 表）+readonly 分类+生产写命令需 auth token+管道 DACL 限当前用户（E73）；⑤T-1012 TodoIntent 下沉 integration+ConversationFormat 纯函数层拆分+check-deps 拦 features 跨模块；⑥截图不入库（T-1010）。能加门禁的都加，主流程逻辑不变。
+> 完整落地见各任务卡（docs/dev/tasks/ 与归档）。
+
+关联：T-1007~T-1012、E72/E73、`tools/dev/sp.py`、`tools/dev/check-doc-facts.py`、`tools/dev/check-doc-rules.py`、`tools/dev/check-deps.py`、`tools/dev/check-command-table.py`、`integration/HttpClient`、`integration/WebPolicy`、`integration/ConversationFormat`、`integration/TodoIntent`、`core/CommandChannel`、`platform/SingleInstanceGuard`、`app/Bootstrap.cpp`
 

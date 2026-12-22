@@ -24,6 +24,8 @@
 #include "Diagnostics.h"
 #include "selftest.h"
 #include "core/AppShell.h"
+#include "core/AppCore.h"
+#include "core/CommandChannel.h"
 #include "platform/DataPaths.h"
 
 int main(int argc, char *argv[])
@@ -32,7 +34,7 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("DeskMate"));
     app.setOrganizationName(QStringLiteral("DeskMate"));
-    app.setApplicationVersion(QStringLiteral("0.4.0"));
+    app.setApplicationVersion(QStringLiteral(DESKMATE_VERSION));
 
     QDir().mkpath(DeskMate::DataPaths::cacheDir());
     qputenv("QML_DISK_CACHE_PATH", DeskMate::DataPaths::cacheDir().toUtf8());
@@ -61,6 +63,9 @@ int main(int argc, char *argv[])
                       "自测无法执行。请先退出已运行的实例（或 Stop-Process DeskMate）后重试。";
         return 2;
     }
+
+    // T-1011：selftest 启动信任——写命令免握手（生产默认需 auth token）。
+    bootstrap.core().setCommandChannelTrusted(true);
 
     QQmlApplicationEngine engine;
     QWindow *shellWindow = bootstrap.setupUi(engine, true);

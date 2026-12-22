@@ -109,6 +109,10 @@ TRIGGERS = {
          "ui/assets/translate.json", "interfaces/TextCatalog", "core/AppShell",
          "core/CommandChannel", "tools/test/unit_tests.cpp"],
         # 对话附件拖放/粘贴、图片上限10张、时间角标与日期分隔同规则、read_file 分段与不支持格式如实拒绝（D-119）
+    72: ["integration/HttpClient", "integration/WebPolicy", "app/Bootstrap.cpp"],
+        # SSRF 补全+网络出口统一策略钩子：私网IP/解析后私网/重定向逐跳闸门/策略钩子强制（T-1009）
+    73: ["core/CommandChannel", "platform/SingleInstanceGuard"],
+        # 命令通道注册表+生产鉴权：只读默认开放/写命令需握手/错误token拒/正确token放行（T-1011）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

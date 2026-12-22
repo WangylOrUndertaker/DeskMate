@@ -215,6 +215,12 @@ def check_r4_todo(errors):
                 continue
             if not re.search(r"下一步|怎么做|需要您|请您|等您|跑一次|发话", b):
                 bad.append(f"docs/todo/{fn}「{title[:30]}」没写下一步/所需动作")
+            # T-1008：决策队列量化——每个待决策项必须带登记日期+阻塞链，
+            # 让"等用户"事项可一眼看清关键路径与积压时长（sp.py pending 现算天数）。
+            if not re.search(r"登记[：:]\s*\d{4}-\d{2}-\d{2}", b):
+                bad.append(f"docs/todo/{fn}「{title[:30]}」缺登记日期（> 登记：YYYY-MM-DD）")
+            if not re.search(r"阻塞[：:]", b):
+                bad.append(f"docs/todo/{fn}「{title[:30]}」缺阻塞链（> 阻塞：…）")
     if bad:
         errors.append("R4 todo 条目缺下一步：\n     " + "\n     ".join(bad))
     else:

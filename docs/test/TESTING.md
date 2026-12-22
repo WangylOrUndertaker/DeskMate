@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E71） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E73） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -69,7 +69,7 @@ $log = "$env:TEMP\sp.log"
 Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 
-> 独立 exe 链接同套静态库 + 共享 Bootstrap/selftest 实现，E1~E71 断言对象是真实组合根，
+> 独立 exe 链接同套静态库 + 共享 Bootstrap/selftest 实现，E1~E73 断言对象是真实组合根，
 > 能力与 CLI 契约（`--log`/`--only`，日志行 `E<n>+PASS`，退出码 0/非0/2）与产品内自测完全一致。
 > 构建：`.\tools\dev\build.ps1 -Target deskmate-selftest`；`selftest.ps1` 已自动调它。
 
@@ -104,9 +104,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 |---|---|---|
 | （本轮无退役） | C 档候选 E3/E16/E24 仅登记于注册表 CANDIDATES，未退役 | T-972 待确认 |
 
-**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E71：
+**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E73：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E71）：
+[DeskMate][selftest] 主窗行为断言（E1~E73）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -122,13 +122,13 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E71 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E73 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E71 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E73 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64、T-997 补 E65、T-998 补 E66、T-999 补 E67、T-916 补 E68~E69、T-914 补 E70、T-1000 补 E71，现 E1~E71）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64、T-997 补 E65、T-998 补 E66、T-999 补 E67、T-916 补 E68~E69、T-914 补 E70、T-1000 补 E71、T-1009 补 E72、T-1011 补 E73，现 E1~E73）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -206,6 +206,8 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E69 工具循环 20 轮上限 | D-117 / T-916 | ① 提示条链路（模拟态）：默认隐藏→`conv-tool-limit-sim 1` 显示且文案含 20、maxToolRounds==20→sim 0 隐藏；② 真链路（FakeLlmClient 21×`list_tasks`）：第 21 次 `toolCallsReceived` 撞上限暂停（`toolLimitReached`、`busy=false`、`lastError` 空、不落盘 `totalCount=1`、`fake.seen==21`、首轮 tools 含 `list_tasks`、QML 提示条显示）；③ 停止：`stopToolLoop()` 直呈 1 条 assistant（非空正文 + 20 条工具步骤 tools）、暂停态清除、提示条隐藏、重复停止无副作用；④ 继续：`continueToolLoop()` 保留上下文续问（ctx 42 条且 20 条 role=tool）、最终答复落盘（`totalCount=2`）、只多 1 次模型请求、非暂停态继续返回 false。守「20 轮上限、达上限问是否继续、停止直呈已读结果、继续保留上下文」 |
 | E70 多会话管理 | D-118 / T-914 | ① 会话 CRUD 与隔离：`newSession/switchSession/renameSession/deleteSession/searchSessions/sessionList/sessionState`；新建/切换/重命名/删除后消息与上下文只认激活会话（`FakeLlmClient::seen` 上下文只含激活会话）；空标题/不存在 id 被拒；删最后一个自动建默认会话；`clearHistory` 只清激活会话；② 持久化与迁移：临时保存根 + 旧 `conversation.json`（含 messages）→ 新实例 `initialize()` 自动迁为「默认会话」（标题 `#000496`、消息完整、`.bak` 备份存在、`conversations/index.json` + `sessions/<id>.json` 落盘）；再次 load 幂等；已有 index 不被覆盖；重启读回 CRUD 结果；③ 懒加载/内存口径：`sessionState()` 的 `activeRowCount==activeMessageCount`、`activeRowsInModel<=30`（只把当前会话载入内存/模型）；切到 >30 条的会话 `loadedCount==30` 且 `hasMoreOlder`；`searchSessions` 后激活会话的 `totalCount/activeRowCount` 不变，非激活会话命中结果带 `snippet`（≤72）/`updatedLabel`/`matchCount`/`firstIndex`；④ 状态隔离：激活 A 注入工具上限/思考元数据/分页扩窗后切 B → `toolLimitReached=false`、`loadedCount==30`、`loadedStart` 重置；切回 A 消息完好；生成中切换 → `busy=false`、已得部分保留为 A 的 assistant 消息且不串到 B；⑤ 搜索：标题匹配 + 消息正文（大小写不敏感）+ 空关键词返回空 + 无匹配空结果；⑥ 真实 QML 路径（`open-chat` → `chat-more-open 1` 断言 `moreMenuHeight≈78` 且 `moreSessionItem` 存在/文案「会话列表」；`chat-sessions-open 1` 面板可见/宽 300/贴左；列表项数=会话数且当前项 `active`；`chat-session-new` 新建 → `chat-session-pick` 切换 → `chat-session-rename` 重命名 → `chat-session-delete-ask` 弹确认框（可见、带目标标题/条数）→ `chat-session-delete-do 0` 取消不删 → `chat-session-delete-do 1` 确认删；`chat-session-search` 搜索态结果/无匹配态空态/空关键词回列表；切换后 `highlightIndex=-1`、首屏置底重置）。守「多会话隔离、旧数据迁移不丢、会话列表只常驻元数据+正文懒加载、搜索不留驻内存」 |
 | E71 对话附件与时间角标 | D-119 / T-1000 | ① 时间角标与日期分隔同规则：今日 `HH:mm`、昨天 `昨天 HH:mm`、同年更早 `M月d日 HH:mm`、跨年 `yyyy年M月d日 HH:mm`（`dateLabel`/`dateText` 不变），单测注入过去时间消息四档各验；② 图片上限 4→10：`ChatPage` `maxImages==10`、粘贴 2 图待发区显示/撤销/清空后输入区高度回到 96、C++ 侧 11 张被拒带 `kImgTooMany(10)`、10 张发送成功且 `images` 落盘 10 张；③ `read_file` 分段：300KB 文件默认读 256KB 带 `kReadMoreNote`、offset 续读带 `kReadOffsetNote`、offset+limit 精确切片、`offset=-1`/`abc`/`limit=1.5`/`offset>=total` 拒、UTF-8 边界不切半个字、docx/xlsx/pptx/pdf 先报「这类格式暂不支持直接读取」、二进制拒；④ 附件拖放/粘贴：`classifyPaths` 去重分类（file:// 与本地路径归一，文本/缺失/文件夹/文档/二进制）、拖入 3 附件+缺失提示+DropArea 尺寸>0+输入区撑高、撤销、拖 11 图收 10 带 `#000066` 提示、拖 21 文件收 20 带 `#000510` 提示、发送 5 附件→上下文含总标题/文本内容/80KB 截断到 64KB 带 offset=65536 续读提示/文件夹仅路径提示 `list_dir`/docx 仅路径说明读不了/二进制如实标注；历史正文只留用户输入、`files` 落盘 5 项元数据、历史 JSON 不含附件正文、纯附件发占位文本；⑤ `ConversationMessageModel` 暴露 `msgFiles` role 且带附件行可取元数据，气泡 `bubbleFiles_0` 渲染路径引用 chip。守「消息时间角标与日期分隔行一致；图片最多 10 张；read_file 可 offset/limit 分段且 docx/xlsx/pptx/pdf 如实拒绝；本地文件/文件夹可拖放或粘贴进待发区、文本类嵌入上下文（64KB 软上限）、其余只作路径引用」 |
+| E72 SSRF 防护与网络出口策略钩子 | T-1009 | ① 私网 IP 字面量（127.0.0.1/10.x）发送前被拦（lastError 含「安全」）；② `localhost` 解析后私网被拦（防 DNS rebinding，QHostInfo 复核）；③ 非 http 协议经策略钩子拒绝；④ 组合根注入的 WebPolicy 钩子对每个 hop（含重定向逐跳）强制评估，新插件不可能忘记过闸门。守「内网恒拒绝的安全承诺；安全边界从约定变结构」 |
+| E73 命令通道注册表与生产鉴权 | T-1011 | ① 注册表 readonly 分类：tool-list 只读、conv-set-api/todo-remove/quit 写、auth 在表；② 真实回环链路：写命令未握手被拒、错误 token 被拒、正确 token（saveRoot/.cmd-token）握手后写命令放行。守「生产默认只读开放；写命令需握手；管道限当前用户」 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -497,10 +499,14 @@ python tools\test\verify_t970_ipc.py
 这是它相对旧脚本的一个实质优势，也是本轮改用 IPC 驱动的原因之一。
 
 ### 4c. 本地命令通道协议
-**以 `core/CommandChannel.cpp` 实际分发分支为准**（T-940 重写，原表多处与代码不符）：
+**以 `core/CommandChannel.cpp` 命令注册表（`reg(...)`）为准**（T-1011 注册表化，check-command-table 对账注册表）：
+
+> **鉴权（T-1011）**：生产默认只开放只读诊断命令；写命令须先 `auth <token>` 握手
+> （token 在 saveRoot/.cmd-token，仅当前用户可读），或 selftest 启动信任。管道 DACL 限当前用户。
 
 | 命令 | 响应 |
 |------|------|
+| `auth <token>` | `{"ok":bool,"cmd":"auth"}`（握手；成功后该连接放行写命令；只读命令无需握手） |
 | `activate`（或空行） | `{"ok":true,"cmd":"activate"}` + 激活窗口 |
 | `status` | `{"ok":true,"status":{shell/settings/state/...}}`（外壳/设置/扩展状态快照）。**当前页的读路径是 `status.status.shell.page`**，多一层 `status` 键——不是顶层 `page`，也不是 `shell`。本轮连猜错两次 |
 | `scroll-state` | `{"ok":true,"scroll":{page,available,contentY,contentHeight,viewportHeight,atBottom,scrollable,thumbOpacity,nearTop}}`（D-90：读当前页 ScrollArea 滚动几何，只读诊断；不在可滚动页时 available=false；D-116/T-999 增 `thumbOpacity`（滚动条滑块可见度，`>0`=可见）与 `nearTop`（是否靠近顶部，触发分页），查找 ScrollArea 优先可见实例） |

@@ -18,7 +18,7 @@
 
 #include "features/workbuddy/WorkBuddyLinkExtension.h"
 #include "features/todo/TodoExtension.h"
-#include "features/todo/TodoIntent.h"
+#include "integration/TodoIntent.h"
 #include "features/conversation/ConversationExtension.h"
 #include "features/feishu/FeishuExtension.h"
 #include "features/manual/FeatureManual.h"
@@ -715,7 +715,10 @@ QJsonObject AppCore::handleCommandForTest(const QString &cmd, const QString &arg
     // 那两条命令已删，而 tool-run 协议本身用 '|' 分隔 name/args——再用 '|' 拼
     // 会出现双 '|'（"tool-run|list_tasks|{}"），cmd 被解析成整串 → 未知命令。
     const QString line = arg.isEmpty() ? cmd : cmd + QLatin1Char(' ') + arg;
+    // T-1011：进程内断言无 socket 客户端，临时信任以放行写命令（验真实分发链路）。
+    if (m_channel) m_channel->setTrusted(true);
     handleCommand(line, nullptr);
+    if (m_channel) m_channel->setTrusted(false);
     m_testCaptureReply = false;
 
     const QByteArray raw = m_testReplySink;
@@ -723,6 +726,11 @@ QJsonObject AppCore::handleCommandForTest(const QString &cmd, const QString &arg
     if (raw.isEmpty())
         return QJsonObject();
     return QJsonDocument::fromJson(raw.trimmed()).object();
+}
+
+void AppCore::setCommandChannelTrusted(bool trusted)
+{
+    if (m_channel) m_channel->setTrusted(trusted);
 }
 
 void AppCore::setCredentialProbe(std::function<std::optional<QString>(const QString &)> probe)

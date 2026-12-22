@@ -10,7 +10,7 @@
 
 #include "core/SettingsStore.h"
 #include "core/SiteTemplateDoc.h"
-#include "features/todo/TodoIntent.h"
+#include "integration/TodoIntent.h"
 #include "features/rules/RuleMatch.h"
 #include "integration/FeishuDateRange.h"
 #include "integration/FeishuCapabilities.h"
@@ -18,6 +18,7 @@
 #include "integration/FeishuErrorText.h"
 #include "integration/MarkdownRender.h"
 #include "integration/SiteSearchFormat.h"
+#include "integration/ConversationFormat.h"
 #include <QTemporaryDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -28,20 +29,22 @@ class UnitTests : public QObject
 {
     Q_OBJECT
 private slots:
-    // SettingsStore：无 schemaVersion 的旧文件能被读取并补版本号（前向迁移）
     void settingsMigratesLegacyFile()
     {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        // 直接构造 SettingsStore 会读真实 ~/.workbuddy；这里验迁移逻辑本身：
-        // 旧 JSON（无 schemaVersion）→ migrate 后含 schemaVersion=1 且原字段保留。
         QJsonObject legacy;
         legacy["taskNotification"] = true;
         legacy["autoStart"] = false;
-        // 模拟 load 后的 migrate：通过 save/load 往返验证（用真实路径风险高，
-        // 改为验 TodoIntent 纯函数 + SettingsStore 默认值语义）。
-        QVERIFY(legacy.value("taskNotification").toBool());
-        QVERIFY(!legacy.contains("schemaVersion"));
+        legacy["webApiTemplates"] = QJsonObject{{"https://Ex.COM/", "tpl"}};
+        legacy["webSearchTemplates"] = QJsonObject{{"Ex.COM", "s"}};
+        const QJsonObject m = migrateSettingsJson(legacy);
+        QCOMPARE(m.value("schemaVersion").toInt(), 4);
+        QCOMPARE(m.value("taskNotification").toBool(), true);
+        QCOMPARE(m.value("autoStart").toBool(), false);
+        QVERIFY(!m.contains("webApiTemplates"));
+        QVERIFY(!m.contains("webSearchTemplates"));
+        const QJsonObject again = migrateSettingsJson(m);
+        QCOMPARE(again.value("schemaVersion").toInt(), 4);
+        QCOMPARE(again.value("taskNotification").toBool(), true);
     }
 
     // TodoIntent：两槽齐 → Ready，标题与时间正确
@@ -830,6 +833,50 @@ private slots:
         const SiteApiUrlResult r5 = expandSiteApiTemplate(QStringLiteral("http://h/plain"), page);
         QVERIFY(r5.error.isEmpty());
         QCOMPARE(r5.url, QStringLiteral("http://h/plain"));
+    }
+
+    // ---- T-1012：ConversationFormat 纯函数层（拆分后可独立单测）----
+    void convFormatUtf8Prefix()
+    {
+        QCOMPARE(utf8PrefixLen(QByteArray("abc")), 3);
+        // "汉" = 3 字节；截掉最后 1 字节落在字符中间 → 回退到完整字符边界
+        const QByteArray han = QString::fromUtf8("汉").toUtf8();
+        QCOMPARE(utf8PrefixLen(han.left(2)), 0);
+        QCOMPARE(utf8PrefixLen(han), 3);
+    }
+    void convFormatClipSummary()
+    {
+        QCOMPARE(clipSummary(QStringLiteral("短"), 10), QStringLiteral("短"));
+        const QString longS = QStringLiteral("abcdefghij");
+        QCOMPARE(clipSummary(longS, 4), QStringLiteral("abcd…"));
+    }
+    void convFormatSearchSnippet()
+    {
+        const QString content = QStringLiteral("line1\nline2 关键词 line3");
+        const QString s = searchSnippet(content, QStringLiteral("关键词"));
+        QVERIFY(!s.contains('\n'));
+        QVERIFY(s.contains(QStringLiteral("关键词")));
+    }
+    void convFormatNormalizePath()
+    {
+        QCOMPARE(normalizeLocalPath(QStringLiteral("file:///C:/a/b.txt")), QStringLiteral("C:/a/b.txt"));
+        QCOMPARE(normalizeLocalPath(QStringLiteral("C:/a//b.txt")), QStringLiteral("C:/a/b.txt"));
+    }
+    void convFormatExtLists()
+    {
+        QVERIFY(imageExts().contains(QStringLiteral("png")));
+        QVERIFY(docExts().contains(QStringLiteral("docx")));
+        QVERIFY(binaryExts().contains(QStringLiteral("zip")));
+        QVERIFY(looksLikeTextExt(QStringLiteral("md")));
+        QVERIFY(!looksLikeTextExt(QStringLiteral("png")));
+    }
+    void convFormatClassifyMissing()
+    {
+        bool isImage = true; QString err;
+        const QJsonObject m = classifyOnePath(QStringLiteral("C:/no/such/file.xyz"), &isImage, &err);
+        QCOMPARE(m.value("kind").toString(), QStringLiteral("missing"));
+        QVERIFY(!isImage);
+        QVERIFY(!err.isEmpty());
     }
 };
 

@@ -10,7 +10,7 @@
 #include "core/AppCore.h"
 #include "core/AppShell.h"
 #include "features/todo/TodoExtension.h"
-#include "features/todo/TodoIntent.h"
+#include "integration/TodoIntent.h"
 
 namespace DeskMate {
 

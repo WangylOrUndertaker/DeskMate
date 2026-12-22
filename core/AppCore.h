@@ -118,6 +118,9 @@ public:
     // 所以它验的是真实链路，不是复制品。
     QJsonObject handleCommandForTest(const QString &cmd, const QString &arg);
 
+    // T-1011：selftest 启动信任（写命令免握手）；生产默认 false。
+    void setCommandChannelTrusted(bool trusted);
+
 private slots:
     void onActivationRequested();
 

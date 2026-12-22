@@ -534,6 +534,23 @@ def check_version(root, errors):
             else:
                 ok(f"{rel} 安装包名 = Setup-{ver}.exe")
 
+    # T-1007：版本单一事实源闭环——C++ 不得手写版本副本，必须经 DESKMATE_VERSION 宏注入。
+    for rel in ("app/main.cpp", "app/selftest_main.cpp"):
+        path = os.path.join(root, rel)
+        if not os.path.isfile(path):
+            continue
+        src = read(path)
+        if re.search(r'setApplicationVersion\(QStringLiteral\("\d', src):
+            fail(errors, f"{rel} 手写版本副本（必须用 DESKMATE_VERSION 宏，事实源 project(VERSION)）")
+        elif "DESKMATE_VERSION" not in src:
+            fail(errors, f"{rel} 未使用 DESKMATE_VERSION 宏注入版本")
+        else:
+            ok(f"{rel} 版本经 DESKMATE_VERSION 注入")
+    if 'DESKMATE_VERSION="${PROJECT_VERSION}"' not in read(cmake):
+        fail(errors, "CMakeLists.txt 缺 DESKMATE_VERSION=\"${PROJECT_VERSION}\" 编译定义（版本单源断裂）")
+    else:
+        ok("CMake 经 PROJECT_VERSION 注入 DESKMATE_VERSION")
+
 
 def check_read_order(root, errors):
     """阅读顺序项数：**任何**声明「共 N 项」的地方都必须等于实际行数。
