@@ -14,6 +14,7 @@
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QJsonDocument>
+#include <QSet>
 #include <QUuid>
 #include <QRegularExpression>
 // T-996（D-113）：外链点击走系统浏览器（先过 isSafeExternalUrl 白名单）
@@ -74,6 +75,29 @@ QString clipSummary(const QString &s, int maxLen)
         return t;
     return t.left(maxLen) + QStringLiteral("…");
 }
+
+// T-916（D-117）：页内搜索的结果摘要——去掉换行，关键词前后各留一段上下文，总长可控。
+QString searchSnippet(const QString &content, const QString &keyword)
+{
+    QString flat = content;
+    flat.replace(QRegularExpression(QStringLiteral("\\s+")), QStringLiteral(" "));
+    flat = flat.trimmed();
+    const int maxLen = 72;
+    if (flat.size() <= maxLen)
+        return flat;
+    int pos = -1;
+    if (!keyword.isEmpty())
+        pos = flat.indexOf(keyword, 0, Qt::CaseInsensitive);
+    int from = pos < 0 ? 0 : qMax(0, pos - maxLen / 3);
+    if (from + maxLen > flat.size())
+        from = qMax(0, flat.size() - maxLen);
+    QString out = flat.mid(from, maxLen);
+    if (from > 0)
+        out = QStringLiteral("…") + out;
+    if (from + maxLen < flat.size())
+        out += QStringLiteral("…");
+    return out;
+}
 } // namespace
 
 ConversationExtension::ConversationExtension(ILlmClient *llm, ICredentialStore *creds,
@@ -130,22 +154,28 @@ void ConversationExtension::initialize()
     loadConnState();
     refreshApiKeyFlag();
     applyConfigToClient();
-    if (m_llm) {
-        connect(m_llm, &ILlmClient::deltaReceived, this, &ConversationExtension::onDelta);
-        connect(m_llm, &ILlmClient::finished, this, &ConversationExtension::onFinished);
-        connect(m_llm, &ILlmClient::failed, this, &ConversationExtension::onFailed);
-        // D-92：模型调用工具 → 执行 → 回传续问
-        connect(m_llm, &ILlmClient::toolCallsReceived, this, &ConversationExtension::onToolCalls);
-        // T-999（D-116）：模型思考过程增量（reasoning / reasoning_content）→ 折叠卡片
-        connect(m_llm, &ILlmClient::reasoningReceived, this, &ConversationExtension::onReasoning);
-        // T-255：模型回复里带的图片（多模态数组形式）。先攒着，finished 时随消息一起落盘——
-        // 边流式边追加消息会让气泡闪烁，且半张图配半句话的中间态没有意义。
-        connect(m_llm, &ILlmClient::imageReceived, this,
-                [this](int requestId, const QString &path) {
-                    if (requestId == m_activeRequest && !path.isEmpty())
-                        m_pendingReplyImages.append(path);
-                });
-    }
+    connectLlm();
+}
+
+// T-916（D-117）：把当前 m_llm 的五条信号接到本扩展（initialize 与测试替身交换共用）。
+void ConversationExtension::connectLlm()
+{
+    if (!m_llm)
+        return;
+    connect(m_llm, &ILlmClient::deltaReceived, this, &ConversationExtension::onDelta);
+    connect(m_llm, &ILlmClient::finished, this, &ConversationExtension::onFinished);
+    connect(m_llm, &ILlmClient::failed, this, &ConversationExtension::onFailed);
+    // D-92：模型调用工具 → 执行 → 回传续问
+    connect(m_llm, &ILlmClient::toolCallsReceived, this, &ConversationExtension::onToolCalls);
+    // T-999（D-116）：模型思考过程增量（reasoning / reasoning_content）→ 折叠卡片
+    connect(m_llm, &ILlmClient::reasoningReceived, this, &ConversationExtension::onReasoning);
+    // T-255：模型回复里带的图片（多模态数组形式）。先攒着，finished 时随消息一起落盘——
+    // 边流式边追加消息会让气泡闪烁，且半张图配半句话的中间态没有意义。
+    connect(m_llm, &ILlmClient::imageReceived, this,
+            [this](int requestId, const QString &path) {
+                if (requestId == m_activeRequest && !path.isEmpty())
+                    m_pendingReplyImages.append(path);
+            });
 }
 
 void ConversationExtension::setEnabled(bool enabled)
@@ -979,8 +1009,9 @@ bool ConversationExtension::dispatchChat(const QList<ChatMessage> &context)
     emit streamingChanged();
 
     // D-92：工具循环状态初始化（本轮上下文随 tool 结果增长）
+    // T-916（D-117）：新一轮发送先清上一轮的工具循环/暂停态（用户没点继续/停止直接发新消息）。
+    resetToolLoop();
     m_toolContext = context;
-    m_toolRound = 0;
     clearTurnMeta();   // T-999：新一轮开始，清上一轮（若残留）的思考/工具元数据
 
     m_lastContext = context;
@@ -1130,8 +1161,8 @@ void ConversationExtension::cancel()
     m_toolBatchRequest = 0;
     ++m_localToolGen;       // D-110：作废 /技能/自然语言本地工具的迟到回调
     ++m_feishuBridgeGen;    // D-110：作废飞书桥的迟到回调
-    m_toolContext.clear();   // D-92：取消须中断工具循环
-    m_toolRound = 0;
+    // D-92：取消须中断工具循环；T-916（D-117）：同时清「达上限暂停」态（含 emit）。
+    resetToolLoop();
     if (!m_streamingText.isEmpty()) {
         // 已生成的部分内容落为一条 assistant 消息，不丢弃
         appendMessageFull(QStringLiteral("assistant"), m_streamingText, m_pendingReplyImages,
@@ -1201,6 +1232,10 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
     //   这里再加一道闸：任何来源的空回复都不写进历史。
     if (fullText.trimmed().isEmpty()) {
         m_pendingReplyImages.clear();
+        // T-916（D-117）：空回复同属本轮收尾——顺手清工具循环上下文/轮数/暂停态/思考工具元数据，
+        // 避免残留到下一轮（旧实现只清图，工具态与元数据会串轮）。
+        resetToolLoop();
+        clearTurnMeta();
         m_lastError = Text::Conv::kEmptyReply;
         emit busyChanged();
         emit streamingChanged();
@@ -1218,8 +1253,7 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
     clearTurnMeta();
     if (m_streamTimer)
         m_streamTimer->stop();
-    m_toolContext.clear();   // D-92：本轮结束，清工具循环状态
-    m_toolRound = 0;
+    resetToolLoop();   // D-92：本轮结束，清工具循环状态（T-916：含暂停态）
     // D-94：**正常回复必须清除旧错误**。否则上一轮撞工具上限/空回复设的红条
     // 会残留到这一轮——模型明明正常答了，界面还挂着"工具调用次数过多"（用户截图误报）。
     // 错误条只应反映"当前这次交互"的状态，不该跨轮累积。
@@ -1243,31 +1277,16 @@ void ConversationExtension::onToolCalls(int requestId, const QList<ToolCall> &ca
     emit streamingChanged();
 
     if (m_toolRound >= kMaxToolRounds) {
-        // D-94：撞上限不等于"全失败"——把本轮已取得的工具结果直呈给用户，
-        // 不浪费已读到的内容；提示精炼说明"已达上限+可换个更具体的说法"。
-        QString partial;
-        for (const ChatMessage &m : m_toolContext) {
-            if (m.role == QLatin1String("tool")) {
-                const QJsonObject r = QJsonDocument::fromJson(m.content.toUtf8()).object();
-                if (r.value(QStringLiteral("ok")).toBool()) {
-                    const QString t = r.value(QStringLiteral("result")).toString();
-                    if (!t.isEmpty())
-                        partial += t + QLatin1Char('\n');
-                }
-            }
-        }
+        // T-916（D-117）：用户拍板「5 轮太少，改成 20 次；超过要给提示问是否继续」。
+        // 撞上限**不直接终止**：暂停并保留本轮上下文/已收工具结果/思考与步骤元数据，
+        // 置 toolLimitReached 等用户选「继续」（保留上下文续问模型）或「停止」（部分结果直呈）。
+        // 注意这里不写 lastError（这不是错误，不该弹红条）、不落盘、不直呈——都交给用户决定。
         m_busy = false;
-        m_toolContext.clear();
-        m_toolRound = 0;
-        if (!partial.isEmpty())
-            appendMessage(QStringLiteral("assistant"), partial.trimmed(), QStringLiteral("plain"));
-        m_lastError = Text::Conv::kToolLoopLimit;
-        emit busyChanged();
-        emit errorChanged();
-        if (!partial.isEmpty()) {
-            save();
-            emit messagesChanged();
+        if (!m_toolLimitReached) {
+            m_toolLimitReached = true;
+            emit toolLimitChanged();
         }
+        emit busyChanged();
         return;
     }
     ++m_toolRound;
@@ -1312,6 +1331,7 @@ void ConversationExtension::runNextTool()
         [this, tc, batchReq](const QJsonObject &result) {
             if (!m_toolBatchActive || batchReq != m_toolBatchRequest)
                 return;   // 已取消或已换批：丢弃迟到结果
+            // T-916（D-117）：记下本次成功结果（用于「停止」时直呈，见 collectToolPartial）。
             // 记录工具结果消息（与同步版同语义，D-98 业务正文回传）
             ChatMessage toolMsg;
             toolMsg.role = QStringLiteral("tool");
@@ -1320,6 +1340,11 @@ void ConversationExtension::runNextTool()
             toolMsg.content = ok
                 ? result.value(QStringLiteral("result")).toString()
                 : Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString());
+            if (ok) {
+                const QString doneText = result.value(QStringLiteral("result")).toString();
+                if (!doneText.isEmpty())
+                    m_toolDoneResults.append(qMakePair(tc.id, doneText));
+            }
             m_toolContext.append(toolMsg);
             // T-999（D-116）：工具步骤摘要随消息落盘（名称/参数/结果/是否成功），
             // 气泡里渲染成可折叠卡片；参数与结果截断，避免把整篇文件写进历史。
@@ -1355,8 +1380,7 @@ void ConversationExtension::finishToolBatch()
                           QStringList(), QStringLiteral("plain"), QString(),
                           m_pendingReasoning, m_pendingToolSteps);
         clearTurnMeta();
-        m_toolContext.clear();
-        m_toolRound = 0;
+        resetToolLoop();
         m_busy = false;
         save();
         emit busyChanged();
@@ -1373,11 +1397,105 @@ void ConversationExtension::finishToolBatch()
     m_activeRequest = m_llm->chat(m_toolContext, buildToolsJson());
     if (m_activeRequest == 0) {
         m_busy = false;
-        m_toolContext.clear();
+        resetToolLoop();   // T-916：续问失败同属收尾，清上下文/轮数/暂停态
         m_lastError = Text::Conv::kToolRelayFail;
         emit busyChanged();
         emit errorChanged();
     }
+}
+
+// T-916（D-117）：工具循环撞上限（kMaxToolRounds）后，用户选「继续」——
+// 保留本轮上下文（含前 20 轮 tool 结果），轮数归零再续问模型。
+bool ConversationExtension::continueToolLoop()
+{
+    if (!m_toolLimitReached || m_busy || !m_llm)
+        return false;
+    m_toolRound = 0;
+    clearToolLimit();
+    m_busy = true;
+    emit busyChanged();
+    m_activeRequest = m_llm->chat(m_toolContext, buildToolsJson());
+    if (m_activeRequest == 0) {
+        m_busy = false;
+        resetToolLoop();
+        m_lastError = Text::Conv::kToolRelayFail;
+        emit busyChanged();
+        emit errorChanged();
+        return false;
+    }
+    return true;
+}
+
+// T-916（D-117）：工具循环撞上限后，用户选「停止」——把本轮已成功的工具结果
+// 直呈给用户（不浪费已读到的内容），思考过程与工具步骤随消息落盘，清整轮状态。
+void ConversationExtension::stopToolLoop()
+{
+    if (!m_toolLimitReached)
+        return;
+    const QString partial = collectToolPartial();
+    if (!partial.isEmpty()) {
+        appendMessageFull(QStringLiteral("assistant"), partial.trimmed(),
+                          QStringList(), QStringLiteral("plain"), QString(),
+                          m_pendingReasoning, m_pendingToolSteps);
+        save();
+    }
+    clearTurnMeta();
+    resetToolLoop();
+    if (m_streamTimer)
+        m_streamTimer->stop();
+    m_streamingText.clear();
+    m_busy = false;
+    emit busyChanged();
+    emit streamingChanged();
+    if (!partial.isEmpty())
+        emit messagesChanged();
+}
+
+// T-916（D-117）：把本轮已成功执行的工具结果拼成可直呈文本（按调用顺序、去重）。
+QString ConversationExtension::collectToolPartial() const
+{
+    QString partial;
+    QSet<QString> seen;
+    for (const QPair<QString, QString> &p : m_toolDoneResults) {
+        if (seen.contains(p.first))
+            continue;
+        seen.insert(p.first);
+        if (!p.second.isEmpty())
+            partial += p.second + QLatin1Char('\n');
+    }
+    if (!partial.isEmpty())
+        return partial;
+    // 兜底：启动前/旧数据没有 m_toolDoneResults 时，从 tool 消息里提取（兼容旧语义：
+    // content 是 JSON 信封且 ok=true 才取 result）。
+    for (const ChatMessage &m : m_toolContext) {
+        if (m.role == QLatin1String("tool") && !m.toolCallId.isEmpty()
+            && !seen.contains(m.toolCallId)) {
+            seen.insert(m.toolCallId);
+            const QJsonObject r = QJsonDocument::fromJson(m.content.toUtf8()).object();
+            if (r.value(QStringLiteral("ok")).toBool()) {
+                const QString t = r.value(QStringLiteral("result")).toString();
+                if (!t.isEmpty())
+                    partial += t + QLatin1Char('\n');
+            }
+        }
+    }
+    return partial;
+}
+
+void ConversationExtension::clearToolLimit()
+{
+    if (!m_toolLimitReached)
+        return;
+    m_toolLimitReached = false;
+    emit toolLimitChanged();
+}
+
+void ConversationExtension::resetToolLoop()
+{
+    m_toolContext.clear();
+    m_toolRound = 0;
+    m_toolDoneResults.clear();
+    clearToolLimit();
 }
 
 void ConversationExtension::onFailed(int requestId, const QString &message)
@@ -1400,8 +1518,7 @@ void ConversationExtension::onFailed(int requestId, const QString &message)
     // T-255：失败时图片也不该留下——这条回复根本没成，图挂上去等于凭空多一张来源不明的图
     m_pendingReplyImages.clear();
     clearTurnMeta();
-    m_toolContext.clear();   // D-92：失败须中断工具循环
-    m_toolRound = 0;
+    resetToolLoop();   // D-92：失败须中断工具循环（T-916：含暂停态）
     m_busy = false;
     m_lastError = message;
     emit busyChanged();
@@ -1571,6 +1688,31 @@ void ConversationExtension::simulateReasoningForTest(const QString &text)
     m_pendingReasoning += text;
 }
 
+void ConversationExtension::injectToolLimitForTest(bool reached)
+{
+    if (m_toolLimitReached == reached)
+        return;
+    m_toolLimitReached = reached;
+    emit toolLimitChanged();
+}
+
+// T-916（D-117）：测试钩子——临时把 LLM 替身换进来（脱离网络驱动工具循环/续问链路）。
+// 先解绑旧连接、再接替身五条信号；传 nullptr 恢复（自测结束必须恢复，避免影响后续断言）。
+void ConversationExtension::setLlmForTest(ILlmClient *llm)
+{
+    if (m_llm)
+        disconnect(m_llm, nullptr, this, nullptr);
+    m_llm = llm;
+    if (m_llm) {
+        connectLlm();
+        // 替身自带配置（isConfigured 恒真），不再走凭据管理器重算。
+        m_lastError.clear();
+        m_busy = false;
+        m_activeRequest = 0;
+        m_suppressTools = false;
+    }
+}
+
 void ConversationExtension::simulateToolStepForTest(const QString &name, const QString &args,
                                                     const QString &result, bool ok)
 {
@@ -1685,6 +1827,96 @@ void ConversationExtension::onReasoning(int requestId, const QString &text)
     m_pendingReasoning += text;
 }
 
+QVariantMap ConversationExtension::searchMessages(const QString &keyword, const QString &fromDate,
+                                                 const QString &toDate) const
+{
+    // T-916（D-117）：页内搜索——遍历全量历史（不受分页窗口限制），按关键词（大小写不敏感，
+    // 只匹配正文）+ 日期起止（yyyy-MM-dd，本地日期）筛选。
+    // 返回 {dateInvalid, results:[{index, role, time, timeLabel, dateText, snippet}]}；
+    // index 为全量历史下标，供点击结果后 revealMessage(index) 定位。
+    QVariantMap out;
+    out.insert(QStringLiteral("dateInvalid"), false);
+    QVariantList results;
+    QDate from;
+    QDate to;
+    const QString fromStr = fromDate.trimmed();
+    const QString toStr = toDate.trimmed();
+    if (!fromStr.isEmpty()) {
+        from = QDate::fromString(fromStr, QStringLiteral("yyyy-MM-dd"));
+        if (!from.isValid()) {
+            out.insert(QStringLiteral("dateInvalid"), true);
+            out.insert(QStringLiteral("results"), results);
+            return out;
+        }
+    }
+    if (!toStr.isEmpty()) {
+        to = QDate::fromString(toStr, QStringLiteral("yyyy-MM-dd"));
+        if (!to.isValid()) {
+            out.insert(QStringLiteral("dateInvalid"), true);
+            out.insert(QStringLiteral("results"), results);
+            return out;
+        }
+    }
+    if (from.isValid() && to.isValid() && from > to) {
+        out.insert(QStringLiteral("dateInvalid"), true);
+        out.insert(QStringLiteral("results"), results);
+        return out;
+    }
+    const QString kw = keyword.trimmed();
+    const bool hasKw = !kw.isEmpty();
+    const bool hasRange = from.isValid() || to.isValid();
+    if (!hasKw && !hasRange) {
+        out.insert(QStringLiteral("results"), results);
+        return out;
+    }
+    for (int i = 0; i < m_history.size(); ++i) {
+        const QJsonObject o = m_history.at(i).toObject();
+        const QString role = o.value(QStringLiteral("role")).toString();
+        const QString content = o.value(QStringLiteral("content")).toString();
+        if (hasKw && !content.contains(kw, Qt::CaseInsensitive))
+            continue;
+        const QString iso = o.value(QStringLiteral("time")).toString();
+        if (hasRange) {
+            const QDateTime dt = QDateTime::fromString(iso, Qt::ISODate);
+            if (!dt.isValid())
+                continue;
+            const QDate d = dt.toLocalTime().date();
+            if (from.isValid() && d < from)
+                continue;
+            if (to.isValid() && d > to)
+                continue;
+        }
+        const QVariantMap row = makeRow(o, nullptr);
+        QVariantMap item;
+        item.insert(QStringLiteral("index"), i);
+        item.insert(QStringLiteral("role"), role);
+        item.insert(QStringLiteral("time"), iso);
+        item.insert(QStringLiteral("timeLabel"), row.value(QStringLiteral("timeLabel")).toString());
+        item.insert(QStringLiteral("dateText"), row.value(QStringLiteral("dateText")).toString());
+        item.insert(QStringLiteral("snippet"), searchSnippet(content, kw));
+        results.append(item);
+    }
+    out.insert(QStringLiteral("results"), results);
+    return out;
+}
+
+int ConversationExtension::revealMessage(int index)
+{
+    // T-916（D-117）：定位到第 index 条（全量历史下标）——若它在当前分页窗口之外，
+    // 把窗口往前扩到包含它（模型 resetRows），返回它在当前窗口模型中的行号。
+    if (index < 0 || index >= m_history.size() || !m_model)
+        return -1;
+    const int start = m_history.size() - m_loadedCount;
+    if (index < start) {
+        m_loadedCount = m_history.size() - index;
+        m_model->resetRows(m_allRows.mid(index));
+        emit visibleMessagesChanged();
+        emit pageChanged();
+    }
+    const int row = index - loadedStart();
+    return (row >= 0 && row < m_model->count()) ? row : -1;
+}
+
 int ConversationExtension::loadOlder(int count)
 {
     const int want = count > 0 ? count : kPageSize;
@@ -1716,6 +1948,7 @@ void ConversationExtension::clearHistory()
     if (m_model)
         m_model->clearAll();
     clearTurnMeta();
+    resetToolLoop();   // T-916：清空历史同时清工具循环暂停态（cancel 已清，这里覆盖直接调用）
     m_htmlCache.clear();
     save();
     emit messagesChanged();

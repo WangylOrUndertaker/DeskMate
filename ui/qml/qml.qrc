@@ -39,5 +39,7 @@
         <file>CommandChip.qml</file>
         <!-- T-982/D-99：共享确认弹窗（破坏性操作二次确认的唯一入口） -->
         <file>ConfirmDialog.qml</file>
+        <!-- T-916/D-117：对话页内搜索弹窗（关键词+日期筛选，独立 modal） -->
+        <file>ChatSearchDialog.qml</file>
     </qresource>
 </RCC>

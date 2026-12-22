@@ -94,6 +94,13 @@ TRIGGERS = {
          "ui/qml/ScrollArea.qml", "ui/qml/ThemeTokens.qml", "ui/assets/translate.json",
          "core/AppShell", "core/CommandChannel", "integration/OpenAiLlmClient",
          "integration/ILlmClient.h", "tools/test/unit_tests.cpp"],  # 对话列表性能/分页/时间分隔/折叠卡片/滚动条/打开置底（D-116）
+    68: ["features/conversation/", "ui/qml/pages/ChatPage.qml", "ui/qml/ChatSearchDialog.qml",
+         "ui/qml/ScrollArea.qml", "ui/qml/MainWindow.qml", "ui/qml/IconGlyph.qml",
+         "ui/assets/translate.json", "ui/assets/fonts/", "core/AppShell", "core/CommandChannel",
+         "integration/ILlmClient.h", "tools/test/unit_tests.cpp"],  # 对话页体验：更早提示显隐+页内搜索(关键词/日期/定位)+更多菜单(三点图标/搜索文案)+keepAlive 不卡顿（D-117）
+    69: ["features/conversation/", "ui/qml/pages/ChatPage.qml", "ui/assets/translate.json",
+         "core/AppShell", "core/CommandChannel", "integration/ILlmClient.h",
+         "tools/test/unit_tests.cpp"],  # 工具循环上限 20 轮 + 达上限提示条 + 继续/停止（D-117）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

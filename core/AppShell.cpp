@@ -1030,12 +1030,21 @@ bool AppShell::pickSkillForTest(int idx)
     auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
     if (!quickWin) return false;
     const QList<QQuickItem *> hits = quickWin->findChildren<QQuickItem *>();
+    // T-916：四页常驻（keepAlive）后对话页隐藏时仍在对象树里 → 优先当前可见的实例。
+    QQuickItem *fallback = nullptr;
     for (QQuickItem *it : hits) {
         const QVariant open = it->property("skillMenuOpen");
         if (open.isValid()) {
-            QMetaObject::invokeMethod(it, "pickSkill", Q_ARG(QVariant, idx));
-            return true;
+            if (it->isVisible()) {
+                QMetaObject::invokeMethod(it, "pickSkill", Q_ARG(QVariant, idx));
+                return true;
+            }
+            if (!fallback) fallback = it;
         }
+    }
+    if (fallback) {
+        QMetaObject::invokeMethod(fallback, "pickSkill", Q_ARG(QVariant, idx));
+        return true;
     }
     return false;
 }
@@ -1051,30 +1060,243 @@ QJsonObject AppShell::chipStateJson() const
     }
     out[QStringLiteral("available")] = true;
     const QList<QQuickItem *> hits = quickWin->findChildren<QQuickItem *>();
+    // T-916：四页常驻后对话页隐藏时对象仍在树里 → 三项读数都优先当前可见实例。
+    auto pickVisible = [&hits](const QString &objectName) -> QQuickItem * {
+        QQuickItem *fb = nullptr;
+        for (QQuickItem *it : hits) {
+            if (it->objectName() != objectName) continue;
+            if (it->isVisible()) return it;
+            if (!fb) fb = it;
+        }
+        return fb;
+    };
+    QQuickItem *chipPage = nullptr, *chatFallback = nullptr;
     for (QQuickItem *it : hits) {
         const QVariant cmd = it->property("chipCommand");
         if (cmd.isValid()) {
-            out[QStringLiteral("chipCommand")] = cmd.toString();
-            out[QStringLiteral("chipToolName")] = it->property("chipToolName").toString();
-            out[QStringLiteral("chipMissing")] = it->property("chipMissing").toBool();
-            out[QStringLiteral("chipVisible")] = !cmd.toString().isEmpty();
-            break;
+            if (it->isVisible()) { chipPage = it; break; }
+            if (!chatFallback) chatFallback = it;
         }
     }
-    for (QQuickItem *it : hits) {
-        if (it->objectName() == QStringLiteral("chatInput")) {
-            out[QStringLiteral("inputText")] = it->property("text").toString();
-            break;
-        }
+    if (!chipPage) chipPage = chatFallback;
+    if (chipPage) {
+        const QVariant cmd = chipPage->property("chipCommand");
+        out[QStringLiteral("chipCommand")] = cmd.toString();
+        out[QStringLiteral("chipToolName")] = chipPage->property("chipToolName").toString();
+        out[QStringLiteral("chipMissing")] = chipPage->property("chipMissing").toBool();
+        out[QStringLiteral("chipVisible")] = !cmd.toString().isEmpty();
     }
+    if (QQuickItem *inp = pickVisible(QStringLiteral("chatInput")))
+        out[QStringLiteral("inputText")] = inp->property("text").toString();
     // chip 原子对象可见性（objectName=commandChip）
+    if (QQuickItem *chipItem = pickVisible(QStringLiteral("commandChip")))
+        out[QStringLiteral("chipItemVisible")] = chipItem->property("visible").toBool();
+    return out;
+}
+
+namespace {
+// T-916：找对话页根对象（含 skillMenuOpen 的那项；优先 visible）。
+QQuickItem *findChatPageItem(QQuickWindow *win)
+{
+    QQuickItem *fallback = nullptr;
+    const QList<QQuickItem *> hits = win->findChildren<QQuickItem *>();
     for (QQuickItem *it : hits) {
-        if (it->objectName() == QStringLiteral("commandChip")) {
-            out[QStringLiteral("chipItemVisible")] = it->property("visible").toBool();
+        if (it->property("skillMenuOpen").isValid()) {
+            if (it->isVisible()) return it;
+            if (!fallback) fallback = it;
+        }
+    }
+    return fallback;
+}
+// T-916：在 QObject 子树里按 objectName 找对象；preferVisible=true 时优先可见实例。
+QObject *findByObjectName(QQuickWindow *win, const QString &name, bool preferVisible)
+{
+    QObject *fallback = nullptr;
+    const QList<QObject *> objs = win->findChildren<QObject *>();
+    for (QObject *o : objs) {
+        if (o->objectName() != name) continue;
+        if (!preferVisible) return o;
+        QQuickItem *qi = qobject_cast<QQuickItem *>(o);
+        if (qi && qi->isVisible()) return o;
+        if (!fallback) fallback = o;
+    }
+    return fallback;
+}
+} // namespace
+
+QJsonObject AppShell::chatUxStateJson() const
+{
+    // T-916（D-117）：对话页体验诊断快照（只读结果，规则仍在 QML）。
+    QJsonObject out;
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) {
+        out[QStringLiteral("available")] = false;
+        return out;
+    }
+    out[QStringLiteral("available")] = true;
+    out[QStringLiteral("page")] = currentPage();
+
+    // ── 分页加载提示（olderHint）：是否常驻 / 此刻是否显示 ──
+    QQuickItem *chatPage = findChatPageItem(quickWin);
+    QObject *olderHint = findByObjectName(quickWin, QStringLiteral("olderHint"), true);
+    out[QStringLiteral("olderHintFound")] = olderHint != nullptr;
+    if (olderHint) {
+        QQuickItem *qi = qobject_cast<QQuickItem *>(olderHint);
+        out[QStringLiteral("olderHintVisible")] = qi ? qi->isVisible() : olderHint->property("visible").toBool();
+        out[QStringLiteral("olderHintOpacity")] = olderHint->property("opacity").toDouble();
+    }
+    if (chatPage) {
+        out[QStringLiteral("hasMoreOlder")] = chatPage->property("canLoadOlder").toBool();
+        out[QStringLiteral("loadingOlder")] = chatPage->property("loadingOlder").toBool();
+        out[QStringLiteral("initialBottomDone")] = chatPage->property("_initialBottomDone").toBool();
+    }
+    // 滚动位置 / nearTop（当前页是对话页时）
+    QQuickItem *msgList = qobject_cast<QQuickItem *>(
+        findByObjectName(quickWin, QStringLiteral("msgList"), true));
+    if (msgList) {
+        out[QStringLiteral("nearTop")] = msgList->property("nearTop").toBool();
+        out[QStringLiteral("contentY")] = msgList->property("contentY").toDouble();
+        out[QStringLiteral("contentHeight")] = msgList->property("contentHeight").toDouble();
+        out[QStringLiteral("viewportHeight")] = msgList->property("viewportHeight").toDouble();
+    }
+
+    // ── 更多菜单（chatMoreMenu）/ 「更多」按钮（chatMoreBtn）──
+    QObject *moreMenu = findByObjectName(quickWin, QStringLiteral("chatMoreMenu"), false);
+    if (moreMenu) {
+        out[QStringLiteral("moreMenuVisible")] = moreMenu->property("visible").toBool();
+        out[QStringLiteral("moreMenuWidth")] = moreMenu->property("width").toDouble();
+        out[QStringLiteral("moreMenuHeight")] = moreMenu->property("height").toDouble();
+    }
+    out[QStringLiteral("moreSearchItemFound")] =
+        findChatPageItem(quickWin)
+        && findByObjectName(quickWin, QStringLiteral("moreSearchItem"), false) != nullptr;
+    QQuickItem *moreBtn = qobject_cast<QQuickItem *>(
+        findByObjectName(quickWin, QStringLiteral("chatMoreBtn"), true));
+    out[QStringLiteral("moreBtnFound")] = moreBtn != nullptr;
+    if (moreBtn) {
+        out[QStringLiteral("moreBtnVisible")] = moreBtn->isVisible();
+        out[QStringLiteral("moreBtnWidth")] = moreBtn->width();
+        out[QStringLiteral("moreBtnHeight")] = moreBtn->height();
+        // T-916（D-117）：按钮图标必须是三点「more」（U+E918），不是放大镜。
+        // IconGlyph 的 name/glyph/ready 都是 QML 属性，直接读运行期值（不读源码文本）。
+        for (QQuickItem *child : moreBtn->childItems()) {
+            if (!child->property("glyph").isValid())
+                continue;
+            out[QStringLiteral("moreBtnIconName")] = child->property("name").toString();
+            out[QStringLiteral("moreBtnGlyph")] = child->property("glyph").toString();
+            out[QStringLiteral("moreBtnGlyphReady")] = child->property("ready").toBool();
             break;
         }
+    }
+    // T-916（D-117）：更多菜单「搜索」项的文案与图标（文案=搜索，图标保持 search 不变）。
+    QObject *moreItemIcon = findByObjectName(quickWin, QStringLiteral("moreSearchItemIcon"), false);
+    if (moreItemIcon) {
+        out[QStringLiteral("moreSearchItemIconName")] = moreItemIcon->property("name").toString();
+        out[QStringLiteral("moreSearchItemIconGlyph")] = moreItemIcon->property("glyph").toString();
+        out[QStringLiteral("moreSearchItemIconReady")] = moreItemIcon->property("ready").toBool();
+    }
+    QObject *moreItemText = findByObjectName(quickWin, QStringLiteral("moreSearchItemText"), false);
+    if (moreItemText)
+        out[QStringLiteral("moreSearchItemText")] = moreItemText->property("text").toString();
+
+    // ── 搜索弹窗（chatSearchDialog）──
+    QObject *dlg = findByObjectName(quickWin, QStringLiteral("chatSearchDialog"), false);
+    out[QStringLiteral("searchDialogFound")] = dlg != nullptr;
+    if (dlg) {
+        out[QStringLiteral("searchDialogVisible")] = dlg->property("visible").toBool();
+        out[QStringLiteral("searchDialogWidth")] = dlg->property("width").toDouble();
+        out[QStringLiteral("searchDialogHeight")] = dlg->property("height").toDouble();
+        out[QStringLiteral("searchResultCount")] = dlg->property("resultCount").toInt();
+        out[QStringLiteral("searchDateInvalid")] = dlg->property("dateInvalid").toBool();
+        out[QStringLiteral("searchSearched")] = dlg->property("searched").toBool();
+        out[QStringLiteral("searchKeyword")] = dlg->property("keywordText").toString();
+        out[QStringLiteral("searchFrom")] = dlg->property("fromText").toString();
+        out[QStringLiteral("searchTo")] = dlg->property("toText").toString();
+    }
+    QQuickItem *resScroll = qobject_cast<QQuickItem *>(
+        findByObjectName(quickWin, QStringLiteral("chatSearchResults"), false));
+    if (resScroll) {
+        out[QStringLiteral("searchResultsScrollable")] = resScroll->property("scrollable").toBool();
+        out[QStringLiteral("searchResultsContentHeight")] = resScroll->property("contentHeight").toDouble();
+    }
+
+    // ── 定位高亮（对话页根属性 highlightIndex）──
+    if (chatPage) {
+        out[QStringLiteral("highlightIndex")] = chatPage->property("highlightIndex").toInt();
+        out[QStringLiteral("highlightRow")] = chatPage->property("highlightRow").toInt();
+    }
+
+    // ── 工具上限提示条 / 输入框草稿（keepAlive 切页保留草稿）──
+    QObject *limitBar = findByObjectName(quickWin, QStringLiteral("toolLimitBar"), true);
+    out[QStringLiteral("toolLimitBarFound")] = limitBar != nullptr;
+    if (limitBar) {
+        QQuickItem *qi = qobject_cast<QQuickItem *>(limitBar);
+        out[QStringLiteral("toolLimitBarVisible")] =
+            qi ? qi->isVisible() : limitBar->property("visible").toBool();
+    }
+    QObject *limitText = findByObjectName(quickWin, QStringLiteral("toolLimitText"), true);
+    if (limitText)
+        out[QStringLiteral("toolLimitText")] = limitText->property("text").toString();
+    QObject *chatInput = findByObjectName(quickWin, QStringLiteral("chatInput"), true);
+    if (chatInput)
+        out[QStringLiteral("inputText")] = chatInput->property("text").toString();
+    // 诊断：对话页实例数（keepAlive 后切页不应重建 → 恒为 1）
+    {
+        int n = 0;
+        for (QQuickItem *it : quickWin->findChildren<QQuickItem *>())
+            if (it->property("skillMenuOpen").isValid())
+                ++n;
+        out[QStringLiteral("chatPageInstances")] = n;
     }
     return out;
+}
+
+// T-916（D-117）：测试用——打开/关闭「更多」菜单（等价点 chatMoreBtn / 点空白收起）。
+bool AppShell::chatMoreOpenForTest(bool open)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    if (open) {
+        QQuickItem *chatPage = findChatPageItem(quickWin);
+        if (!chatPage) return false;
+        return QMetaObject::invokeMethod(chatPage, "openMoreMenu", Qt::DirectConnection);
+    }
+    QObject *menu = findByObjectName(quickWin, QStringLiteral("chatMoreMenu"), false);
+    if (!menu) return false;
+    return QMetaObject::invokeMethod(menu, "close", Qt::DirectConnection);
+}
+
+bool AppShell::chatSearchOpenForTest(bool open)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *dlg = findByObjectName(quickWin, QStringLiteral("chatSearchDialog"), false);
+    if (!dlg) return false;
+    if (open)
+        return QMetaObject::invokeMethod(dlg, "openDialog", Qt::DirectConnection);
+    return QMetaObject::invokeMethod(dlg, "close", Qt::DirectConnection);
+}
+
+bool AppShell::chatSearchForTest(const QString &keyword, const QString &fromDate,
+                                 const QString &toDate)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *dlg = findByObjectName(quickWin, QStringLiteral("chatSearchDialog"), false);
+    if (!dlg) return false;
+    return QMetaObject::invokeMethod(dlg, "searchForTest", Qt::DirectConnection,
+                                     Q_ARG(QVariant, keyword), Q_ARG(QVariant, fromDate),
+                                     Q_ARG(QVariant, toDate));
+}
+
+bool AppShell::chatSearchPickForTest(int resultIndex)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *dlg = findByObjectName(quickWin, QStringLiteral("chatSearchDialog"), false);
+    if (!dlg) return false;
+    return QMetaObject::invokeMethod(dlg, "activateResult", Qt::DirectConnection,
+                                     Q_ARG(QVariant, resultIndex));
 }
 
 } // namespace DeskMate

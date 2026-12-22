@@ -184,6 +184,20 @@ public:
     // 供 verify_markdown_render.py / E64 断言"长菜单能滚动、能滚到底"。返回是否成功。
     bool skillScrollToForTest(double y);
 
+    // ---- T-916（D-117）：对话页体验诊断（更多菜单 / 搜索弹窗 / 分页提示 / 定位高亮）----
+    // 只读快照：分页提示条是否可见、更多菜单弹出态、搜索弹窗打开态与结果/错误、
+    // 定位高亮行与滚动位置。规则仍在 QML，这里只读结果（优先当前可见页实例——
+    // 四页常驻后旧/隐藏页对象仍在对象树里）。
+    QJsonObject chatUxStateJson() const;
+    // 测试用：往搜索弹窗输入框写关键字并触发搜索（等价用户输入后点「搜索」）。
+    bool chatSearchForTest(const QString &keyword, const QString &fromDate, const QString &toDate);
+    // 测试用：打开/关闭搜索弹窗（等价点「更多」→「搜索」/ 点「关闭」）。
+    bool chatSearchOpenForTest(bool open);
+    // 测试用：按结果下标触发定位（等价点结果行：关闭弹窗 → 对话页 revealFromSearch）。
+    bool chatSearchPickForTest(int resultIndex);
+    // 测试用：打开/关闭「更多」菜单（等价点 chatMoreBtn / 点空白收起；T-916）。
+    bool chatMoreOpenForTest(bool open);
+
     // ---- 任务完成通知出口（T-934 接通；原 T-288 半成品）--------------
     // 链路：扩展（待办完成 / WorkBuddy 任务完成）→ CapabilityBus::notify()
     //       → notificationPosted 信号 → 外壳订阅 → notify() 走抑制规则

@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E67 断言。
+// 进程内行为自检（--selftest）：E1~E69 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -31,6 +31,8 @@
 #include <QDir>
 #include <QFile>
 #include <algorithm>
+#include <QAtomicInt>
+#include <functional>
 #include <windows.h>
 
 #include "core/AppCore.h"
@@ -102,6 +104,80 @@ public:
                                    int = 10000) override
     { return std::nullopt; }
 };
+
+// T-916（D-117）：E68/E69 用 LLM 替身（脱离网络驱动工具循环 20 轮 / 继续 / 停止 / 续问）。
+// 无 Q_OBJECT（不生成 moc，走的是 ILlmClient 基类的信号，和真实客户端同一份信号契约）。
+// 脚本化行为：每次 chat() 记下 messages/tools，按 script 顺序决定这次回什么：
+//   · tool  : emit toolCallsReceived（带一个假工具调用）
+//   · final : emit finished（终答正文）
+//   · fail  : emit failed
+// 同一时刻只允许一个请求（busy 语义）；chat() 返回自增 id。
+class FakeLlmClient : public ILlmClient
+{
+public:
+    enum Kind { Tool, Final, Fail };
+    struct Step {
+        Kind kind = Final;
+        QString text;        // Final 的正文 / Fail 的错误文案
+        QString callId;      // Tool 的调用 id
+        QString toolName;    // Tool 的工具名
+    };
+    QList<Step> script;              // 按顺序消费；用完默认 final("ok")
+    QList<QList<ChatMessage>> seen;  // 每次 chat() 收到的完整上下文
+    QList<QJsonArray> seenTools;     // 每次 chat() 收到的 tools
+    int nextId = 1;
+    int busyId = 0;
+    bool configured = true;
+
+    void setConfig(const LlmConfig &) override {}
+    LlmConfig config() const override
+    {
+        LlmConfig c;
+        if (configured) {
+            c.baseUrl = QStringLiteral("stub://fake");
+            c.model = QStringLiteral("stub-model");
+            c.apiKey = QStringLiteral("stub-key");
+        }
+        return c;
+    }
+    bool isConfigured() const override { return configured; }
+    int chat(const QList<ChatMessage> &messages, const QJsonArray &tools = QJsonArray()) override
+    {
+        seen.append(messages);
+        seenTools.append(tools);
+        const int id = nextId++;
+        busyId = id;
+        Step st;
+        if (!script.isEmpty())
+            st = script.takeFirst();
+        // 异步语义：调用方拿 id 后再回（单发 0ms 定时器，不递归进调用栈）。
+        QTimer::singleShot(0, this, [this, id, st]() {
+            if (busyId != id)
+                return;   // 已被新一轮/cancel 作废
+            busyId = 0;
+            if (st.kind == Tool) {
+                ToolCall tc;
+                tc.id = st.callId.isEmpty() ? QStringLiteral("call_%1").arg(id) : st.callId;
+                tc.name = st.toolName;
+                tc.arguments = QStringLiteral("{}");
+                emit toolCallsReceived(id, QList<ToolCall>{tc});
+            } else if (st.kind == Fail) {
+                emit failed(id, st.text);
+            } else {
+                emit finished(id, st.text.isEmpty() ? QStringLiteral("ok") : st.text);
+            }
+        });
+        return id;
+    }
+    void cancel() override
+    {
+        const int id = busyId;
+        busyId = 0;
+        if (id)
+            emit failed(id, QStringLiteral("cancelled"));
+    }
+    bool isBusy() const override { return busyId != 0; }
+};
 } // namespace
 
 // A 档核心契约（18 条）——与 assertion_registry.py CORE 一致（check-doc-sync [1] 对账）。
@@ -138,7 +214,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E67 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E69 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -2083,6 +2159,524 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         }
         check(67, e67Ok, "对话列表性能与体验：500容量/30首屏/25分页窗口+日期时间分隔+思考工具折叠卡片元数据+渲染缓存+增量模型+滚动条可见+每次打开置底");
     } else skip(67, "对话列表性能与体验");
+
+    // ---- T-916 / D-117：对话页体验（E68，B 档）----
+    // 用户原话：「上滑加载更早的消息 UI 太丑了……滚动到消息接近顶部时，才显示加载中，
+    // 按钮不要常驻展示」「每次点击对话按钮，切换到对话页前会卡一下」「支持页内搜索，
+    // 最好是对话窗口有一个更多按钮（右上角）……独立窗口内，支持日期查找，点击后定位到
+    // 对应消息」「右上角图标变成三个...图标（更多功能），打开菜单后文案改成搜索，
+    // 搜索功能的图标不需要改」。
+    // 守：① 更多按钮图标 = 三点 more（U+E918），菜单项图标仍 search（U+E912）、文案「搜索」；
+    //     ② 菜单开合尺寸（132×44 给死值）；③ 加载更早提示非常驻：到底部不显示、
+    //        滚到顶加载中显示、加载完离开阈值即收起，到最早后滚顶也不显示；
+    //     ④ 页内搜索：关键词（大小写不敏感、全量历史不受首屏窗口限制）+ 日期起止 +
+    //        非法/颠倒日期 dateInvalid + 空条件空结果 + 摘要长度；弹窗尺寸 520×460、
+    //        打开清空旧条件、点结果关闭并定位（窗口前扩 + 高亮 + 滚到目标行）；
+    //     ⑤ keepAlive：切页往返对话页实例恒 1、输入框草稿保留（不销毁重建 → 不卡顿）。
+    if (want(68)) {
+        bool uiOk = true, hintOk = true, searchOk = true, locateOk = true, keepOk = true;
+        QStringList why68;
+        auto expect68 = [&why68](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why68 << QString::fromUtf8(what); }
+        };
+        auto waitMs68 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        auto ux68 = [&core]() {
+            return core.handleCommandForTest(QStringLiteral("chat-ux-state"), QString())
+                       .value(QStringLiteral("ux")).toObject();
+        };
+        auto f68 = [](const QJsonObject &o, const char *k) {
+            return o.value(QString::fromLatin1(k));
+        };
+        ConversationExtension *conv68 = core.conversation();
+        if (!conv68) {
+            why68 << QStringLiteral("conversation 扩展不存在");
+            uiOk = hintOk = searchOk = locateOk = keepOk = false;
+        } else {
+            core.handleCommandForTest(QStringLiteral("open-chat"), QString());
+            waitMs68(500);
+
+            // ① 更多按钮图标 = 三点 more（U+E918）；菜单项图标仍 search、文案「搜索」
+            {
+                const QJsonObject ux = ux68();
+                expect68(uiOk, f68(ux, "moreBtnFound").toBool() && f68(ux, "moreBtnVisible").toBool(),
+                         "信息行右上角「更多」按钮存在且可见");
+                expect68(uiOk, f68(ux, "moreBtnIconName").toString() == QStringLiteral("more"),
+                         "更多按钮图标名为 more（三点，不是放大镜）");
+                expect68(uiOk, f68(ux, "moreBtnGlyph").toString() == QString(QChar(0xE918)),
+                         "更多按钮码点 U+E918");
+                expect68(uiOk, f68(ux, "moreBtnGlyphReady").toBool(),
+                         "图标字体已加载（more 字形可渲染）");
+                expect68(uiOk, f68(ux, "moreSearchItemFound").toBool(), "更多菜单里有搜索项");
+                expect68(uiOk, f68(ux, "moreSearchItemIconName").toString() == QStringLiteral("search"),
+                         "菜单项图标仍为 search（不改）");
+                expect68(uiOk, f68(ux, "moreSearchItemIconGlyph").toString() == QString(QChar(0xE912)),
+                         "菜单项图标码点 U+E912");
+                expect68(uiOk, f68(ux, "moreSearchItemText").toString() == QStringLiteral("搜索"),
+                         "菜单项文案为「搜索」（不是「更多」）");
+            }
+            // ② 更多菜单开合 + 尺寸固定
+            {
+                const QJsonObject off = ux68();
+                expect68(uiOk, !f68(off, "moreMenuVisible").toBool(), "默认更多菜单收起");
+                const QJsonObject opened =
+                    core.handleCommandForTest(QStringLiteral("chat-more-open"), QStringLiteral("1"));
+                waitMs68(120);
+                const QJsonObject ux = ux68();
+                expect68(uiOk, opened.value(QStringLiteral("ok")).toBool()
+                               && f68(ux, "moreMenuVisible").toBool(), "打开更多菜单");
+                expect68(uiOk, qAbs(f68(ux, "moreMenuWidth").toDouble() - 132.0) <= 1.0
+                               && qAbs(f68(ux, "moreMenuHeight").toDouble() - 44.0) <= 1.0,
+                         "更多菜单尺寸固定 132×44（给死值不成环）");
+                core.handleCommandForTest(QStringLiteral("chat-more-open"), QStringLiteral("0"));
+                waitMs68(120);
+                expect68(uiOk, !f68(ux68(), "moreMenuVisible").toBool(), "关闭更多菜单");
+            }
+
+            // ③ 分页加载提示：不常驻，仅 nearTop/加载中出现
+            conv68->clearHistory();
+            waitMs68(150);
+            for (int i = 0; i < 120; ++i) {
+                conv68->injectMessageForTest(i % 2 == 0 ? QStringLiteral("user")
+                                                        : QStringLiteral("assistant"),
+                                             QStringLiteral("提示验证消息 %1：这是一段用来撑高列表的较长正文，确保多行换行。")
+                                                 .arg(i + 1));
+            }
+            waitMs68(1000);
+            {
+                const QJsonObject ux = ux68();
+                expect68(hintOk, f68(ux, "initialBottomDone").toBool(), "首屏置底完成（稳定态）");
+                expect68(hintOk, !f68(ux, "nearTop").toBool(), "首屏位于底部（不在顶部阈值内）");
+                expect68(hintOk, f68(ux, "hasMoreOlder").toBool(), "120 条时还有更早历史（首屏只 30 条）");
+                expect68(hintOk, !f68(ux, "olderHintVisible").toBool(), "到底部时加载提示不常驻显示");
+                expect68(hintOk, f68(ux, "olderHintOpacity").toDouble() <= 0.01,
+                         "到底部时加载提示透明度为 0");
+                // 滚到顶：进入加载态 → 提示此刻出现
+                core.handleCommandForTest(QStringLiteral("scroll-to"), QStringLiteral("0"));
+                const QJsonObject uxL = ux68();
+                expect68(hintOk, f68(uxL, "nearTop").toBool(), "滚到顶 nearTop=true");
+                expect68(hintOk, f68(uxL, "loadingOlder").toBool(), "滚到顶立即进入加载更早一页态");
+                // visible 是显隐判据；opacity 有 120ms Behavior 淡入，只会在过渡中间读到
+                // 非 0 非 1 的值——等一小段（远小于 80ms 加载收尾）确认淡入已开始即可。
+                expect68(hintOk, f68(uxL, "olderHintVisible").toBool(),
+                         "加载中提示此刻显示（不是常驻）");
+                waitMs68(40);
+                expect68(hintOk, f68(ux68(), "olderHintOpacity").toDouble() > 0.01,
+                         "加载中提示淡入可见（opacity > 0）");
+                waitMs68(350);
+                const QJsonObject uxAfter = ux68();
+                const QJsonObject pg = core.handleCommandForTest(QStringLiteral("conv-page-state"), QString());
+                expect68(hintOk, !f68(uxAfter, "loadingOlder").toBool(), "一页加载完成（loadingOlder 复位）");
+                expect68(hintOk, pg.value(QStringLiteral("loadedCount")).toInt() >= 55,
+                         "上滑扩一页：首屏 30 → 至少 55 条");
+                expect68(hintOk, !f68(uxAfter, "nearTop").toBool()
+                                 && !f68(uxAfter, "olderHintVisible").toBool(),
+                         "加载完（锚点补偿停在原阅读位置）后提示收起");
+            }
+            // 反复上滑直到最早 → 已无更早历史时即使滚顶也不显示提示
+            for (int k = 0; k < 12; ++k) {
+                if (!f68(ux68(), "hasMoreOlder").toBool())
+                    break;
+                core.handleCommandForTest(QStringLiteral("scroll-to"), QStringLiteral("0"));
+                waitMs68(240);
+            }
+            {
+                expect68(hintOk, !f68(ux68(), "hasMoreOlder").toBool(), "反复上滑可加载到最早");
+                core.handleCommandForTest(QStringLiteral("scroll-to"), QStringLiteral("0"));
+                waitMs68(300);
+                const QJsonObject ux2 = ux68();
+                expect68(hintOk, f68(ux2, "nearTop").toBool()
+                                 && !f68(ux2, "hasMoreOlder").toBool()
+                                 && !f68(ux2, "loadingOlder").toBool()
+                                 && !f68(ux2, "olderHintVisible").toBool(),
+                         "已到最早且滚到顶：无更早历史不在加载 → 提示不显示");
+            }
+
+            // ④ 页内搜索：关键词 + 日期 + 定位高亮 + 窗口前扩
+            conv68->clearHistory();
+            conv68->injectMessageWithTimeForTest(QStringLiteral("user"),
+                QStringLiteral("唯一关键词 needle-alpha 第一条用于跨窗口搜索"),
+                QStringLiteral("2026-12-20T09:15:00"));
+            for (int i = 0; i < 38; ++i) {
+                conv68->injectMessageWithTimeForTest(i % 2 == 0 ? QStringLiteral("user")
+                                                               : QStringLiteral("assistant"),
+                    QStringLiteral("填充消息 %1：没有命中词的正文内容").arg(i + 1),
+                    QStringLiteral("2026-12-21T12:00:00"));
+            }
+            conv68->injectMessageWithTimeForTest(QStringLiteral("assistant"),
+                QStringLiteral("最新消息 needle-beta 收尾"), QStringLiteral("2026-12-22T10:30:00"));
+            waitMs68(250);
+            {
+                const QVariantMap r1 = conv68->searchMessages(QStringLiteral("needle"),
+                                                              QString(), QString());
+                const QVariantList l1 = r1.value(QStringLiteral("results")).toList();
+                expect68(searchOk, !r1.value(QStringLiteral("dateInvalid")).toBool()
+                                   && l1.size() == 2,
+                         "关键词搜全量历史（不受首屏 30 条窗口限制）→ 2 条");
+                if (l1.size() == 2) {
+                    expect68(searchOk, l1.at(0).toMap().value(QStringLiteral("index")).toInt() == 0
+                                       && l1.at(1).toMap().value(QStringLiteral("index")).toInt() == 39,
+                             "结果带全量历史下标（0 / 39）");
+                    const QString snip = l1.at(0).toMap().value(QStringLiteral("snippet")).toString();
+                    expect68(searchOk, snip.contains(QStringLiteral("needle-alpha")) && snip.size() <= 74,
+                             "摘要围绕关键词截取且长度受限（≤72+省略号）");
+                    expect68(searchOk,
+                             !l1.at(0).toMap().value(QStringLiteral("timeLabel")).toString().isEmpty(),
+                             "结果带消息时间（HH:mm）");
+                }
+                expect68(searchOk,
+                         conv68->searchMessages(QStringLiteral("NEEDLE"), QString(), QString())
+                             .value(QStringLiteral("results")).toList().size() == 2,
+                         "关键词大小写不敏感");
+                const QVariantMap rDay = conv68->searchMessages(QString(), QStringLiteral("2026-12-22"),
+                                                                QStringLiteral("2026-12-22"));
+                expect68(searchOk, !rDay.value(QStringLiteral("dateInvalid")).toBool()
+                                   && rDay.value(QStringLiteral("results")).toList().size() == 1
+                                   && rDay.value(QStringLiteral("results")).toList().first().toMap()
+                                          .value(QStringLiteral("index")).toInt() == 39,
+                         "只按日期筛（当天）→ 1 条（index=39）");
+                expect68(searchOk,
+                         conv68->searchMessages(QStringLiteral("needle"), QStringLiteral("2026-12-20"),
+                                                QStringLiteral("2026-12-20"))
+                             .value(QStringLiteral("results")).toList().size() == 1,
+                         "关键词 + 日期区间同时筛");
+                const QVariantMap rBad = conv68->searchMessages(QStringLiteral("needle"),
+                                                                QStringLiteral("2026/12/22"), QString());
+                expect68(searchOk, rBad.value(QStringLiteral("dateInvalid")).toBool()
+                                   && rBad.value(QStringLiteral("results")).toList().isEmpty(),
+                         "日期格式非法 → dateInvalid 且无结果");
+                expect68(searchOk,
+                         conv68->searchMessages(QStringLiteral("needle"), QStringLiteral("2026-12-22"),
+                                                QStringLiteral("2026-12-20"))
+                             .value(QStringLiteral("dateInvalid")).toBool(),
+                         "起止颠倒 → dateInvalid");
+                expect68(searchOk,
+                         !conv68->searchMessages(QString(), QString(), QString())
+                              .value(QStringLiteral("dateInvalid")).toBool()
+                             && conv68->searchMessages(QString(), QString(), QString())
+                                    .value(QStringLiteral("results")).toList().isEmpty(),
+                         "关键词与日期都空 → 空结果（不报日期错误）");
+                expect68(locateOk, conv68->revealMessage(-1) == -1 && conv68->revealMessage(9999) == -1,
+                         "revealMessage 越界返回 -1");
+                const QJsonObject cs = core.handleCommandForTest(QStringLiteral("conv-search"),
+                                                                 QStringLiteral("needle||"));
+                expect68(searchOk, cs.value(QStringLiteral("ok")).toBool()
+                                   && cs.value(QStringLiteral("count")).toInt() == 2,
+                         "conv-search 命令通道与页内搜索同一 C++ 入口");
+                const QJsonObject rv = core.handleCommandForTest(QStringLiteral("conv-reveal"),
+                                                                 QStringLiteral("0"));
+                expect68(locateOk, rv.value(QStringLiteral("ok")).toBool()
+                                   && rv.value(QStringLiteral("row")).toInt() == 0
+                                   && rv.value(QStringLiteral("loadedStart")).toInt() == 0
+                                   && rv.value(QStringLiteral("loadedCount")).toInt() == 40,
+                         "conv-reveal 0：窗口前扩到包含第 0 条（全量 40）");
+            }
+            // 弹窗路径：打开 → 清旧条件 → 关键词/日期/非法日期 → 点结果定位
+            {
+                const QJsonObject op = core.handleCommandForTest(QStringLiteral("chat-search-open"),
+                                                                 QStringLiteral("1"));
+                waitMs68(120);
+                const QJsonObject ux = ux68();
+                expect68(searchOk, op.value(QStringLiteral("ok")).toBool()
+                                   && f68(ux, "searchDialogFound").toBool()
+                                   && f68(ux, "searchDialogVisible").toBool(),
+                         "打开页内搜索独立弹窗");
+                expect68(searchOk, qAbs(f68(ux, "searchDialogWidth").toDouble() - 520.0) <= 1.0
+                                   && qAbs(f68(ux, "searchDialogHeight").toDouble() - 460.0) <= 1.0,
+                         "弹窗尺寸固定 520×460（给死值不成环）");
+                expect68(searchOk, f68(ux, "searchKeyword").toString().isEmpty()
+                                   && f68(ux, "searchFrom").toString().isEmpty()
+                                   && f68(ux, "searchTo").toString().isEmpty(),
+                         "每次打开清空上次搜索条件");
+                const QJsonObject d1 = core.handleCommandForTest(QStringLiteral("chat-search-do"),
+                                                                 QStringLiteral("needle||"));
+                waitMs68(100);
+                const QJsonObject ux1 = ux68();
+                expect68(searchOk, d1.value(QStringLiteral("ok")).toBool()
+                                   && f68(ux1, "searchSearched").toBool()
+                                   && f68(ux1, "searchResultCount").toInt() == 2,
+                         "弹窗内关键词搜索 → 2 条结果");
+                expect68(searchOk, f68(ux1, "searchKeyword").toString() == QStringLiteral("needle"),
+                         "诊断回读关键词输入");
+                core.handleCommandForTest(QStringLiteral("chat-search-do"),
+                                          QStringLiteral("needle|2026-12-22|2026-12-22"));
+                waitMs68(100);
+                const QJsonObject ux2 = ux68();
+                expect68(searchOk, f68(ux2, "searchResultCount").toInt() == 1
+                                   && !f68(ux2, "searchDateInvalid").toBool(),
+                         "弹窗内关键词 + 日期区间 → 1 条");
+                core.handleCommandForTest(QStringLiteral("chat-search-do"),
+                                          QStringLiteral("needle|2026-13-40|"));
+                waitMs68(100);
+                const QJsonObject ux3 = ux68();
+                expect68(searchOk, f68(ux3, "searchDateInvalid").toBool()
+                                   && f68(ux3, "searchResultCount").toInt() == 0,
+                         "弹窗内非法日期 → 日期错误态且无结果");
+                // 复位为 40 条全量（窗口 30）再点结果 1（全量下标 0，不在首屏窗口内）
+                core.handleCommandForTest(QStringLiteral("chat-search-do"), QStringLiteral("needle||"));
+                waitMs68(100);
+                const QJsonObject pgBefore = core.handleCommandForTest(QStringLiteral("conv-page-state"),
+                                                                       QString());
+                expect68(locateOk, pgBefore.value(QStringLiteral("loadedCount")).toInt() == 40
+                                   && pgBefore.value(QStringLiteral("loadedStart")).toInt() == 0,
+                         "前置：窗口已含全量（可点首条定位）");
+                const QJsonObject pick = core.handleCommandForTest(QStringLiteral("chat-search-pick"),
+                                                                   QStringLiteral("0"));
+                waitMs68(300);
+                const QJsonObject uxP = ux68();
+                const QJsonObject pgP = core.handleCommandForTest(QStringLiteral("conv-page-state"),
+                                                                  QString());
+                expect68(locateOk, pick.value(QStringLiteral("ok")).toBool(), "点击搜索结果第 1 条");
+                expect68(locateOk, !f68(uxP, "searchDialogVisible").toBool(), "点结果后弹窗自动关闭");
+                expect68(locateOk, f68(uxP, "highlightIndex").toInt() == 0
+                                   && f68(uxP, "highlightRow").toInt() == 0,
+                         "定位到第 0 条并高亮（highlightIndex/highlightRow）");
+                expect68(locateOk, pgP.value(QStringLiteral("loadedStart")).toInt() == 0
+                                   && pgP.value(QStringLiteral("loadedCount")).toInt() == 40,
+                         "定位后窗口包含目标（全量 40）");
+                expect68(locateOk, f68(uxP, "contentY").toDouble() <= 120.5,
+                         "目标行滚进视口（首行靠顶）");
+                // 再搜一次点第 2 条（全量下标 39，末尾）
+                core.handleCommandForTest(QStringLiteral("chat-search-open"), QStringLiteral("1"));
+                waitMs68(80);
+                core.handleCommandForTest(QStringLiteral("chat-search-do"), QStringLiteral("needle||"));
+                waitMs68(80);
+                core.handleCommandForTest(QStringLiteral("chat-search-pick"), QStringLiteral("1"));
+                waitMs68(300);
+                const QJsonObject uxP2 = ux68();
+                expect68(locateOk, f68(uxP2, "highlightIndex").toInt() == 39
+                                   && f68(uxP2, "highlightRow").toInt() == 39
+                                   && f68(uxP2, "contentY").toDouble() > 120.0,
+                         "点第 2 条结果 → 高亮第 39 条且视口滚离顶部");
+            }
+
+            // ⑤ keepAlive：切页往返不重建对话页 + 输入草稿保留
+            {
+                expect68(keepOk, f68(ux68(), "chatPageInstances").toInt() == 1, "对话页实例数 1");
+                core.handleCommandForTest(QStringLiteral("chat-input"), QStringLiteral("切页草稿保留"));
+                core.handleCommandForTest(QStringLiteral("open-todo"), QString());
+                waitMs68(220);
+                core.handleCommandForTest(QStringLiteral("open-settings"), QString());
+                waitMs68(180);
+                core.handleCommandForTest(QStringLiteral("open-chat"), QString());
+                waitMs68(300);
+                const QJsonObject k1 = ux68();
+                expect68(keepOk, f68(k1, "chatPageInstances").toInt() == 1,
+                         "切页往返后对话页实例仍为 1（不销毁重建 → 切页不卡）");
+                expect68(keepOk, f68(k1, "inputText").toString() == QStringLiteral("切页草稿保留"),
+                         "切页往返后输入框草稿保留（keepAlive 生效）");
+                core.handleCommandForTest(QStringLiteral("chat-input"), QString());
+                waitMs68(80);
+            }
+            conv68->clearHistory();
+            waitMs68(150);
+        }
+        const bool e68Ok = uiOk && hintOk && searchOk && locateOk && keepOk;
+        if (!e68Ok) {
+            qWarning().noquote() << "      E68 分解：ui=" << uiOk << " hint=" << hintOk
+                                 << " search=" << searchOk << " locate=" << locateOk
+                                 << " keep=" << keepOk
+                                 << " 失败项=" << why68.join(QStringLiteral("、"));
+        }
+        check(68, e68Ok, "对话页体验：三点更多图标+菜单文案搜索+加载提示非常驻+页内搜索(关键词/日期/定位高亮)+keepAlive不重建");
+    } else skip(68, "对话页体验");
+
+    // ---- T-916 / D-117：工具循环 20 轮 + 达上限提示条 + 继续/停止（E69，B 档）----
+    // 用户原话：「工具调用5轮，太少了，你改成一个更合适的数目，比如20次，如果超过了，
+    // 你可以给我一个提示，问我是否继续」。
+    // 用 LLM 替身（不联网）驱动真实工具循环：list_tasks 取数类（directResult=false）每轮
+    // 续问模型 → 第 21 次 toolCallsReceived 撞上限暂停（toolLimitReached、不写 lastError、
+    // 不落盘、不直呈）→ 停止直呈已成功工具结果（含工具步骤元数据）/
+    // 继续保留上下文续问（上下文含前 20 轮 tool 结果）→ 最终答复落盘。
+    if (want(69)) {
+        bool loopOk = true, stopOk = true, contOk = true, barOk = true;
+        QStringList why69;
+        auto expect69 = [&why69](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why69 << QString::fromUtf8(what); }
+        };
+        auto waitMs69 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        auto waitUntil69 = [](const std::function<bool()> &pred, int timeoutMs) {
+            QElapsedTimer t;
+            t.start();
+            while (!pred() && t.elapsed() < timeoutMs) {
+                QEventLoop loop;
+                QTimer::singleShot(5, &loop, &QEventLoop::quit);
+                loop.exec();
+            }
+            return pred();
+        };
+        auto f69 = [](const QJsonObject &o, const char *k) {
+            return o.value(QString::fromLatin1(k));
+        };
+        auto sim69 = [&core](const char *v) {
+            return core.handleCommandForTest(QStringLiteral("conv-tool-limit-sim"),
+                                             QString::fromLatin1(v));
+        };
+        ConversationExtension *conv69 = core.conversation();
+        if (!conv69) {
+            why69 << QStringLiteral("conversation 扩展不存在");
+            loopOk = stopOk = contOk = barOk = false;
+        } else {
+            core.handleCommandForTest(QStringLiteral("open-chat"), QString());
+            waitMs69(450);
+
+            // ① 提示条链路（模拟态，不依赖真实网络）：显隐 + 文案含上限数 20
+            {
+                const QJsonObject u0 = core.handleCommandForTest(QStringLiteral("chat-ux-state"), QString())
+                                           .value(QStringLiteral("ux")).toObject();
+                expect69(barOk, !f69(u0, "toolLimitBarVisible").toBool(), "默认工具上限提示条隐藏");
+                const QJsonObject on = sim69("1");
+                waitMs69(120);
+                const QJsonObject u1 = core.handleCommandForTest(QStringLiteral("chat-ux-state"), QString())
+                                           .value(QStringLiteral("ux")).toObject();
+                expect69(barOk, on.value(QStringLiteral("ok")).toBool()
+                                && f69(u1, "toolLimitBarFound").toBool()
+                                && f69(u1, "toolLimitBarVisible").toBool(),
+                         "工具达上限提示条显示");
+                expect69(barOk, f69(u1, "toolLimitText").toString().contains(QStringLiteral("20")),
+                         "提示文案带上限次数 20（来自同一常量 maxToolRounds）");
+                const QJsonObject st = core.handleCommandForTest(QStringLiteral("conv-tool-state"),
+                                                                 QString());
+                expect69(loopOk, st.value(QStringLiteral("maxToolRounds")).toInt() == 20,
+                         "单轮工具调用上限 = 20");
+                sim69("0");
+                waitMs69(120);
+                const QJsonObject u2 = core.handleCommandForTest(QStringLiteral("chat-ux-state"), QString())
+                                           .value(QStringLiteral("ux")).toObject();
+                expect69(barOk, !f69(u2, "toolLimitBarVisible").toBool(), "清除暂停态后提示条隐藏");
+            }
+
+            // ② 真链路：替身模型连续 20 轮 list_tasks → 第 21 次调用撞上限暂停
+            ILlmClient *origLlm = conv69->llmClient();
+            FakeLlmClient fake;
+            conv69->clearHistory();
+            conv69->setLlmForTest(&fake);
+            {
+                for (int i = 0; i < 21; ++i) {
+                    FakeLlmClient::Step st;
+                    st.kind = FakeLlmClient::Tool;
+                    st.toolName = QStringLiteral("list_tasks");
+                    fake.script.append(st);
+                }
+                const bool accepted = conv69->sendMessage(QStringLiteral("请列出当前任务列表"));
+                expect69(loopOk, accepted, "发送消息被接受（替身模型已配置）");
+                const bool reached = waitUntil69([conv69]() { return conv69->toolLimitReached(); }, 8000);
+                expect69(loopOk, reached, "连续 20 轮工具调用后暂停（toolLimitReached）");
+                expect69(loopOk, !conv69->busy(), "达上限暂停后 busy=false（不卡在响应中）");
+                expect69(loopOk, conv69->lastError().isEmpty(), "达上限不是错误（不写 lastError）");
+                expect69(loopOk, conv69->totalCount() == 1,
+                         "达上限不落盘（只有用户那 1 条消息）");
+                expect69(loopOk, fake.seen.size() == 21,
+                         "模型被调用 21 次：20 轮工具 + 第 21 次触发上限判定");
+                bool toolsDeclared = false;
+                if (!fake.seenTools.isEmpty()) {
+                    for (const QJsonValue &v : fake.seenTools.first()) {
+                        if (v.toObject().value(QStringLiteral("function")).toObject()
+                                .value(QStringLiteral("name")).toString()
+                            == QStringLiteral("list_tasks"))
+                            toolsDeclared = true;
+                    }
+                }
+                expect69(loopOk, toolsDeclared, "首轮请求带 tools 声明（function calling 生效）");
+                // 真实链路下 QML 提示条跟着 toolLimitReached 显隐
+                waitMs69(150);
+                const QJsonObject uL = core.handleCommandForTest(QStringLiteral("chat-ux-state"), QString())
+                                           .value(QStringLiteral("ux")).toObject();
+                expect69(barOk, f69(uL, "toolLimitBarVisible").toBool()
+                                && f69(uL, "toolLimitText").toString().contains(QStringLiteral("20")),
+                         "真实撞上限后界面提示条显示（20 次 / 是否继续）");
+                expect69(loopOk, conv69->maxToolRounds() == 20, "maxToolRounds 常量 20");
+            }
+            // ③ 停止：已成功的工具结果直呈（附 20 条工具步骤元数据），清暂停态
+            {
+                conv69->stopToolLoop();
+                waitMs69(150);
+                expect69(stopOk, !conv69->toolLimitReached(), "停止后暂停态清除");
+                expect69(stopOk, !conv69->busy(), "停止后 busy=false");
+                expect69(stopOk, conv69->totalCount() == 2, "停止直呈一条 assistant 消息");
+                if (conv69->totalCount() == 2) {
+                    const QVariantMap last = conv69->messages().last().toMap();
+                    expect69(stopOk, last.value(QStringLiteral("role")).toString()
+                                     == QStringLiteral("assistant"),
+                             "直呈消息角色 assistant");
+                    expect69(stopOk, !last.value(QStringLiteral("content")).toString().trimmed().isEmpty(),
+                             "直呈消息带已读到的工具结果（非空）");
+                    const QVariantList steps = last.value(QStringLiteral("tools")).toList();
+                    expect69(stopOk, steps.size() == 20
+                                     && steps.first().toMap().value(QStringLiteral("name")).toString()
+                                            == QStringLiteral("list_tasks"),
+                             "20 条工具步骤随直呈消息落盘（折叠卡片数据源）");
+                }
+                const QJsonObject uS = core.handleCommandForTest(QStringLiteral("chat-ux-state"), QString())
+                                           .value(QStringLiteral("ux")).toObject();
+                expect69(barOk, !f69(uS, "toolLimitBarVisible").toBool(), "停止后提示条隐藏");
+                conv69->stopToolLoop();
+                expect69(stopOk, conv69->totalCount() == 2, "非暂停态调用停止无副作用");
+            }
+            // ④ 继续：保留本轮上下文（含前 20 轮 tool 结果）续问模型 → 最终答复落盘
+            {
+                conv69->clearHistory();
+                fake.script.clear();
+                fake.seen.clear();
+                fake.seenTools.clear();
+                for (int i = 0; i < 21; ++i) {
+                    FakeLlmClient::Step st;
+                    st.kind = FakeLlmClient::Tool;
+                    st.toolName = QStringLiteral("list_tasks");
+                    fake.script.append(st);
+                }
+                conv69->sendMessage(QStringLiteral("请列出当前任务列表"));
+                expect69(contOk, waitUntil69([conv69]() { return conv69->toolLimitReached(); }, 8000),
+                         "再次跑到上限暂停");
+                FakeLlmClient::Step fin;
+                fin.kind = FakeLlmClient::Final;
+                fin.text = QStringLiteral("继续之后的最终答复");
+                fake.script.append(fin);
+                const int seenBefore = fake.seen.size();
+                const bool cont = conv69->continueToolLoop();
+                expect69(contOk, cont, "暂停态下继续返回 true（保留上下文续问）");
+                expect69(contOk, conv69->toolLimitReached() == false, "继续后暂停态立即清除");
+                const bool done = waitUntil69([conv69]() { return !conv69->busy(); }, 5000);
+                expect69(contOk, done, "继续后的请求正常结束（busy 回落）");
+                expect69(contOk, fake.seen.size() == seenBefore + 1, "继续只多发起一次模型请求");
+                if (fake.seen.size() == seenBefore + 1) {
+                    const QList<ChatMessage> ctxMsg = fake.seen.last();
+                    int toolMsgs = 0;
+                    for (const ChatMessage &m : ctxMsg)
+                        if (m.role == QLatin1String("tool"))
+                            ++toolMsgs;
+                    expect69(contOk, ctxMsg.size() == 42 && toolMsgs == 20,
+                             "继续时上下文完整保留（system+user + 20 组 assistant/tool = 42 条）");
+                }
+                expect69(contOk, conv69->totalCount() == 2, "最终答复落盘（共 2 条）");
+                if (conv69->totalCount() == 2) {
+                    expect69(contOk,
+                             conv69->messages().last().toMap().value(QStringLiteral("content")).toString()
+                                 == QStringLiteral("继续之后的最终答复"),
+                             "最后一条为继续后的最终答复");
+                }
+                expect69(contOk, conv69->lastError().isEmpty(), "继续链路无残留错误");
+                expect69(contOk, !conv69->continueToolLoop(), "非暂停态调用继续返回 false");
+            }
+            conv69->setLlmForTest(origLlm);
+            conv69->clearHistory();
+            waitMs69(120);
+        }
+        const bool e69Ok = loopOk && stopOk && contOk && barOk;
+        if (!e69Ok) {
+            qWarning().noquote() << "      E69 分解：loop=" << loopOk << " stop=" << stopOk
+                                 << " cont=" << contOk << " bar=" << barOk
+                                 << " 失败项=" << why69.join(QStringLiteral("、"));
+        }
+        check(69, e69Ok, "工具循环 20 轮上限：达上限暂停提示(是否继续)+停止直呈工具结果+继续保留上下文续问");
+    } else skip(69, "工具循环 20 轮上限");
 
     // ---- T-998 / D-115：站点模板规则文档（E66，B 档）----
     // 守「界面只配令牌，读取 API 模板/检索模板/站点协议只在规则目录的规则文档里配」：
