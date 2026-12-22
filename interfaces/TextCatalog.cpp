@@ -148,6 +148,22 @@ const QString kJustNow = QStringLiteral("刚刚");
 const QString kMinutesAgo = QStringLiteral("%1 分钟前");
 const QString kHoursAgo = QStringLiteral("%1 小时前");
 const QString kDaysAgo = QStringLiteral("%1 天前");
+const QString kImgTooMany = QStringLiteral("一条消息最多 %1 张图片");
+const QString kAttachPlaceholder = QStringLiteral("看看这些附件");
+const QString kAttachTooMany = QStringLiteral("最多添加 %1 个文件或文件夹");
+const QString kAttachMissing = QStringLiteral("文件不存在或无法读取：%1");
+const QString kAttachIntro = QStringLiteral("【用户拖入对话的本地文件/文件夹（程序按路径注入的参考内容）】");
+const QString kAttachTextHeader = QStringLiteral("--- 文本文件：%1\n路径：%2\n内容：\n");
+const QString kAttachTextTruncated = QStringLiteral(
+    "\n…（文件共 %1 KB，这里只嵌入前 %2 KB；其余可用 read_file 的 offset=%3 继续读）");
+const QString kAttachTextBinary = QStringLiteral(
+    "--- 文件：%1\n路径：%2\n（看起来是二进制内容，无法作为文本嵌入；可用 read_file 如实确认）");
+const QString kAttachTextMissing = QStringLiteral(
+    "--- 文件：%1\n路径：%2\n（发送时文件不存在或无法读取，未嵌入内容）");
+const QString kAttachFolder = QStringLiteral(
+    "--- 文件夹：%1\n路径：%2\n（只给了路径，没有自动读取；要看里面第一层有什么，请调用 list_dir）");
+const QString kAttachDoc = QStringLiteral(
+    "--- 文件：%1\n路径：%2\n（这类格式无法直接读取，read_file 也会如实返回不支持；不要编造内容）");
 }
 
 namespace Local {
@@ -158,6 +174,15 @@ const QString kFileMissing = QStringLiteral("文件不存在：%1");
 const QString kFileTooLarge = QStringLiteral("文件太大（%1 KB），超过 %2 KB 上限");
 const QString kFileOpenFail = QStringLiteral("无法打开文件：%1");
 const QString kFileBinary = QStringLiteral("这是二进制文件，暂不支持读取：%1");
+const QString kFormatUnsupported = QStringLiteral(
+    "这类格式暂不支持直接读取（%1，.%2），只能作为路径引用，无法读取内容。");
+const QString kReadBadRange = QStringLiteral(
+    "offset/limit 需要是非负整数，收到：offset=%1，limit=%2");
+const QString kOffsetBeyond = QStringLiteral(
+    "offset 超出文件大小（文件共 %1 字节，收到 offset=%2）");
+const QString kReadOffsetNote = QStringLiteral("…（从第 %1 字节开始，前面内容已省略）\n");
+const QString kReadMoreNote = QStringLiteral(
+    "\n…（文件共 %1 字节，已读到第 %2 字节；用 read_file 的 offset=%3 继续读）");
 const QString kDirNeedPath = QStringLiteral("请给出目录路径，如 /列出目录 C:\\Users");
 const QString kDirMissing = QStringLiteral("目录不存在：%1");
 const QString kDirHeader = QStringLiteral("%1 下共 %2 项：\n");

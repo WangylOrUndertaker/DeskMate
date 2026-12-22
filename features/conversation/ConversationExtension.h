@@ -139,6 +139,22 @@ public:
     // imagePaths 为本地绝对路径；内部会过滤不存在的文件与超大图片，
     // 并在免费通道下明确拒绝（该通道实测不支持图片输入）。
     Q_INVOKABLE bool sendMessageWithImages(const QString &text, const QStringList &imagePaths);
+    // T-1000（D-119）常量：单条消息最多 10 张图片（用户拍板 4 → 10）；附件最多 20 个；
+    // 文本/代码附件嵌入上下文的软上限 64KB（超出只嵌入前 64KB 并附 read_file 续读 offset）。
+    static constexpr int kMaxImageCount = 10;
+    static constexpr int kMaxAttachFiles = 20;
+    static constexpr qint64 kMaxAttachTextBytes = 64 * 1024;
+    // T-1000（D-119）：带附件发送（文本/代码文件嵌内容、文件夹与文档只给路径引用）。
+    // filePaths 为拖入/粘贴加入待发区的本地路径；内部按当下文件状态重新分类并落盘 files 字段。
+    Q_INVOKABLE bool sendMessageWithAttachments(const QString &text, const QStringList &imagePaths,
+                                                const QStringList &filePaths);
+    // T-1000（D-119）：把拖入的路径按扩展名/存在性分类（图片/文本/文件夹/文档/二进制/缺失/超大），
+    // 返回 [{path,name,kind,size,isDir,error}]，同批去重。QML 据此分流到待发图片或待发附件。
+    Q_INVOKABLE QVariantList classifyPaths(const QStringList &paths) const;
+    // 单条消息最多图片数（QML 待发列表与 C++ 校验同一常量）
+    Q_INVOKABLE int maxImages() const { return kMaxImageCount; }
+    // 单条消息最多文件/文件夹附件数
+    Q_INVOKABLE int maxAttachFiles() const { return kMaxAttachFiles; }
     // 当前通道是否支持图片输入（QML 据此决定粘贴时是否放行，避免用户粘了才被拒）
     Q_INVOKABLE bool supportsImages() const;
     // 2026-12-14 删除了 pickImageFile()（原生选图对话框）：发图入口改成输入框
@@ -380,9 +396,13 @@ private:
     void appendMessage(const QString &role, const QString &content, const QStringList &imagePaths,
                        const QString &format = QString());
     // T-999：完整落盘入口（时间/思考过程/工具步骤显式传入；旧调用方走上面两个重载）。
+    // T-1000（D-119）：files 可选（附件路径引用只落元数据，不落文本内容）。
     void appendMessageFull(const QString &role, const QString &content, const QStringList &imagePaths,
                            const QString &format, const QString &isoTime,
-                           const QString &reasoning, const QJsonArray &tools);
+                           const QString &reasoning, const QJsonArray &tools,
+                           const QJsonArray &files = QJsonArray());
+    // T-1000（D-119）：附件路径的现有文件分类结果（不含 error 字段的纯元数据数组）。
+    QJsonArray classifyFileMeta(const QStringList &paths, QStringList *errorsOut) const;
     // T-999：构造消息项（含 time/timeLabel/dateLabel/reasoning/tools）
     QVariantList buildMessageList(int from, int to) const;
     // T-999：按消息对象构造一行（prevDate 用于决定 dateLabel：与上一条同一天则不插分隔）
@@ -467,7 +487,7 @@ private:
     QList<SessionMeta> m_sessions;
     QString m_activeSessionId;
     bool m_sessionDirty = false;  // 激活会话消息有增删改（save 时刷新 updatedAt 并通知列表重排）
-    QJsonArray m_history;         // [{role, content, images?, time?, reasoning?, tools?}]，最多 kMaxMessages 条（激活会话）
+    QJsonArray m_history;         // [{role, content, images?, files?, time?, reasoning?, tools?}]，最多 kMaxMessages 条（激活会话）
     // T-999：可见窗口（尾部窗口：模型始终持有最近 min(size, m_loadedCount) 条）。
     // 新消息到来时窗口不自动纳入更早消息（只滑一格），loadOlder() 才往前扩。
     QVariantList m_allRows;       // 与 m_history 下标对齐的全量行缓存

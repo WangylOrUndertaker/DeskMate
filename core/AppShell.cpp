@@ -1108,6 +1108,20 @@ QQuickItem *findChatPageItem(QQuickWindow *win)
     }
     return fallback;
 }
+// T-1000（D-119）：沿视觉树（childItems）按 objectName 递归找项。
+// Repeater 的 delegate 只挂在视觉树上（QObject 父不是 window），findChildren 找不到。
+QQuickItem *findVisualByObjectName(QQuickItem *root, const QString &name)
+{
+    if (!root) return nullptr;
+    if (root->objectName() == name) return root;
+    const QList<QQuickItem *> kids = root->childItems();
+    for (QQuickItem *c : kids) {
+        if (QQuickItem *hit = findVisualByObjectName(c, name))
+            return hit;
+    }
+    return nullptr;
+}
+
 // T-916：在 QObject 子树里按 objectName 找对象；preferVisible=true 时优先可见实例。
 QObject *findByObjectName(QQuickWindow *win, const QString &name, bool preferVisible)
 {
@@ -1291,6 +1305,58 @@ QJsonObject AppShell::chatUxStateJson() const
     QObject *chatInput = findByObjectName(quickWin, QStringLiteral("chatInput"), true);
     if (chatInput)
         out[QStringLiteral("inputText")] = chatInput->property("text").toString();
+    // ── T-1000（D-119）：待发附件/图片、拖放态、输入区高度 ──
+    if (chatPage) {
+        const QVariantList pImgs = chatPage->property("pendingImages").toList();
+        const QVariantList pFiles = chatPage->property("pendingFiles").toList();
+        QStringList imgPaths;
+        for (const QVariant &v : pImgs)
+            imgPaths << v.toString();
+        QJsonArray imgArr;
+        for (const QString &s : imgPaths)
+            imgArr.append(s);
+        QJsonArray fileArr;
+        for (const QVariant &v : pFiles) {
+            const QVariantMap m = v.toMap();
+            QJsonObject o;
+            o[QStringLiteral("path")] = m.value(QStringLiteral("path")).toString();
+            o[QStringLiteral("name")] = m.value(QStringLiteral("name")).toString();
+            o[QStringLiteral("kind")] = m.value(QStringLiteral("kind")).toString();
+            o[QStringLiteral("size")] = m.value(QStringLiteral("size")).toDouble();
+            o[QStringLiteral("isDir")] = m.value(QStringLiteral("isDir")).toBool();
+            fileArr.append(o);
+        }
+        out[QStringLiteral("pendingImageCount")] = pImgs.size();
+        out[QStringLiteral("pendingImagePaths")] = imgArr;
+        out[QStringLiteral("pendingFileCount")] = pFiles.size();
+        out[QStringLiteral("pendingFiles")] = fileArr;
+        out[QStringLiteral("pendingHasFiles")] = chatPage->property("hasPending").toBool();
+        out[QStringLiteral("maxImages")] = chatPage->property("maxImages").toInt();
+        out[QStringLiteral("maxAttachFiles")] = chatPage->property("maxAttachFiles").toInt();
+        out[QStringLiteral("dropActive")] = chatPage->property("dropActive").toBool();
+        out[QStringLiteral("pasteHint")] = chatPage->property("pasteHint").toString();
+        out[QStringLiteral("inputAreaHeight")] = chatPage->property("inputAreaH").toDouble();
+        out[QStringLiteral("pendingStripVisible")] =
+            chatPage->property("pendingImages").toList().size() > 0;
+    }
+    QObject *inputAreaItem = findByObjectName(quickWin, QStringLiteral("chatInputArea"), true);
+    out[QStringLiteral("inputAreaFound")] = inputAreaItem != nullptr;
+    if (inputAreaItem) {
+        QQuickItem *qi = qobject_cast<QQuickItem *>(inputAreaItem);
+        out[QStringLiteral("inputAreaActualHeight")] = qi ? qi->height() : inputAreaItem->property("height").toDouble();
+    }
+    QObject *dropAreaItem = findByObjectName(quickWin, QStringLiteral("chatDropArea"), false);
+    out[QStringLiteral("dropAreaFound")] = dropAreaItem != nullptr;
+    if (dropAreaItem) {
+        QQuickItem *qi = qobject_cast<QQuickItem *>(dropAreaItem);
+        out[QStringLiteral("dropAreaWidth")] = qi ? qi->width() : dropAreaItem->property("width").toDouble();
+        out[QStringLiteral("dropAreaHeight")] = qi ? qi->height() : dropAreaItem->property("height").toDouble();
+    }
+    // T-1000（D-119）：气泡附件 chip 由 Repeater delegate 生成，delegate 只挂在视觉树上
+    //（QObject 父节点不是 window）→ 必须沿 childItems() 递归找，findChildren<QObject*> 找不到。
+    out[QStringLiteral("bubbleFilesFound")] =
+        findVisualByObjectName(quickWin->contentItem(), QStringLiteral("bubbleFiles_0")) != nullptr;
+
     // 诊断：对话页实例数（keepAlive 后切页不应重建 → 恒为 1）
     {
         int n = 0;
@@ -1448,6 +1514,58 @@ bool AppShell::chatSessionDeleteDoForTest(bool confirm)
     if (confirmDlg)
         QMetaObject::invokeMethod(confirmDlg, "reject", Qt::DirectConnection);
     return true;
+}
+
+// ---- T-1000（D-119）：对话附件拖放/待发区测试钩子 ----
+bool AppShell::chatDropForTest(const QStringList &urlsOrPaths)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QQuickItem *chatPage = findChatPageItem(quickWin);
+    if (!chatPage) return false;
+    QVariantList params;
+    for (const QString &s : urlsOrPaths)
+        params.append(QVariant(s));
+    return QMetaObject::invokeMethod(chatPage, "dropUrls", Qt::DirectConnection,
+                                     Q_ARG(QVariant, QVariant(params)));
+}
+
+bool AppShell::chatPasteImageForTest()
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QQuickItem *chatPage = findChatPageItem(quickWin);
+    if (!chatPage) return false;
+    return QMetaObject::invokeMethod(chatPage, "pasteImage", Qt::DirectConnection);
+}
+
+bool AppShell::chatRemovePendingImageForTest(int index)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QQuickItem *chatPage = findChatPageItem(quickWin);
+    if (!chatPage) return false;
+    return QMetaObject::invokeMethod(chatPage, "removeImage", Qt::DirectConnection,
+                                     Q_ARG(QVariant, index));
+}
+
+bool AppShell::chatRemovePendingFileForTest(int index)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QQuickItem *chatPage = findChatPageItem(quickWin);
+    if (!chatPage) return false;
+    return QMetaObject::invokeMethod(chatPage, "removeFile", Qt::DirectConnection,
+                                     Q_ARG(QVariant, index));
+}
+
+bool AppShell::chatSendForTest()
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QQuickItem *chatPage = findChatPageItem(quickWin);
+    if (!chatPage) return false;
+    return QMetaObject::invokeMethod(chatPage, "send", Qt::DirectConnection);
 }
 
 } // namespace DeskMate

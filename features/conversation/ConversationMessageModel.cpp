@@ -27,6 +27,7 @@ QVariant ConversationMessageModel::fieldOf(const QVariantMap &row, int role)
     case MsgDateTextRole:   return row.value(QStringLiteral("dateText"));
     case MsgReasoningRole:  return row.value(QStringLiteral("reasoning"));
     case MsgToolsRole:      return row.value(QStringLiteral("tools"));
+    case MsgFilesRole:      return row.value(QStringLiteral("files"));
     default:                return QVariant();
     }
 }
@@ -51,6 +52,7 @@ QHash<int, QByteArray> ConversationMessageModel::roleNames() const
     r.insert(MsgDateTextRole, "msgDateText");
     r.insert(MsgReasoningRole, "msgReasoning");
     r.insert(MsgToolsRole, "msgTools");
+    r.insert(MsgFilesRole, "msgFiles");
     return r;
 }
 
