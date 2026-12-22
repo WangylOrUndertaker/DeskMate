@@ -511,6 +511,8 @@ python tools\test\verify_t970_ipc.py
 | `activate`（或空行） | `{"ok":true,"cmd":"activate"}` + 激活窗口 |
 | `status` | `{"ok":true,"status":{shell/settings/state/...}}`（外壳/设置/扩展状态快照）。**当前页的读路径是 `status.status.shell.page`**，多一层 `status` 键——不是顶层 `page`，也不是 `shell`。本轮连猜错两次 |
 | `scroll-state` | `{"ok":true,"scroll":{page,available,contentY,contentHeight,viewportHeight,atBottom,scrollable,thumbOpacity,nearTop}}`（D-90：读当前页 ScrollArea 滚动几何，只读诊断；不在可滚动页时 available=false；D-116/T-999 增 `thumbOpacity`（滚动条滑块可见度，`>0`=可见）与 `nearTop`（是否靠近顶部，触发分页），查找 ScrollArea 优先可见实例） |
+| `settings-item-rect <分类>` | 读设置页导航项相对页根几何（只读，供真实鼠标点击探针/截图核对，D-123） |
+| `settings-nav <分类>` | 设置页分类切换（只读 UI 导航，D-123/T-1013；general/ai/feishu/web/storage/about） |
 | `settings-ux-state` | 设置页改版诊断快照（分类/折叠/搜索/子窗口/行式结构，D-123/T-1013；只读） |
 | `scroll-to <y>` | `{"ok":bool}`（D-90：测试用，把当前页 ScrollArea 滚到指定 contentY，模拟用户滚动；夹到合法范围） |
 | `quit` | `{"ok":true}` 后进程退出，退出码 0 |

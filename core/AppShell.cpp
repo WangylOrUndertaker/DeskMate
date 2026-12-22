@@ -1462,6 +1462,30 @@ bool AppShell::settingsNavForTest(const QString &category)
                                      Q_ARG(QVariant, category));
 }
 
+QJsonObject AppShell::settingsItemRect(const QString &key) const
+{
+    QJsonObject out;
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) { out[QStringLiteral("ok")] = false; return out; }
+    QObject *page = findByObjectName(quickWin, QStringLiteral("settingsPage"), false);
+    QQuickItem *root = qobject_cast<QQuickItem *>(page);
+    QQuickItem *item = root ? findVisualByObjectName(root, QStringLiteral("settingsNavItem_") + key) : nullptr;
+    if (!page || !item) {
+        out[QStringLiteral("ok")] = false;
+        return out;
+    }
+    const QPointF p = item->mapToItem(quickWin->contentItem(), QPointF(0, 0));
+    QJsonObject rect;
+    rect[QStringLiteral("x")] = p.x();
+    rect[QStringLiteral("y")] = p.y();
+    rect[QStringLiteral("w")] = item->width();
+    rect[QStringLiteral("h")] = item->height();
+    out[QStringLiteral("ok")] = true;
+    out[QStringLiteral("rect")] = rect;
+    out[QStringLiteral("visible")] = item->isVisible();
+    return out;
+}
+
 bool AppShell::settingsToggleGroupForTest(const QString &group)
 {
     auto *quickWin = qobject_cast<QQuickWindow *>(m_window);

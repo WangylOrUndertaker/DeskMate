@@ -19,6 +19,7 @@
 #include "features/workbuddy/WorkBuddyLinkExtension.h"
 #include "features/todo/TodoExtension.h"
 #include "integration/TodoIntent.h"
+#include "integration/TodoIntentParser.h"
 #include "features/conversation/ConversationExtension.h"
 #include "features/feishu/FeishuExtension.h"
 #include "features/manual/FeatureManual.h"
@@ -33,11 +34,14 @@ namespace DeskMate {
 
 AppCore::AppCore(QObject *parent)
     : QObject(parent)
+    , m_textIntent(new TodoIntentParser())
 {
 }
 
 AppCore::~AppCore()
 {
+    delete m_textIntent;
+    m_textIntent = nullptr;
     if (m_settings)
         m_settings->save();
     // 关键顺序：QObject 子对象按创建顺序销毁（Qt deleteChildren 正序遍历），
@@ -298,28 +302,29 @@ createTodo.category = QStringLiteral("todo");
         // D-98：**动作回执**类保持直呈——做没做成是确定事实，
         // 不经模型转述防编造（与取数类相反）。
         createTodo.directResult = true;   // 建没建成是确定事实，直呈防编造（D-80）
-        createTodo.handler = [todo](const QJsonObject &args) -> QJsonObject {
+        ITextIntent *parser = m_textIntent;
+        createTodo.handler = [todo, parser](const QJsonObject &args) -> QJsonObject {
             QJsonObject out;
             const QString text = args.value(QStringLiteral("text")).toString().trimmed();
             QString title = args.value(QStringLiteral("title")).toString().trimmed();
             QDateTime due;
             if (!text.isEmpty()) {
-                // /提醒 路径：自然语言解析（与待办页输入框同一解析器）。
+                // /提醒 路径：经 ITextIntent 接口解析（当前实现=待办页同一纯函数解析器）。
                 // explicitIntent=true：/设提醒 是显式意图，裸 "明天九点 交周报" 也抽槽。
-                const TodoIntent intent = parseTodoIntent(text, QDateTime::currentDateTime(), true);
-                if (intent.kind == TodoIntentKind::Ready) {
+                const TextIntentResult intent = parser->parse(text, QDateTime::currentDateTime(), true);
+                if (intent.kind == TextIntentResult::Ready) {
                     title = intent.title;
                     due = intent.dueAt;
-                } else if (intent.kind == TodoIntentKind::NeedTime) {
+                } else if (intent.kind == TextIntentResult::NeedTime) {
                     out.insert(QStringLiteral("ok"), false);
                     out.insert(QStringLiteral("error"),
                                Text::Todo::kAskTime.arg(intent.title));
                     return out;
-                } else if (intent.kind == TodoIntentKind::NeedTitle) {
+                } else if (intent.kind == TextIntentResult::NeedTitle) {
                     out.insert(QStringLiteral("ok"), false);
                     out.insert(QStringLiteral("error"), Text::Todo::kAskTitle);
                     return out;
-                } else if (intent.kind == TodoIntentKind::Ambiguous) {
+                } else if (intent.kind == TextIntentResult::Ambiguous) {
                     out.insert(QStringLiteral("ok"), false);
                     out.insert(QStringLiteral("error"), intent.ambiguity);
                     return out;

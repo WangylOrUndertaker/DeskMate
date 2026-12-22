@@ -303,6 +303,27 @@ def check_s9_tasks_indexed(root, errors):
         print("  ✅ TASKS 验收列均索引化（无长叙述滞留主表）")
 
 
+def check_s10_conversation_units(root, errors):
+    """S10（D-124/T-1014）：ConversationExtension 热点拆分——conversation 目录下
+    每个 .cpp/.h 单元 ≤1000 行（用户拍板门槛），防上帝对象回潮。后期 AI 新增逻辑
+    应放进对应单元或新建单元，不得把门面堆回千行以上。"""
+    print("[S10] conversation 单元行数 ≤1000（防上帝对象回潮）")
+    d = os.path.join(root, "features", "conversation")
+    if not os.path.isdir(d):
+        return
+    bad = []
+    for fn in sorted(os.listdir(d)):
+        if not fn.endswith((".cpp", ".h")):
+            continue
+        n = len(read(os.path.join(d, fn)).split("\n"))
+        if n > 1000:
+            bad.append(f"{fn}（{n} 行）")
+    if bad:
+        fail(errors, "S10 conversation 单元超 1000 行（拆单元，勿堆门面）：" + "、".join(bad))
+    else:
+        print("  ✅ conversation 各单元均 ≤1000 行")
+
+
 def check_s8_completed_archived(root, errors):
     """S8（D-120/T-1004）：完成即归档——已交付需求单/历史任务卡/完成 PLAN 必须在归档，
     未完成的留外头。后期 AI 按此规则维护，索引留指针、内容不进上下文。"""
@@ -370,6 +391,7 @@ def main():
     check_s7_selftest_isolation(root, errors)
     check_s8_completed_archived(root, errors)
     check_s9_tasks_indexed(root, errors)
+    check_s10_conversation_units(root, errors)
     print()
     if errors:
         print(f"❌ 台账分片/测试隔离/归档/索引化标准未满足（{len(errors)} 项）——历史正文进归档分类目录、主表保骨架+指针、测试代码隔离、完成即归档、验收索引化，不得散开：")

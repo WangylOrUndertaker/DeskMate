@@ -7,6 +7,7 @@
 #include <optional>
 
 #include "interfaces/IFeature.h"
+#include "interfaces/ITextIntent.h"
 
 class QLocalSocket;
 
@@ -139,6 +140,8 @@ private:
     SettingsStore *m_settings = nullptr;
     CapabilityBus *m_bus = nullptr;
     ExtensionManager *m_extensions = nullptr;
+    // T-1014：文本意图解析器经接口注入（当前实现 integration/TodoIntentParser）。
+    ITextIntent *m_textIntent = nullptr;
     // 主窗外壳：命令通道的唯一宿主（T-288）。宠物引擎与模型已随 T-288 删除，
     // 这里不再有"另一个可选宿主"——存在与否只说明 app 层有没有接上外壳。
     AppShell *m_shell = nullptr;

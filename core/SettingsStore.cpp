@@ -339,20 +339,6 @@ void SettingsStore::setSettingsNavCollapsed(const QStringList &groups)
     touchAndSave();
 }
 
-QString SettingsStore::settingsNavCurrent() const
-{
-    QMutexLocker lk(&m_mutex);
-    return m_root.value("settingsNavCurrent").toString(QStringLiteral("general"));
-}
-
-void SettingsStore::setSettingsNavCurrent(const QString &key)
-{
-    QMutexLocker lk(&m_mutex);
-    if (m_root.value("settingsNavCurrent").toString(QStringLiteral("general")) == key)
-        return;
-    m_root["settingsNavCurrent"] = key;
-    touchAndSave();
-}
 
 // ---- AI 对话配置（T-205）----
 
