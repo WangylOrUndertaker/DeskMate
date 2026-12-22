@@ -431,21 +431,25 @@ chip 外参数区是普通文本（R10 复制粘贴保持）+ `fieldPlaceholder`
 > 现在只剩 `ReminderBubble.qml` 一个气泡，且它挂在主窗顶部
 > （`MainWindow.qml:218`），不再是"贴宠物的小浮窗"。下表的令牌要求对它仍然有效。
 
-#### 9.3.1 设置页小卡片栅格（T-982 / D-99）
+#### 9.3.1 设置页左分类导航 + 行式设置 + 编辑子窗口（T-1013 / D-123，覆盖 D-99 栅格）
 
-用户定规则：**设置界面都是多个小卡片，每个小卡片一个功能，一行可以根据宽度展示几个小卡片**；
-输入框、按钮按常规尺寸，禁止全宽拉伸。
+用户拍板方案 A（参照 WorkBuddy 设置页）：**左分类导航 + 右行式设置 + 编辑进子窗口**。
+D-99 的「一功能一卡」响应式栅格已被覆盖——卡片粒度=功能导致开关也占整卡、密度低、
+扩展=加卡。现改为分类→行两级，`check-ui-spec` R12 禁栅格回潮。处理逻辑不变
+（开关即点即存/凭据零入库/改路径后台迁移/飞书 OAuth）。
 
 | 属性 | 规范 |
 |---|---|
-| 单元 | 一个功能 = 一张卡片（开通飞书 / AI 模型 / 任务通知 / 开机自启） |
-| 卡片最大宽 | 520（`SettingsPage.maxCardWidth`）；内容总宽上限 1056（`520×2 + 16`），超上限水平居中 |
-| 列数 | 可用宽 ≥ 760 两列，否则单列（`GridLayout.columns` 按 `width` 切换；最小窗 820 → 单列，默认 1080 → 两列） |
-| 行/列间距 | 16（`gridGap`） |
-| 卡片对齐 | 顶对齐（`Qt.AlignTop`），高度按自身内容（`implicitHeight = 内容 + cardPadding×2`），不互相拉齐留空 |
-| 字段行 | 左标签固定 84px + 右侧 `FormField` 占卡片剩余宽；标签与输入框同行内联，不整页拉满 |
-| 按钮 | 按文字取常规宽度（`implicitWidth`，不写 `fillWidth`）；操作行贴左，右侧留白由卡片宽度承担 |
-| 长文本 | 设置值（如接口 URL）超过输入框可见宽时，未聚焦显示开头（`cursorPosition = 0`），聚焦后正常编辑滚动 |
+| 左分类栏 | 宽 176（`settingsNav`）；页面宽 < 700 收 44px 图标栏（`iconRail`）；组标题（设置/功能/数据）可折叠，折叠态与当前分类落 settings.json（`settingsNavCollapsed`/`settingsNavCurrent`，重启保持） |
+| 分类条目 | 行高 36、圆角 `radiusControlSpec`；选中 `accentSoft` 底 + `accent` 字；搜索未命中置灰（opacity 0.45） |
+| 搜索 | 栏顶 `settingsSearch`（FormField）；纯 QML 过滤行标题/描述/分类名；命中高亮（`accentSoft`）+ 自动展开命中组；无命中右栏空态文案 |
+| 右栏分区 | 同主题 `surfaceCard` 圆角容器，**内部是行不是卡**：`SettingsRow` 行高 ≥48、1px `borderCard` 分隔线、容器内边距 8 |
+| 行三型 | 开关行（左标题+描述，右 ToggleSwitch，即点即存）；值行（左标题+描述，右值摘要+「编辑/更改」TextButton，密钥只显已配置/未配置）；列表行区（站点令牌每域一行+行内移除+头部添加） |
+| 编辑子窗口 | `SettingsEditDialog`（页内模态 Popup，宽 480、高 ≤560）；草稿态**保存才落盘**、取消/Esc 丢弃；飞书 OAuth「连接」子窗口内即发起（外部浏览器不可草稿化）；测试连接/必填校验在子窗口内 |
+| 破坏性操作 | 移除令牌/断开飞书走共享 `ConfirmDialog` 二次确认（不得手搓 Popup） |
+| 右栏滚动 | 走共享 `ScrollArea`（objectName `settingsScroll` 保留，R9/verify_scroll_unify 契约） |
+| 扩展方式 | 每分类一个 `ui/qml/settings/Section*.qml` 声明式行模型；新增项只改所属 section、新增分类加导航数组一行，不碰框架 |
+| 字段行（子窗口内） | 左标签 84px + 右 `FormField` 占剩余宽；按钮按文字常规宽，不拉满 |
 
 #### 9.3.2 确认弹窗（`ConfirmDialog`，T-982 / D-99）
 

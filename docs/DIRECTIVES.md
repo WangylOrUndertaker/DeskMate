@@ -67,6 +67,7 @@
 | 台账分片归档+selftest独立exe+CI构建冒烟（门禁固化） | D-120 | T-1002/T-1003：台账「历史正文」迁入任务卡与 `docs/archive/`，主表保留门禁依赖的列骨架+短摘要+指针，sp.py 运行时聚合现算；selftest.cpp 独立成 deskmate-selftest.exe（产品 exe 不再含测试代码），CI 加 windows runner 构建+单测冒烟；两项均固化为门禁，后期 AI 按此标准执行；**主流程逻辑不变** |
 | 流程图文字层叠修复（总览短摘要+子图换行） | D-121 | T-1006：总览门禁改短摘要不超列宽，长明细移子图自动换行+画布自适应，节点宽度自适应防溢出；流程定义不变仅渲染优化 |
 | 安全+架构+流程优化批次（门禁固化） | D-122 | T-1007~T-1012：sp.py 解析器修复+假测试改真+版本单源；决策队列量化（登记/阻塞+R4）；SSRF 补全+网络出口统一钩子（E72）；命令通道注册表+生产鉴权+管道ACL（E73）；TodoIntent 下沉+ConversationFormat 拆分+check-deps 同层规则；能加门禁的都加，不过度设计 |
+| 设置页改版：左分类导航+行式设置+编辑子窗口（方案A） | D-123 | T-1013/REQ-1001：参照 WorkBuddy 设置页结构——左分类栏（组折叠持久化/最小窗图标栏/搜索过滤）+右栏行式三型（开关即点即存/值行摘要+编辑/列表行区）+页内模态编辑子窗口（保存才落盘，飞书 OAuth 例外）+声明式 section 扩展；**覆盖 D-99 卡片栅格布局规则，处理逻辑不变**；objectName 契约保留；Q1~Q7 全按推荐；E74+check-ui-spec 禁栅格回潮 |
 
 ---
 
@@ -991,4 +992,11 @@
 > 完整落地见各任务卡（docs/dev/tasks/ 与归档）。
 
 关联：T-1007~T-1012、E72/E73、`tools/dev/sp.py`、`tools/dev/check-doc-facts.py`、`tools/dev/check-doc-rules.py`、`tools/dev/check-deps.py`、`tools/dev/check-command-table.py`、`integration/HttpClient`、`integration/WebPolicy`、`integration/ConversationFormat`、`integration/TodoIntent`、`core/CommandChannel`、`platform/SingleInstanceGuard`、`app/Bootstrap.cpp`
+
+### D-123 设置页改版：左分类导航+行式设置+编辑子窗口（方案A，覆盖 D-99 布局）（2026-12-22）
+
+> 结论：用户拍板按 REQ-1001 方案 A 开发，Q1~Q7 全按推荐（六分类/开关即点即存+值行子窗口保存才落盘/页内模态/搜索本期/最小窗图标栏/关于本期/飞书连接在子窗口内）。①左分类栏 176px（最小窗 44px 图标栏），组标题可折叠、折叠态持久化 settings.json；②右栏行式三型：开关行即点即存、值行摘要+「编辑」入口（密钥只显已配置/未配置）、列表行区（站点令牌每域一行+添加/移除）；③编辑进页内模态子窗口 SettingsEditDialog（草稿态，保存才调既有 setter，取消/Esc 丢弃；飞书 OAuth 连接按钮子窗口内即发起）；④搜索框纯 QML 过滤行标题/描述/分类名，命中高亮+自动展开；⑤声明式 section 文件扩展（新增项只改所属 section）；⑥**处理逻辑零变化**（凭据零入库/改路径后台迁移/OAuth 链路不变），objectName 契约全保留只换宿主；⑦门禁：E74 行为断言+check-ui-spec 禁一功能一卡栅格回潮+UI-DESIGN-SPEC §9.3.1 与 IMPLICIT-CONTRACTS §二 同步。**本指令覆盖 D-99 的「小卡片栅格」布局规则**（D-99 的失焦即存/ConfirmDialog 共享/开关裁切修复仍有效）。
+> 完整方案与验收见 [REQ-1001](dev/requirements/REQ-1001-settings-ia-redesign.md)。
+
+关联：T-1013、REQ-1001、E74、`ui/qml/pages/SettingsPage.qml`、`ui/qml/settings/`、`ui/qml/SettingsEditDialog.qml`、`docs/design/UI-DESIGN-SPEC.md`、`docs/dev/IMPLICIT-CONTRACTS.md`、D-99（布局规则被覆盖）
 

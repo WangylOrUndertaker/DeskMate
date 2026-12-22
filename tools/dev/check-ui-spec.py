@@ -277,6 +277,27 @@ def check_r9_scroll(path, lines, errors):
                 f"滚轮交给 ScrollArea 内的 Flickable 原生处理（D-88/D-90）")
 
 
+def check_r12_settings_no_card_grid(path, lines, errors):
+    """R12（D-123 / T-1013）：设置页不得回潮「一功能一卡」的卡片栅格。
+
+    用户拍板方案 A：左分类导航 + 行式设置 + 编辑子窗口。D-99 的响应式小卡片
+    栅格（GridLayout + 每功能一张 Rectangle 卡）已被覆盖——若后续 AI 又把
+    「每个功能一张大卡」塞回设置页，信息密度与扩展性问题立刻复发。
+    判据机械可判：pages/SettingsPage.qml 内出现 GridLayout 即违规。
+    行式分区容器（Rectangle 包 SettingsRow）不是栅格，放行。
+    """
+    rel = path.replace("\\", "/")
+    if not rel.endswith("pages/SettingsPage.qml"):
+        return
+    pat = re.compile(r"^\s*GridLayout\s*\{")
+    for i, line in enumerate(lines):
+        body = strip_qml_comment(line)
+        if pat.match(body) and not has_allow(lines, i, "R12"):
+            errors.append(
+                f"{path}:{i+1} R12 设置页回潮卡片栅格（GridLayout）"
+                f" —— 方案A 为左分类+行式+子窗口（D-123），不得一功能一卡")
+
+
 def check_r10_input_copy(path, lines, errors):
     """R10（D-93 / T-976）：所有输入框必须支持复制粘贴（selectByMouse: true）。
 
@@ -404,6 +425,7 @@ def main():
         check_r4_cursor(rel, lines, errors)
         check_r8_no_io(rel, lines, errors)
         check_r9_scroll(rel, lines, errors)
+        check_r12_settings_no_card_grid(rel, lines, errors)
         check_r10_input_copy(rel, lines, errors)
         check_r11_command_chip(rel, lines, errors)
         check_button_states(rel, lines, errors)

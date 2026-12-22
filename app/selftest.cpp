@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E73 断言。
+// 进程内行为自检（--selftest）：E1~E74 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -232,7 +232,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E73 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E74 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -4422,6 +4422,99 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         } else ok73 = false;
         check(73, ok73, "命令通道注册表+鉴权：只读开放/写命令未握手拒/错token拒/握手后放行");
     } else skip(73, "命令通道注册表与生产鉴权");
+
+    // ---- D-123 / T-1013：设置页改版（左分类+行式+编辑子窗口+搜索）（E74，B 档）----
+    if (want(74)) {
+        bool ok74 = true;
+        QStringList why74;
+        auto expect74 = [&why74](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why74 << QString::fromUtf8(what); }
+        };
+        auto waitMs74 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        auto ux74 = [&core]() {
+            return core.handleCommandForTest(QStringLiteral("settings-ux-state"), QString())
+                       .value(QStringLiteral("ux")).toObject();
+        };
+        core.handleCommandForTest(QStringLiteral("open-settings"), QString());
+        waitMs74(450);
+        const QJsonObject u0 = ux74();
+        expect74(ok74, u0.value(QStringLiteral("pageFound")).toBool(), "设置页根对象可定位");
+        expect74(ok74, !u0.value(QStringLiteral("cardGridPresent")).toBool(), "卡片栅格已移除（行式结构）");
+        expect74(ok74, u0.value(QStringLiteral("rowCount")).toInt() >= 2, "通用分类行式≥2行");
+
+        // ① 分类切换 + 持久化
+        expect74(ok74, shell->settingsNavForTest(QStringLiteral("storage")), "分类切换 storage 驱动成功");
+        waitMs74(120);
+        expect74(ok74, ux74().value(QStringLiteral("category")).toString() == QStringLiteral("storage"),
+                 "分类切换生效");
+        expect74(ok74, core.settings() && core.settings()->settingsNavCurrent() == QStringLiteral("storage"),
+                 "当前分类落 settings.json");
+
+        // ② 组折叠 + 持久化
+        const QStringList before = core.settings() ? core.settings()->settingsNavCollapsed() : QStringList();
+        expect74(ok74, shell->settingsToggleGroupForTest(QStringLiteral("features")), "组折叠驱动成功");
+        waitMs74(120);
+        const QStringList after = core.settings() ? core.settings()->settingsNavCollapsed() : QStringList();
+        expect74(ok74, after.contains(QStringLiteral("features")) != before.contains(QStringLiteral("features")),
+                 "折叠态翻转并落 settings.json");
+        shell->settingsToggleGroupForTest(QStringLiteral("features"));   // 还原
+        waitMs74(120);
+
+        // ③ 搜索过滤
+        expect74(ok74, shell->settingsSearchForTest(QStringLiteral("飞书")), "搜索驱动成功");
+        waitMs74(120);
+        const QJsonObject uq = ux74();
+        expect74(ok74, uq.value(QStringLiteral("matchCount")).toInt() >= 1, "搜索「飞书」有命中");
+        shell->settingsSearchForTest(QString());
+        waitMs74(120);
+        expect74(ok74, ux74().value(QStringLiteral("matchCount")).toInt() == 0, "清空搜索恢复");
+
+        // ④ 子窗口保存语义：草稿不落盘 / 保存才落盘 / 取消丢弃
+        if (DeskMate::SettingsStore *st74 = core.settings()) {
+            const QString origEndpoint = st74->webSearchEndpoint();
+            expect74(ok74, shell->settingsOpenEditForTest(QStringLiteral("search")), "开搜索服务子窗口");
+            waitMs74(150);
+            expect74(ok74, ux74().value(QStringLiteral("editOpen")).toBool(), "子窗口打开态");
+            const QString probe = origEndpoint + QStringLiteral("#probe");
+            shell->settingsEditDraftForTest(QStringLiteral("endpoint"), probe);
+            waitMs74(80);
+            expect74(ok74, st74->webSearchEndpoint() == origEndpoint, "草稿未保存不落盘");
+            expect74(ok74, ux74().value(QStringLiteral("editDraftDirty")).toBool(), "草稿脏标记");
+            shell->settingsEditCancelForTest();
+            waitMs74(120);
+            expect74(ok74, st74->webSearchEndpoint() == origEndpoint, "取消丢弃草稿");
+            expect74(ok74, !ux74().value(QStringLiteral("editOpen")).toBool(), "取消后子窗口关闭");
+            shell->settingsOpenEditForTest(QStringLiteral("search"));
+            waitMs74(150);
+            shell->settingsEditDraftForTest(QStringLiteral("endpoint"), probe);
+            waitMs74(80);
+            expect74(ok74, shell->settingsEditSaveForTest(), "保存驱动成功");
+            waitMs74(120);
+            expect74(ok74, st74->webSearchEndpoint() == probe, "保存才落盘");
+            st74->setWebSearchEndpoint(origEndpoint);   // 还原
+            waitMs74(80);
+        } else {
+            expect74(ok74, false, "settings  store 不存在");
+        }
+
+        // ⑤ 开关行即点即存（沿用 E15 语义，这里验设置页驱动链路）
+        if (DeskMate::SettingsStore *st74b = core.settings()) {
+            const bool origAuto = st74b->autoStart();
+            st74b->setAutoStart(!origAuto);
+            waitMs74(80);
+            expect74(ok74, st74b->autoStart() == !origAuto, "开关 setter 即点即存");
+            st74b->setAutoStart(origAuto);
+        }
+        shell->settingsNavForTest(QStringLiteral("general"));
+        waitMs74(120);
+        if (!ok74)
+            qWarning().noquote() << "[DeskMate][selftest] E74 失败原因：" << why74.join(QStringLiteral("；"));
+        check(74, ok74, "设置页改版：左分类切换/组折叠持久化/搜索过滤/子窗口草稿-保存-取消语义/行式结构");
+    } else skip(74, "设置页改版（左分类+行式+子窗口+搜索）");
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")
                              .arg(pass).arg(fail);

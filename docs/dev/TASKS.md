@@ -211,7 +211,8 @@
 | T-1009 | SSRF 补全+网络出口统一策略钩子 | 缺陷 | P0 | 集成 | 已交付 | 详见任务卡 [T-1009](../archive/tasks/T-1009.md)（手动重定向逐跳闸门+解析后私网复核+WebPolicy 钩子；E72） | — | D-122 |
 | T-1010 | 截图不入库+文档引用清理 | 文档 | P2 | 流程 | 已交付 | 详见任务卡 [T-1010](../archive/tasks/T-1010.md)（删 11 张 png；README/UI-DESIGN-SPEC 改现截口径） | — | D-122 |
 | T-1011 | 命令通道注册表+生产鉴权+管道ACL | 重构 | P0 | 内核 | 已交付 | 详见任务卡 [T-1011](../archive/tasks/T-1011.md)（81 if 链→reg 表；readonly+auth token+管道 DACL；E73；check-command-table 对账注册表） | — | D-122 |
-| T-1012 | Conversation 拆分+TodoIntent 下沉+check-deps 同层规则 | 重构 | P1 | 能力 | 已交付 | 详见任务卡 [T-1012](tasks/T-1012.md)（TodoIntent 下沉 integration；ConversationFormat 纯函数层 68 单测；check-deps 拦跨 feature） | T-1009 | D-122 |
+| T-1012 | Conversation 拆分+TodoIntent 下沉+check-deps 同层规则 | 重构 | P1 | 能力 | 已交付 | 详见任务卡 [T-1012](../archive/tasks/T-1012.md)（TodoIntent 下沉 integration；ConversationFormat 纯函数层 68 单测；check-deps 拦跨 feature） | T-1009 | D-122 |
+| T-1013 | 设置页改版：左分类导航+行式设置+编辑子窗口（方案A） | 功能 | P1 | UI | 已交付 | 详见任务卡 [T-1013](tasks/T-1013.md)（左分类+折叠+搜索；行式三型；模态子窗口保存才落盘；objectName 契约保留；E74+禁栅格门禁） | — | D-123 |
 
 ### 缺陷（AI 内部处理，不单独向用户汇报）
 
@@ -302,7 +303,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 221 |
+| 任务总数 | 222 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。

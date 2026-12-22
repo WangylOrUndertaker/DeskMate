@@ -215,6 +215,19 @@ void CommandChannel::registerCommands()
         m_core->replyTo(reply, client);
         return;
     });
+    reg("settings-ux-state", true, [this](const QString &arg, QLocalSocket *client) {
+        QJsonObject reply;
+        reply["ok"] = true;
+        reply["cmd"] = QStringLiteral("settings-ux-state");
+        if (m_core->m_shell)
+            reply["ux"] = m_core->m_shell->settingsUxStateJson();
+        else {
+            reply["ok"] = false;
+            reply["error"] = Text::Cmd::kShellNotReady;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    });
     reg("scroll-state", true, [this](const QString &arg, QLocalSocket *client) {
         QJsonObject reply;
         reply["ok"] = true;
