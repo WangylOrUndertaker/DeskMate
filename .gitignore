@@ -58,3 +58,6 @@ ui/assets/pet/contact_*.png
 
 # 图标核对脚本的输出（tools/test/dump_app_icon.py）
 .icon-dump/
+
+# 预览面板伴生缓存（非项目产物）
+*.miora
