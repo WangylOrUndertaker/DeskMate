@@ -96,6 +96,25 @@ Item {
         flick.contentY = Math.max(0, Math.min(y, flick.contentHeight - flick.height))
     }
 
+    // ── T-916（D-117）：按行下标滚动（页内搜索定位用）────────────────────
+    // itemAt(index)：Column 立即创建全部子项，children 顺序 == 行顺序（无懒创建）。
+    function itemAt(i) {
+        if (i < 0 || i >= col.children.length)
+            return null
+        return col.children[i]
+    }
+    // 把第 i 行滚到视口内（尽量置顶一点，让命中行上方也能看到上下文）；
+    // 返回是否成功（下标越界/行不存在返回 false）。同步高度基线，防高度变化补偿叠加。
+    function scrollToIndex(i) {
+        var it = itemAt(i)
+        if (!it)
+            return false
+        var target = Math.max(0, Math.min(it.y - 8, flick.contentHeight - flick.height))
+        flick.contentY = Math.max(0, target)
+        flick.lastContentHeight = flick.contentHeight
+        return true
+    }
+
     Flickable {
         id: flick
         anchors.fill: parent

@@ -73,7 +73,8 @@ extern const QString kImgPlaceholder;   // "看看这张图片"
 extern const QString kSendNotSent;      // "请求未能发出，请检查接口配置"
 extern const QString kConnEmptyReply;   // "接口能连通，但模型没有返回内容"
 extern const QString kEmptyReply;       // "模型没有返回内容，请稍后重试或换个模型"
-extern const QString kToolLoopLimit;    // "工具调用次数过多，已停止。请换个说法重试。"
+// D-117 / T-916：kToolLoopLimit 已删除——撞工具上限不再报错终止，改为暂停并问用户是否继续；
+// 提示文案走界面文案表（QML tr.id("#000482") 等），见 ui/assets/translate.json。
 extern const QString kToolRelayFail;    // "工具结果回传失败，请检查接口配置"
 extern const QString kNotConfigured;    // 未配置引导（含 / 技能提示）
 extern const QString kLeftoverHint;     // "（%1）需配置 AI 后才能进一步分析。"

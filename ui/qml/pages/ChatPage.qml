@@ -86,6 +86,54 @@ Item {
     property int _initialBottomRetries: 0
     // 正在向 C++ 要更早一页（防滚动回调重复触发）。
     property bool loadingOlder: false
+    // T-916 诊断读数：上面还有更早历史（分页提示条显隐判据之一）
+    readonly property bool canLoadOlder: conversation ? conversation.hasMoreOlder : false
+
+    // ---- T-916（D-117）：页内搜索定位 + 高亮 ----
+    // highlightIndex = 被定位消息在全量历史里的下标（-1 表示无高亮），定时自动清除。
+    property int highlightIndex: -1
+    // 当前窗口模型里的行号 = 全量下标 - 窗口起点（分页窗口左移时自动跟着变）。
+    readonly property int highlightRow: (page.highlightIndex >= 0 && conversation)
+                                            ? page.highlightIndex - conversation.loadedStart : -1
+
+    // keepAlive（T-916）：页面不再随切页销毁重建，改由 currentPage/可见性变化触发
+    // "每次进入/打开对话页都触发一轮首屏置底"（保持 D-116 语义：切页往返也置底）。
+    function enterChat() {
+        if (!msgList) return
+        page._initialBottomDone = false
+        page._initialBottomRetries = 0
+        Qt.callLater(msgList.scrollToBottom)
+        settleTimer.restart()
+    }
+
+    // ---- T-916（D-117）：信息行「更多」菜单 / 搜索弹窗 / 定位 ----
+    function openMoreMenu() { moreMenu.popupAt(moreBtn) }
+    function openSearchDialog() { chatSearchDialog.openDialog() }
+    function revealFromSearch(msgIndex) {
+        if (!conversation || msgIndex < 0) return
+        const row = conversation.revealMessage(msgIndex)
+        if (row < 0) return
+        page.highlightIndex = msgIndex
+        highlightClearTimer.restart()
+        Qt.callLater(function() {
+            if (page.highlightRow >= 0)
+                msgList.scrollToIndex(page.highlightRow)
+        })
+        locateSettleTimer.restart()
+    }
+    Timer {
+        id: locateSettleTimer
+        interval: 60
+        onTriggered: {
+            if (page.highlightRow >= 0)
+                msgList.scrollToIndex(page.highlightRow)
+        }
+    }
+    Timer {
+        id: highlightClearTimer
+        interval: 2200
+        onTriggered: page.highlightIndex = -1
+    }
 
     function metaTitle(reasoning, tools) {
         var parts = []
@@ -240,6 +288,39 @@ Item {
                 font.pixelSize: theme.fontHint
                 color: conversation && conversation.configured
                        ? theme.inkTertiary : theme.warning
+            }
+
+            // T-916（D-117）：右侧「更多」按钮 → 菜单（目前只有「搜索」）。
+            // 用户要求「对话窗口有一个更多按钮，比如在右上角，里面有一些功能」。
+            Item {
+                id: moreBtn
+                objectName: "chatMoreBtn"
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: theme.iconBtnHitSize
+                height: theme.iconBtnHitSize
+
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: theme.iconBtnSize
+                    height: theme.iconBtnSize
+                    radius: width / 2
+                    color: moreMouse.containsMouse ? theme.hoverOverlay : "transparent"
+                    Behavior on color { ColorAnimation { duration: theme.animFast } }
+                }
+                IconGlyph {
+                    anchors.centerIn: parent
+                    name: "more"
+                    size: 14
+                    color: moreMouse.containsMouse ? theme.inkPrimary : theme.inkSecondary
+                }
+                MouseArea {
+                    id: moreMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: page.openMoreMenu()
+                }
             }
         }
 
@@ -434,6 +515,9 @@ Item {
                         readonly property var tools: msgTools || []
                         readonly property string reasoning: msgReasoning || ""
                         readonly property bool hasMeta: reasoning.length > 0 || tools.length > 0
+                        // T-916（D-117）：页内搜索定位命中的行（全量下标与当前窗口行号）。
+                        readonly property bool isHighlight: page.highlightIndex >= 0
+                                                            && (page.highlightIndex - conversation.loadedStart) === index
                         // 折叠卡片展开态（每条消息独立，默认收起）。
                         property bool cardExpanded: false
 
@@ -497,8 +581,10 @@ Item {
                                     height: bubbleCol.implicitHeight + 24
                                     radius: theme.radiusMedium
                                     color: isUser ? theme.accentSoft : theme.cardBg
-                                    border.width: isUser ? 0 : 1
-                                    border.color: theme.cardBorder
+                                    // T-916：搜索定位命中行加高亮描边（品牌橙，2px）
+                                    border.width: msgRow.isHighlight ? 2 : (isUser ? 0 : 1)
+                                    border.color: msgRow.isHighlight ? theme.accent : theme.cardBorder
+                                    Behavior on border.color { ColorAnimation { duration: theme.animFast } }
 
                                     // 气泡上的右键 = 清空对话（与空白处同一个菜单）。
                                     // 只用 acceptedButtons=RightButton，左键留给拖选文字。
@@ -690,28 +776,76 @@ Item {
                 }
             }
 
-            // ── T-999：分页加载提示（悬浮在消息区顶部居中，不占列表布局）──
+            // ── T-916（D-117）：分页加载提示（改版：非常驻、仅接近顶部且还有更早历史时显示）──
+            // 用户原话：「上滑加载更早的消息 UI 太丑了……滚动到消息接近顶部时，才显示加载中，
+            // 按钮不要常驻展示」。旧实现条件里带 hasMoreOlder 恒显示，列表一开就在顶上挂着
+            // 一块「上滑加载更早消息」的常驻条。现在只在两种时刻出现：
+            //   · 内容已填满首屏（_initialBottomDone）且滚到 nearTop 还有更早历史；
+            //   · 正在向 C++ 要更早一页（loadingOlder）。
+            // 视觉：浅色胶囊 + 三点脉动（与 streamHead 同一套脉动语言）+「加载中…」。
             Rectangle {
                 id: olderHint
                 objectName: "olderHint"
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.top: parent.top
-                anchors.topMargin: 4
+                anchors.topMargin: 6
                 z: 5
-                width: hintText.implicitWidth + 20
-                height: visible ? 22 : 0
-                radius: theme.radiusSmall
+                width: hintRow.implicitWidth + 28
+                height: 28
+                radius: theme.radiusPillSpec
                 color: theme.hintInfoSurface
                 border.width: 1
                 border.color: theme.hintInfoBorder
-                visible: conversation && (conversation.hasMoreOlder || page.loadingOlder)
+                opacity: visible ? 1.0 : 0.0
+                visible: page.loadingOlder
+                         || (conversation && conversation.hasMoreOlder
+                             && msgList.nearTop && page._initialBottomDone)
+                Behavior on opacity { NumberAnimation { duration: theme.animFast } }
 
-                Text {
-                    id: hintText
+                Row {
+                    id: hintRow
                     anchors.centerIn: parent
-                    text: page.loadingOlder ? tr.id("#000470") : tr.id("#000469")
-                    font.pixelSize: theme.fontHint
-                    color: theme.hintInfoText
+                    spacing: 8
+
+                    Row {
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 3
+                        Repeater {
+                            model: 3
+                            Rectangle {
+                                width: 4
+                                height: 4
+                                radius: width / 2
+                                color: theme.hintInfoText
+                                opacity: 0.35
+                                y: 0
+                                SequentialAnimation on y {
+                                    running: olderHint.visible
+                                    loops: Animation.Infinite
+                                    PauseAnimation { duration: index * 140 }
+                                    NumberAnimation { to: -3; duration: 320; easing.type: Easing.InOutQuad }
+                                    NumberAnimation { to: 0;  duration: 320; easing.type: Easing.InOutQuad }
+                                    PauseAnimation { duration: 420 }
+                                }
+                                SequentialAnimation on opacity {
+                                    running: olderHint.visible
+                                    loops: Animation.Infinite
+                                    PauseAnimation { duration: index * 140 }
+                                    NumberAnimation { to: 0.9; duration: 320 }
+                                    NumberAnimation { to: 0.35; duration: 320 }
+                                    PauseAnimation { duration: 420 }
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        id: hintText
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: tr.id("#000470")
+                        font.pixelSize: theme.fontHint
+                        color: theme.hintInfoText
+                    }
                 }
             }
 
@@ -839,6 +973,64 @@ Item {
                 lineHeight: 1.5
                 visible: text.length > 0
                 onLinkActivated: function(link) { page.openLink(link) }
+            }
+        }
+
+        // ---- T-916（D-117）：工具循环达上限提示条 ----
+        // 撞上限（kMaxToolRounds=20）不是错误：不弹红条、不丢上下文，暂停等用户选
+        // 「继续」（保留上下文续问模型）/「停止」（已读到的工具结果直呈为回复）。
+        Rectangle {
+            id: toolLimitBar
+            objectName: "toolLimitBar"
+            Layout.fillWidth: true
+            Layout.leftMargin: 20
+            Layout.rightMargin: 20
+            Layout.bottomMargin: 8
+            Layout.preferredHeight: visible ? toolLimitCol.implicitHeight + 20 : 0
+            visible: conversation && conversation.toolLimitReached
+            radius: theme.radiusControlSpec
+            color: theme.hintWarnBg
+            border.width: 1
+            border.color: theme.hintWarnBorder
+
+            Column {
+                id: toolLimitCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                spacing: 6
+
+                Text {
+                    id: toolLimitTitle
+                    objectName: "toolLimitText"
+                    width: parent.width
+                    text: tr.id("#000482").arg(conversation ? conversation.maxToolRounds : 0)
+                    font.pixelSize: theme.fontHint
+                    color: theme.hintWarnText
+                    wrapMode: Text.Wrap
+                }
+                Text {
+                    width: parent.width
+                    text: tr.id("#000484")
+                    font.pixelSize: theme.fontHint
+                    color: theme.inkTertiary
+                    wrapMode: Text.Wrap
+                }
+                Row {
+                    spacing: theme.spaceSm
+                    PrimaryButton {
+                        objectName: "toolLimitContinueBtn"
+                        text: tr.id("#000483")
+                        onClicked: if (conversation) conversation.continueToolLoop()
+                    }
+                    SecondaryButton {
+                        objectName: "toolLimitStopBtn"
+                        text: tr.id("#000075")
+                        onClicked: if (conversation) conversation.stopToolLoop()
+                    }
+                }
             }
         }
 
@@ -1346,6 +1538,94 @@ Item {
         }
     }
 
+    // ---- T-916（D-117）：信息行「更多」菜单（目前只有一项：搜索）----
+    // 自绘 Popup（与 ctxMenu 同一套尺寸/圆角/描边语言）；尺寸常量给死
+    //（T-969 教训：background.implicitWidth 反推 contentItem 会成环缩成 12×12）。
+    Popup {
+        id: moreMenu
+        objectName: "chatMoreMenu"
+        readonly property int menuW: 132
+        width: menuW
+        // 高度 = 上下内边距 6+6 + 一项 32 = 44（改项数必须同步）
+        height: 44
+        padding: 0
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        parent: Overlay.overlay
+
+        // 相对「更多」按钮定位：弹在按钮正下方、右对齐（夹进窗口内）。
+        function popupAt(item) {
+            var ov = parent
+            var p = item.mapToItem(ov, 0, 0)
+            var ow = ov ? ov.width : 0
+            var oh = ov ? ov.height : 0
+            var gx = Math.max(4, Math.min(p.x + item.width - width, ow - width - 4))
+            var gy = Math.max(4, Math.min(p.y + item.height + 4, oh - height - 4))
+            x = gx
+            y = gy
+            open()
+        }
+
+        background: Rectangle {
+            radius: theme.radiusControlSpec
+            color: theme.cardBg
+            border.width: 1
+            border.color: theme.cardBorder
+        }
+
+        contentItem: Column {
+            spacing: 2
+            topPadding: 6
+            bottomPadding: 6
+            leftPadding: 6
+            rightPadding: 6
+
+            Rectangle {
+                id: moreSearchItem
+                objectName: "moreSearchItem"
+                width: moreMenu.menuW - 12
+                height: 32
+                radius: theme.radiusSmall
+                color: moreSearchHover.hovered ? theme.btnSecondaryHover : "transparent"
+
+                HoverHandler {
+                    id: moreSearchHover
+                    cursorShape: Qt.PointingHandCursor
+                }
+
+                Row {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+
+                    IconGlyph {
+                        objectName: "moreSearchItemIcon"
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "search"
+                        size: 14
+                        color: theme.inkSecondary
+                    }
+                    Text {
+                        objectName: "moreSearchItemText"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: tr.id("#000474")
+                        font.pixelSize: theme.fontBody
+                        color: theme.textPrimary
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        moreMenu.close()
+                        page.openSearchDialog()
+                    }
+                }
+            }
+        }
+    }
+
     // ---- D-92：/技能菜单；T-996：固定（最大）高度 + 内部滚动 ----
     // 输入 / 弹出，列出可本地执行的技能（无 AI 也能用）。
     // 尺寸给死值（T-969 教训：background.implicitWidth 反推 contentItem 会成环，
@@ -1512,5 +1792,25 @@ Item {
     }
     Component.onCompleted: {
         if (page.confirmClear) confirmDialog.open()
+    }
+
+    // ---- T-916（D-117）：页内搜索弹窗（独立 modal 窗口，支持关键词 + 日期）----
+    ChatSearchDialog {
+        id: chatSearchDialog
+        objectName: "chatSearchDialog"
+        onSearchActivated: function(msgIndex) {
+            page.revealFromSearch(msgIndex)
+        }
+    }
+
+    // ---- T-916（D-117）：四页常驻（keepAlive）后，进入对话页的置底改由切页信号触发 ----
+    // D-116 语义不变：每次进入/打开对话页（切页往返）触发一轮首屏置底；
+    // 托盘唤起/隐藏主窗不改 currentPage → 不补触底（与 T-999 拍板一致）。
+    Connections {
+        target: appShell
+        function onCurrentPageChanged() {
+            if (appShell.currentPage === "chat")
+                page.enterChat()
+        }
     }
 }

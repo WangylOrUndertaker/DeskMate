@@ -1202,6 +1202,186 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
+    // conv-search <keyword>|<fromDate>|<toDate>（T-916 / D-117）：只读诊断——按
+    // 关键词 + 日期起止筛历史（与页内搜索弹窗同一 C++ 入口），返回结果列表与日期非法标记。
+    if (cmd == QStringLiteral("conv-search")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            const QStringList parts = arg.split(QLatin1Char('|'));
+            const QString kw = parts.size() > 0 ? parts.at(0).trimmed() : QString();
+            const QString fromD = parts.size() > 1 ? parts.at(1).trimmed() : QString();
+            const QString toD = parts.size() > 2 ? parts.at(2).trimmed() : QString();
+            const QVariantMap r = m_core->m_conversation->searchMessages(kw, fromD, toD);
+            reply["ok"] = true;
+            reply["dateInvalid"] = r.value(QStringLiteral("dateInvalid")).toBool();
+            QJsonArray arr;
+            for (const QVariant &v : r.value(QStringLiteral("results")).toList()) {
+                const QVariantMap m = v.toMap();
+                QJsonObject o;
+                o["index"] = m.value(QStringLiteral("index")).toInt();
+                o["role"] = m.value(QStringLiteral("role")).toString();
+                o["snippet"] = m.value(QStringLiteral("snippet")).toString();
+                o["timeLabel"] = m.value(QStringLiteral("timeLabel")).toString();
+                o["dateText"] = m.value(QStringLiteral("dateText")).toString();
+                arr.append(o);
+            }
+            reply["results"] = arr;
+            reply["count"] = arr.size();
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // conv-reveal <index>（T-916 / D-117）：定位到第 index 条历史（全量下标）——窗口扩到包含它，
+    // 返回它在当前窗口模型中的行号（越界 -1）。
+    if (cmd == QStringLiteral("conv-reveal")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            const int idx = arg.trimmed().toInt();
+            const int row = m_core->m_conversation->revealMessage(idx);
+            reply["ok"] = row >= 0;
+            reply["index"] = idx;
+            reply["row"] = row;
+            reply["loadedStart"] = m_core->m_conversation->loadedStart();
+            reply["loadedCount"] = m_core->m_conversation->loadedCount();
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // chat-ux-state（T-916 / D-117）：只读诊断——分页提示条显隐/更多菜单/搜索弹窗/定位高亮。
+    if (cmd == QStringLiteral("chat-ux-state")) {
+        QJsonObject reply;
+        reply["ok"] = true;
+        reply["cmd"] = cmd;
+        if (m_core->m_shell)
+            reply["ux"] = m_core->m_shell->chatUxStateJson();
+        else {
+            reply["ok"] = false;
+            reply["error"] = Text::Cmd::kShellNotReady;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // chat-more-open <1|0>（T-916 / D-117）：测试用，打开/关闭「更多」菜单（等价点右上「更多」按钮）。
+    if (cmd == QStringLiteral("chat-more-open")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        reply["ok"] = m_core->m_shell
+            ? m_core->m_shell->chatMoreOpenForTest(arg.trimmed() != QStringLiteral("0")) : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // chat-search-open <1|0>（T-916 / D-117）：测试用，打开/关闭页内搜索弹窗。
+    if (cmd == QStringLiteral("chat-search-open")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        reply["ok"] = m_core->m_shell
+            ? m_core->m_shell->chatSearchOpenForTest(arg.trimmed() != QStringLiteral("0"))
+            : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // chat-search-do <keyword>|<fromDate>|<toDate>（T-916 / D-117）：测试用，往搜索弹窗
+    // 写三项输入并执行搜索（走真实 QML → C++ searchMessages 链路）。
+    if (cmd == QStringLiteral("chat-search-do")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        const QStringList parts = arg.split(QLatin1Char('|'));
+        const QString kw = parts.size() > 0 ? parts.at(0).trimmed() : QString();
+        const QString fromD = parts.size() > 1 ? parts.at(1).trimmed() : QString();
+        const QString toD = parts.size() > 2 ? parts.at(2).trimmed() : QString();
+        reply["ok"] = m_core->m_shell
+            ? m_core->m_shell->chatSearchForTest(kw, fromD, toD) : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // chat-search-pick <resultIndex>（T-916 / D-117）：测试用，触发点结果行——
+    // 关闭弹窗 → 对话页定位（revealMessage/滚动/高亮）。
+    if (cmd == QStringLiteral("chat-search-pick")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        reply["ok"] = m_core->m_shell
+            ? m_core->m_shell->chatSearchPickForTest(arg.trimmed().toInt()) : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // conv-tool-state（T-916 / D-117）：只读诊断——工具循环是否达上限暂停/上限次数/忙碌/错误。
+    if (cmd == QStringLiteral("conv-tool-state")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            ConversationExtension *c = m_core->m_conversation;
+            reply["ok"] = true;
+            reply["toolLimitReached"] = c->toolLimitReached();
+            reply["maxToolRounds"] = c->maxToolRounds();
+            reply["busy"] = c->busy();
+            reply["lastError"] = c->lastError();
+            reply["messageCount"] = c->messagesJson().size();
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // conv-tool-limit-sim <1|0>（T-916 / D-117）：测试钩子——模拟/清除「达上限暂停」态
+    //（供 QML 提示条与「继续/停止」链路断言，不依赖真实模型）。
+    if (cmd == QStringLiteral("conv-tool-limit-sim")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            m_core->m_conversation->injectToolLimitForTest(arg.trimmed() != QStringLiteral("0"));
+            reply["ok"] = true;
+            reply["toolLimitReached"] = m_core->m_conversation->toolLimitReached();
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // conv-tool-continue（T-916 / D-117）：工具循环达上限后选「继续」（保留上下文续问模型）。
+    if (cmd == QStringLiteral("conv-tool-continue")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            reply["ok"] = m_core->m_conversation->continueToolLoop();
+            reply["toolLimitReached"] = m_core->m_conversation->toolLimitReached();
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // conv-tool-stop（T-916 / D-117）：工具循环达上限后选「停止」（已成功工具结果直呈）。
+    if (cmd == QStringLiteral("conv-tool-stop")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            m_core->m_conversation->stopToolLoop();
+            reply["ok"] = true;
+            reply["toolLimitReached"] = m_core->m_conversation->toolLimitReached();
+            reply["messageCount"] = m_core->m_conversation->messagesJson().size();
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
     // conv-truncate <n>：把对话历史截断到前 n 条（配合 conv-inject 恢复用户真实对话记录）
     if (cmd == QStringLiteral("conv-truncate")) {
         QJsonObject reply;
