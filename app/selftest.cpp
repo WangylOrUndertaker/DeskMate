@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E71 断言。
+// 进程内行为自检（--selftest）：E1~E73 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -57,6 +57,13 @@
 #include "features/manual/FeatureManual.h"
 #include "integration/ICredentialStore.h"
 #include "integration/IHttpClient.h"
+#include "integration/HttpClient.h"   // T-1009：SSRF/重定向/策略钩子断言（E72）
+#include "core/CommandChannel.h"   // T-1011：命令通道鉴权断言（E73）
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QEventLoop>
+#include <QTimer>
+#include <QFile>
 #include <QMap>
 #include "Diagnostics.h"
 
@@ -225,7 +232,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E71 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E73 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -4338,6 +4345,83 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         }
         check(71, e71Ok, "对话附件拖放/粘贴+图片上限10张+时间角标与日期分隔同规则+read_file分段续读与不支持格式如实拒绝");
     } else skip(71, "对话附件拖放/粘贴与时间角标、read_file 分段");
+
+    // ---- T-1009：SSRF 补全 + 网络出口统一策略钩子（E72，B 档）----
+    // 私网 IP 字面量 / 解析后私网（localhost）/ 非 http 协议 / 策略钩子拒绝，均在发送前被拦。
+    if (want(72)) {
+        HttpClient http72;
+        auto blocked = [&http72](const QString &url) {
+            const auto r = http72.get(url, {}, 3000);
+            return !r.has_value() && http72.lastError().contains(QStringLiteral("安全"));
+        };
+        bool ok72 = true;
+        ok72 &= blocked(QStringLiteral("http://127.0.0.1:9/"));      // 私网 IP 字面量
+        ok72 &= blocked(QStringLiteral("http://10.1.2.3:9/"));       // 私网网段
+        ok72 &= blocked(QStringLiteral("http://localhost:9/"));      // 解析后私网（防 rebinding）
+        // 非 http 协议 + 策略钩子拒绝（模拟组合根注入的 WebPolicy 钩子）
+        http72.setUrlPolicy([](const QString &url) -> QString {
+            if (!url.startsWith(QLatin1String("http")))
+                return QStringLiteral("安全：只支持 http/https");
+            return QString();
+        });
+        {
+            const auto r = http72.get(QStringLiteral("ftp://example.com/"), {}, 3000);
+            ok72 &= !r.has_value() && http72.lastError().contains(QStringLiteral("安全"));
+        }
+        check(72, ok72, "SSRF防护：私网IP/解析后私网/非http/策略钩子 均在发送前拦截");
+    } else skip(72, "SSRF 防护与网络出口策略钩子");
+
+    // ---- T-1011：命令通道注册表 + 生产鉴权（E73，B 档）----
+    // 只读诊断默认开放；写命令未握手被拒；错误 token 拒；正确 token 握手后放行。
+    if (want(73)) {
+        CommandChannel ch73(&core);
+        ch73.setTrusted(false);   // 模拟生产（非 selftest 信任）
+        bool ok73 = true;
+        const QHash<QString, bool> specs = ch73.commandSpecs();
+        ok73 &= specs.value(QStringLiteral("tool-list"), false) == true;    // 只读
+        ok73 &= specs.value(QStringLiteral("conv-set-api"), true) == false; // 写
+        ok73 &= specs.value(QStringLiteral("todo-remove"), true) == false;  // 写
+        ok73 &= specs.value(QStringLiteral("quit"), true) == false;         // 写
+        ok73 &= specs.contains(QStringLiteral("auth"));
+        // 真实鉴权链路：本地回环 socket + 非信任通道，验写命令拒/握手放行
+        QLocalServer srv73;
+        const QString srvName = QStringLiteral("DeskMate-e73-auth");
+        QLocalServer::removeServer(srvName);
+        if (srv73.listen(srvName)) {
+            QLocalSocket cli73;
+            cli73.connectToServer(srvName);
+            if (cli73.waitForConnected(1000)) {
+                QCoreApplication::processEvents();   // 让 server 接受连接
+                QLocalSocket *serverSide = srv73.nextPendingConnection();
+                auto roundTrip = [&](const QString &line) -> QJsonObject {
+                    ch73.handleCommand(line, serverSide);
+                    serverSide->flush();
+                    QCoreApplication::processEvents();
+                    QEventLoop lp; QTimer tm; tm.setSingleShot(true);
+                    QObject::connect(&tm, &QTimer::timeout, &lp, &QEventLoop::quit);
+                    QObject::connect(&cli73, &QLocalSocket::readyRead, &lp, &QEventLoop::quit);
+                    tm.start(1000); lp.exec();
+                    return QJsonDocument::fromJson(cli73.readAll().trimmed()).object();
+                };
+                // 写命令未握手 → 拒
+                const QJsonObject denied = roundTrip(QStringLiteral("todo-remove 999"));
+                ok73 &= !denied.value(QStringLiteral("ok")).toBool();
+                // 错误 token → 拒
+                const QJsonObject badAuth = roundTrip(QStringLiteral("auth wrong-token"));
+                ok73 &= !badAuth.value(QStringLiteral("ok")).toBool();
+                // 正确 token → 握手成功，随后写命令放行
+                QFile tf(DataPaths::saveRoot() + QStringLiteral("/.cmd-token"));
+                QString token;
+                if (tf.open(QIODevice::ReadOnly)) token = QString::fromUtf8(tf.readAll()).trimmed();
+                const QJsonObject goodAuth = roundTrip(QStringLiteral("auth ") + token);
+                ok73 &= goodAuth.value(QStringLiteral("ok")).toBool();
+                const QJsonObject after = roundTrip(QStringLiteral("todo-remove 999"));
+                ok73 &= after.value(QStringLiteral("ok")).toBool();   // 已握手，写命令放行
+                delete serverSide;
+            } else ok73 = false;
+        } else ok73 = false;
+        check(73, ok73, "命令通道注册表+鉴权：只读开放/写命令未握手拒/错token拒/握手后放行");
+    } else skip(73, "命令通道注册表与生产鉴权");
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")
                              .arg(pass).arg(fail);

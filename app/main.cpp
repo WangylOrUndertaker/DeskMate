@@ -28,7 +28,7 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("DeskMate"));
     app.setOrganizationName(QStringLiteral("DeskMate"));
-    app.setApplicationVersion(QStringLiteral("0.4.0"));
+    app.setApplicationVersion(QStringLiteral(DESKMATE_VERSION));
 
     // D-111：运行时缓存（QML 编译缓存等）一律进保存根 cache/，不用 Qt 默认
     // 系统缓存目录（用户铁律：运行时生成的缓存永远在配置的保存路径下）。

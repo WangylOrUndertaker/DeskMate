@@ -108,6 +108,13 @@ def main():
                     if extra:
                         note = f"  (组合根已允许 {sorted(extra)})"
                     violations.append(f"{rel} -> {inc}{note}")
+                # T-1012：features 同层跨模块 include 也拦（一功能一目录、可整体删除 R5）。
+                # 共享纯函数应下沉 integration/interfaces，不得 features/A 直接 include features/B。
+                if layer == "features" and inc.startswith("features/"):
+                    src_mod = rel.split("/")[1] if rel.count("/") >= 2 else ""
+                    inc_mod = inc.split("/")[1] if inc.count("/") >= 2 else ""
+                    if src_mod and inc_mod and src_mod != inc_mod:
+                        violations.append(f"{rel} -> {inc}（features 跨模块，共享代码应下沉 integration/interfaces）")
 
     if violations:
         print(f"❌ 分层依赖违规 {len(violations)} 处：")

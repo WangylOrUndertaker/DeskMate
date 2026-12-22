@@ -38,9 +38,14 @@ def read(rel):
 
 
 def code_commands():
-    """从 CommandChannel.cpp 提取分发命令集。"""
+    """从 CommandChannel.cpp 提取分发命令集。
+
+    T-1011 注册表化后以 reg("name", readonly, handler) 为事实源；
+    兼容旧 if 链写法（cmd == / cmd.startsWith）。
+    """
     cc = read("core/CommandChannel.cpp")
-    cmds = set(re.findall(r'cmd == QStringLiteral\("([a-z-]+)"\)', cc))
+    cmds = set(re.findall(r'reg\("([a-z-]+)",', cc))
+    cmds |= set(re.findall(r'cmd == QStringLiteral\("([a-z-]+)"\)', cc))
     cmds |= set(re.findall(r'cmd\.startsWith\(QStringLiteral\("([a-z-]+)"\)\)', cc))
     return cmds
 

@@ -132,6 +132,8 @@ set(DESKMATE_INTEGRATION_SOURCES
     integration/HtmlToText.cpp
     integration/MarkdownRender.cpp
     integration/SiteSearchFormat.cpp
+    integration/ConversationFormat.cpp
+    integration/TodoIntent.cpp
 )
 set(DESKMATE_INTEGRATION_HEADERS
     integration/IConnector.h
@@ -154,6 +156,8 @@ set(DESKMATE_INTEGRATION_HEADERS
     integration/HtmlToText.h
     integration/MarkdownRender.h
     integration/SiteSearchFormat.h
+    integration/ConversationFormat.h
+    integration/TodoIntent.h
     integration/FeishuConnector.h
 )
 set(DESKMATE_FEATURES_SOURCES
@@ -162,7 +166,6 @@ set(DESKMATE_FEATURES_SOURCES
     features/workbuddy/DatabaseSnapshotReader.cpp
     features/workbuddy/IpcClient.cpp
     features/todo/TodoExtension.cpp
-    features/todo/TodoIntent.cpp
     features/conversation/ConversationExtension.cpp
     features/conversation/ConversationMessageModel.cpp
     features/feishu/FeishuExtension.cpp
@@ -361,10 +364,14 @@ set_target_properties(deskmate-selftest PROPERTIES
 # 一眼看出错在哪句。关键用例另固化进 --selftest 做回归。
 add_executable(todo-intent-test
     tools/test/todo_intent_test.cpp
-    features/todo/TodoIntent.cpp
-    features/todo/TodoIntent.h
+    integration/TodoIntent.cpp
+    integration/TodoIntent.h
 )
 target_link_libraries(todo-intent-test PRIVATE Qt5::Core)
+
+# T-1007：版本号单一事实源 = project(VERSION)，经编译定义注入，禁止手写副本
+target_compile_definitions(DeskMate PRIVATE DESKMATE_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(deskmate-selftest PRIVATE DESKMATE_VERSION="${PROJECT_VERSION}")
 
 # Windows 特有设置
 if(WIN32)
@@ -397,8 +404,8 @@ add_executable(unit-tests
     core/SettingsStore.h
     core/SiteTemplateDoc.cpp
     core/SiteTemplateDoc.h
-    features/todo/TodoIntent.cpp
-    features/todo/TodoIntent.h
+    integration/TodoIntent.cpp
+    integration/TodoIntent.h
     features/rules/RuleMatch.cpp
     features/rules/RuleMatch.h
     integration/FeishuDateRange.cpp
@@ -417,6 +424,8 @@ add_executable(unit-tests
     integration/MarkdownRender.h
     integration/SiteSearchFormat.cpp
     integration/SiteSearchFormat.h
+    integration/ConversationFormat.cpp
+    integration/ConversationFormat.h
     platform/DataPaths.cpp
     platform/DataPaths.h
     interfaces/TextCatalog.cpp

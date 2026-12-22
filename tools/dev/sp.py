@@ -466,11 +466,14 @@ def cmd_status(_args):
             for line in text.splitlines():
                 s = line.strip()
                 if s.startswith("## "):
-                    inside = (heading_kw in s)
+                    # T-1007：精确匹配节标题，排除子串误配
+                    # （"需要您操作" in "需要您知道（…"）曾为 True，把告知 bullets 计进待办）
+                    inside = s[3:].strip().startswith(heading_kw)
                     continue
                 if not inside:
                     continue
-                if s.startswith("### ") or s.startswith("- ") or s.startswith("* "):
+                # T-1007：条目 = ### 小标题或表格行；- bullets 是条目内的选项列表，不单独计数
+                if s.startswith("### "):
                     items += 1
                 elif s.startswith("|") and not re.match(r"^\|[\s:|-]+\|?$", s):
                     # 表格行也算条目（「需要您决定」那节就是一张表）：
@@ -528,25 +531,49 @@ def _task_rows():
 
 
 def _todo_decisions():
-    """读「需要您决定」表，返回 {编号: (标题, 现状)}。"""
+    """读「需要您决定」节，返回 {编号: (标题, 现状)}。
+
+    T-1007：兼容两种写法——旧表格行（| N | 标题 | 现状 |）与现行 ### 小标题
+    （### N. 标题）。只认「需要您决定」节，不混入「需要您操作/知道」。
+    """
     path = os.path.join(ROOT, "docs", "todo", "待您处理.md")
     if not os.path.isfile(path):
         return {}
     out, inside = {}, False
+    cur = None
     with io.open(path, "r", encoding="utf-8") as f:
         for l in f:
             st = l.strip()
             if st.startswith("## "):
-                inside = "需要您决定" in st
+                inside = ("需要您决定" in st) or ("需要您操作" in st)
+                cur = None
                 continue
             if not inside:
                 continue
             m = DECIDE_ROW.match(st)
             if m:
                 cells = [c.strip() for c in st.strip("|").split("|")]
-                out[int(m.group(1))] = (cells[1] if len(cells) > 1 else "",
-                                        cells[2] if len(cells) > 2 else "")
-    return out
+                out[int(m.group(1))] = [cells[1] if len(cells) > 1 else "",
+                                        cells[2] if len(cells) > 2 else "", "", ""]
+                cur = None
+                continue
+            mh = re.match(r"^###\s*(\d+)[\.、]?\s*(.*)$", st)
+            if mh:
+                cur = int(mh.group(1))
+                out[cur] = [mh.group(2).strip(), "", "", ""]
+                continue
+            if cur is None:
+                continue
+            if st.startswith("**问题**"):
+                out[cur][1] = st.split("：", 1)[-1].strip()
+            elif st.startswith(">") and "登记" in st:
+                md = re.search(r"登记[：:]\s*([0-9]{4}-[0-9]{2}-[0-9]{2})", st)
+                mb = re.search(r"阻塞[：:]\s*(.+)$", st)
+                if md:
+                    out[cur][2] = md.group(1)
+                if mb:
+                    out[cur][3] = mb.group(1).strip()
+    return {k: tuple(v) for k, v in out.items()}
 
 
 def cmd_pending(_args):
@@ -576,20 +603,32 @@ def cmd_pending(_args):
     decisions = _todo_decisions()
     rows = _task_rows()
 
-    print("[pending] 等您拍板的事")
+    print("[pending] 等您拍板的事（含阻塞链，按积压天数降序）")
     if not decisions:
         print("  ✅ 清单里没有待决策项")
     else:
-        for n in sorted(decisions):
-            title, now = decisions[n]
-            print("  #%d  %s" % (n, title))
+        import datetime
+        today = datetime.date.today()
+
+        def age_days(reg):
+            try:
+                y, m, d = map(int, reg.split("-"))
+                return (today - datetime.date(y, m, d)).days
+            except Exception:
+                return -1
+
+        for n in sorted(decisions, key=lambda k: -age_days(decisions[k][2])):
+            title, now, reg, block = decisions[n]
+            age = age_days(reg)
+            tag = ("积压 %d 天" % age) if age >= 0 else "未登记日期"
+            print("  #%d  %s  [%s]" % (n, title, tag))
+            if block:
+                print("      阻塞：%s" % block)
             if now:
-                # 现状可能很长，只取第一句，避免刷屏
                 brief = now.split("。")[0].strip()
                 if len(brief) > 72:
                     brief = brief[:72] + "…"
                 print("      %s" % brief)
-            # 挂上对应任务（该任务的状态列写着「告知#N」）
             linked = [r for r in rows if ("告知#%d" % n) in r[3]]
             for tid, t2, pri, _st, _deps in linked:
                 clean = re.sub(r"[*`]", "", t2)
