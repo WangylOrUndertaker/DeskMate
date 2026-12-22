@@ -189,6 +189,20 @@ public:
     // 定位高亮行与滚动位置。规则仍在 QML，这里只读结果（优先当前可见页实例——
     // 四页常驻后旧/隐藏页对象仍在对象树里）。
     QJsonObject chatUxStateJson() const;
+
+    // ---- D-123 / T-1013：设置页改版诊断与测试驱动 ----
+    // 只读快照：分类/折叠/搜索/子窗口/行式结构。规则仍在 QML，这里只读结果。
+    QJsonObject settingsUxStateJson() const;
+    // 测试用：设置页分类切换/组折叠/搜索/开子窗口/草稿/保存/取消（等价用户操作）。
+    bool settingsNavForTest(const QString &category);
+    bool settingsToggleGroupForTest(const QString &group);
+    bool settingsSearchForTest(const QString &keyword);
+    bool settingsOpenEditForTest(const QString &kind);
+    bool settingsEditDraftForTest(const QString &field, const QString &value);
+    bool settingsEditSaveForTest();
+    bool settingsEditCancelForTest();
+    // 关于页「打开日志目录」：资源管理器定位（平台行为收在 core，QML 零 IO）。
+    Q_INVOKABLE void openLogsDir();
     // 测试用：往搜索弹窗输入框写关键字并触发搜索（等价用户输入后点「搜索」）。
     bool chatSearchForTest(const QString &keyword, const QString &fromDate, const QString &toDate);
     // 测试用：打开/关闭搜索弹窗（等价点「更多」→「搜索」/ 点「关闭」）。

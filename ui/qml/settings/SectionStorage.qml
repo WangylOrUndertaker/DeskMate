@@ -1,0 +1,69 @@
+import QtQuick 2.15
+import QtQuick.Layouts 1.15
+import ".."
+
+ColumnLayout {
+    id: sec
+
+    ThemeTokens { id: theme }
+
+    property string searchText: ""
+    signal editRequested(string kind)
+
+    function matches(t, d, query) {
+        var s = (query === undefined ? searchText : query)
+        if (s.length === 0) return true
+        var q = s.toLowerCase()
+        return t.toLowerCase().indexOf(q) >= 0 || d.toLowerCase().indexOf(q) >= 0
+    }
+    function matchCount(query) {
+        if ((query === undefined ? searchText : query).length === 0) return 0
+        var n = 0
+        if (matches(tr.id("#000026"), tr.id("#000545"), query)) ++n
+        if (matches(tr.id("#000030"), tr.id("#000546"), query)) ++n
+        return n
+    }
+
+    function rowCount() { return 2 }
+    spacing: 0
+
+    Rectangle {
+        Layout.fillWidth: true
+        implicitHeight: scol.implicitHeight + theme.spaceSm * 2
+        radius: theme.radiusCardSpec
+        color: theme.surfaceCard
+        border.width: theme.borderWidthCard
+        border.color: theme.borderCard
+
+        ColumnLayout {
+            id: scol
+            x: theme.spaceSm
+            y: theme.spaceSm
+            width: parent.width - theme.spaceSm * 2
+            spacing: 0
+
+            SettingsRow {
+                Layout.fillWidth: true
+                visible: sec.matches(tr.id("#000026"), tr.id("#000545"))
+                highlighted: sec.searchText.length > 0 && visible
+                title: tr.id("#000026")
+                desc: tr.id("#000545")
+                valueText: petSettings ? petSettings.saveDir : ""
+                actionText: tr.id("#000521")
+                showDivider: true
+                onActionClicked: sec.editRequested("saveDir")
+            }
+            SettingsRow {
+                Layout.fillWidth: true
+                visible: sec.matches(tr.id("#000030"), tr.id("#000546"))
+                highlighted: sec.searchText.length > 0 && visible
+                title: tr.id("#000030")
+                desc: tr.id("#000546")
+                valueText: petSettings ? petSettings.ruleDir : ""
+                actionText: tr.id("#000521")
+                showDivider: false
+                onActionClicked: sec.editRequested("ruleDir")
+            }
+        }
+    }
+}

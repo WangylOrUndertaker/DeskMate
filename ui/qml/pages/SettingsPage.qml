@@ -1,370 +1,406 @@
 import QtQuick 2.15
-import QtQuick.Layouts 1.15
 import QtQuick.Controls 2.15
-// 目录导入：同 ChatPage.qml 的说明。
+import QtQuick.Layouts 1.15
 import ".."
+import "../settings"
 
-// 设置页（T-286 外壳版）
-//
-// 当前只搬入用户明确要求的两项：
-//   ① 自定义模型（接口地址 / 模型 / 密钥 / 连接自检）
-//   ② 基础项（任务通知 / 开机自启）
-// 皮肤、宠物尺寸等「宠物形态专属」设置随宠物一起删除（T-288），
-// 不再出现在这里——留着它们等于给已经不存在的宠物留配置项。
-//
-// ── T-982（D-99）：紧凑布局，处理逻辑不变 ──────────────────────────
-// 用户原话：「设置页面控件占用很大，其实可以优化下组合方式，处理逻辑不需要变」，
-// 第二轮又指出：「编辑框和按钮目前过长，占用空间不必要……设置界面都是多个小卡片，
-// 每个小卡片一个功能，一行可以根据宽度展示几个小卡片」。
-// 因此本页是**响应式小卡片栅格**：每个功能一张卡片（连接飞书 / AI 模型 / 任务通知 /
-// 开机自启），宽度够时一行两张，不够自动退成一列。统一规则：
-//   · 卡片：surfaceCard + radiusCardSpec + 1px borderCard 描边 + 内边距 16 + 间距 8；
-//   · 卡片自身有最大宽度 520，宽屏上不会被拉成横条，输入框长度随卡片封顶；
-//   · 字段：「左标签 84px + 右输入框」内联一行，输入框只占卡片剩余宽度；
-//   · 按钮按文字取常规宽度（不再 fillWidth 拉满整卡）；
-//   · 输入框失焦即自动保存（onEditingFinished 落盘，无需「保存」按钮）。
 Item {
     id: page
+    objectName: "settingsPage"
 
     ThemeTokens { id: theme }
 
-    // 布局常数（4 的倍数，规范 §5.1）。
-    // 卡片最大宽度 520：内容区两列上限 = 520 * 2 + 16 = 1056，窗口再宽也不再拉伸。
-    readonly property int maxCardWidth: 520
-    readonly property int gridGap: 16
-    readonly property int maxContentWidth: maxCardWidth * 2 + gridGap
-    // 一行两张卡片的最小栅格宽度：低于它时「标签 84 + 输入框」会被挤到放不下一个地址，
-    // 自动退成单列（最小窗 820 宽时内容区约 584，走单列；默认 1080 宽时内容区 844，走两列）。
-    readonly property int twoColMinWidth: 760
+    readonly property var categories: [
+        { group: "settings", key: "general", icon: "nav-settings", label: tr.id("#000516"), desc: tr.id("#000535") },
+        { group: "features", key: "ai", icon: "cat-ai", label: tr.id("#000088"), desc: tr.id("#000536") },
+        { group: "features", key: "feishu", icon: "cat-feishu", label: tr.id("#000555"), desc: tr.id("#000537") },
+        { group: "features", key: "web", icon: "cat-web", label: tr.id("#000517"), desc: tr.id("#000538") },
+        { group: "data", key: "storage", icon: "doc", label: tr.id("#000518"), desc: tr.id("#000539") },
+        { group: "", key: "about", icon: "hint-info", label: tr.id("#000519"), desc: tr.id("#000540") }
+    ]
+    readonly property var groups: [
+        { key: "settings", label: tr.id("#000514") },
+        { key: "features", label: tr.id("#000034") },
+        { key: "data", label: tr.id("#000515") }
+    ]
 
-    // D-90：改用统一 ScrollArea（Flickable+Column）。此前是 ScrollView +
-    // 手写 contentHeight 漂移补偿；现在"内容增高保持视口"由 ScrollArea 统一处理，
-    // 滚动条/边界/行为与其余三页一致（R9 门禁强制）。
-    ScrollArea {
-        objectName: "settingsScroll"
+    property string currentCategory: "general"
+    property var collapsedGroups: []
+    property string searchText: ""
+    property int searchMatchCount: 0
+    property bool iconRail: false
+    property int navWidthActual: 176
+    property string editKind: ""
+    property bool editOpen: false
+    property bool editDraftDirty: false
+    property int visibleRowCount: 0
+    readonly property bool cardGridPresent: false
+
+    readonly property var currentMeta: {
+        for (var i = 0; i < categories.length; ++i)
+            if (categories[i].key === currentCategory) return categories[i]
+        return categories[0]
+    }
+
+    Component.onCompleted: {
+        if (petSettings) {
+            currentCategory = petSettings.settingsNavCurrent
+            collapsedGroups = petSettings.settingsNavCollapsed
+        }
+        page.iconRail = width < 700
+        page.navWidthActual = page.iconRail ? 44 : 176
+        countMatches()
+    }
+
+    function groupCollapsed(g) {
+        return collapsedGroups.indexOf(g) >= 0
+    }
+    function toggleGroup(g) {
+        var arr = collapsedGroups.slice()
+        var i = arr.indexOf(g)
+        if (i >= 0) arr.splice(i, 1)
+        else arr.push(g)
+        collapsedGroups = arr
+        if (petSettings) petSettings.setSettingsNavCollapsed(arr)
+    }
+    function selectCategory(k) {
+        currentCategory = k
+        if (petSettings) petSettings.setSettingsNavCurrent(k)
+    }
+    function selectCategoryForTest(k) { selectCategory(k); return true }
+    function toggleGroupForTest(g) { toggleGroup(g); return true }
+    function searchForTest(q) { searchText = q; return true }
+    function openEditForTest(k) { openEdit(k); return true }
+
+    function openEdit(k) {
+        editKind = k
+        editDialog.openFor(k)
+        editOpen = true
+    }
+
+    function categoryMatches(c) {
+        if (searchText.length === 0) return true
+        if (c.label.toLowerCase().indexOf(searchText.toLowerCase()) >= 0) return true
+        var sec = sectionFor(c.key)
+        return sec && sec.matchCount(searchText) > 0
+    }
+    function sectionFor(k) {
+        if (k === "general") return secGeneral
+        if (k === "ai") return secAi
+        if (k === "feishu") return secFeishu
+        if (k === "web") return secWeb
+        if (k === "storage") return secStorage
+        if (k === "about") return secAbout
+        return null
+    }
+    function countMatches() {
+        var n = 0
+        var secs = [secGeneral, secAi, secFeishu, secWeb, secStorage, secAbout]
+        for (var i = 0; i < secs.length; ++i)
+            n += secs[i].matchCount(searchText)
+        searchMatchCount = n
+        var rows = 0
+        for (var j = 0; j < secs.length; ++j)
+            if (secs[j].visible) rows += secs[j].rowCount()
+        visibleRowCount = rows
+    }
+    onSearchTextChanged: countMatches()
+    onCurrentCategoryChanged: countMatches()
+
+    Rectangle {
         anchors.fill: parent
-        anchors.leftMargin: 24
-        anchors.rightMargin: 24
-        anchors.topMargin: 20
-        anchors.bottomMargin: 20
-        spacing: 16
+        color: theme.surfaceWindow
+    }
 
-        // T-982（第二轮）：卡片栅格。ScrollArea 的内容列是 Column，parent.width 即
-        // 可用宽度；超过内容上限后整体水平居中（x 由这里给，Column 只管 y）。
-        GridLayout {
-            id: cardGrid
-            width: Math.min(parent.width, page.maxContentWidth)
-            x: Math.max(0, (parent.width - width) / 2)
-            columns: width >= page.twoColMinWidth ? 2 : 1
-            columnSpacing: page.gridGap
-            rowSpacing: page.gridGap
+    RowLayout {
+        anchors.fill: parent
+        anchors.margins: theme.spaceLg
+        spacing: theme.spaceLg
 
-            // ---- 飞书连接卡片（T-923 恢复）----
-            //
-            // ⚠ 这块**必须**出现在设置页，不要再搬走。
-            //
-            // 历史：T-277 把它从设置页整体搬进了「功能手册」页（当时的意图是
-            // 「飞书接入放在第二个功能手册里面」）。但 T-286 把外壳换成主窗+
-            // 四页之后，功能手册那个**独立窗口已经没有实例化点**（T-919），
-            // 于是这张卡片跟着一起变成了孤儿——界面上没有任何路径能打开它。
-            // 后果不是"少个配置项"，而是：填不了 App ID/Secret → 飞书能力
-            // 一条都用不了，而交付清单里它是"已交付"（T-918 记录了这件事）。
-            //
-            // 用户 2026-12-15 的原话：「目前连接飞书这个功能没有了，不知道在哪去配置」。
-            //
-            // 为什么放设置页而不是功能页：
-            //   它是**凭证配置**，不是功能本身。用户找"在哪填 App ID"时，
-            //   第一反应是设置页；功能页的语义是"我有哪些能力"。
-            //   这也与 AI 模型配置（同样在设置页）一致——两类"要先配才能用"的东西
-            //   待在一起，用户只需要记住一个地方。
-            //
-            // 组件本身原样复用 FeishuSetupCard.qml（objectName 全部保留，
-            // E2E 与截图脚本引用的名字不变）。它的 host 属性是可选的
-            //（只用于 HintIcon 弹气泡），不传也能正常工作。
-            Loader {
-                id: feishuCardLoader
-                Layout.fillWidth: true
-                Layout.maximumWidth: page.maxCardWidth
-                // 顶对齐、按各自内容取自然高度（不互相拉齐，避免矮卡片底部空一截）
-                Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
-                // 高度由卡片自身的 implicitHeight 决定。Loader 默认不传递
-                // implicitHeight，必须显式接上，否则会被压扁成 0。
-                Layout.preferredHeight: item ? item.implicitHeight : 0
-                source: "qrc:/qml/FeishuSetupCard.qml"
-                // 飞书未注入时不加载，避免卡片里读 feishu.xxx 报 undefined
-                active: typeof feishu !== "undefined" && feishu !== null
-            }
+        Rectangle {
+            id: navPane
+            objectName: "settingsNav"
+            Layout.preferredWidth: page.iconRail ? 44 : 176
+            Layout.fillHeight: true
+            radius: theme.radiusCardSpec
+            color: theme.surfaceCard
+            border.width: theme.borderWidthCard
+            border.color: theme.borderCard
 
-            // ---- AI 模型卡片 ----
-            // D-90：内部用普通 Column（非 ColumnLayout）。ColumnLayout 锚定 parent
-            // 左右后宽度依赖 Rectangle，而 Rectangle 高度又读其 implicitHeight → 绑定环。
-            // Column 的 implicitHeight 纯由子项累加、不反向依赖 parent，环从根上断开。
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.maximumWidth: page.maxCardWidth
-                Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
-                implicitHeight: modelCol.implicitHeight + theme.cardPadding * 2
-                radius: theme.radiusCardSpec
-                color: theme.surfaceCard
-                border.width: theme.borderWidthCard
-                border.color: theme.borderCard
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: theme.spaceSm
+                spacing: theme.spaceSm
 
-                Column {
-                    id: modelCol
-                    x: theme.cardPadding
-                    y: theme.cardPadding
-                    width: parent.width - theme.cardPadding * 2
-                    spacing: theme.spaceSm
+                FormField {
+                    objectName: "settingsSearch"
+                    Layout.fillWidth: true
+                    visible: !page.iconRail
+                    placeholderText: tr.id("#000513")
+                    onTextChanged: page.searchText = text
+                }
+                IconButton {
+                    visible: page.iconRail
+                    icon: "clear"
+                    Layout.alignment: Qt.AlignHCenter
+                    onClicked: page.searchText = ""
+                }
 
-                    Text {
-                        width: parent.width
-                        text: tr.id("#000088")
-                        font.pixelSize: theme.fontSectionSpec
-                        font.weight: Font.Medium
-                        color: theme.inkPrimary
-                    }
-                    Text {
-                        width: parent.width
-                        text: tr.id("#000089")
-                        font.pixelSize: theme.fontCaptionSpec
-                        color: theme.inkSecondary
-                        wrapMode: Text.Wrap
-                        lineHeight: 1.4
-                    }
+                ScrollArea {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 2
 
-                    // D-92：免费通道与"使用自定义接口"开关已删除——配置齐全即生效。
-                    // 三个字段常开可编辑。T-982：左标签 + 右输入框内联一行，输入框只
-                    // 占卡片剩余宽度（不再整页拉满）；失焦即保存，无需单独「保存」按钮。
-                    RowLayout {
-                        width: parent.width
-                        spacing: theme.spaceSm
+                    Repeater {
+                        model: page.groups
+                        delegate: ColumnLayout {
+                            width: parent ? parent.width : 0
+                            spacing: 2
+                            property var g: modelData
+                            property bool collapsed: page.groupCollapsed(g.key)
+                            property bool groupHasMatch: {
+                                if (page.searchText.length === 0) return true
+                                for (var i = 0; i < page.categories.length; ++i) {
+                                    var c = page.categories[i]
+                                    if (c.group !== g.key) continue
+                                    if (page.categoryMatches(c)) return true
+                                }
+                                return false
+                            }
+                            visible: page.searchText.length === 0 || groupHasMatch
 
-                        Text {
-                            Layout.preferredWidth: 84
-                            text: tr.id("#000090")
-                            font.pixelSize: theme.fontOption
-                            color: theme.inkSecondary
-                        }
-                        FormField {
-                            id: urlField
-                            objectName: "setBaseUrl"
-                            Layout.fillWidth: true
-                            placeholderText: tr.id("#000458")
-                            text: conversation ? conversation.apiBaseUrl : ""
-                            // T-982：卡片缩短后长网址放不下整行，未聚焦时把光标归零，
-                            // 让可见的是「https://域名…」而不是被滚到末尾只剩路径尾巴。
-                            onTextChanged: if (!activeFocus) cursorPosition = 0
-                            onEditingFinished: if (conversation)
-                                conversation.saveApiConfig(urlField.text, modelField.text, keyField.text)
-                        }
-                    }
+                            Item {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 22
+                                visible: !page.iconRail
+                                RowLayout {
+                                    anchors.fill: parent
+                                    spacing: 4
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: g.label
+                                        font.pixelSize: theme.fontHint
+                                        color: theme.inkTertiary
+                                    }
+                                    Text {
+                                        text: collapsed ? "▸" : "▾"
+                                        font.pixelSize: theme.fontHint
+                                        color: theme.inkTertiary
+                                    }
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: page.toggleGroup(g.key)
+                                }
+                            }
 
-                    RowLayout {
-                        width: parent.width
-                        spacing: theme.spaceSm
+                            Repeater {
+                                model: page.categories.filter(function(c) { return c.group === g.key })
+                                delegate: Rectangle {
+                                    id: navItem
+                                    property var c: modelData
+                                    property bool selected: page.currentCategory === c.key
+                                    property bool dimmed: page.searchText.length > 0 && !page.categoryMatches(c)
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 36
+                                    visible: !collapsed || page.searchText.length > 0
+                                    radius: theme.radiusControlSpec
+                                    color: selected ? theme.accentSoft : (navMouse.containsMouse ? theme.hoverOverlay : "transparent")
+                                    opacity: dimmed ? 0.45 : 1.0
 
-                        Text {
-                            Layout.preferredWidth: 84
-                            text: tr.id("#000091")
-                            font.pixelSize: theme.fontOption
-                            color: theme.inkSecondary
-                        }
-                        FormField {
-                            id: modelField
-                            objectName: "setModel"
-                            Layout.fillWidth: true
-                            placeholderText: tr.id("#000092")
-                            text: conversation ? conversation.apiModel : ""
-                            onEditingFinished: if (conversation)
-                                conversation.saveApiConfig(urlField.text, modelField.text, keyField.text)
-                        }
-                    }
-
-                    RowLayout {
-                        width: parent.width
-                        spacing: theme.spaceSm
-
-                        Text {
-                            Layout.preferredWidth: 84
-                            text: tr.id("#000093")
-                            font.pixelSize: theme.fontOption
-                            color: theme.inkSecondary
-                        }
-                        FormField {
-                            id: keyField
-                            objectName: "setApiKey"
-                            Layout.fillWidth: true
-                            echoMode: TextInput.Password
-                            placeholderText: conversation && conversation.apiKeySet
-                                             ? tr.id("#000094") : tr.id("#000095")
-                            onEditingFinished: if (conversation && keyField.text.length > 0) {
-                                conversation.saveApiConfig(urlField.text, modelField.text, keyField.text)
-                                keyField.text = ""
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: theme.spaceSm
+                                        anchors.rightMargin: theme.spaceSm
+                                        spacing: theme.spaceSm
+                                        IconGlyph {
+                                            name: c.icon
+                                            size: 16
+                                            color: selected ? theme.accent : theme.inkSecondary
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            visible: !page.iconRail
+                                            text: c.label
+                                            font.pixelSize: theme.fontBodySpec
+                                            font.bold: selected
+                                            color: selected ? theme.accent : theme.inkPrimary
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                    MouseArea {
+                                        id: navMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: page.selectCategory(c.key)
+                                    }
+                                }
                             }
                         }
                     }
 
-                    // 连接自检 + 结果：主按钮按文字取常规宽度（不拉伸）+ 右侧结果文字同一行。
-                    RowLayout {
-                        width: parent.width
-                        spacing: theme.spaceSm
-
-                        PrimaryButton {
-                            objectName: "setTestConnButton"
-                            text: conversation && conversation.connChecking
-                                  ? tr.id("#000096") : tr.id("#000097")
-                            Layout.preferredWidth: 96
-                            enabled: conversation !== null && conversation !== undefined
-                                     && !conversation.connChecking
-                            onClicked: if (conversation && !conversation.connChecking)
-                                conversation.checkModelConnection()
-                        }
-
-                        Text {
+                    Repeater {
+                        model: page.categories.filter(function(c) { return c.group === "" })
+                        delegate: Rectangle {
+                            property var c: modelData
+                            property bool selected: page.currentCategory === c.key
+                            property bool dimmed: page.searchText.length > 0 && !page.categoryMatches(c)
                             Layout.fillWidth: true
-                            text: conversation ? conversation.connCheckText : ""
-                            font.pixelSize: theme.fontCaptionSpec
-                            color: theme.inkSecondary
-                            wrapMode: Text.Wrap
+                            Layout.preferredHeight: 36
+                            radius: theme.radiusControlSpec
+                            color: selected ? theme.accentSoft : (navMouse2.containsMouse ? theme.hoverOverlay : "transparent")
+                            opacity: dimmed ? 0.45 : 1.0
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: theme.spaceSm
+                                anchors.rightMargin: theme.spaceSm
+                                spacing: theme.spaceSm
+                                IconGlyph {
+                                    name: c.icon
+                                    size: 16
+                                    color: selected ? theme.accent : theme.inkSecondary
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    visible: !page.iconRail
+                                    text: c.label
+                                    font.pixelSize: theme.fontBodySpec
+                                    font.bold: selected
+                                    color: selected ? theme.accent : theme.inkPrimary
+                                    elide: Text.ElideRight
+                                }
+                            }
+                            MouseArea {
+                                id: navMouse2
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: page.selectCategory(c.key)
+                            }
                         }
                     }
                 }
-            }
-
-            // ---- 基础项：拆成两张一张卡一件事（T-926 补回 / T-982 拆分）----
-            // ⚠ 为什么必须在这里：本文件开头注释原本就写着「② 基础项（开机自启）」，
-            //   但实现只搬进了 AI 模型一项。而 README 第 19 行与 DELIVERY D2 都把
-            //   「任务通知 / 开机自启」记为**可用功能**（D2 的验证方法甚至指向
-            //   旧 SettingsPanel.qml 已删 T-935）——文档说有、界面没有，
-            //   用户找不到开关，是比"少了功能"更难自查的缺陷。
-            //   这一条由外部 AI 读 AI_WORK_GUIDE 时发现（补充清单第 3 条），
-            //   属于"文档宣称与实际不符"，不是新需求。
-
-            // 任务通知：到点提醒时是否弹系统通知
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.maximumWidth: page.maxCardWidth
-                Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
-                implicitHeight: taskRow.implicitHeight + theme.cardPadding * 2
-                radius: theme.radiusCardSpec
-                color: theme.surfaceCard
-                border.width: theme.borderWidthCard
-                border.color: theme.borderCard
-
-                RowLayout {
-                    id: taskRow
-                    x: theme.cardPadding
-                    y: theme.cardPadding
-                    width: parent.width - theme.cardPadding * 2
-                    spacing: 10
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
-                        Text {
-                            text: tr.id("#000098")
-                            font.pixelSize: theme.fontOption
-                            color: theme.inkPrimary
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: tr.id("#000099")
-                            font.pixelSize: theme.fontCaptionSpec
-                            color: theme.inkSecondary
-                            wrapMode: Text.Wrap
-                        }
-                    }
-
-                    // T-982：不再清零 padding/text——ToggleSwitch 自己给出
-                    // implicitWidth（≥ switchW），从根上消除右侧裁切。
-                    ToggleSwitch {
-                        objectName: "setTaskNotification"
-                        Layout.alignment: Qt.AlignVCenter
-                        checked: petSettings ? petSettings.taskNotification : true
-                        onToggled: if (petSettings) petSettings.setTaskNotification(checked)
-                    }
-                }
-            }
-
-            // 开机自启
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.maximumWidth: page.maxCardWidth
-                Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
-                implicitHeight: autoStartRow.implicitHeight + theme.cardPadding * 2
-                radius: theme.radiusCardSpec
-                color: theme.surfaceCard
-                border.width: theme.borderWidthCard
-                border.color: theme.borderCard
-
-                RowLayout {
-                    id: autoStartRow
-                    x: theme.cardPadding
-                    y: theme.cardPadding
-                    width: parent.width - theme.cardPadding * 2
-                    spacing: 10
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
-                        Text {
-                            text: tr.id("#000100")
-                            font.pixelSize: theme.fontOption
-                            color: theme.inkPrimary
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: tr.id("#000101")
-                            font.pixelSize: theme.fontCaptionSpec
-                            color: theme.inkSecondary
-                            wrapMode: Text.Wrap
-                        }
-                    }
-
-                    ToggleSwitch {
-                        objectName: "setAutoStart"
-                        Layout.alignment: Qt.AlignVCenter
-                        checked: petSettings ? petSettings.autoStart : false
-                        onToggled: if (petSettings) petSettings.setAutoStart(checked)
-                    }
-                }
-            }
-
-            // ---- 全网搜索服务（D-109 / T-992）----
-            // 免费搜索 API Key（只进凭据管理器）+ 服务地址（可配）。网页随时可访问，
-            // 原白名单卡片已移除（D-109 用户拍板）。
-            Loader {
-                id: searchServiceCardLoader
-                Layout.fillWidth: true
-                Layout.maximumWidth: page.maxCardWidth
-                Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
-                Layout.preferredHeight: item ? item.implicitHeight : 0
-                source: "qrc:/qml/SearchServiceCard.qml"
-            }
-
-            // ---- 站点令牌（D-104 从联网卡片拆出，多条目列表化）----
-            // 已配令牌一行一条可移除；添加表单可加多个；模板只在规则目录的站点模板规则文档里配置（D-115）。
-            Loader {
-                id: siteTokenCardLoader
-                Layout.fillWidth: true
-                Layout.maximumWidth: page.maxCardWidth
-                Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
-                Layout.preferredHeight: item ? item.implicitHeight : 0
-                source: "qrc:/qml/SiteTokenCard.qml"
-                active: typeof webRead !== "undefined" && webRead !== null
-            }
-
-            // ---- 本地路径（D-103 / T-986）----
-            // 保存路径（write_file 落盘目录）+ 规则目录（外部业务规则）。
-            // 交互与 AI 卡片同口径：失焦即存 + 恢复默认。
-            Loader {
-                id: localPathCardLoader
-                Layout.fillWidth: true
-                Layout.maximumWidth: page.maxCardWidth
-                Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
-                Layout.preferredHeight: item ? item.implicitHeight : 0
-                source: "qrc:/qml/LocalPathCard.qml"
             }
         }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: theme.spaceMd
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Text {
+                    text: page.currentMeta.label
+                    font.pixelSize: theme.fontPageTitleSpec
+                    font.weight: Font.Medium
+                    color: theme.inkPrimary
+                }
+                Text {
+                    text: page.currentMeta.desc
+                    font.pixelSize: theme.fontCaptionSpec
+                    color: theme.inkSecondary
+                }
+            }
+
+            ScrollArea {
+                id: settingsScroll
+                objectName: "settingsScroll"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: theme.spaceMd
+
+                SectionGeneral {
+                    id: secGeneral
+                    width: settingsScroll.width
+                    visible: page.currentCategory === "general" || (page.searchText.length > 0 && secGeneral.matchCount() > 0)
+                    searchText: page.searchText
+                    onEditRequested: page.openEdit(kind)
+                }
+                SectionAi {
+                    id: secAi
+                    width: settingsScroll.width
+                    visible: page.currentCategory === "ai" || (page.searchText.length > 0 && secAi.matchCount() > 0)
+                    searchText: page.searchText
+                    onEditRequested: page.openEdit(kind)
+                }
+                SectionFeishu {
+                    id: secFeishu
+                    width: settingsScroll.width
+                    visible: page.currentCategory === "feishu" || (page.searchText.length > 0 && secFeishu.matchCount() > 0)
+                    searchText: page.searchText
+                    onEditRequested: page.openEdit(kind)
+                }
+                SectionWeb {
+                    id: secWeb
+                    width: settingsScroll.width
+                    visible: page.currentCategory === "web" || (page.searchText.length > 0 && secWeb.matchCount() > 0)
+                    searchText: page.searchText
+                    onEditRequested: page.openEdit(kind)
+                    onRemoveTokenRequested: {
+                        removeTokenTarget = host
+                        tokenConfirm.open()
+                    }
+                }
+                SectionStorage {
+                    id: secStorage
+                    width: settingsScroll.width
+                    visible: page.currentCategory === "storage" || (page.searchText.length > 0 && secStorage.matchCount() > 0)
+                    searchText: page.searchText
+                    onEditRequested: page.openEdit(kind)
+                }
+                SectionAbout {
+                    id: secAbout
+                    width: settingsScroll.width
+                    visible: page.currentCategory === "about" || (page.searchText.length > 0 && secAbout.matchCount() > 0)
+                    searchText: page.searchText
+                }
+
+                Text {
+                    width: settingsScroll.width
+                    visible: page.searchText.length > 0 && page.searchMatchCount === 0
+                    text: tr.id("#000525")
+                    font.pixelSize: theme.fontBodySpec
+                    color: theme.inkTertiary
+                    horizontalAlignment: Text.AlignHCenter
+                }
+            }
+        }
+    }
+
+    property string removeTokenTarget: ""
+
+    SettingsEditDialog {
+        id: editDialog
+        objectName: "settingsEditDialog"
+        host: page
+        onOpened: page.editOpen = true
+        onClosed: {
+            page.editOpen = false
+            page.editDraftDirty = false
+        }
+        onDraftDirtyChanged: page.editDraftDirty = draftDirty
+    }
+
+    ConfirmDialog {
+        objectName: "settingsTokenConfirm"
+        title: tr.id("#000053")
+        message: tr.id("#000548")
+        confirmText: tr.id("#000053")
+        danger: true
+        onConfirmed: {
+            if (typeof webRead !== "undefined" && webRead && page.removeTokenTarget.length > 0)
+                webRead.removeWebToken(page.removeTokenTarget)
+            page.removeTokenTarget = ""
+        }
+        onCancelled: page.removeTokenTarget = ""
+    }
+
+    onWidthChanged: {
+        page.iconRail = width < 700
+        page.navWidthActual = page.iconRail ? 44 : 176
     }
 }

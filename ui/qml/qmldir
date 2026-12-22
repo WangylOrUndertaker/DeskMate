@@ -2,7 +2,6 @@ module DeskMate
 MainWindow 1.0 MainWindow.qml
 ThemeTokens 1.0 ThemeTokens.qml
 ReminderBubble 1.0 ReminderBubble.qml
-FeishuSetupCard 1.0 FeishuSetupCard.qml
 ToggleSwitch 1.0 ToggleSwitch.qml
 FormField 1.0 FormField.qml
 PrimaryButton 1.0 PrimaryButton.qml
@@ -14,8 +13,7 @@ IconGlyph 1.0 IconGlyph.qml
 ScrollArea 1.0 ScrollArea.qml
 AppScrollBar 1.0 AppScrollBar.qml
 ConfirmDialog 1.0 ConfirmDialog.qml
-SearchServiceCard 1.0 SearchServiceCard.qml
-LocalPathCard 1.0 LocalPathCard.qml
-SiteTokenCard 1.0 SiteTokenCard.qml
 ChatSearchDialog 1.0 ChatSearchDialog.qml
 ChatSessionPanel 1.0 ChatSessionPanel.qml
+SettingsRow 1.0 SettingsRow.qml
+SettingsEditDialog 1.0 SettingsEditDialog.qml

@@ -7,15 +7,6 @@
         <file>pages/TodoPage.qml</file>
         <file>pages/FeaturesPage.qml</file>
         <file>pages/SettingsPage.qml</file>
-
-        <!-- 飞书配置卡片（T-923 挂回设置页，活文件） -->
-        <file>FeishuSetupCard.qml</file>
-        <!-- D-109：全网搜索服务卡片（免费搜索 Key+地址；原白名单卡片已移除） -->
-        <file>SearchServiceCard.qml</file>
-        <!-- D-104：站点令牌（从联网卡片拆出，多条目列表化） -->
-        <file>SiteTokenCard.qml</file>
-        <!-- D-103/T-986：本地路径（保存目录+规则目录） -->
-        <file>LocalPathCard.qml</file>
         <file>ThemeTokens.qml</file>
         <!-- 到点提醒卡片（T-281 卡片化；T-288 起挂在主窗顶部） -->
         <file>ReminderBubble.qml</file>
@@ -43,5 +34,14 @@
         <file>ChatSearchDialog.qml</file>
         <!-- T-914/D-118：对话页多会话面板（左侧滑出：新建/列表/切换/重命名/删除/搜索） -->
         <file>ChatSessionPanel.qml</file>
+        <!-- D-123/T-1013：设置页改版（左分类+行式+编辑子窗口） -->
+        <file>SettingsRow.qml</file>
+        <file>SettingsEditDialog.qml</file>
+        <file>settings/SectionGeneral.qml</file>
+        <file>settings/SectionAi.qml</file>
+        <file>settings/SectionFeishu.qml</file>
+        <file>settings/SectionWeb.qml</file>
+        <file>settings/SectionStorage.qml</file>
+        <file>settings/SectionAbout.qml</file>
     </qresource>
 </RCC>

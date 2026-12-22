@@ -112,6 +112,9 @@ TRIGGERS = {
     72: ["integration/HttpClient", "integration/WebPolicy", "app/Bootstrap.cpp"],
         # SSRF 补全+网络出口统一策略钩子：私网IP/解析后私网/重定向逐跳闸门/策略钩子强制（T-1009）
     73: ["core/CommandChannel", "platform/SingleInstanceGuard"],
+    74: ["ui/qml/pages/SettingsPage.qml", "ui/qml/settings/", "ui/qml/SettingsEditDialog.qml",
+         "ui/qml/SettingsRow.qml", "core/SettingsStore", "core/AppShell"],
+        # 设置页改版：左分类导航+组折叠持久化+搜索过滤+行式三型+编辑子窗口草稿/保存/取消语义（D-123）
         # 命令通道注册表+生产鉴权：只读默认开放/写命令需握手/错误token拒/正确token放行（T-1011）
 }
 

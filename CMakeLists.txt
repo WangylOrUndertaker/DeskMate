@@ -273,10 +273,6 @@ set(PET_QML
     ui/qml/pages/TodoPage.qml
     ui/qml/pages/FeaturesPage.qml
     ui/qml/pages/SettingsPage.qml
-    ui/qml/FeishuSetupCard.qml
-    ui/qml/WebSetupCard.qml
-    ui/qml/SiteTokenCard.qml
-    ui/qml/LocalPathCard.qml
     ui/qml/ThemeTokens.qml
     ui/qml/ReminderBubble.qml
     ui/qml/ToggleSwitch.qml
@@ -292,6 +288,14 @@ set(PET_QML
     ui/qml/ConfirmDialog.qml
     ui/qml/ChatSearchDialog.qml
     ui/qml/ChatSessionPanel.qml
+    ui/qml/SettingsRow.qml
+    ui/qml/SettingsEditDialog.qml
+    ui/qml/settings/SectionGeneral.qml
+    ui/qml/settings/SectionAi.qml
+    ui/qml/settings/SectionFeishu.qml
+    ui/qml/settings/SectionWeb.qml
+    ui/qml/settings/SectionStorage.qml
+    ui/qml/settings/SectionAbout.qml
     ui/qml/qmldir
 )
 

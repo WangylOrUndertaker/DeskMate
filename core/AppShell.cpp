@@ -16,6 +16,10 @@
 #include <QCoreApplication>
 #include <QJsonArray>
 #include <QRect>
+#include <QDir>
+#include <QDesktopServices>
+#include <QUrl>
+#include "platform/DataPaths.h"   // D-123：关于页打开日志目录（core→platform 允许）
 
 #include <windows.h>
 #include <shellapi.h>
@@ -1414,6 +1418,114 @@ bool AppShell::chatSearchPickForTest(int resultIndex)
     if (!dlg) return false;
     return QMetaObject::invokeMethod(dlg, "activateResult", Qt::DirectConnection,
                                      Q_ARG(QVariant, resultIndex));
+}
+
+// ---- D-123 / T-1013：设置页改版诊断与测试驱动 ----
+// 模式同 chatUxStateJson：规则仍在 QML，这里只读结果/等价驱动用户操作。
+QJsonObject AppShell::settingsUxStateJson() const
+{
+    QJsonObject out;
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) {
+        out[QStringLiteral("available")] = false;
+        return out;
+    }
+    out[QStringLiteral("available")] = true;
+    QObject *page = findByObjectName(quickWin, QStringLiteral("settingsPage"), false);
+    if (!page) {
+        out[QStringLiteral("pageFound")] = false;
+        return out;
+    }
+    out[QStringLiteral("pageFound")] = true;
+    out[QStringLiteral("category")] = page->property("currentCategory").toString();
+    out[QStringLiteral("collapsedGroups")] =
+        QJsonArray::fromStringList(page->property("collapsedGroups").toStringList());
+    out[QStringLiteral("searchText")] = page->property("searchText").toString();
+    out[QStringLiteral("matchCount")] = page->property("searchMatchCount").toInt();
+    out[QStringLiteral("iconRail")] = page->property("iconRail").toBool();
+    out[QStringLiteral("navWidth")] = page->property("navWidthActual").toInt();
+    out[QStringLiteral("editKind")] = page->property("editKind").toString();
+    out[QStringLiteral("editOpen")] = page->property("editOpen").toBool();
+    out[QStringLiteral("editDraftDirty")] = page->property("editDraftDirty").toBool();
+    out[QStringLiteral("rowCount")] = page->property("visibleRowCount").toInt();
+    out[QStringLiteral("cardGridPresent")] = page->property("cardGridPresent").toBool();
+    return out;
+}
+
+bool AppShell::settingsNavForTest(const QString &category)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *page = findByObjectName(quickWin, QStringLiteral("settingsPage"), false);
+    if (!page) return false;
+    return QMetaObject::invokeMethod(page, "selectCategoryForTest", Qt::DirectConnection,
+                                     Q_ARG(QVariant, category));
+}
+
+bool AppShell::settingsToggleGroupForTest(const QString &group)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *page = findByObjectName(quickWin, QStringLiteral("settingsPage"), false);
+    if (!page) return false;
+    return QMetaObject::invokeMethod(page, "toggleGroupForTest", Qt::DirectConnection,
+                                     Q_ARG(QVariant, group));
+}
+
+bool AppShell::settingsSearchForTest(const QString &keyword)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *page = findByObjectName(quickWin, QStringLiteral("settingsPage"), false);
+    if (!page) return false;
+    return QMetaObject::invokeMethod(page, "searchForTest", Qt::DirectConnection,
+                                     Q_ARG(QVariant, keyword));
+}
+
+bool AppShell::settingsOpenEditForTest(const QString &kind)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *page = findByObjectName(quickWin, QStringLiteral("settingsPage"), false);
+    if (!page) return false;
+    return QMetaObject::invokeMethod(page, "openEditForTest", Qt::DirectConnection,
+                                     Q_ARG(QVariant, kind));
+}
+
+bool AppShell::settingsEditDraftForTest(const QString &field, const QString &value)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *dlg = findByObjectName(quickWin, QStringLiteral("settingsEditDialog"), false);
+    if (!dlg) return false;
+    return QMetaObject::invokeMethod(dlg, "setDraftForTest", Qt::DirectConnection,
+                                     Q_ARG(QVariant, field), Q_ARG(QVariant, value));
+}
+
+bool AppShell::settingsEditSaveForTest()
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *dlg = findByObjectName(quickWin, QStringLiteral("settingsEditDialog"), false);
+    if (!dlg) return false;
+    return QMetaObject::invokeMethod(dlg, "saveForTest", Qt::DirectConnection);
+}
+
+bool AppShell::settingsEditCancelForTest()
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *dlg = findByObjectName(quickWin, QStringLiteral("settingsEditDialog"), false);
+    if (!dlg) return false;
+    return QMetaObject::invokeMethod(dlg, "cancelForTest", Qt::DirectConnection);
+}
+
+void AppShell::openLogsDir()
+{
+    // 平台行为收在 core（QML 零 IO，R8）：资源管理器打开日志目录。
+    const QString dir = DataPaths::logsDir();
+    QDir().mkpath(dir);
+    QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
 }
 
 // ---- T-914（D-118）：会话面板测试钩子 ----
