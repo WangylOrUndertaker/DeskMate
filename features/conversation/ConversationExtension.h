@@ -53,6 +53,11 @@ class ConversationExtension : public QObject, public IFeature
     Q_PROPERTY(int loadedCount READ loadedCount NOTIFY pageChanged)
     Q_PROPERTY(int totalCount READ totalCount NOTIFY pageChanged)
     Q_PROPERTY(bool hasMoreOlder READ hasMoreOlder NOTIFY pageChanged)
+    // T-916（D-117）：工具循环达上限（kMaxToolRounds）时暂停并等用户确认是否继续。
+    // 与 lastError 分开：这不是错误，是"已拿到部分结果、需要用户拍板"的状态。
+    Q_PROPERTY(bool toolLimitReached READ toolLimitReached NOTIFY toolLimitChanged)
+    // 单轮连续工具调用上限（QML 提示文案用同一常量，避免两处各写一个数）。
+    Q_PROPERTY(int maxToolRounds READ maxToolRounds CONSTANT)
     Q_PROPERTY(QString apiBaseUrl READ apiBaseUrl NOTIFY configChanged)
     Q_PROPERTY(QString apiModel READ apiModel NOTIFY configChanged)
     Q_PROPERTY(bool apiKeySet READ apiKeySet NOTIFY configChanged)
@@ -156,6 +161,17 @@ public:
     // 返回本次实际新加载的条数（0 = 已到最早）。数据已在内存（最多 kMaxMessages 条），
     // 所谓"加载"是把窗口往前移，让 QML 少建 delegate；滚动锚点补偿由页面负责。
     Q_INVOKABLE int loadOlder(int count = 25);
+    // T-916（D-117）：工具循环撞上限后的两个分支——继续（保留上下文续问模型）/ 停止（部分结果直呈）。
+    Q_INVOKABLE bool continueToolLoop();
+    Q_INVOKABLE void stopToolLoop();
+    // T-916（D-117）：页内搜索——在全部历史里按关键词 + 日期起止筛选。
+    // 返回 {dateInvalid: bool, results: [{index, role, time, timeLabel, dateText, snippet}]}；
+    // 关键词为空只按日期筛；起止都空返回空；日期格式非法或起止反转 → dateInvalid=true 且 results 空。
+    Q_INVOKABLE QVariantMap searchMessages(const QString &keyword, const QString &fromDate,
+                                           const QString &toDate) const;
+    // T-916（D-117）：定位到第 index 条消息（全量历史下标）——窗口扩到包含它，
+    // 返回它在当前窗口模型中的行号；越界返回 -1。
+    Q_INVOKABLE int revealMessage(int index);
 
     // 配置保存（设置面板调用）：apiKey 非空时才写入凭据管理器（空 = 保持原值）
     Q_INVOKABLE void saveApiConfig(const QString &baseUrl, const QString &model, const QString &apiKey);
@@ -177,6 +193,8 @@ public:
     int loadedCount() const { return m_model ? m_model->count() : 0; }
     int totalCount() const { return m_history.size(); }
     bool hasMoreOlder() const { return loadedStart() > 0; }
+    bool toolLimitReached() const { return m_toolLimitReached; }
+    int maxToolRounds() const { return kMaxToolRounds; }
     QString apiBaseUrl() const;
     QString apiModel() const;
     bool apiKeySet() const;
@@ -269,6 +287,13 @@ public:
     // T-999：模拟本轮一次工具调用记录（名称/参数/结果/是否成功）。
     Q_INVOKABLE void simulateToolStepForTest(const QString &name, const QString &args,
                                              const QString &result, bool ok);
+    // T-916（D-117）：测试钩子——模拟/清除「工具循环已达上限暂停」态，
+    // 供 QML 侧验证提示条显隐与「停止」按钮链路（不依赖真实模型/网络）。
+    Q_INVOKABLE void injectToolLimitForTest(bool reached);
+    // T-916（D-117）：测试钩子——临时换入 LLM 替身（脱离网络驱动工具循环与「继续/停止」续问）；
+    // 收尾用 llmClient() 取回原客户端再传回恢复。
+    void setLlmForTest(ILlmClient *llm);
+    ILlmClient *llmClient() const { return m_llm; }
 
 signals:
     void busyChanged();
@@ -278,6 +303,7 @@ signals:
     void messagesChanged();
     void visibleMessagesChanged();   // T-999：分页窗口内容变化
     void pageChanged();              // T-999：窗口边界/总数变化（loadedStart/loadedCount/hasMoreOlder）
+    void toolLimitChanged();         // T-916：工具循环暂停/恢复状态变化
     // 连通性自检结果变化（设置页据此刷新"上次成功 …"那一行）
     void connCheckChanged();
     // 请求用户打开对话卡片（点击宠物时；由 main.cpp 创建/显示 ChatPanel 窗口）
@@ -340,12 +366,20 @@ private:
     void resetModelToWindow();
     // T-999：把一轮的思考/工具步骤清空（落盘后/取消/失败时调用）
     void clearTurnMeta();
+    // T-916（D-117）：把本轮已成功的 tool 结果拼成可直呈文本（停止/超限时用）。
+    QString collectToolPartial() const;
+    // T-916（D-117）：清工具循环暂停态并 emit（仅状态变化时）。
+    void clearToolLimit();
+    // T-916（D-117）：清整轮工具循环状态（上下文/轮数/暂停标志/元数据）。
+    void resetToolLoop();
     // D-113：消息格式归一化（"markdown"/"plain"；空值按角色补默认；未知值回退 plain）
     static QString normalizeFormat(const QString &role, const QString &format);
     // D-113：QML 主题对象 → MarkdownTheme（缺键用 C++ 默认兜底）
     static MarkdownTheme themeFromMap(const QVariantMap &map);
     // D-92：把注册表工具声明转成 OpenAI tools 数组；组装 system+历史上下文
     QJsonArray buildToolsJson() const;
+    // T-916（D-117）：把 m_llm 的五条信号接到本扩展（initialize 与 setLlmForTest 共用）
+    void connectLlm();
     QList<ChatMessage> buildContext() const;
 
     ILlmClient *m_llm = nullptr;
@@ -361,7 +395,11 @@ private:
     // ---- D-92：工具循环状态 ----
     QList<ChatMessage> m_toolContext;   // 本轮工具循环的完整上下文（含 tool 结果）
     int m_toolRound = 0;                // 已执行的工具轮数（防无限循环）
-    static constexpr int kMaxToolRounds = 5;
+    // T-916（D-117）：用户拍板「5 轮太少，改成 20 次；超过要给提示问是否继续」。
+    static constexpr int kMaxToolRounds = 20;
+    bool m_toolLimitReached = false;    // 达上限已暂停，等用户选继续/停止
+    // T-916（D-117）：本轮已成功执行的工具结果（toolCallId, 正文），停止时直呈用。
+    QList<QPair<QString, QString>> m_toolDoneResults;
 
     // ---- D-110：异步工具批处理状态（仅 GUI 线程读写）----
     QList<ToolCall> m_pendingCalls;     // 本轮待执行工具队列（逐条投 worker）

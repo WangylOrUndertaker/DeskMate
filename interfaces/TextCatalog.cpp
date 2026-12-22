@@ -52,7 +52,7 @@ const QString kImgPlaceholder = QStringLiteral("看看这张图片");
 const QString kSendNotSent = QStringLiteral("请求没发出去。请检查设置页的接口地址与密钥。");
 const QString kConnEmptyReply = QStringLiteral("接口能连通，但模型没返回内容。可能被限流或拒答，稍后重试。");
 const QString kEmptyReply = QStringLiteral("模型这次没返回内容。稍后重试，或在设置页换个模型。");
-const QString kToolLoopLimit = QStringLiteral("工具调用已达上限（5 轮），先停下。已读到的内容见上方；把问题说得更具体可减少调用。");
+// D-117 / T-916：kToolLoopLimit 已删除（撞上限改为暂停询问是否继续，提示文案走 translate.json）。
 const QString kToolRelayFail = QStringLiteral("工具结果没能回传给模型。请检查接口配置后重试。");
 const QString kNotConfigured = QStringLiteral(
     "尚未配置 AI 接口：请在设置页填写接口地址、模型名与密钥。"
