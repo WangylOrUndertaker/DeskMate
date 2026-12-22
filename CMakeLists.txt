@@ -134,6 +134,7 @@ set(DESKMATE_INTEGRATION_SOURCES
     integration/SiteSearchFormat.cpp
     integration/ConversationFormat.cpp
     integration/TodoIntent.cpp
+    integration/TodoIntentParser.cpp
 )
 set(DESKMATE_INTEGRATION_HEADERS
     integration/IConnector.h
@@ -158,6 +159,7 @@ set(DESKMATE_INTEGRATION_HEADERS
     integration/SiteSearchFormat.h
     integration/ConversationFormat.h
     integration/TodoIntent.h
+    integration/TodoIntentParser.h
     integration/FeishuConnector.h
 )
 set(DESKMATE_FEATURES_SOURCES
@@ -168,6 +170,13 @@ set(DESKMATE_FEATURES_SOURCES
     features/todo/TodoExtension.cpp
     features/conversation/ConversationExtension.cpp
     features/conversation/ConversationMessageModel.cpp
+    features/conversation/SessionStore.cpp
+    features/conversation/AttachmentIntake.cpp
+    features/conversation/ToolLoopController.cpp
+    features/conversation/MessageFacade.cpp
+    features/conversation/ChatScrollController.cpp
+    features/conversation/LocalSkillRouter.cpp
+    features/conversation/ConnProbe.cpp
     features/feishu/FeishuExtension.cpp
     features/manual/FeatureManual.cpp
     features/localfiles/LocalFilesExtension.cpp
@@ -183,6 +192,13 @@ set(DESKMATE_FEATURES_HEADERS
     features/todo/TodoExtension.h
     features/conversation/ConversationExtension.h
     features/conversation/ConversationMessageModel.h
+    features/conversation/SessionStore.h
+    features/conversation/AttachmentIntake.h
+    features/conversation/ToolLoopController.h
+    features/conversation/MessageFacade.h
+    features/conversation/ChatScrollController.h
+    features/conversation/LocalSkillRouter.h
+    features/conversation/ConnProbe.h
     features/feishu/FeishuExtension.h
     features/manual/FeatureManual.h
     features/localfiles/LocalFilesExtension.h
@@ -369,7 +385,9 @@ set_target_properties(deskmate-selftest PROPERTIES
 add_executable(todo-intent-test
     tools/test/todo_intent_test.cpp
     integration/TodoIntent.cpp
+    integration/TodoIntentParser.cpp
     integration/TodoIntent.h
+    integration/TodoIntentParser.h
 )
 target_link_libraries(todo-intent-test PRIVATE Qt5::Core)
 
@@ -409,7 +427,9 @@ add_executable(unit-tests
     core/SiteTemplateDoc.cpp
     core/SiteTemplateDoc.h
     integration/TodoIntent.cpp
+    integration/TodoIntentParser.cpp
     integration/TodoIntent.h
+    integration/TodoIntentParser.h
     features/rules/RuleMatch.cpp
     features/rules/RuleMatch.h
     integration/FeishuDateRange.cpp

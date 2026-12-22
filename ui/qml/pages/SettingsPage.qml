@@ -43,10 +43,11 @@ Item {
     }
 
     Component.onCompleted: {
-        if (petSettings) {
-            currentCategory = petSettings.settingsNavCurrent
+        // 用户拍板：每次打开设置页都回到第一个分类（通用），不恢复上次分类；
+        // 组折叠态仍持久化（折叠是布局偏好，不是导航位置）。
+        currentCategory = "general"
+        if (petSettings)
             collapsedGroups = petSettings.settingsNavCollapsed
-        }
         page.iconRail = width < 700
         page.navWidthActual = page.iconRail ? 44 : 176
         countMatches()
@@ -65,7 +66,6 @@ Item {
     }
     function selectCategory(k) {
         currentCategory = k
-        if (petSettings) petSettings.setSettingsNavCurrent(k)
     }
     function selectCategoryForTest(k) { selectCategory(k); return true }
     function toggleGroupForTest(g) { toggleGroup(g); return true }
@@ -82,7 +82,7 @@ Item {
         if (searchText.length === 0) return true
         if (c.label.toLowerCase().indexOf(searchText.toLowerCase()) >= 0) return true
         var sec = sectionFor(c.key)
-        return sec && sec.matchCount(searchText) > 0
+        return sec && typeof sec.matchCount === "function" && sec.matchCount(searchText) > 0
     }
     function sectionFor(k) {
         if (k === "general") return secGeneral
@@ -95,13 +95,17 @@ Item {
     }
     function countMatches() {
         var n = 0
-        var secs = [secGeneral, secAi, secFeishu, secWeb, secStorage, secAbout]
-        for (var i = 0; i < secs.length; ++i)
-            n += secs[i].matchCount(searchText)
-        searchMatchCount = n
         var rows = 0
-        for (var j = 0; j < secs.length; ++j)
-            if (secs[j].visible) rows += secs[j].rowCount()
+        var secs = [secGeneral, secAi, secFeishu, secWeb, secStorage, secAbout]
+        var keys = ["general", "ai", "feishu", "web", "storage", "about"]
+        for (var i = 0; i < secs.length; ++i) {
+            var s = secs[i]
+            if (!s || typeof s.matchCount !== "function") continue
+            n += s.matchCount(searchText)
+            var active = (currentCategory === keys[i]) || (searchText.length > 0 && s.matchCount(searchText) > 0)
+            if (active && typeof s.rowCount === "function") rows += s.rowCount()
+        }
+        searchMatchCount = n
         visibleRowCount = rows
     }
     onSearchTextChanged: countMatches()
@@ -153,8 +157,10 @@ Item {
 
                     Repeater {
                         model: page.groups
-                        delegate: ColumnLayout {
+                        delegate: Column {
+                            id: groupCol
                             width: parent ? parent.width : 0
+                            height: childrenRect.height
                             spacing: 2
                             property var g: modelData
                             property bool collapsed: page.groupCollapsed(g.key)
@@ -170,8 +176,8 @@ Item {
                             visible: page.searchText.length === 0 || groupHasMatch
 
                             Item {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 22
+                                width: groupCol.width
+                                height: 22
                                 visible: !page.iconRail
                                 RowLayout {
                                     anchors.fill: parent
@@ -199,11 +205,12 @@ Item {
                                 model: page.categories.filter(function(c) { return c.group === g.key })
                                 delegate: Rectangle {
                                     id: navItem
+                                    objectName: "settingsNavItem_" + modelData.key
                                     property var c: modelData
                                     property bool selected: page.currentCategory === c.key
                                     property bool dimmed: page.searchText.length > 0 && !page.categoryMatches(c)
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 36
+                                    width: parent ? parent.width : 0
+                                    height: 36
                                     visible: !collapsed || page.searchText.length > 0
                                     radius: theme.radiusControlSpec
                                     color: selected ? theme.accentSoft : (navMouse.containsMouse ? theme.hoverOverlay : "transparent")
@@ -244,11 +251,12 @@ Item {
                     Repeater {
                         model: page.categories.filter(function(c) { return c.group === "" })
                         delegate: Rectangle {
+                            objectName: "settingsNavItem_" + modelData.key
                             property var c: modelData
                             property bool selected: page.currentCategory === c.key
                             property bool dimmed: page.searchText.length > 0 && !page.categoryMatches(c)
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 36
+                            width: parent ? parent.width : 0
+                            height: 36
                             radius: theme.radiusControlSpec
                             color: selected ? theme.accentSoft : (navMouse2.containsMouse ? theme.hoverOverlay : "transparent")
                             opacity: dimmed ? 0.45 : 1.0
@@ -316,6 +324,7 @@ Item {
                 SectionGeneral {
                     id: secGeneral
                     width: settingsScroll.width
+                    height: visible ? implicitHeight : 0
                     visible: page.currentCategory === "general" || (page.searchText.length > 0 && secGeneral.matchCount() > 0)
                     searchText: page.searchText
                     onEditRequested: page.openEdit(kind)
@@ -323,6 +332,7 @@ Item {
                 SectionAi {
                     id: secAi
                     width: settingsScroll.width
+                    height: visible ? implicitHeight : 0
                     visible: page.currentCategory === "ai" || (page.searchText.length > 0 && secAi.matchCount() > 0)
                     searchText: page.searchText
                     onEditRequested: page.openEdit(kind)
@@ -330,6 +340,7 @@ Item {
                 SectionFeishu {
                     id: secFeishu
                     width: settingsScroll.width
+                    height: visible ? implicitHeight : 0
                     visible: page.currentCategory === "feishu" || (page.searchText.length > 0 && secFeishu.matchCount() > 0)
                     searchText: page.searchText
                     onEditRequested: page.openEdit(kind)
@@ -337,6 +348,7 @@ Item {
                 SectionWeb {
                     id: secWeb
                     width: settingsScroll.width
+                    height: visible ? implicitHeight : 0
                     visible: page.currentCategory === "web" || (page.searchText.length > 0 && secWeb.matchCount() > 0)
                     searchText: page.searchText
                     onEditRequested: page.openEdit(kind)
@@ -348,6 +360,7 @@ Item {
                 SectionStorage {
                     id: secStorage
                     width: settingsScroll.width
+                    height: visible ? implicitHeight : 0
                     visible: page.currentCategory === "storage" || (page.searchText.length > 0 && secStorage.matchCount() > 0)
                     searchText: page.searchText
                     onEditRequested: page.openEdit(kind)
@@ -355,6 +368,7 @@ Item {
                 SectionAbout {
                     id: secAbout
                     width: settingsScroll.width
+                    height: visible ? implicitHeight : 0
                     visible: page.currentCategory === "about" || (page.searchText.length > 0 && secAbout.matchCount() > 0)
                     searchText: page.searchText
                 }

@@ -35,6 +35,24 @@ Item {
     // conversation 由 C++ 注入（ConversationExtension）
     ThemeTokens { id: theme }
 
+    // T-1014：滚动/置底时序下沉 C++ ChatScrollController。QML 只负责把 ScrollArea
+    // 的几何/动作经回调接给控制器，并读控制器状态驱动视图；时序逻辑（首屏置底重试/
+    // 稳定判定/加载锚点/高亮清除）全在 C++，可独立测试。
+    // T-1014：ScrollArea 几何/动作桥（C++ 控制器经 invokeMethod 调用这些 JS 方法）。
+    QtObject {
+        id: scrollBridge
+        function scrollToBottom() { Qt.callLater(msgList.scrollToBottom) }
+        function scrollToIndex(row) { Qt.callLater(function() { msgList.scrollToIndex(row) }) }
+        function beginPrependAnchor() { msgList.beginPrependAnchor() }
+        function endPrependAnchor() { msgList.endPrependAnchor() }
+        function loadOlder(n) { return conversation.loadOlder(n) }
+        function hasMoreOlder() { return conversation ? conversation.hasMoreOlder : false }
+        function contentY() { return msgList.contentY }
+        function nearTopThreshold() { return msgList.nearTopThreshold }
+        function atBottom() { return msgList.atBottom }
+    }
+    // wireScroll 在下方唯一的 Component.onCompleted 里调用（QML 不允许重复赋值）。
+
     // T-941：待发图片路径列表（Ctrl+V 贴入，发送时随消息带走）。
     // T-1000（D-119）：上限 4 → 10 张（C++ maxImages() 同一常量）；
     // 用 JS 数组 + 重新赋值触发 QML 刷新。
@@ -153,7 +171,7 @@ Item {
     // 延迟一帧确保新消息的 delegate 已创建、contentHeight 已含它，置底落在最终位置。
     // 不设任何"自动跟随"副作用：置底只是"我现在想看最新"，用户下次上翻读历史仍不打扰。
     function jumpToBottom() {
-        Qt.callLater(msgList.scrollToBottom)
+        if (conversation) conversation.jumpToBottom()
     }
 
     // ---- T-999（D-116）：分页加载更早历史 / 折叠卡片 ----
@@ -161,28 +179,21 @@ Item {
     // 托盘唤起/隐藏后重新显示主窗时页面不重建，不补触底）。
     // _initialBottomDone 只在「本次页面实例」的首屏置底期间为 false，
     // 稳定 150ms 后置 true，本次打开内不再抢滚动（之后由发送/回复结束/手动置底负责）。
-    property bool _initialBottomDone: false
-    property int _initialBottomRetries: 0
-    // 正在向 C++ 要更早一页（防滚动回调重复触发）。
-    property bool loadingOlder: false
-    // T-916 诊断读数：上面还有更早历史（分页提示条显隐判据之一）
+    // T-1014：时序状态读 C++ 控制器（首屏置底/加载/高亮），QML 不再自持时序。
+    readonly property bool _initialBottomDone: conversation ? conversation.initialBottomDone : false
+    readonly property bool loadingOlder: conversation ? conversation.loadingOlder : false
     readonly property bool canLoadOlder: conversation ? conversation.hasMoreOlder : false
 
-    // ---- T-916（D-117）：页内搜索定位 + 高亮 ----
-    // highlightIndex = 被定位消息在全量历史里的下标（-1 表示无高亮），定时自动清除。
-    property int highlightIndex: -1
-    // 当前窗口模型里的行号 = 全量下标 - 窗口起点（分页窗口左移时自动跟着变）。
+    // ---- T-916（D-117）：页内搜索定位 + 高亮（状态在 C++ 控制器）----
+    readonly property int highlightIndex: conversation ? conversation.highlightIndex : -1
     readonly property int highlightRow: (page.highlightIndex >= 0 && conversation)
                                             ? page.highlightIndex - conversation.loadedStart : -1
 
     // keepAlive（T-916）：页面不再随切页销毁重建，改由 currentPage/可见性变化触发
     // "每次进入/打开对话页都触发一轮首屏置底"（保持 D-116 语义：切页往返也置底）。
     function enterChat() {
-        if (!msgList) return
-        page._initialBottomDone = false
-        page._initialBottomRetries = 0
-        Qt.callLater(msgList.scrollToBottom)
-        settleTimer.restart()
+        if (!msgList || !conversation) return
+        conversation.enterChat()
     }
 
     // ---- T-916（D-117）：信息行「更多」菜单 / 搜索弹窗 / 定位 ----
@@ -192,45 +203,15 @@ Item {
     function openSessionPanel() { chatSessionPanel.openPanel() }
     // T-914（D-118）：会话切换后的页面态复位（高亮/首屏置底/滚动锚点都按新会话重来）
     function resetChatForSession() {
-        page.highlightIndex = -1
-        highlightClearTimer.stop()
-        page._initialBottomDone = false
-        page._initialBottomRetries = 0
         // T-1000（D-119）：待发附件/待发图片属于当前会话草稿，切会话时清空。
         page.pendingImages = []
         page.pendingFiles = []
         page.pasteHint = ""
-        if (page.loadingOlder)
-            page.loadingOlder = false
-        if (msgList) {
-            Qt.callLater(msgList.scrollToBottom)
-            settleTimer.restart()
-        }
+        if (conversation) conversation.resetChatForSession()
     }
     function revealFromSearch(msgIndex) {
         if (!conversation || msgIndex < 0) return
-        const row = conversation.revealMessage(msgIndex)
-        if (row < 0) return
-        page.highlightIndex = msgIndex
-        highlightClearTimer.restart()
-        Qt.callLater(function() {
-            if (page.highlightRow >= 0)
-                msgList.scrollToIndex(page.highlightRow)
-        })
-        locateSettleTimer.restart()
-    }
-    Timer {
-        id: locateSettleTimer
-        interval: 60
-        onTriggered: {
-            if (page.highlightRow >= 0)
-                msgList.scrollToIndex(page.highlightRow)
-        }
-    }
-    Timer {
-        id: highlightClearTimer
-        interval: 2200
-        onTriggered: page.highlightIndex = -1
+        conversation.revealFromSearch(msgIndex)
     }
 
     function metaTitle(reasoning, tools) {
@@ -245,18 +226,7 @@ Item {
     // 靠近顶部时向 C++ 扩一页（loadOlder 默认 25 条），插入前记锚点、插入后补回：
     // 原来看的那条消息在视口里的位置不动（不会一加载就跳到最顶）。
     function requestLoadOlder() {
-        if (!conversation || page.loadingOlder || !msgList || !page._initialBottomDone)
-            return
-        if (!conversation.hasMoreOlder || msgList.contentY > msgList.nearTopThreshold)
-            return
-        page.loadingOlder = true
-        msgList.beginPrependAnchor()
-        var added = conversation.loadOlder(25)
-        if (added <= 0) {
-            page.loadingOlder = false
-            return
-        }
-        loadSettleTimer.restart()
+        if (conversation) conversation.requestLoadOlder()
     }
 
     // T-967：清空确认状态。用户拍板"彻底清空含历史"，不可撤销 →
@@ -519,83 +489,20 @@ Item {
                 spacing: 12
                 stickToBottom: true
 
-                // 每次页面重建（= 每次进入/打开对话页）重置本次打开的首屏置底状态。
+                // T-1014：时序全在 C++ ChatScrollController；QML 只把几何变化通知控制器。
                 Component.onCompleted: {
-                    page._initialBottomDone = false
-                    page._initialBottomRetries = 0
-                    Qt.callLater(msgList.scrollToBottom)
-                    settleTimer.restart()
+                    if (conversation) conversation.enterChat()
                 }
-
-                // 首屏：delegate 计数变化（初始 delegate 逐个创建）时补置底，
-                // 直到连续 150ms 不再变化即认定首屏稳定；之后本次打开内不再抢滚动。
-                Connections {
-                    target: msgRepeater
-                    function onCountChanged() {
-                        if (!page._initialBottomDone) {
-                            Qt.callLater(msgList.scrollToBottom)
-                            settleTimer.restart()
-                        }
-                    }
-                }
-                // 首屏 delegate 的文本/图片陆续算出高度（count 不变、contentHeight 变）时
-                // 同样补置底——只靠 countChanged 会落在中间高度（实测 contentY=5245/12064）。
                 Connections {
                     target: msgList
                     function onContentHeightChanged() {
-                        if (!page._initialBottomDone) {
-                            Qt.callLater(msgList.scrollToBottom)
-                            settleTimer.restart()
-                        }
+                        if (conversation) conversation.onScrollContentHeightChanged()
                     }
-                }
-                Timer {
-                    id: settleTimer
-                    interval: 150
-                    onTriggered: {
-                        // 首屏置底：delegate 逐帧创建期间反复补置底，直到真的在底部
-                        //（最多重试 10 次 / 1.5s），避免落在中间高度（旧 T-999 实测坑）。
-                        if (!page._initialBottomDone && !msgList.atBottom
-                            && page._initialBottomRetries < 10) {
-                            page._initialBottomRetries += 1
-                            msgList.scrollToBottom()
-                            settleTimer.restart()
-                            return
-                        }
-                        page._initialBottomDone = true
-                        // 初始窗口填不满视口（无滚动条可拖）且上面还有更早历史：
-                        // 继续补页直到可滚或已到最早。
-                        if (msgList.nearTop && conversation && conversation.hasMoreOlder)
-                            Qt.callLater(page.requestLoadOlder)
-                    }
-                }
-
-                // 滚到顶（nearTop）→ 触发分页加载更早历史。
-                // 同时监听 contentY 变化：清空后 contentY 一直停在 0（nearTop 本来就 true，
-                // 不产生 nearTopChanged），之后用户再滚到顶时也必须能触发。
-                Connections {
-                    target: msgList
                     function onNearTopChanged() {
-                        if (msgList.nearTop)
-                            page.requestLoadOlder()
+                        if (msgList.nearTop && conversation) conversation.onScrollNearTop()
                     }
                     function onContentYChanged() {
-                        if (msgList.nearTop && page._initialBottomDone)
-                            page.requestLoadOlder()
-                    }
-                }
-                // 分页插入后延迟一帧补回锚点（delegate 已创建、contentHeight 已含新内容）。
-                Timer {
-                    id: loadSettleTimer
-                    interval: 80
-                    onTriggered: {
-                        if (!msgList || !conversation)
-                            return
-                        msgList.endPrependAnchor()
-                        page.loadingOlder = false
-                        // 视口仍未被填满 → 继续补一页（否则用户没有滚动条可拖）。
-                        if (msgList.nearTop && conversation.hasMoreOlder)
-                            Qt.callLater(page.requestLoadOlder)
+                        if (msgList.nearTop && conversation) conversation.onScrollNearTop()
                     }
                 }
 
@@ -1013,7 +920,7 @@ Item {
                 target: conversation
                 function onBusyChanged() {
                     if (conversation && !conversation.busy)
-                        Qt.callLater(msgList.scrollToBottom)
+                        conversation.jumpToBottom()
                 }
             }
 
@@ -2069,6 +1976,7 @@ Item {
         else confirmDialog.close()
     }
     Component.onCompleted: {
+        if (conversation) conversation.wireScroll(scrollBridge)
         if (page.confirmClear) confirmDialog.open()
     }
 

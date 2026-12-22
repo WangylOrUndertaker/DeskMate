@@ -215,6 +215,31 @@ void CommandChannel::registerCommands()
         m_core->replyTo(reply, client);
         return;
     });
+    reg("settings-item-rect", true, [this](const QString &arg, QLocalSocket *client) {
+        QJsonObject reply;
+        reply["cmd"] = QStringLiteral("settings-item-rect");
+        if (m_core->m_shell)
+            reply = m_core->m_shell->settingsItemRect(arg.trimmed());
+        else {
+            reply["ok"] = false;
+            reply["error"] = Text::Cmd::kShellNotReady;
+        }
+        reply["cmd"] = QStringLiteral("settings-item-rect");
+        m_core->replyTo(reply, client);
+        return;
+    });
+    reg("settings-nav", true, [this](const QString &arg, QLocalSocket *client) {
+        QJsonObject reply;
+        reply["cmd"] = QStringLiteral("settings-nav");
+        if (m_core->m_shell) {
+            reply["ok"] = m_core->m_shell->settingsNavForTest(arg.trimmed());
+        } else {
+            reply["ok"] = false;
+            reply["error"] = Text::Cmd::kShellNotReady;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    });
     reg("settings-ux-state", true, [this](const QString &arg, QLocalSocket *client) {
         QJsonObject reply;
         reply["ok"] = true;

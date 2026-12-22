@@ -2,7 +2,7 @@ import QtQuick 2.15
 import QtQuick.Layouts 1.15
 import ".."
 
-ColumnLayout {
+Column {
     id: sec
 
     ThemeTokens { id: theme }
@@ -31,12 +31,13 @@ ColumnLayout {
             if (matches(hs[i], "", query)) ++n
         return n
     }
+    function rowCount() { return 2 + tokenHosts().length }
 
     spacing: theme.spaceMd
 
     Rectangle {
-        Layout.fillWidth: true
-        implicitHeight: wcol.implicitHeight + theme.spaceSm * 2
+        width: parent ? parent.width : 0
+        height: wcol.implicitHeight + theme.spaceSm * 2
         radius: theme.radiusCardSpec
         color: theme.surfaceCard
         border.width: theme.borderWidthCard
@@ -44,10 +45,10 @@ ColumnLayout {
 
         ColumnLayout {
             id: wcol
+            height: implicitHeight
             x: theme.spaceSm
             y: theme.spaceSm
             width: parent.width - theme.spaceSm * 2
-            function rowCount() { return 2 + tokenHosts().length }
     spacing: 0
 
             SettingsRow {
@@ -77,8 +78,8 @@ ColumnLayout {
     }
 
     Rectangle {
-        Layout.fillWidth: true
-        implicitHeight: tcol.implicitHeight + theme.spaceSm * 2
+        width: parent ? parent.width : 0
+        height: tcol.implicitHeight + theme.spaceSm * 2
         radius: theme.radiusCardSpec
         color: theme.surfaceCard
         border.width: theme.borderWidthCard
@@ -86,6 +87,7 @@ ColumnLayout {
 
         ColumnLayout {
             id: tcol
+            height: implicitHeight
             x: theme.spaceSm
             y: theme.spaceSm
             width: parent.width - theme.spaceSm * 2

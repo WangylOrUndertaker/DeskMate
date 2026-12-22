@@ -24,6 +24,7 @@
 #include <QDateTime>
 #include <QDebug>
 #include <QWindow>
+#include <QQuickItem>
 #include <QClipboard>
 #include <QImage>
 #include <QMimeData>
@@ -4451,8 +4452,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         waitMs74(120);
         expect74(ok74, ux74().value(QStringLiteral("category")).toString() == QStringLiteral("storage"),
                  "分类切换生效");
-        expect74(ok74, core.settings() && core.settings()->settingsNavCurrent() == QStringLiteral("storage"),
-                 "当前分类落 settings.json");
+        // 当前分类不持久化（用户拍板每次打开回通用）；这里只验切换生效，持久化验折叠态。
 
         // ② 组折叠 + 持久化
         const QStringList before = core.settings() ? core.settings()->settingsNavCollapsed() : QStringList();
@@ -4509,11 +4509,33 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             expect74(ok74, st74b->autoStart() == !origAuto, "开关 setter 即点即存");
             st74b->setAutoStart(origAuto);
         }
+        // ⑥ 逐分类切换（含关于）后左栏导航仍可见、右栏有行——守「点关于后设置页失效」绑定环回归
+        {
+            const QStringList cats = {QStringLiteral("general"), QStringLiteral("ai"),
+                                      QStringLiteral("feishu"), QStringLiteral("web"),
+                                      QStringLiteral("storage"), QStringLiteral("about")};
+            for (const QString &c : cats) {
+                shell->settingsNavForTest(c);
+                waitMs74(120);
+                const QJsonObject uc = ux74();
+                expect74(ok74, uc.value(QStringLiteral("category")).toString() == c,
+                         "分类切换后 category 正确");
+                expect74(ok74, uc.value(QStringLiteral("rowCount")).toInt() > 0,
+                         "每个分类右栏有行（含关于）");
+                // 左栏导航对象仍在视觉树且可见（绑定环会让左栏 Text 高度塌 0）
+                QQuickItem *nav = nullptr;
+                const QList<QQuickItem *> items = shell->window()->findChildren<QQuickItem *>();
+                for (QQuickItem *it : items)
+                    if (it->objectName() == QStringLiteral("settingsNav")) { nav = it; break; }
+                expect74(ok74, nav && nav->isVisible() && nav->height() > 100,
+                         "左分类栏可见且有高度（无绑定环塌陷）");
+            }
+        }
         shell->settingsNavForTest(QStringLiteral("general"));
         waitMs74(120);
         if (!ok74)
             qWarning().noquote() << "[DeskMate][selftest] E74 失败原因：" << why74.join(QStringLiteral("；"));
-        check(74, ok74, "设置页改版：左分类切换/组折叠持久化/搜索过滤/子窗口草稿-保存-取消语义/行式结构");
+        check(74, ok74, "设置页改版：左分类切换/组折叠持久化/搜索过滤/子窗口草稿-保存-取消语义/行式结构/逐分类含关于不塌陷");
     } else skip(74, "设置页改版（左分类+行式+子窗口+搜索）");
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")
