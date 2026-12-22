@@ -6,8 +6,9 @@
 ;   1. 默认安装到 {localappdata}\Programs\DeskMate（用户级，不需要管理员权限）——
 ;      与程序的开机自启（写 HKCU\Run）保持同一权限层级，避免"装在 Program Files 但
 ;      自启写 HKCU"这种权限不一致。
-;   2. 卸载时保留用户数据（~/.workbuddy/pet3d-state.json、待办、凭据都在用户目录，
-;      安装包从不触碰）。只清理本安装包自己写入的东西 + 自启注册表项。
+;   2. 卸载时保留用户数据（设置/待办/对话在保存根，默认 %LOCALAPPDATA%\DeskMate，
+;      可在设置页改；凭据在 Windows 凭据管理器。安装包从不触碰）。
+;      只清理本安装包自己写入的东西 + 自启注册表项。
 ;   3. PrivilegesRequired=lowest：标准账户也能安装；如果用户选择了需要管理员权限的目录，
 ;      Inno Setup 会自动提权。
 ;   4. 安装后若检测到自启注册表项指向其他路径（从绿色版迁移过来的用户），
@@ -103,13 +104,46 @@ Filename: "{app}\DeskMate.exe"; Description: "启动DeskMate"; WorkingDir: "{app
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM DeskMate.exe"; Flags: runhidden; RunOnceId: "KillDeskMate"
 
 [UninstallDelete]
-; 只删除安装目录内程序自己的东西；用户数据在 ~/.workbuddy 下，不受影响
+; 只删除安装目录内程序自己的东西；用户数据在保存根（默认 %LOCALAPPDATA%\DeskMate）下，不受影响
 Type: filesandordirs; Name: "{app}\*"
 
 [Code]
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   RunValueName = 'DeskMate';
+
+// 取用户数据保存根：读固定引导文件 %LOCALAPPDATA%\DeskMate\data-root.json 的 saveRoot，
+// 未配/读不到则回落默认锚点目录 %LOCALAPPDATA%\DeskMate（与 platform/DataPaths 同口径）。
+// Inno Pascal Script 无 JSON 解析器，saveRoot 是简单字符串值，用字符串提取即可。
+function GetDataRoot(): String;
+var
+  BootstrapDir, JsonPath: String;
+  Raw: AnsiString;
+  Content: String;
+  P, Q: Integer;
+begin
+  BootstrapDir := ExpandConstant('{localappdata}') + '\DeskMate';
+  Result := BootstrapDir;   // 默认回落
+  JsonPath := BootstrapDir + '\data-root.json';
+  if not LoadStringFromFile(JsonPath, Raw) then
+    Exit;
+  Content := String(Raw);
+  P := Pos('"saveRoot"', Content);
+  if P = 0 then
+    Exit;
+  P := P + Length('"saveRoot"');
+  // 跳过冒号与空白，定位值的起始引号
+  while (P <= Length(Content)) and (Content[P] <> '"') do
+    Inc(P);
+  if P > Length(Content) then
+    Exit;
+  Inc(P);   // 越过起始引号
+  Q := P;
+  while (Q <= Length(Content)) and (Content[Q] <> '"') do
+    Inc(Q);
+  if Q > P then
+    Result := Copy(Content, P, Q - P);
+end;
 
 // 安装阶段：仅当用户勾选了 autostart 任务时写自启项（不覆盖已存在的其他指向）
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -147,7 +181,7 @@ begin
     if not UninstallSilent then
       MsgBox('DeskMate已卸载。' + #13#10 + #13#10 +
              '您的设置和待办数据保留在：' + #13#10 +
-             ExpandConstant('{userprofile}') + '\.workbuddy\' + #13#10 + #13#10 +
+             GetDataRoot() + #13#10 + #13#10 +
              '如不再需要，可手动删除该文件夹。', mbInformation, MB_OK);
   end;
 end;

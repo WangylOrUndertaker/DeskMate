@@ -26,6 +26,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '0 2 * * 1'   # 每周一 02:00 UTC 构建冒烟（D-120/T-1003）
 
 permissions:
   contents: read
@@ -85,3 +87,49 @@ jobs:
 
       - name: HTML docs up to date
         run: python tools/dev/gen-html-docs.py --check
+
+      - name: Ledger shard standard (D-120)
+        run: python tools/dev/check-ledger-shard.py .
+
+  # D-120/T-1003：构建冒烟（windows runner）——打破「构建正确性单机绑定」，
+  # 让 S1「clone 即可编译」标准可被第三方复现。每周 + 发版（tag）触发，
+  # 不每次 push 跑（Qt 环境重，性价比考量，D-79 既有口径）。
+  # 跑构建 + unit-tests（纯逻辑无头，CI 无交互桌面）；selftest 需 GUI/单实例留本地。
+  build-smoke:
+    if: github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/')
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Cache Qt 5.15.2
+        id: cache-qt
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/Qt
+          key: qt-5.15.2-msvc2019_64-${{ runner.os }}
+
+      - name: Install Qt 5.15.2 (aqtinstall)
+        if: steps.cache-qt.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install aqtinstall
+          python -m aqt install-qt windows desktop 5.15.2 win64_msvc2019_64 --outputdir ${{ github.workspace }}/Qt
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure (CMake + Ninja)
+        run: cmake -S . -B build-ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="${{ github.workspace }}/Qt/5.15.2/msvc2019_64"
+
+      - name: Build unit-tests + deskmate-selftest + DeskMate
+        run: cmake --build build-ci --target unit-tests deskmate-selftest DeskMate
+
+      - name: Run unit-tests (headless)
+        run: ./build-ci/bin/tools/unit-tests.exe

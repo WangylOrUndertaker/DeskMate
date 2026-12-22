@@ -89,10 +89,13 @@ if ($Full) {
     $scopeLabel = if ($isSerial) { 'FULL' } else { ($runEs | ForEach-Object { "E$_" }) -join ',' }
 }
 
-& (Join-Path $PSScriptRoot 'build.ps1') -Config $Config
+# D-120/T-1003：构建独立自测 exe（deskmate-selftest），不再构建产品 DeskMate 来跑自测。
+& (Join-Path $PSScriptRoot 'build.ps1') -Config $Config -Target deskmate-selftest
 
-$exe = if ($Config -eq 'Debug') { 'build-debug\bin\DeskMate.exe' } else { 'build-ninja\bin\DeskMate.exe' }
-if (-not (Test-Path $exe)) { throw "未找到可执行文件：$exe" }
+# D-120/T-1003：selftest 独立成 deskmate-selftest.exe（产品 exe 不再含测试代码）。
+# 独立 exe 始终走自测路径，不再需要 --selftest 参数；--log/--only 契约不变。
+$exe = if ($Config -eq 'Debug') { 'build-debug\bin\deskmate-selftest.exe' } else { 'build-ninja\bin\deskmate-selftest.exe' }
+if (-not (Test-Path $exe)) { throw "未找到可执行文件：$exe（先构建 deskmate-selftest 目标）" }
 
 $logFile = Join-Path $env:TEMP ('deskmate-selftest-' + $PID + '.log')
 if (Test-Path $logFile) { Remove-Item $logFile -Force -Confirm:$false }
@@ -100,7 +103,7 @@ if (Test-Path $logFile) { Remove-Item $logFile -Force -Confirm:$false }
 $env:QT_FORCE_STDERR_LOGGING = '1'
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
-$exeArgs = @('--selftest', '--log', $logFile)
+$exeArgs = @('--log', $logFile)
 # 真定向：传 --only 让 C++ 真跳过非选中断言（core 恒跑）。全量不传。
 # 只传 B 档部分（core 由 C++ 恒跑）；B 档为空则不传 --only（C++ 跑 core，等价）。
 if (-not $Full) {

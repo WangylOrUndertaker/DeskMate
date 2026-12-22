@@ -331,7 +331,8 @@ def fact_md_files(root):
         for _, dirnames, files in os.walk(docs):
             # tasks/ 是任务卡（每任务一张，门禁产物，随任务增长），不计入"项目文档份数"
             # ——那份数描述的是"接手要读的文档"，任务卡不是阅读文档（T-962/D-83）。
-            dirnames[:] = [d for d in dirnames if d not in ("__pycache__", "tasks")]
+            # archive/ 是冷内容归档（D-120/T-1002），追溯时才读，同样不计入接手阅读份数。
+            dirnames[:] = [d for d in dirnames if d not in ("__pycache__", "tasks", "archive")]
             n += sum(1 for f in files if f.endswith(".md"))
     # 根目录一层（不递归）：AI_WORK_GUIDE.md、README.md 在这里
     for f in os.listdir(root):

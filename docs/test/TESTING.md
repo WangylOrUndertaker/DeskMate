@@ -60,21 +60,25 @@ python tools\dev\plan-tests.py
 > ⚠ **`-Only` 的语义**：目前只收窄**校验范围**（程序内部仍跑完整断言流程，只是不检查未指定的编号），主要收益是信噪比；真正省时间的是 `-Quick`。
 > ⚠ **`-Quick` 跳过的三项检查在提交前必须跑一次**——它们守的是"配置没被误改"（允许第二个实例、exe 退回控制台子系统、自测污染用户数据），坏了不会在业务断言里暴露。
 
-手动跑单个自测时：
+手动跑单个自测时（D-120/T-1003：selftest 已独立成 deskmate-selftest.exe，产品 exe 不再含测试代码）：
 
 ```powershell
 cd build-ninja\bin
 $log = "$env:TEMP\sp.log"
-.\DeskMate.exe --selftest --log $log
+.\deskmate-selftest.exe --log $log          # 独立 exe 始终自测，无需 --selftest 参数
 Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
+
+> 独立 exe 链接同套静态库 + 共享 Bootstrap/selftest 实现，E1~E71 断言对象是真实组合根，
+> 能力与 CLI 契约（`--log`/`--only`，日志行 `E<n>+PASS`，退出码 0/非0/2）与产品内自测完全一致。
+> 构建：`.\tools\dev\build.ps1 -Target deskmate-selftest`；`selftest.ps1` 已自动调它。
 
 ### 测试分层与触发策略（D-89 / T-971，固定流程·强制约束）
 
 > **唯一事实源 = `tools/dev/assertion_registry.py`**（编号→档位→触发路径→退役状态）。
 > selftest.ps1 / plan-tests.py / check-gate.py / check-doc-sync.py 全部读它，不各抄一份。
 > **这是固定流程，对任何执行 AI 具强制约束**：机械可判的未按标准执行一律判不通过（拒绝提交/推送）。
-> 硬门禁 G1-G8 与判断类（靠自觉）的完整清单见 [PLAN-D-89 §五](../dev/PLAN-D-89.md)。
+> 硬门禁 G1-G8 与判断类（靠自觉）的完整清单见 [PLAN-D-89 §五](../archive/plans/PLAN-D-89.md)。
 
 **三档**：
 
