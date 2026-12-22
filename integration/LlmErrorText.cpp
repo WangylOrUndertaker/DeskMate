@@ -3,6 +3,24 @@
 
 namespace DeskMate {
 
+int llmRetryAfterSeconds(const QString &raw, int httpCode)
+{
+    if (httpCode != 402 && !raw.contains(QLatin1String("FREE_LIMIT"), Qt::CaseInsensitive))
+        return 0;
+    const int idx = raw.indexOf(QLatin1String("Retry after "), 0, Qt::CaseInsensitive);
+    if (idx >= 0) {
+        const QString after = raw.mid(idx + 12);
+        const int sIdx = after.indexOf(QLatin1Char('s'));
+        if (sIdx > 0) {
+            bool ok = false;
+            const int parsed = after.left(sIdx).trimmed().toInt(&ok);
+            if (ok && parsed > 0)
+                return parsed;
+        }
+    }
+    return 60;
+}
+
 QString llmFriendlyError(const QString &raw, int httpCode)
 {
     // T-924：402 是内置免费通道的限流码，必须先于其它分支判定。

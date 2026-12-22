@@ -89,6 +89,10 @@ void ConversationExtension::wireUnits()
         return m_llm ? m_llm->chat(ctx, tools) : 0;
     });
     m_toolLoop->setStreamingClear([this]() { m_streamingText.clear(); });
+    // T-1015（D）：模型工具执行成功 → 回记承接/学习（有 AI 路径与本地同一套记忆）。
+    m_toolLoop->setToolExecuted([this](const QString &name, const QJsonObject &args) {
+        m_skills->noteToolExecuted(m_lastUserText, name, args);
+    });
     connect(m_toolLoop, &ToolLoopController::toolLimitChanged, this, &ConversationExtension::toolLimitChanged);
     connect(m_toolLoop, &ToolLoopController::busyChanged, this, &ConversationExtension::busyChanged);
     connect(m_toolLoop, &ToolLoopController::messagesChanged, this, &ConversationExtension::messagesChanged);
@@ -280,6 +284,9 @@ void ConversationExtension::reloadHistory(const QJsonArray &messages)
     resetToolLoop();
     m_lastContext.clear();
     m_suppressTools = false;
+    m_lastUserText.clear();
+    m_skills->resetIntentMemory();
+    m_skills->loadLearned();
     if (!m_lastError.isEmpty()) {
         m_lastError.clear();
         emit errorChanged();
@@ -447,7 +454,22 @@ bool ConversationExtension::sendMessageWithAttachments(const QString &text,
     }
     if (!trimmed.isEmpty() && imagePaths.isEmpty() && filePaths.isEmpty()
         && m_llm && m_llm->isConfigured()) {
+        // T-1015（D）：限流冷却窗口内直接降级提示，不发请求（REQ-004 验收7）。
+        if (m_rateLimitUntil.isValid()
+            && QDateTime::currentDateTime() < m_rateLimitUntil) {
+            const int waitSec = qMax(1, int(QDateTime::currentDateTime().secsTo(m_rateLimitUntil)));
+            appendMessage(QStringLiteral("user"), trimmed);
+            appendMessage(QStringLiteral("assistant"),
+                          Text::Conv::kRateLimitHold.arg(waitSec), QStringLiteral("plain"));
+            save();
+            emit messagesChanged();
+            return true;
+        }
+        // T-1015（D）：有 AI 也先走本地承接/学习直达（再/换、学过的表述省一次模型调用）。
+        if (m_skills->tryAiAssist(trimmed))
+            return true;
         m_suppressTools = m_skills->isNegationOrQuery(trimmed);
+        m_lastUserText = trimmed;
     }
     QStringList validImages;
     if (!m_attach->validateImages(imagePaths, &validImages))
@@ -706,6 +728,17 @@ void ConversationExtension::onFailed(int requestId, const QString &message)
     resetToolLoop();
     setBusy(false);
     setError(message);
+    // T-1015（D）：限流错误 → 记冷却窗口，窗口内新消息降级提示不发请求。
+    // 判据与 llmFriendlyError 同源：402/FREE_LIMIT 文案含「频率限制」；
+    // 秒数从「请等 N 秒」解析，无秒数按 60（与 llmRetryAfterSeconds 默认一致）。
+    if (message.contains(QStringLiteral("频率限制"))) {
+        int waitSec = 60;
+        static const QRegularExpression waitRe(QStringLiteral("请等\\s*(\\d+)\\s*秒"));
+        const auto m = waitRe.match(message);
+        if (m.hasMatch())
+            waitSec = m.captured(1).toInt();
+        m_rateLimitUntil = QDateTime::currentDateTime().addSecs(waitSec);
+    }
     emit streamingChanged();
 }
 
@@ -877,6 +910,10 @@ void ConversationExtension::setLlmForTest(ILlmClient *llm)
         setBusy(false);
         m_activeRequest = 0;
         m_suppressTools = false;
+        m_rateLimitUntil = QDateTime();
+        m_lastUserText.clear();
+        m_skills->resetIntentMemory();
+        m_skills->loadLearned();
     }
 }
 

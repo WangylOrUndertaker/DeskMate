@@ -83,6 +83,8 @@ extern const QString kBlocked;          // 否定/询问否决："这是%1，我
 extern const QString kCandidateHead;    // 候选兜底开头："你是想用这些技能吗？"
 extern const QString kCandidateTail;    // 候选兜底结尾："输入 / 查看全部，或照着示例说。"
 extern const QString kCorrected;        // 显式纠正："好，已记下这次纠正，下次不会认错。"
+extern const QString kSlashFuzzyAsk;    // 模糊命令确认："没有「%1」，你是想 /%2 吗？确认后请重发。"
+extern const QString kRateLimitHold;    // 限流窗口内降级："接口还在限流冷却（约 %1 秒），这条先不发。可稍后重发，或换个说法用本地技能。"
 extern const QString kSystemPrompt;     // 系统提示词主体
 extern const QString kCapabilityCtx;    // 已配能力上下文（D-108：%1=能力清单文本）
 extern const QString kTimeCtx;          // 本地时间上下文（%1=日期时间 %2=星期）

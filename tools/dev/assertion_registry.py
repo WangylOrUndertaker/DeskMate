@@ -116,6 +116,10 @@ TRIGGERS = {
          "ui/qml/SettingsRow.qml", "core/SettingsStore", "core/AppShell"],
         # 设置页改版：左分类导航+组折叠持久化+搜索过滤+行式三型+编辑子窗口草稿/保存/取消语义（D-123）
         # 命令通道注册表+生产鉴权：只读默认开放/写命令需握手/错误token拒/正确token放行（T-1011）
+    75: ["core/IntentResolver", "features/conversation/", "features/localfiles/",
+         "features/webread/", "core/AppCore", "integration/LlmErrorText",
+         "tools/test/intent_corpus.json"],
+        # 意图匹配增强：词表治理+三信号置信度+有AI承接/限流降级+模式化学习+窗口bigram+slash-fuzzy（T-1015/D-125）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

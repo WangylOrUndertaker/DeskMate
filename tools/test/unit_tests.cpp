@@ -10,6 +10,7 @@
 
 #include "core/SettingsStore.h"
 #include "core/SiteTemplateDoc.h"
+#include "core/IntentResolver.h"
 #include "integration/TodoIntent.h"
 #include "features/rules/RuleMatch.h"
 #include "integration/FeishuDateRange.h"
@@ -259,6 +260,53 @@ private slots:
         QVERIFY(llmFriendlyError(QString(), 429).contains(QStringLiteral("频繁")));
         QVERIFY(llmFriendlyError(QString(), 503).contains(QStringLiteral("503")));
         QVERIFY(llmFriendlyError(QStringLiteral("request timeout"), 200).contains(QStringLiteral("超时")));
+    }
+
+    // ---- T-1015（D-125）：限流冷却秒数解析纯函数 ----
+    void llmRetryAfterParse()
+    {
+        const QString raw = QStringLiteral(
+            "{\"error\":{\"code\":\"FREE_LIMIT\",\"message\":\"Retry after 37s\"}}");
+        QCOMPARE(llmRetryAfterSeconds(raw, 402), 37);
+        QCOMPARE(llmRetryAfterSeconds(QStringLiteral("{}"), 200), 0);
+        QCOMPARE(llmRetryAfterSeconds(QStringLiteral("FREE_LIMIT"), 402), 60);
+        QCOMPARE(llmRetryAfterSeconds(QStringLiteral("FREE_LIMIT Retry after 12s"), 200), 12);
+    }
+
+    // ---- T-1015（D-125）：意图表述模式化（路径/URL/数字掩码）----
+    void intentPatternOf()
+    {
+        const QString p1 = IntentResolver::patternOf(QStringLiteral("看看 C:\\a.txt"));
+        QVERIFY(p1.contains(QStringLiteral("{*}")));
+        QVERIFY(!p1.contains(QStringLiteral("C:")));
+        QCOMPARE(IntentResolver::patternOf(QStringLiteral("看看 D:\\b.md")), p1);
+        const QString p2 = IntentResolver::patternOf(QStringLiteral("30分钟后提醒我喝水"));
+        QVERIFY(p2.contains(QStringLiteral("{*}")));
+        QCOMPARE(IntentResolver::patternOf(QStringLiteral("15分钟后提醒我喝水")), p2);
+        QCOMPARE(IntentResolver::patternOf(QStringLiteral("看看这天气")),
+                 QStringLiteral("看看这天气"));
+    }
+
+    // ---- T-1015（D-125）：窗口化 bigram 长句不稀释 ----
+    void intentWindowBigram()
+    {
+        const QString longText = QStringLiteral("帮我把上周的会议纪要整理一下顺便读一读");
+        const QString word = QStringLiteral("读一读");
+        const double whole = IntentResolver::bigramSimilarity(longText, word);
+        const double win = IntentResolver::windowBigram(longText, word);
+        QVERIFY(win > whole);
+        QVERIFY(win >= 0.9);
+    }
+
+    // ---- T-1015（D-125）：否决收窄（别+名词/不用谢不误拦）----
+    void intentNegationNarrow()
+    {
+        QString reason;
+        QVERIFY(!IntentResolver::isNegationOrQuery(QStringLiteral("别人发的文件在哪"), &reason));
+        QVERIFY(!IntentResolver::isNegationOrQuery(QStringLiteral("不用谢，帮我读文件"), &reason));
+        QVERIFY(IntentResolver::isNegationOrQuery(QStringLiteral("别打开文件"), &reason));
+        QVERIFY(IntentResolver::isNegationOrQuery(QStringLiteral("我不想读文件"), &reason));
+        QVERIFY(IntentResolver::isNegationOrQuery(QStringLiteral("读取文件是什么意思"), &reason));
     }
 
     // ---- D2：飞书错误码解析纯函数（T-950）----

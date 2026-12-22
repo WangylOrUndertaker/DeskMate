@@ -32,7 +32,7 @@ public:
     struct Candidate {
         QString toolName;
         double confidence = 0.0;   // 0~1
-        QString source;            // "slash-exact"/"slash-fuzzy"/"synonym"/"bigram"/"context"
+        QString source;            // "slash-exact"/"slash-fuzzy"/"synonym"/"bigram"/"context"/"learned"/"learned-pattern"
         QString hitWord;           // 命中的表述（用于从原句剥离）
     };
 
@@ -55,15 +55,31 @@ public:
     // hasAi=true 时语义通道由调用方（function calling）承担，本层做否决+候选。
     IntentResult resolve(const QString &text, bool hasAi);
 
+    // T-1015（G）：/命令精确未命中时的模糊候选（编辑距离≤2，只算命令通道，
+    // 不走学习/承接/否决——调用方拿 top1 给确认提示，不直接执行）。
+    QList<Candidate> slashFuzzyCandidates(const QString &cmdWord) const;
+
+    // T-1015（D）：只判上下文承接（再/又/重新/换/另一个，TTL 内且无新强意图）。
+    // 有 AI 路径的本地直达用；不命中返回空 toolName。
+    IntentResult resolveContextOnly(const QString &text);
+
     // 记录一轮已执行意图（供上下文承接）。
     void remember(const QString &toolName, const QJsonObject &args);
+    // 清空承接上下文与内存学习表（会话切换/测试隔离用；落盘文件不动，重新 loadLearned 恢复）。
+    void forgetContext();
 
     // ---- D-95 Ph4：反馈迭代（本地学习表，只存用户机器，不上传）----
     // 用户确认了某候选（点选/澄清后选中）→ 记"表述→工具"正映射，下次同表述直接命中。
     void learn(const QString &utterance, const QString &toolName);
     // 显式纠正（"不对/不是这个"）→ 记负样本，降该映射权重（撤销上次学习）。
     void correct(const QString &utterance, const QString &wrongTool);
-    // 学习表落盘/加载（JSON，保存根下 intent-learn.json，D-111）。
+    // T-1015（D-125）：模式化学习——把表述里的路径/URL/数字/引号段掩码成 {*}，
+    // 「看看 X」学一次，换个路径的新句同模式直接命中。显式确认（点候选/执行成功）才升模式。
+    void learnPattern(const QString &utterance, const QString &toolName);
+    void correctPattern(const QString &utterance, const QString &wrongTool);
+    // 按模式键直接纠正（显式纠正作用于上一轮模式命中的场景）。
+    void correctPatternKey(const QString &patternKey, const QString &wrongTool);
+    // 学习表落盘/加载（JSON，保存根下 intent-learn.json，D-111；v2 含 patterns 段，旧格式可读）。
     void loadLearned(const QString &path);
     void saveLearned(const QString &path) const;
     // 导出学习到的正映射（供人工评审并入插件 synonyms）。
@@ -75,8 +91,15 @@ public:
     static bool isNegationOrQuery(const QString &text, QString *reason);
     // 字符 bigram Jaccard 相似度（0~1，离线轻量语义）。
     static double bigramSimilarity(const QString &a, const QString &b);
+    // T-1015（F）：窗口化 bigram——取文本全部 len 字窗口与词算相似度的最大值，
+    // 长句不再被整句稀释（「帮我把…文件读一下」里的触发短语也能被看见）。
+    static double windowBigram(const QString &text, const QString &word);
     // 编辑距离（Levenshtein，模糊命令用）。
     static int editDistance(const QString &a, const QString &b);
+    // T-1015（E）：表述模式化——路径/URL/数字/引号段 → {*}，其余保留。
+    static QString patternOf(const QString &normText);
+    // T-1015（B）：残渣检测——剥离命中词后剩余文本仍含其它工具的触发模式 → true（降置信）。
+    bool hasTriggerResidue(const QString &text, const QString &hitWord, const QString &selfTool) const;
 
 private:
     QList<Candidate> rankCandidates(const QString &normText, bool isSlash);
@@ -90,6 +113,8 @@ private:
     // Ph4 学习表：归一化表述 → {toolName, weight}。weight 正=学过，负=被纠正。
     struct Learned { QString tool; double weight = 1.0; };
     QHash<QString, Learned> m_learned;
+    // T-1015（E）：模式表（{*} 掩码后的表述模式 → 工具+权重），与整句表同落盘文件。
+    QHash<QString, Learned> m_patterns;
 };
 
 } // namespace DeskMate

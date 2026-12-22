@@ -634,6 +634,11 @@ def check_b6_intent_decl(errors):
     若新插件注册工具却不声明，匹配层无法理解它 → 漏匹配。机械可判：
     扫 registerTool(var) 调用，检查同文件内 var.synonyms / var.examples 是否有赋值。
     豁免：行内 capability-allow B6 + ≥6字理由（如纯内部工具不面向用户）。
+
+    B6b（D-125 / T-1015，INTENT-MATCHING.md 方向A）：synonyms 禁单字词。
+    单字同义词（读/看/写/存/任务…）脱离语境也极常用，contains 命中即 0.9 执行
+    是误匹配最大来源（D-56 准入标准推广到全部词表）。后期拓展新工具必须遵循：
+    同义词一律 ≥2 字；确需单字须行内 capability-allow B6b + ≥6字理由。
     """
     src_dirs = ["core", "features"]
     pat_call = re.compile(r"registerTool\(\s*(\w+)\s*\)")
@@ -665,8 +670,34 @@ def check_b6_intent_decl(errors):
                         errors.append(f"B6 {rel}:{i+1} 工具 {var} 缺 synonyms 声明（G-INTENT：意图匹配需同义语料）")
                     if not has_ex:
                         errors.append(f"B6 {rel}:{i+1} 工具 {var} 缺 examples 声明（G-INTENT：菜单/兜底需真实示例）")
+                    # B6b：synonyms 赋值块里的单字 QStringLiteral 词
+                    syn_m = re.search(rf"\b{var}\.synonyms\s*=\s*QStringList\{{(.*?)\}}", text, re.S)
+                    if syn_m:
+                        block = syn_m.group(1)
+                        block_start_line = text[:syn_m.start()].count("\n")
+                        exempt = False
+                        for ln in range(max(0, block_start_line - 1),
+                                        min(len(lines), block_start_line + block.count("\n") + 2)):
+                            if "capability-allow B6b" in lines[ln]:
+                                exempt = True
+                                break
+                        if not exempt:
+                            singles = [w for w in re.findall(r'QStringLiteral\("([^"]+)"\)', block)
+                                       if len(w) == 1]
+                            if singles:
+                                errors.append(
+                                    f"B6b {rel}:{block_start_line+1} 工具 {var} synonyms 含单字词 "
+                                    f"{'、'.join(singles)}（D-125：单字同义词误匹配面大，须 ≥2 字或行内豁免）")
     if found_any and not any(e.startswith("B6") for e in errors):
-        print("  ✅ B6 工具意图语料声明齐全（synonyms/examples，G-INTENT）")
+        print("  ✅ B6 工具意图语料声明齐全（synonyms/examples，G-INTENT；B6b 无单字词）")
+
+
+def b6b_single_word_hit(sample):
+    """B6b 判据核心（供 --self-check 负向验证）：synonyms 块含单字词即命中。"""
+    syn_m = re.search(r"\.synonyms\s*=\s*QStringList\{(.*?)\}", sample, re.S)
+    if not syn_m:
+        return False
+    return any(len(w) == 1 for w in re.findall(r'QStringLiteral\("([^"]+)"\)', syn_m.group(1)))
 
 
 def check_b4_index(errors):
@@ -900,7 +931,14 @@ def self_check():
     placeholder = 'token = "<令牌>"'
     hit3 = any(p.search(placeholder) for p in pats)
     print(f"  正向：占位符 <令牌> → {'误命中 ❌' if hit3 else '不命中（不误报）✅'}")
-    return 0 if (hit and hit2 and not hit3) else 1
+    # B6b 负向（D-125）：synonyms 含单字词必红，≥2 字放行
+    bad_syn = 'x.synonyms = QStringList{QStringLiteral("读"), QStringLiteral("打开")};'
+    good_syn = 'x.synonyms = QStringList{QStringLiteral("读一下"), QStringLiteral("打开")};'
+    hit4 = b6b_single_word_hit(bad_syn)
+    hit5 = b6b_single_word_hit(good_syn)
+    print(f"  负向：B6b 单字同义词「读」 → {'命中（门禁会红）✅' if hit4 else '未命中（门禁失效）❌'}")
+    print(f"  正向：B6b ≥2字同义词「读一下」 → {'误命中 ❌' if hit5 else '不命中（不误报）✅'}")
+    return 0 if (hit and hit2 and not hit3 and hit4 and not hit5) else 1
 
 
 def main():

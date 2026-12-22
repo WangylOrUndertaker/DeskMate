@@ -256,6 +256,9 @@ private:
     bool m_suppressTools = false;
     FeishuBridge m_feishuBridge;
     CapabilityContextProvider m_capCtx;
+    // T-1015（D）：限流冷却窗口（402 Retry after 解析）——窗口内新消息降级提示，不发请求。
+    QDateTime m_rateLimitUntil;
+    QString m_lastUserText;
 
     SessionStore *m_sessions = nullptr;
     AttachmentIntake *m_attach = nullptr;

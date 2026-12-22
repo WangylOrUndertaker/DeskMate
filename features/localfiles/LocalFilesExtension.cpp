@@ -222,9 +222,10 @@ readFile.category = QStringLiteral("files");
         "path 为绝对路径；docx/xlsx/pptx/pdf 等格式不支持直接读取，会如实报错并只能作为路径引用；"
         "不存在/二进制如实报错。");
     readFile.aliases = QStringList{QStringLiteral("读文件"), QStringLiteral("打开文件"), QStringLiteral("看文件")};
-    readFile.synonyms = QStringList{QStringLiteral("读"), QStringLiteral("打开"), QStringLiteral("查看"),
-                                    QStringLiteral("瞧"), QStringLiteral("看"), QStringLiteral("读一下"),
-                                    QStringLiteral("看看"), QStringLiteral("读读"), QStringLiteral("查阅")};
+    readFile.synonyms = QStringList{QStringLiteral("打开"), QStringLiteral("查看"),
+                                    QStringLiteral("读一下"), QStringLiteral("看看"),
+                                    QStringLiteral("读读"), QStringLiteral("查阅"),
+                                    QStringLiteral("瞧一眼"), QStringLiteral("读一读")};
     readFile.examples = QStringList{TextBridge::t("#000438"),
                                     TextBridge::t("#000439")};
     QJsonObject rparam;
@@ -325,8 +326,9 @@ listDir.category = QStringLiteral("files");
     listDir.title = TextBridge::t("#000432");
     listDir.description = QStringLiteral("列出目录下的文件与子目录（最多200条）。path 为绝对路径；不存在如实报错。");
     listDir.aliases = QStringList{QStringLiteral("列目录"), QStringLiteral("看目录"), QStringLiteral("打开目录")};
-    listDir.synonyms = QStringList{QStringLiteral("列出"), QStringLiteral("列"), QStringLiteral("目录里有什么"),
-                                   QStringLiteral("文件夹"), QStringLiteral("看看目录"), QStringLiteral("有哪些文件")};
+    listDir.synonyms = QStringList{QStringLiteral("列出"), QStringLiteral("目录里有什么"),
+                                   QStringLiteral("看看目录"), QStringLiteral("有哪些文件"),
+                                   QStringLiteral("文件夹里有什么")};
     listDir.examples = QStringList{TextBridge::t("#000440"),
                                    TextBridge::t("#000441")};
     QJsonObject lparam;
@@ -397,9 +399,10 @@ listDir.category = QStringLiteral("files");
     writeFile.description = TextBridge::t("#000434");
     writeFile.aliases = QStringList{QStringLiteral("写文件"), QStringLiteral("保存文件"),
                                     QStringLiteral("存文件"), QStringLiteral("导出文件")};
-    writeFile.synonyms = QStringList{QStringLiteral("写"), QStringLiteral("保存"), QStringLiteral("存"),
-                                     QStringLiteral("导出"), QStringLiteral("写入"), QStringLiteral("存到"),
-                                     QStringLiteral("写到"), QStringLiteral("落盘")};
+    writeFile.synonyms = QStringList{QStringLiteral("保存"), QStringLiteral("导出"),
+                                     QStringLiteral("写入"), QStringLiteral("存到"),
+                                     QStringLiteral("写到"), QStringLiteral("落盘"),
+                                     QStringLiteral("保存到")};
     writeFile.examples = QStringList{QStringLiteral("/写入文件 结果.txt"),
                                      QStringLiteral("把这段总结保存到 报告.txt")};
     QJsonObject wpPath, wpContent;

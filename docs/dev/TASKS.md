@@ -213,7 +213,8 @@
 | T-1011 | 命令通道注册表+生产鉴权+管道ACL | 重构 | P0 | 内核 | 已交付 | 详见任务卡 [T-1011](../archive/tasks/T-1011.md)（81 if 链→reg 表；readonly+auth token+管道 DACL；E73；check-command-table 对账注册表） | — | D-122 |
 | T-1012 | Conversation 拆分+TodoIntent 下沉+check-deps 同层规则 | 重构 | P1 | 能力 | 已交付 | 详见任务卡 [T-1012](../archive/tasks/T-1012.md)（TodoIntent 下沉 integration；ConversationFormat 纯函数层 68 单测；check-deps 拦跨 feature） | T-1009 | D-122 |
 | T-1013 | 设置页改版：左分类导航+行式设置+编辑子窗口（方案A） | 功能 | P1 | UI | 已交付 | 详见任务卡 [T-1013](../archive/tasks/T-1013.md)（左分类+折叠+搜索；行式三型；模态子窗口保存才落盘；每次打开回通用；objectName 契约保留；E74+禁栅格门禁） | — | D-123 |
-| T-1014 | ConversationExtension 拆四单元+滚动下沉+解析器接口化（P0-1） | 重构 | P1 | 能力 | 已交付 | 详见任务卡 [T-1014](tasks/T-1014.md)（七单元各≤1000行；ChatPage 滚动时序下沉 C++；ITextIntent 接口注入；check-deps 同层+S10 行数门禁；E1~E74 不变） | T-1013 | D-124 |
+| T-1014 | ConversationExtension 拆四单元+滚动下沉+解析器接口化（P0-1） | 重构 | P1 | 能力 | 已交付 | 详见任务卡 [T-1014](../archive/tasks/T-1014.md)（七单元各≤1000行；ChatPage 滚动时序下沉 C++；ITextIntent 接口注入；check-deps 同层+S10 行数门禁；E1~E74 不变） | T-1013 | D-124 |
+| T-1015 | 意图匹配增强：词表治理+三信号置信度+有AI承接+模式化学习+窗口语义+slash-fuzzy | 功能 | P1 | 内核 | 已交付 | 详见任务卡 [T-1015](tasks/T-1015.md)（A/B/D/E/F/G 六方向；学习表 v2 存 saveRoot；B6b 单字同义词门禁+E75；INTENT-MATCHING.md 唯一维护文档） | T-978 | D-125 |
 
 ### 缺陷（AI 内部处理，不单独向用户汇报）
 
@@ -304,7 +305,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 223 |
+| 任务总数 | 224 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。
