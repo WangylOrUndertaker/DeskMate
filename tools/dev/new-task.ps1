@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 
-if ($Id -notmatch '^T-\d{3}$') { throw "任务 ID 格式错误：$Id（应为 T-###）" }
+if ($Id -notmatch '^T-\d{3,4}$') { throw "任务 ID 格式错误：$Id（应为 T-### 或 T-####）" }
 if (-not $Slug) {
     # 无 slug 时用任务 ID 代替（标题含中文，不做转拼音）
     $Slug = $Id.ToLower() -replace '-', ''
