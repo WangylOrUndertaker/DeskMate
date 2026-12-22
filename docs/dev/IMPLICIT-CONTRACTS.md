@@ -19,7 +19,7 @@
 | 属性名 | C++ 类型 | 消费方（QML） | 守护断言 | 备注 |
 |---|---|---|---|---|
 | `petSettings` | SettingsStore | SettingsPage.qml（4 处：任务通知/开机自启开关） | E15（开关两态） | **pet 前缀刻意保留**（D-79/D-80）：改名风险=设置页静默失效，不为美观承担 |
-| `conversation` | ConversationExtension | ChatPage.qml（消息/发送/配置） | E7/E8（对话页加载）+ conv-send 真链路 | 必须在 engine.load() 前注入 |
+| `conversation` | ConversationExtension | ChatPage.qml（消息/发送/配置）+ ChatSessionPanel.qml（会话列表/切换/重命名/删除/搜索：`sessionList`/`activeSessionId`/`activeSessionTitle`、`newSession/switchSession/renameSession/deleteSession/searchSessions`） | E7/E8（对话页加载）+ conv-send 真链路 + E70（多会话） | 必须在 engine.load() 前注入；只常驻元数据，激活会话正文懒加载 |
 | `feishu` | FeishuExtension | FeishuSetupCard.qml + FeaturesPage.qml | feishu-status 命令 + E6 | T-923 挂回设置页（D-78 追认） |
 | `featureManualModel` | FeatureManual | FeaturesPage.qml（分类条目） | E6（功能页加载）+ E45（五类固定/工具按 category 归位） | 名字不用 featureManual（与 QML 根窗口 id 冲突，会读到自己）；订阅 `entriesChanged` 刷新（D-100） |
 | `appShell` | AppShell | MainWindow.qml + 四页（导航/待办/提醒） | E1~E14/E16~E24 | 外壳唯一业务宿主 |
@@ -44,6 +44,11 @@
 | `bubbleText_<index>` / `streamingText` | ChatPage.qml | 消息气泡（TextEdit RichText）与流式回复文本（Text RichText）（T-996 多格式渲染） |
 | `skillMenuPopup` | ChatPage.qml（Popup） | / 技能菜单弹窗（T-996 固定高度：`skillRowH:64`、`skillMaxRows:6`，高 `skillMenuH`）；**Popup 是 QObject 非 QQuickItem**，查找用 `findChildren<QObject*>()` |
 | `skillMenuScroll` | ChatPage.qml（ScrollArea） | / 技能菜单内部滚动区（T-996）；`skill-scroll <y>` 经 `ScrollArea.scrollToForTest` 驱动 |
+| `moreSessionsItem` / `moreSessionsItemIcon` / `moreSessionsItemText` | ChatPage.qml（更多菜单） | 更多菜单「会话列表」项（T-914/D-118）；菜单 132×78 |
+| `chatSessionPanel` | ChatSessionPanel.qml（Popup） | 会话面板（T-914/D-118）：`openPanel()/close()`、`searchForTest(kw)`、`activateRow(rowIndex)`、`createNewSession()`、`openRename(id,title)/commitRename()`、`askDelete(id,title,count)/confirmDelete()`；诊断 `sessionPanelVisible` 等 |
+| `chatSessionNew` / `chatSessionSearch` / `chatSessionList` / `chatSessionResultLine` / `chatSessionEmpty` | ChatSessionPanel.qml | 面板内新建按钮 / 搜索框（FormField）/ 会话列表（ScrollArea，行内含重命名/删除小按钮）/ 搜索结果计数行 / 空态文案 |
+| `chatSessionRenameDialog` / `chatSessionRenameField` / `chatSessionRenameSave` / `chatSessionRenameCancel` | ChatSessionPanel.qml（Popup） | 重命名弹窗与输入框/保存/取消（T-914） |
+| `chatSessionDeleteConfirm` / `chatSessionDeleteConfirmOk` / `chatSessionDeleteConfirmCancel` | ChatSessionPanel.qml（ConfirmDialog） | 删除会话确认弹窗与确认/取消（T-914） |
 
 ---
 
@@ -58,6 +63,7 @@
   `conv-send` / `conv-send-images` / `feishu-query` / `feishu-status` / `open-chat|todo|features|settings` /
   `conv-inject`（`\n` 转义解码为真换行，T-996）/ `conv-html <index>`（只读诊断：返回消息 format 与渲染 HTML，T-996）/
   `skill-menu-state`（含固定高度与内部滚动几何，T-996）/ `skill-scroll <y>`（菜单滚动区滚到指定 contentY，T-996）。
+- **多会话命令（T-914/D-118，14 条）**：`conv-session-state`（会话总览+分页窗口口径）/ `conv-session-list`（只元数据）/ `conv-session-new` / `conv-session-switch <id>` / `conv-session-rename <id>|<title>` / `conv-session-delete <id>` / `conv-session-search <keyword>`；UI 驱动：`chat-sessions-open <1|0>` / `chat-session-pick <row>` / `chat-session-new` / `chat-session-search <keyword>` / `chat-session-rename <row>|<title>` / `chat-session-delete-ask <row>` / `chat-session-delete-do <1|0>`。详情见 TESTING.md §5 协议表。
 - **quit 信号接线**：`AppCore::quitRequested` → `app.quit()`（Bootstrap.cpp）。
   T-288 曾漏接这条 → quit 回 ok=true 但进程不退（e2e C3 表现为超时）。**两条退出路径分别接线**。
 
@@ -89,6 +95,10 @@
 | `~/.workbuddy/logs/DeskMate.log` | 默认滚动日志（T-948） | 2MB 上限滚一代，会话头带版本 | E26 + crash_probe.py |
 | `~/.workbuddy/crash/*.dmp` | 崩溃 minidump（T-948） | 文件名带版本+时间 | crash_probe.py |
 | Windows 凭据管理器 | 飞书 token / AI apiKey | 不落明文（ICredentialStore） | cred-probe / feishu-cred-selftest |
+| `<保存根>/conversation.json` | AI 配置（baseUrl/model/sessionStorage=conversations）；旧单会话数据（含 `messages`/`baseUrl`）作为首次启动迁移源 | T-914：无 index 且含 `messages`/`baseUrl` → 先备份 `conversation.json.bak` 再迁为 `default` 会话（幂等）；`storagePath()` 兼容 E60/E61 | E60/E61/E70 |
+| `<保存根>/conversations/index.json` | 会话元数据索引（`{activeId,sessions:[{id,title,createdAt,updatedAt,count}]}`，只存元数据不存正文） | T-914 新格式 | E70 |
+| `<保存根>/conversations/sessions/<id>.json` | 单会话正文（`{id,title,createdAt,updatedAt,messages:[...]}`）；**仅激活会话载入内存**，切换先存当前再按需读目标；非激活会话搜索逐个读后即释放 | T-914 新格式；`<id>` 白名单校验（防路径穿越） | E70 |
+| `<保存根>/conversations/...`（迁移） | `DataPaths::relocate` ② 段递归搬 `logs/crash/images/cache/conversations`（含子目录，目标不覆盖、迁成功删旧） | T-914 更新 | E61/E70 |
 
 ---
 
@@ -166,6 +176,17 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 **免费通道已彻底删除**：仅付费 OpenAI 兼容接口；configured=customReady（地址+模型+密钥齐全）；未配置给引导，/技能仍可用。defaultBaseUrl/customEnabled/usingDefault/authOptional/conv-custom 不得复活。
 
 ---
+
+## 五点八、多会话接口契约（T-914 / D-118）
+
+`ConversationExtension` QML 面新增（QML 只读 `sessionList/activeSessionId/activeSessionTitle`，调用 `Q_INVOKABLE`）：
+
+- 属性：`sessionList`（`QVariantList`，每项 `{id,title,createdAt,updatedAt,count,updatedLabel,active}`）、`activeSessionId`、`activeSessionTitle`。
+- 方法：`newSession()`（新建并激活，返新 id）、`switchSession(id)`（先存当前再懒加载目标，返 bool）、`renameSession(id,title)`、`deleteSession(id)`（删唯一会话自动建空默认会话）、`searchSessions(keyword)`（返 `[{id,title,titleMatch,matchCount,firstIndex,snippet,count,updatedLabel}]`，摘要≤74；非激活会话逐个读文件不驻留）、`sessionState()`（诊断用）。
+- 信号：`sessionsChanged()`（元数据变化）、`activeSessionChanged()`（激活会话变化；ChatPage 监听并复位页面态）。
+- 诊断（`AppShell::chatUxStateJson` 新增）：`moreSessionItemFound/Text`、`sessionPanelFound/Visible/Width/Height/X`、`sessionListCount/Empty`、`sessionEmptyText`、`sessionSearching`、`sessionKeyword`、`sessionRenameOpen/Text/TargetId`、`sessionDeleteTargetId/Title/Count/ConfirmVisible`、`sessionActiveId/Title`、`sessionListItems`（按 `searching` 取搜索结果或列表项）。
+- 测试钩子（`AppShell`）：`chatSessionsOpenForTest`、`chatSessionPickForTest`、`chatSessionNewForTest`、`chatSessionSearchForTest`、`chatSessionRenameForTest`、`chatSessionDeleteAskForTest`、`chatSessionDeleteDoForTest`。
+- `DataPaths` 新增：`conversationsDir()`、`conversationsIndexFile()`、`conversationSessionsDir()`；`relocate` 递归搬 `conversations`。
 
 ## 六、维护规则
 

@@ -10,6 +10,7 @@
 #include <QMutex>
 #include <QMutexLocker>
 
+#include <functional>
 #include <thread>
 
 namespace DeskMate {
@@ -132,22 +133,30 @@ int DataPaths::relocate(const QString &newRoot)
             ++moved;
         }
     }
-    // ② logs/crash/images/cache 子目录整体搬（这些目录里全是我们自己的文件）
-    for (const QString &sub : {QStringLiteral("logs"), QStringLiteral("crash"), QStringLiteral("images"), QStringLiteral("cache")}) {
+    // ② logs/crash/images/cache/conversations 子目录整体搬（这些目录里全是我们自己的文件）。
+    // conversations 含 sessions/ 子目录（多会话每会话一个文件），逐层递归搬。
+    const std::function<void(const QString &, const QString &)> moveDir =
+        [&moved, &moveDir](const QString &srcDir, const QString &dstDir) {
+            QDir().mkpath(dstDir);
+            const QFileInfoList entries = QDir(srcDir).entryInfoList(
+                QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
+            for (const QFileInfo &fi : entries) {
+                const QString s = fi.absoluteFilePath();
+                const QString d = dstDir + QLatin1Char('/') + fi.fileName();
+                if (fi.isDir()) {
+                    moveDir(s, d);
+                } else if (!QFile::exists(d) && QFile::copy(s, d)) {
+                    QFile::remove(s);   // 迁移成功删旧
+                    ++moved;
+                }
+            }
+        };
+    for (const QString &sub : {QStringLiteral("logs"), QStringLiteral("crash"), QStringLiteral("images"),
+                               QStringLiteral("cache"), QStringLiteral("conversations")}) {
         const QString srcDir = oldRoot + QLatin1Char('/') + sub;
         if (!QDir(srcDir).exists())
             continue;
-        const QString dstDir = nr + QLatin1Char('/') + sub;
-        QDir().mkpath(dstDir);
-        const QStringList entries = QDir(srcDir).entryList(QDir::Files);
-        for (const QString &fn : entries) {
-            const QString s = srcDir + QLatin1Char('/') + fn;
-            const QString d = dstDir + QLatin1Char('/') + fn;
-            if (!QFile::exists(d) && QFile::copy(s, d)) {
-                QFile::remove(s);   // 迁移成功删旧
-                ++moved;
-            }
-        }
+        moveDir(srcDir, nr + QLatin1Char('/') + sub);
     }
     return moved;
 }
@@ -193,6 +202,9 @@ QString DataPaths::logsDir()           { return saveRoot() + QStringLiteral("/lo
 QString DataPaths::crashDir()          { return saveRoot() + QStringLiteral("/crash"); }
 QString DataPaths::imagesDir()         { return saveRoot() + QStringLiteral("/images"); }
 QString DataPaths::cacheDir()          { return saveRoot() + QStringLiteral("/cache"); }
+QString DataPaths::conversationsDir()       { return saveRoot() + QStringLiteral("/conversations"); }
+QString DataPaths::conversationsIndexFile() { return conversationsDir() + QStringLiteral("/index.json"); }
+QString DataPaths::conversationSessionsDir(){ return conversationsDir() + QStringLiteral("/sessions"); }
 
 QString DataPaths::defaultRuleDir()
 {
