@@ -3,10 +3,6 @@
 > 一个 Windows 桌面办公助手。常驻主窗 + 托盘，左侧导航四页：对话、待办、功能、设置。
 > 定位是**办公助手**，已接入 AI 对话与飞书查询。
 
-![DeskMate 主窗](docs/design/screenshots/T-286-shell.png)
-
-<sub>真图由 `tools/test/capture_shell.py` 从进程截取。四页见 `docs/design/screenshots/T-286-shell-{chat,todo,features,settings}.png`。</sub>
-
 ## 它现在能做什么
 
 | 能力 | 说明 |
