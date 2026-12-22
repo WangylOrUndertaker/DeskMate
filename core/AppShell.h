@@ -198,6 +198,22 @@ public:
     // 测试用：打开/关闭「更多」菜单（等价点 chatMoreBtn / 点空白收起；T-916）。
     bool chatMoreOpenForTest(bool open);
 
+    // ---- T-914（D-118）：多会话面板测试钩子 ----
+    // 打开/关闭会话面板（等价点「更多」→「会话列表」/ 点空白收起）。
+    bool chatSessionsOpenForTest(bool open);
+    // 按当前显示列表下标点击一行（搜索态取搜索结果，否则取会话列表）。
+    bool chatSessionPickForTest(int rowIndex);
+    // 点「新建会话」。
+    bool chatSessionNewForTest();
+    // 往面板搜索框写关键词并立即搜索（空关键词回到会话列表）。
+    bool chatSessionSearchForTest(const QString &keyword);
+    // 对列表第 rowIndex 项执行重命名（打开重命名框 → 写新标题 → 保存）。
+    bool chatSessionRenameForTest(int rowIndex, const QString &newTitle);
+    // 对列表第 rowIndex 项发起删除（弹出确认框）。
+    bool chatSessionDeleteAskForTest(int rowIndex);
+    // 确认/取消删除确认框（accept → confirmed；reject → cancelled）。
+    bool chatSessionDeleteDoForTest(bool confirm);
+
     // ---- 任务完成通知出口（T-934 接通；原 T-288 半成品）--------------
     // 链路：扩展（待办完成 / WorkBuddy 任务完成）→ CapabilityBus::notify()
     //       → notificationPosted 信号 → 外壳订阅 → notify() 走抑制规则

@@ -41,5 +41,7 @@
         <file>ConfirmDialog.qml</file>
         <!-- T-916/D-117：对话页内搜索弹窗（关键词+日期筛选，独立 modal） -->
         <file>ChatSearchDialog.qml</file>
+        <!-- T-914/D-118：对话页多会话面板（左侧滑出：新建/列表/切换/重命名/删除/搜索） -->
+        <file>ChatSessionPanel.qml</file>
     </qresource>
 </RCC>

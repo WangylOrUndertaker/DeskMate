@@ -109,6 +109,21 @@ Item {
     // ---- T-916（D-117）：信息行「更多」菜单 / 搜索弹窗 / 定位 ----
     function openMoreMenu() { moreMenu.popupAt(moreBtn) }
     function openSearchDialog() { chatSearchDialog.openDialog() }
+    // T-914（D-118）：会话面板入口
+    function openSessionPanel() { chatSessionPanel.openPanel() }
+    // T-914（D-118）：会话切换后的页面态复位（高亮/首屏置底/滚动锚点都按新会话重来）
+    function resetChatForSession() {
+        page.highlightIndex = -1
+        highlightClearTimer.stop()
+        page._initialBottomDone = false
+        page._initialBottomRetries = 0
+        if (page.loadingOlder)
+            page.loadingOlder = false
+        if (msgList) {
+            Qt.callLater(msgList.scrollToBottom)
+            settleTimer.restart()
+        }
+    }
     function revealFromSearch(msgIndex) {
         if (!conversation || msgIndex < 0) return
         const row = conversation.revealMessage(msgIndex)
@@ -290,7 +305,7 @@ Item {
                        ? theme.inkTertiary : theme.warning
             }
 
-            // T-916（D-117）：右侧「更多」按钮 → 菜单（目前只有「搜索」）。
+            // T-916（D-117）：右侧「更多」按钮 → 菜单（「搜索」；T-914/D-118 增「会话列表」）。
             // 用户要求「对话窗口有一个更多按钮，比如在右上角，里面有一些功能」。
             Item {
                 id: moreBtn
@@ -1538,7 +1553,7 @@ Item {
         }
     }
 
-    // ---- T-916（D-117）：信息行「更多」菜单（目前只有一项：搜索）----
+    // ---- T-916（D-117）：信息行「更多」菜单（搜索；T-914/D-118 增会话列表）----
     // 自绘 Popup（与 ctxMenu 同一套尺寸/圆角/描边语言）；尺寸常量给死
     //（T-969 教训：background.implicitWidth 反推 contentItem 会成环缩成 12×12）。
     Popup {
@@ -1546,8 +1561,8 @@ Item {
         objectName: "chatMoreMenu"
         readonly property int menuW: 132
         width: menuW
-        // 高度 = 上下内边距 6+6 + 一项 32 = 44（改项数必须同步）
-        height: 44
+        // 高度 = 上下内边距 6+6 + 两项 32×2 + 间距 2 = 78（改项数必须同步）
+        height: 78
         padding: 0
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         parent: Overlay.overlay
@@ -1620,6 +1635,52 @@ Item {
                     onClicked: {
                         moreMenu.close()
                         page.openSearchDialog()
+                    }
+                }
+            }
+
+            // T-914（D-118）：「会话列表」项——左侧滑出多会话面板（方案 A）。
+            Rectangle {
+                id: moreSessionsItem
+                objectName: "moreSessionsItem"
+                width: moreMenu.menuW - 12
+                height: 32
+                radius: theme.radiusSmall
+                color: moreSessionsHover.hovered ? theme.btnSecondaryHover : "transparent"
+
+                HoverHandler {
+                    id: moreSessionsHover
+                    cursorShape: Qt.PointingHandCursor
+                }
+
+                Row {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+
+                    IconGlyph {
+                        objectName: "moreSessionsItemIcon"
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "doc"
+                        size: 14
+                        color: theme.inkSecondary
+                    }
+                    Text {
+                        objectName: "moreSessionsItemText"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: tr.id("#000490")
+                        font.pixelSize: theme.fontBody
+                        color: theme.textPrimary
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        moreMenu.close()
+                        page.openSessionPanel()
                     }
                 }
             }
@@ -1800,6 +1861,25 @@ Item {
         objectName: "chatSearchDialog"
         onSearchActivated: function(msgIndex) {
             page.revealFromSearch(msgIndex)
+        }
+    }
+
+    // ---- T-914（D-118）：会话面板（左侧滑出；新建/列表/切换/重命名/删除/搜索）----
+    ChatSessionPanel {
+        id: chatSessionPanel
+        objectName: "chatSessionPanel"
+        onSessionActivated: function(id, revealIndex) {
+            page.resetChatForSession()
+            if (revealIndex >= 0)
+                page.revealFromSearch(revealIndex)
+        }
+    }
+
+    // 会话切换/新建/删除导致激活会话变化：页面态（高亮/首屏置底/滚动锚点）按新会话重来
+    Connections {
+        target: conversation
+        function onActiveSessionChanged() {
+            page.resetChatForSession()
         }
     }
 
