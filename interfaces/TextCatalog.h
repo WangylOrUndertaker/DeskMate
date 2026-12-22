@@ -95,6 +95,18 @@ extern const QString kJustNow;          // "刚刚"
 extern const QString kMinutesAgo;       // "%1 分钟前"
 extern const QString kHoursAgo;         // "%1 小时前"
 extern const QString kDaysAgo;          // "%1 天前"
+// ---- 对话附件（T-1000 / D-119）----
+extern const QString kImgTooMany;       // "一条消息最多 %1 张图片"
+extern const QString kAttachPlaceholder; // "看看这些附件"
+extern const QString kAttachTooMany;    // "最多添加 %1 个文件或文件夹"
+extern const QString kAttachMissing;    // "文件不存在或无法读取：%1"
+extern const QString kAttachIntro;      // 附件上下文总标题
+extern const QString kAttachTextHeader; // 文本附件头（%1=文件名 %2=路径）
+extern const QString kAttachTextTruncated; // 超 64KB 截断提示（%1=文件名 %2=总KB %3=嵌入KB %4=下一 offset）
+extern const QString kAttachTextBinary; // 文本类附件实际是二进制
+extern const QString kAttachTextMissing; // 发送时文件不存在
+extern const QString kAttachFolder;     // 文件夹只给路径（提示 list_dir 看第一层）
+extern const QString kAttachDoc;        // docx/xlsx/pptx/pdf 等只给路径（read_file 也不支持）
 }
 
 // ---- 本地文件插件（LocalFilesExtension）----
@@ -106,6 +118,12 @@ extern const QString kFileMissing;      // "文件不存在：%1"
 extern const QString kFileTooLarge;     // "文件太大（%1 KB），超过 %2 KB 上限"
 extern const QString kFileOpenFail;     // "无法打开文件：%1"
 extern const QString kFileBinary;       // "这是二进制文件，暂不支持读取：%1"
+// ---- 分段读取与不支持格式（T-1000 / D-119）----
+extern const QString kFormatUnsupported; // "这类格式暂不支持直接读取（%1，.%2）……"
+extern const QString kReadBadRange;      // "offset/limit 需要是非负整数，收到：offset=%1，limit=%2"
+extern const QString kOffsetBeyond;      // "offset 超出文件大小（文件共 %1 字节，收到 offset=%2）"
+extern const QString kReadOffsetNote;    // "…（从第 %1 字节开始，前面内容已省略）\n"
+extern const QString kReadMoreNote;      // "\n…（文件共 %1 字节，已读到第 %2 字节；用 read_file 的 offset=%3 继续读）"
 extern const QString kDirNeedPath;      // "请给出目录路径，如 /列出目录 C:\Users"
 extern const QString kDirMissing;       // "目录不存在：%1"
 extern const QString kDirHeader;        // "%1 下共 %2 项：\n"

@@ -214,6 +214,17 @@ public:
     // 确认/取消删除确认框（accept → confirmed；reject → cancelled）。
     bool chatSessionDeleteDoForTest(bool confirm);
 
+    // ---- T-1000（D-119）：对话附件拖放/待发区测试钩子 ----
+    // 模拟把一组本地路径拖进对话页（等价系统拖放 drop.urls → ChatPage.dropUrls）。
+    bool chatDropForTest(const QStringList &urlsOrPaths);
+    // 模拟 Ctrl+V 贴图（等价 ChatPage.pasteImage，剪贴板需先放图）。
+    bool chatPasteImageForTest();
+    // 移除待发图片/附件（等价点预览条或 chip 上的 ×）。
+    bool chatRemovePendingImageForTest(int index);
+    bool chatRemovePendingFileForTest(int index);
+    // 模拟点击发送（等价 page.send()），返回是否调用成功（无返回值语义，只表示已执行）。
+    bool chatSendForTest();
+
     // ---- 任务完成通知出口（T-934 接通；原 T-288 半成品）--------------
     // 链路：扩展（待办完成 / WorkBuddy 任务完成）→ CapabilityBus::notify()
     //       → notificationPosted 信号 → 外壳订阅 → notify() 走抑制规则

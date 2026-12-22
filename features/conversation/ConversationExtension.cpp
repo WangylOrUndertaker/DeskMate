@@ -67,6 +67,218 @@ QString dateGroupLabel(const QDate &d)
     return d.toString(QStringLiteral("yyyy年M月d日"));
 }
 
+// T-1000（D-119）：消息时间角标——与日期分隔行同一规则（今天只给时间；昨天带「昨天」；
+// 同年更早「M月d日 HH:mm」；跨年「yyyy年M月d日 HH:mm」）。
+QString timeBadgeLabel(const QDateTime &local)
+{
+    const QDate today = QDate::currentDate();
+    const QDate d = local.date();
+    const QString hm = local.toString(QStringLiteral("HH:mm"));
+    if (d == today)
+        return hm;
+    if (d == today.addDays(-1))
+        return TextBridge::t("#000460") + QLatin1Char(' ') + hm;
+    if (d.year() == today.year())
+        return d.toString(QStringLiteral("M月d日")) + QLatin1Char(' ') + hm;
+    return d.toString(QStringLiteral("yyyy年M月d日")) + QLatin1Char(' ') + hm;
+}
+
+// T-1000（D-119）：拖入/粘贴附件分类（纯按扩展名 + 存在性，不读内容）。
+// kind: image | text | folder | doc | binary | missing；error 非空表示该项不可加入待发。
+const QStringList &imageExts()
+{
+    static const QStringList k = {QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"),
+                                  QStringLiteral("webp"), QStringLiteral("gif"), QStringLiteral("bmp")};
+    return k;
+}
+const QStringList &docExts()
+{
+    static const QStringList k = {QStringLiteral("docx"), QStringLiteral("doc"), QStringLiteral("xlsx"),
+                                  QStringLiteral("xls"), QStringLiteral("pptx"), QStringLiteral("ppt"),
+                                  QStringLiteral("pdf")};
+    return k;
+}
+const QStringList &binaryExts()
+{
+    static const QStringList k = {QStringLiteral("zip"), QStringLiteral("rar"), QStringLiteral("7z"),
+                                  QStringLiteral("gz"), QStringLiteral("tar"), QStringLiteral("exe"),
+                                  QStringLiteral("dll"), QStringLiteral("msi"), QStringLiteral("bin"),
+                                  QStringLiteral("mp3"), QStringLiteral("mp4"), QStringLiteral("avi"),
+                                  QStringLiteral("mov"), QStringLiteral("wav"), QStringLiteral("psd")};
+    return k;
+}
+
+// 文本判定：扩展名在文本/代码白名单内，或未知扩展名的小文件按文本探测（无 NUL 视为文本）。
+bool looksLikeTextExt(const QString &ext)
+{
+    static const QStringList k = {
+        QStringLiteral("txt"), QStringLiteral("md"), QStringLiteral("markdown"), QStringLiteral("json"),
+        QStringLiteral("jsonl"), QStringLiteral("csv"), QStringLiteral("tsv"), QStringLiteral("xml"),
+        QStringLiteral("html"), QStringLiteral("htm"), QStringLiteral("css"), QStringLiteral("js"),
+        QStringLiteral("ts"), QStringLiteral("jsx"), QStringLiteral("tsx"), QStringLiteral("vue"),
+        QStringLiteral("py"), QStringLiteral("java"), QStringLiteral("kt"), QStringLiteral("c"),
+        QStringLiteral("h"), QStringLiteral("cpp"), QStringLiteral("cc"), QStringLiteral("cxx"),
+        QStringLiteral("hpp"), QStringLiteral("cs"), QStringLiteral("go"), QStringLiteral("rs"),
+        QStringLiteral("rb"), QStringLiteral("php"), QStringLiteral("swift"), QStringLiteral("sh"),
+        QStringLiteral("bat"), QStringLiteral("ps1"), QStringLiteral("yaml"), QStringLiteral("yml"),
+        QStringLiteral("toml"), QStringLiteral("ini"), QStringLiteral("cfg"), QStringLiteral("properties"),
+        QStringLiteral("sql"), QStringLiteral("log"), QStringLiteral("env"), QStringLiteral("gitignore"),
+    };
+    return k.contains(ext);
+}
+
+// 拖放/粘贴传入的路径归一：file:// URL 转本地路径，再去多余分隔符。
+QString normalizeLocalPath(const QString &raw)
+{
+    const QString s = raw.trimmed();
+    if (s.startsWith(QLatin1String("file:"), Qt::CaseInsensitive)) {
+        const QString local = QUrl(s).toLocalFile();
+        if (!local.isEmpty())
+            return QDir::cleanPath(local);
+    }
+    return QDir::cleanPath(s);
+}
+
+// 附件分类（元数据）。errors 收不可用原因（缺失/超大）；调用方按是否加入待发决定是否报错。
+QJsonObject classifyOnePath(const QString &rawPath, bool *isImage, QString *errorOut)
+{
+    if (isImage) *isImage = false;
+    if (errorOut) errorOut->clear();
+    const QString path = normalizeLocalPath(rawPath);
+    QJsonObject meta;
+    meta.insert(QStringLiteral("path"), path);
+    const QFileInfo fi(path);
+    const QString name = fi.fileName().isEmpty() ? path : fi.fileName();
+    meta.insert(QStringLiteral("name"), name);
+    if (!fi.exists() || (!fi.isFile() && !fi.isDir())) {
+        meta.insert(QStringLiteral("kind"), QStringLiteral("missing"));
+        meta.insert(QStringLiteral("isDir"), false);
+        meta.insert(QStringLiteral("size"), 0);
+        if (errorOut) *errorOut = Text::Conv::kAttachMissing.arg(path);
+        return meta;
+    }
+    if (fi.isDir()) {
+        meta.insert(QStringLiteral("kind"), QStringLiteral("folder"));
+        meta.insert(QStringLiteral("isDir"), true);
+        meta.insert(QStringLiteral("size"), 0);
+        return meta;
+    }
+    const qint64 size = fi.size();
+    const QString ext = fi.suffix().toLower();
+    meta.insert(QStringLiteral("size"), size);
+    meta.insert(QStringLiteral("isDir"), false);
+    if (imageExts().contains(ext)) {
+        if (size > 10 * 1024 * 1024) {
+            meta.insert(QStringLiteral("kind"), QStringLiteral("image"));
+            if (errorOut)
+                *errorOut = Text::Conv::kImgTooLarge.arg(size / 1024 / 1024).arg(10);
+            return meta;
+        }
+        if (isImage) *isImage = true;
+        meta.insert(QStringLiteral("kind"), QStringLiteral("image"));
+        return meta;
+    }
+    if (docExts().contains(ext)) {
+        meta.insert(QStringLiteral("kind"), QStringLiteral("doc"));
+        return meta;
+    }
+    if (binaryExts().contains(ext)) {
+        meta.insert(QStringLiteral("kind"), QStringLiteral("binary"));
+        return meta;
+    }
+    if (looksLikeTextExt(ext)) {
+        meta.insert(QStringLiteral("kind"), QStringLiteral("text"));
+        return meta;
+    }
+    QFile f(path);
+    bool binary = false;
+    if (f.open(QIODevice::ReadOnly)) {
+        const QByteArray probe = f.read(4096);
+        f.close();
+        binary = probe.contains('\0');
+    }
+    meta.insert(QStringLiteral("kind"), binary ? QStringLiteral("binary") : QStringLiteral("text"));
+    return meta;
+}
+
+// 去尾部半个 UTF-8 字符（64KB 截断落在汉字中间时避免乱码）。
+int utf8PrefixLen(const QByteArray &raw)
+{
+    const int n = raw.size();
+    for (int back = 1; back <= 3 && back <= n; ++back) {
+        const unsigned char b = static_cast<unsigned char>(raw.at(n - back));
+        if (b < 0x80)
+            return n;
+        if ((b & 0xC0) == 0x80)
+            continue;
+        int expect = 2;
+        if ((b & 0xF0) == 0xE0)
+            expect = 3;
+        else if ((b & 0xF8) == 0xF0)
+            expect = 4;
+        else if ((b & 0xC0) != 0xC0)
+            return n;
+        return (back < expect) ? (n - back) : n;
+    }
+    return n;
+}
+
+// T-1000（D-119）：附件注入上下文文本——文本类嵌内容（64KB 软上限 + 续读提示），
+// 文件夹/文档/二进制/缺失只给路径与如实说明。返回空串表示无可注入内容（不追加）。
+QString attachmentContextFor(const QJsonArray &files)
+{
+    if (files.isEmpty())
+        return QString();
+    QStringList blocks;
+    for (const QJsonValue &v : files) {
+        const QJsonObject o = v.toObject();
+        const QString path = o.value(QStringLiteral("path")).toString();
+        const QString name = o.value(QStringLiteral("name")).toString();
+        const QString kind = o.value(QStringLiteral("kind")).toString();
+        if (path.isEmpty())
+            continue;
+        if (kind == QLatin1String("folder")) {
+            blocks << Text::Conv::kAttachFolder.arg(name, path);
+        } else if (kind == QLatin1String("doc")) {
+            blocks << Text::Conv::kAttachDoc.arg(name, path);
+        } else if (kind == QLatin1String("text")) {
+            QFile f(path);
+            if (!f.open(QIODevice::ReadOnly)) {
+                blocks << Text::Conv::kAttachTextMissing.arg(name, path);
+                continue;
+            }
+            const qint64 total = f.size();
+            QByteArray raw = f.read(ConversationExtension::kMaxAttachTextBytes);
+            f.close();
+            if (raw.contains('\0')) {
+                blocks << Text::Conv::kAttachTextBinary.arg(name, path);
+                continue;
+            }
+            QString head = Text::Conv::kAttachTextHeader.arg(name, path);
+            if (total > raw.size()) {
+                const int whole = utf8PrefixLen(raw);
+                if (whole > 0 && whole < raw.size())
+                    raw.truncate(whole);
+                head += QString::fromUtf8(raw);
+                head += Text::Conv::kAttachTextTruncated
+                            .arg(total / 1024)
+                            .arg(raw.size() / 1024)
+                            .arg(raw.size());
+            } else {
+                head += QString::fromUtf8(raw);
+            }
+            blocks << head;
+        } else if (kind == QLatin1String("binary")) {
+            blocks << Text::Conv::kAttachTextBinary.arg(name, path);
+        } else {
+            blocks << Text::Conv::kAttachTextMissing.arg(name, path);
+        }
+    }
+    if (blocks.isEmpty())
+        return QString();
+    return Text::Conv::kAttachIntro + QLatin1Char('\n') + blocks.join(QLatin1Char('\n'));
+}
+
 // T-999：折叠卡片里展示的参数/结果摘要——截断到可读长度，避免把整篇文件塞进历史 JSON。
 QString clipSummary(const QString &s, int maxLen)
 {
@@ -1147,19 +1359,23 @@ QVariantMap ConversationExtension::makeRow(const QJsonObject &o, QDate *prevDate
             imgs.append(p);
     }
     item.insert(QStringLiteral("images"), imgs);
+    // T-1000（D-119）：附件路径引用（不落文本内容），QML 气泡渲染路径引用 chip。
+    item.insert(QStringLiteral("files"), o.value(QStringLiteral("files")).toArray().toVariantList());
 
     // ---- T-999（D-116）：时间与日期分隔 ----
     // time 为 ISO 字符串（旧历史没有该字段 → 空串，QML 不显示时间也不插日期分隔）；
-    // label 是展示用本地时间 "HH:mm"；dateLabel 非空表示这条是该日期的第一条
-    //（渲染日期分隔行：今天/昨天/日期）。用 C++ 格式化而不是 QML 的 new Date()
-    // 解析 ISO——QML 对带时区的 ISO 串解析在各 Qt 版本上行为不一致。
+    // timeLabel 是展示用时间角标（T-1000/D-119：今天 HH:mm、昨天 昨天 HH:mm、
+    // 同年 M月d日 HH:mm、跨年 yyyy年M月d日 HH:mm，与日期分隔行同一规则）；
+    // dateLabel 非空表示这条是该日期的第一条（渲染日期分隔行：今天/昨天/日期）。
+    // 用 C++ 格式化而不是 QML 的 new Date() 解析 ISO——QML 对带时区的 ISO 串解析
+    // 在各 Qt 版本上行为不一致。
     const QString iso = o.value(QStringLiteral("time")).toString();
     QString timeLabel, dateLabel, dateText;
     if (!iso.isEmpty()) {
         const QDateTime dt = QDateTime::fromString(iso, Qt::ISODate);
         if (dt.isValid()) {
             const QDateTime local = dt.toLocalTime();
-            timeLabel = local.toString(QStringLiteral("HH:mm"));
+            timeLabel = timeBadgeLabel(local);
             const QDate d = local.date();
             dateText = dateGroupLabel(d);
             if (prevDate && d != *prevDate) {
@@ -1384,8 +1600,18 @@ bool ConversationExtension::sendMessage(const QString &text)
 //      由模型 function calling 调用（选项①）；本地解析保留给 /提醒 与待办页。
 bool ConversationExtension::sendMessageWithImages(const QString &text, const QStringList &imagePaths)
 {
+    return sendMessageWithAttachments(text, imagePaths, QStringList());
+}
+
+// T-1000（D-119）：带附件发送。imagePaths 走原多模态通路；filePaths 为拖入/粘贴的
+// 文件/文件夹路径——文本/代码类嵌内容进上下文（64KB 软上限），文件夹与文档只给路径引用。
+// 落盘只记录 files 元数据（path/name/kind/size/isDir），不落文本内容（历史保持轻量）。
+bool ConversationExtension::sendMessageWithAttachments(const QString &text,
+                                                       const QStringList &imagePaths,
+                                                       const QStringList &filePaths)
+{
     const QString trimmed = text.trimmed();
-    if (trimmed.isEmpty() && imagePaths.isEmpty())
+    if (trimmed.isEmpty() && imagePaths.isEmpty() && filePaths.isEmpty())
         return false;
     if (m_busy)
         return false;
@@ -1396,7 +1622,7 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
 
     // D-93 ④ 无 / 自然语言 + 无 AI：意图命中→本地执行；不命中→候选兜底（不瞎猜）。
     // 有 AI 时不走这里（交 function calling 语义理解，最智能）。
-    if (!trimmed.isEmpty() && imagePaths.isEmpty() && m_bus
+    if (!trimmed.isEmpty() && imagePaths.isEmpty() && filePaths.isEmpty() && m_bus
         && (!m_llm || !m_llm->isConfigured())) {
         if (tryLocalNaturalLanguage(trimmed))
             return true;
@@ -1406,7 +1632,7 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
     // 否定/询问句（"我不想读文件""读文件是什么意思"）不送模型去执行工具，
     // 避免模型误判调用。规则否决先于语义，治 P2 误匹配。
     // 注意：只否决"明确否定/询问"，其余仍交模型语义理解（不拦截正常请求）。
-    if (!trimmed.isEmpty() && imagePaths.isEmpty() && m_intent
+    if (!trimmed.isEmpty() && imagePaths.isEmpty() && filePaths.isEmpty() && m_intent
         && m_llm && m_llm->isConfigured()) {
         QString blockReason;
         if (IntentResolver::isNegationOrQuery(trimmed, &blockReason)) {
@@ -1420,6 +1646,11 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
     }
 
     // 只保留真实存在且体积合理的图片，避免发出一堆读不到/超大的路径
+    if (imagePaths.size() > kMaxImageCount) {
+        m_lastError = Text::Conv::kImgTooMany.arg(kMaxImageCount);
+        emit errorChanged();
+        return false;
+    }
     QStringList validImages;
     for (const QString &p : imagePaths) {
         QFileInfo fi(p);
@@ -1441,6 +1672,30 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
         validImages.append(fi.absoluteFilePath());
     }
 
+    // T-1000（D-119）：附件路径分类与校验（最多 kMaxAttachFiles 个，去重）。
+    // 缺失的路径明确拒绝并指出是哪一项，不静默丢弃。
+    QJsonArray attachFiles;
+    if (!filePaths.isEmpty()) {
+        QStringList uniq;
+        for (const QString &p : filePaths) {
+            const QString c = normalizeLocalPath(p);
+            if (!c.isEmpty() && !uniq.contains(c))
+                uniq.append(c);
+        }
+        if (uniq.size() > kMaxAttachFiles) {
+            m_lastError = Text::Conv::kAttachTooMany.arg(kMaxAttachFiles);
+            emit errorChanged();
+            return false;
+        }
+        QStringList errs;
+        attachFiles = classifyFileMeta(uniq, &errs);
+        if (!errs.isEmpty()) {
+            m_lastError = errs.first();
+            emit errorChanged();
+            return false;
+        }
+    }
+
     if (!m_enabled || !m_llm || !m_llm->isConfigured()) {
         // D-92：未配置引导（用户拍板"含未配置引导"）。/技能仍可用。
         m_lastError = Text::Conv::kNotConfigured;
@@ -1451,9 +1706,16 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
     m_lastError.clear();
     emit errorChanged();
 
-    // 只有图片没有文字时给一句占位文本：多数模型要求 content 非空
-    const QString userText = trimmed.isEmpty() ? Text::Conv::kImgPlaceholder : trimmed;
-    appendMessage(QStringLiteral("user"), userText, validImages);
+    // 只有附件/图片没有文字时给一句占位文本：多数模型要求 content 非空
+    QString userText = trimmed;
+    if (userText.isEmpty()) {
+        if (!validImages.isEmpty())
+            userText = Text::Conv::kImgPlaceholder;
+        else
+            userText = Text::Conv::kAttachPlaceholder;
+    }
+    appendMessageFull(QStringLiteral("user"), userText, validImages, QString(),
+                      QString(), QString(), QJsonArray(), attachFiles);
     save();
 
     // D-92：上下文 = system 提示 + 最近历史（工具能力由 tools 声明告知模型，
@@ -1470,6 +1732,49 @@ bool ConversationExtension::sendMessageWithImages(const QString &text, const QSt
     }
 
     return dispatchChat(context);
+}
+
+// T-1000（D-119）：拖入/粘贴路径分类——QML 待发区据此分流到图片或附件。
+// 同批去重；每项含 {path,name,kind,size,isDir,error}；error 非空表示该项不可用（缺失/超限）。
+QVariantList ConversationExtension::classifyPaths(const QStringList &paths) const
+{
+    QVariantList out;
+    QStringList seen;
+    for (const QString &raw : paths) {
+        const QString path = normalizeLocalPath(raw);
+        if (path.isEmpty() || seen.contains(path))
+            continue;
+        seen.append(path);
+        bool isImg = false;
+        QString err;
+        QJsonObject meta = classifyOnePath(path, &isImg, &err);
+        meta.insert(QStringLiteral("error"), err);
+        out.append(meta.toVariantMap());
+    }
+    return out;
+}
+
+// T-1000（D-119）：落盘用附件元数据（去掉 error 字段）；errorsOut 收不可用原因。
+QJsonArray ConversationExtension::classifyFileMeta(const QStringList &paths, QStringList *errorsOut) const
+{
+    QJsonArray arr;
+    for (const QString &raw : paths) {
+        const QString path = normalizeLocalPath(raw);
+        if (path.isEmpty())
+            continue;
+        bool isImg = false;
+        QString err;
+        QJsonObject meta = classifyOnePath(path, &isImg, &err);
+        if (isImg)
+            continue;   // 图片走 images 通路，不进 files
+        if (!err.isEmpty()) {
+            if (errorsOut)
+                errorsOut->append(err);
+            continue;
+        }
+        arr.append(meta);
+    }
+    return arr;
 }
 
 // D-110：发送管线收尾（原 sendMessage 尾部）。上下文备好 → 置 busy → 续问模型。
@@ -1612,6 +1917,12 @@ QList<ChatMessage> ConversationExtension::buildContext() const
                 if (!p.isEmpty())
                     m.imagePaths.append(p);
             }
+            // T-1000（D-119）：附件内容现读现拼进上下文（不落盘历史 JSON）。
+            // 历史里的附件与发送同一套规则；读不到/不存在按附件文案如实标注。
+            const QString attachCtx =
+                attachmentContextFor(o.value(QStringLiteral("files")).toArray());
+            if (!attachCtx.isEmpty())
+                m.content += QLatin1Char('\n') + attachCtx;
         }
         if ((m.role == QLatin1String("user") || m.role == QLatin1String("assistant"))
             && (!m.content.isEmpty() || m.hasImages()))
@@ -2220,7 +2531,7 @@ void ConversationExtension::appendMessage(const QString &role, const QString &co
 void ConversationExtension::appendMessageFull(const QString &role, const QString &content,
                                               const QStringList &imagePaths, const QString &format,
                                               const QString &isoTime, const QString &reasoning,
-                                              const QJsonArray &tools)
+                                              const QJsonArray &tools, const QJsonArray &files)
 {
     QJsonObject o;
     o.insert(QStringLiteral("role"), role);
@@ -2236,6 +2547,10 @@ void ConversationExtension::appendMessageFull(const QString &role, const QString
             arr.append(p);
         o.insert(QStringLiteral("images"), arr);
     }
+    // T-1000（D-119）：附件只落路径引用元数据（path/name/kind/size/isDir），
+    // 不落文本内容（历史保持轻量；上下文在 buildContext 现读现拼）。
+    if (!files.isEmpty())
+        o.insert(QStringLiteral("files"), files);
     // T-999（D-116）：时间戳随消息落盘；旧历史缺该字段时 QML 不显示时间也不插分隔。
     o.insert(QStringLiteral("time"), isoTime.isEmpty()
         ? QDateTime::currentDateTime().toString(Qt::ISODate) : isoTime);

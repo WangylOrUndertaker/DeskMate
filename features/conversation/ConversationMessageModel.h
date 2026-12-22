@@ -35,6 +35,7 @@ public:
         MsgDateTextRole,                   // 本条所属日期组文案（始终有值；窗口首行兜底显示分隔用）
         MsgReasoningRole,                  // 思考过程文本（折叠卡片）
         MsgToolsRole,                      // QVariantList of {name,args,result,ok}
+        MsgFilesRole,                      // T-1000：拖入/粘贴的附件引用 [{path,name,kind,size,isDir}]
     };
     Q_ENUM(Roles)
 
