@@ -195,6 +195,9 @@
 
 | T-999 | 对话列表性能与体验优化（分页加载/每次打开置底/滚动条/时间分隔/工具思考折叠） | 功能 | P0 | 表现 | 已交付 | **验收**：①`features/conversation/ConversationExtension.*` 分页窗口：历史容量 500（FIFO 截旧）/首屏 30/分页 25，`visibleMessages/totalCount/loadedCount/loadedStart/hasMoreOlder/loadOlder`，`messages()` 仍全量；②新 `ConversationMessageModel` 增量模型（`resetRows/appendRow/prependRows/removeFirst/clearAll`，roleNames 暴露 `msgDateLabel` 等），QML Repeater 绑定 `conversation.messageModel`；③消息元数据 `time/timeLabel(HH:mm)/dateLabel(今天/昨天/日期，仅跨天首条)/dateText`、本轮 `reasoning`/`tools` 随 assistant 消息落盘且不污染正文、不跨轮残留；`renderMessageHtml` 渲染缓存（同输入一致、换主题失效）；④`ScrollArea` 初置底/height 0→N 贴底/nearTop/锚点补偿；`AppScrollBar` 可见策略+`thumbOpacity`（0.55/1.0，空闲可见）；`ChatPage` 分页/顶部加载提示/日期分隔/消息时间/折叠卡片 `metaCard`/每次进入重建置底（`Component.onCompleted`+settleTimer）、`contentYChanged` 补分页触发、`dateShown` 判空；⑤`AppShell::scrollStateJson/scrollToForTest` 优先可见实例 + `thumbOpacity/nearTop`；`CommandChannel` 新增 `conv-inject-time`/`conv-sim-reasoning`/`conv-sim-tool`/`conv-finish`/`conv-page-state`；⑥`translate.json` 148 条（+#000460/#000465/#000466/#000469/#000470/#000472/#000473）；⑦断言 E67（分页窗口/日期时间/折叠元数据/渲染缓存/模型单测/真实 QML 贴底+滚动条可见+初始 30 条+滚到顶分页+切页往返再置底）全 PASS，`TRIGGERS[67]` 登记；模板唤起/重新显示主窗不补触底（用户明确不需要）；其余体验能力登记候选需求池 R-197~R-208；⑧E1~E67 全 PASS 退出码 0、preflight 全绿 | — | D-116（用户：每次进入/打开对话页都触发首屏置底；滚动条要展示；解决全量加载卡顿，支持 P0 分页加载更早历史+加载提示、日期/时间分隔+消息时间、工具调用/思考过程折叠卡片；其余放待办/需求池） |
 
+| T-916 | 对话页体验修复与页内搜索（分页提示/切页不卡/更多搜索/工具20轮） | 功能 | P0 | 表现 | 已交付 | **验收**：①加载更早提示非常驻：`ChatPage.olderHint` 仅 `Conv.loadingOlder` 为真时可见（`visible`+`opacity` 同判据，120ms 淡入），未触发/加载完/到最早一律不可见；`ScrollArea.nearTop` 触发 `requestLoadOlder()` 且 `_initialBottomDone` 后才生效（`loadSettleTimer` 80ms 收尾）；②切页不卡：`MainWindow` 对话页 `Loader` keepAlive，切页往返 `chatPageInstances===1`、输入草稿保留；③页内搜索：信息栏右上角更多按钮（`chatMoreBtn`）开菜单（132×44，唯一项「搜索」）→ 独立弹窗 `ChatSearchDialog.qml`（520×460：关键词+起始/结束日期+搜索+结果列表）；`ConversationExtension::searchMessages(keyword,from,to)` 全量历史（大小写不敏感）、日期筛（`yyyy-MM-dd`，非法/起止颠倒→`dateInvalid` 且空）、空条件空、摘要≤72 带 `…`、结果带 `timeLabel` 与全量 `index`；`revealMessage(index)` 窗口前扩并 `resetRows`；点结果关闭弹窗+定位高亮（`highlightIndex/highlightRow`）；命令通道 `conv-search`/`conv-reveal` 与弹窗 `chat-search-open/do/pick` 同入口；④图标与文案：`IconGlyph` 追加 `more`（U+E918 三点，`deskmate-icons.ttf` 14316→14472 B，glyph 25，重算表 checksum 与整文件 `0xB1B0AFBA`）；更多按钮图标 `search`→`more`，菜单项图标**仍为** `search`（U+E912 不改），菜单项文案 `#000474`「更多」→「搜索」；⑤工具循环上限 `kMaxToolRounds` 5→20：第 21 次 `toolCallsReceived` 撞上限→暂停（`m_busy=false`、`toolLimitReached=true`、不落盘、不写 `lastError`、不直呈）并显示提示条（`toolLimitText` 含 20，问是否继续）；`continueToolLoop()` 保留 `m_toolContext` 续问；`stopToolLoop()` 直呈已得部分为一条 assistant（含 `tools` 步骤）并清暂停态；非暂停态安全无副作用；`conv-tool-limit-sim` 模拟态；⑥断言 E68（19 子项）+ E69（工具循环全链路，`FakeLlmClient` 21×`list_tasks`）全 PASS，`TRIGGERS[68]/[69]` 登记；`--only` 上界 31→999（`app/main.cpp`）；`AppShell::chatUxStateJson()` 增 `moreBtnIconName/moreBtnGlyph/moreBtnGlyphReady/moreSearchItemIconName/moreSearchItemIconGlyph/moreSearchItemIconReady/moreSearchItemText`；⑦E1~E69 全 PASS 退出码 0、preflight 全绿；多会话管理登记 REQ-914 交接（候选 R-205） | — | D-117 |
+| T-914 | 多会话管理（新建/会话列表/切换/重命名/删除/搜索） | 功能 | P1 | 表现 | 提出 | 设计稿见 [REQ-914](../requirements/REQ-914-multi-session.md)：会话实体 `{id,title,createdAt,updatedAt,messages[]}` + `newSession/switchSession/renameSession/deleteSession/searchSessions`；旧 `conversation.json` 自动迁为默认会话（先备份、幂等）；对话页会话入口（候选：A 更多菜单→左侧滑出会话面板 / B 左侧常驻二级栏，待用户拍板）；切换重置分页窗口/高亮/工具上下文；会话搜索（标题+消息大小写不敏感，摘要+时间） | T-916 | D-117 |
+
 ### 缺陷（AI 内部处理，不单独向用户汇报）
 
 | ID | 标题 | 类型 | 优先级 | 层 | 状态 | 验收标准 | 依赖 | 来源 |
@@ -284,7 +287,7 @@
 
 | 指标 | 数值 |
 |---|---|
-| 任务总数 | 206 |
+| 任务总数 | 208 |
 
 > **分布明细不写死**（R10/D-82 收口）：各状态数量随时在变，写死的副本必腐化——
 > 上一版就出现过「待确认 4 实际 5、T-227/T-902 已修仍标待做」的失真。

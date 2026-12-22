@@ -274,6 +274,7 @@ set(PET_QML
     ui/qml/ScrollArea.qml
     ui/qml/AppScrollBar.qml
     ui/qml/ConfirmDialog.qml
+    ui/qml/ChatSearchDialog.qml
     ui/qml/qmldir
 )
 

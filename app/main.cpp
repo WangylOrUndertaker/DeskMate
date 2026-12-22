@@ -111,7 +111,9 @@ int main(int argc, char *argv[])
                     t = t.mid(1);
                 bool ok = false;
                 const int n = t.toInt(&ok);
-                if (ok && n >= 1 && n <= 31) only.insert(n);
+                // T-916：上界跟着活跃断言走（原写死 31 会静默丢弃 E32+ 的定向请求，
+                // 表现为 selftest.ps1 -Only E68 只跑完 core 就"成功"）。
+                if (ok && n >= 1 && n <= 999) only.insert(n);
             }
         }
         DeskMate::runSelfTest(app, bootstrap.shell(), bootstrap.core(), only);
