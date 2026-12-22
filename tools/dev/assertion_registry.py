@@ -101,6 +101,10 @@ TRIGGERS = {
     69: ["features/conversation/", "ui/qml/pages/ChatPage.qml", "ui/assets/translate.json",
          "core/AppShell", "core/CommandChannel", "integration/ILlmClient.h",
          "tools/test/unit_tests.cpp"],  # 工具循环上限 20 轮 + 达上限提示条 + 继续/停止（D-117）
+    70: ["features/conversation/", "platform/DataPaths", "ui/qml/pages/ChatPage.qml",
+         "ui/qml/ChatSessionPanel.qml", "ui/assets/translate.json", "core/AppShell",
+         "core/CommandChannel", "integration/ILlmClient.h", "tools/test/unit_tests.cpp"],
+        # 多会话管理：CRUD/切换隔离/旧数据迁移/会话列表只常驻元数据+正文懒加载/搜索/真实 QML 面板（D-118）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

@@ -162,6 +162,7 @@ void ConversationExtension::connectLlm()
 {
     if (!m_llm)
         return;
+    disconnect(m_llm, nullptr, this, nullptr);
     connect(m_llm, &ILlmClient::deltaReceived, this, &ConversationExtension::onDelta);
     connect(m_llm, &ILlmClient::finished, this, &ConversationExtension::onFinished);
     connect(m_llm, &ILlmClient::failed, this, &ConversationExtension::onFailed);
@@ -561,47 +562,518 @@ void ConversationExtension::restoreModelConnectionOnStartup()
     checkModelConnection();
 }
 
-void ConversationExtension::load()
+QString ConversationExtension::sessionFilePath(const QString &id)
 {
-    m_history = QJsonArray();
-    m_baseUrlCache.clear();
-    m_modelCache.clear();
-
-    QFile f(storagePath());
-    if (!f.open(QIODevice::ReadOnly))
-        return;
-    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-    if (!doc.isObject())
-        return;
-    const QJsonObject root = doc.object();
-    m_baseUrlCache = root.value(QStringLiteral("baseUrl")).toString();
-    m_modelCache = root.value(QStringLiteral("model")).toString();
-    // D-92：customEnabled 键不再读取（免费通道已删，配置齐全即生效）。
-    // 旧文件里残留的该键随下次 save() 自然消失，无需迁移逻辑。
-    m_history = root.value(QStringLiteral("messages")).toArray();
-    // T-999（D-116）：历史超出保留上限时只留最近 kMaxMessages 条（旧文件可能更长）；
-    // 读入即取最近一页作为首屏可见窗口，更早的要等用户上滚 loadOlder()。
-    while (m_history.size() > kMaxMessages)
-        m_history.removeAt(0);
-    // T-999：全量行缓存按全量历史重建（日期分隔以全量为基准），模型重置为尾部首屏窗口。
-    m_loadedCount = kInitialWindow;
-    rebuildAllRows();
-    resetModelToWindow();
-    m_htmlCache.clear();
+    return DataPaths::conversationSessionsDir() + QLatin1Char('/') + id + QStringLiteral(".json");
 }
 
-void ConversationExtension::save()
+bool ConversationExtension::isSafeSessionId(const QString &id)
+{
+    if (id.isEmpty() || id.size() > 64)
+        return false;
+    for (const QChar c : id) {
+        const ushort u = c.unicode();
+        const bool ok = (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z')
+            || (u >= '0' && u <= '9') || u == '-' || u == '_';
+        if (!ok)
+            return false;
+    }
+    return true;
+}
+
+QString ConversationExtension::newSessionId() const
+{
+    for (int n = 0; n < 8; ++n) {
+        const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        if (isSafeSessionId(id) && metaIndex(id) < 0)
+            return id;
+    }
+    return QStringLiteral("s") + QString::number(QDateTime::currentMSecsSinceEpoch());
+}
+
+int ConversationExtension::metaIndex(const QString &id) const
+{
+    for (int i = 0; i < m_sessions.size(); ++i)
+        if (m_sessions.at(i).id == id)
+            return i;
+    return -1;
+}
+
+QList<int> ConversationExtension::sortedMetaIndices() const
+{
+    QList<int> order;
+    order.reserve(m_sessions.size());
+    for (int i = 0; i < m_sessions.size(); ++i)
+        order.append(i);
+    std::sort(order.begin(), order.end(), [this](int a, int b) {
+        const QString ta = m_sessions.at(a).updatedAt;
+        const QString tb = m_sessions.at(b).updatedAt;
+        if (ta != tb)
+            return ta > tb;
+        return a < b;
+    });
+    return order;
+}
+
+QString ConversationExtension::newSessionTitle() const
+{
+    const QString base = TextBridge::t("#000505");
+    bool used = false;
+    for (const SessionMeta &m : m_sessions)
+        if (m.title == base) { used = true; break; }
+    if (!used)
+        return base;
+    for (int n = 2; n < 10000; ++n) {
+        const QString cand = TextBridge::t("#000506").arg(n);
+        bool taken = false;
+        for (const SessionMeta &m : m_sessions)
+            if (m.title == cand) { taken = true; break; }
+        if (!taken)
+            return cand;
+    }
+    return base;
+}
+
+QJsonArray ConversationExtension::readSessionMessages(const QString &id) const
+{
+    if (!isSafeSessionId(id))
+        return QJsonArray();
+    QFile f(sessionFilePath(id));
+    if (!f.open(QIODevice::ReadOnly))
+        return QJsonArray();
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isObject())
+        return QJsonArray();
+    QJsonArray msgs = doc.object().value(QStringLiteral("messages")).toArray();
+    while (msgs.size() > kMaxMessages)
+        msgs.removeAt(0);
+    return msgs;
+}
+
+void ConversationExtension::saveSessionFile(const SessionMeta &meta, const QJsonArray &messages) const
+{
+    if (!isSafeSessionId(meta.id))
+        return;
+    QJsonObject root;
+    root.insert(QStringLiteral("version"), 1);
+    root.insert(QStringLiteral("id"), meta.id);
+    root.insert(QStringLiteral("createdAt"), meta.createdAt);
+    root.insert(QStringLiteral("updatedAt"), meta.updatedAt);
+    root.insert(QStringLiteral("messages"), messages);
+    QDir().mkpath(DataPaths::conversationSessionsDir());
+    QSaveFile out(sessionFilePath(meta.id));
+    if (!out.open(QIODevice::WriteOnly))
+        return;
+    out.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+    out.commit();
+}
+
+void ConversationExtension::writeConfigFile()
 {
     QJsonObject root;
     root.insert(QStringLiteral("baseUrl"), m_baseUrlCache);
     root.insert(QStringLiteral("model"), m_modelCache);
-    root.insert(QStringLiteral("messages"), m_history);
+    root.insert(QStringLiteral("sessionStorage"), QStringLiteral("conversations"));
     QDir().mkpath(QFileInfo(storagePath()).absolutePath());
     QSaveFile out(storagePath());
     if (!out.open(QIODevice::WriteOnly))
         return;
     out.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
     out.commit();
+}
+
+void ConversationExtension::saveIndex()
+{
+    QJsonArray arr;
+    for (const SessionMeta &m : m_sessions) {
+        QJsonObject o;
+        o.insert(QStringLiteral("id"), m.id);
+        o.insert(QStringLiteral("title"), m.title);
+        o.insert(QStringLiteral("createdAt"), m.createdAt);
+        o.insert(QStringLiteral("updatedAt"), m.updatedAt);
+        o.insert(QStringLiteral("count"), m.count);
+        arr.append(o);
+    }
+    QJsonObject root;
+    root.insert(QStringLiteral("version"), 1);
+    root.insert(QStringLiteral("activeSessionId"), m_activeSessionId);
+    root.insert(QStringLiteral("sessions"), arr);
+    QDir().mkpath(DataPaths::conversationsDir());
+    QSaveFile out(DataPaths::conversationsIndexFile());
+    if (!out.open(QIODevice::WriteOnly))
+        return;
+    out.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    out.commit();
+}
+
+void ConversationExtension::setActiveHistory(const QJsonArray &messages)
+{
+    QJsonArray h = messages;
+    while (h.size() > kMaxMessages)
+        h.removeAt(0);
+    m_history = h;
+    m_loadedCount = kInitialWindow;
+    rebuildAllRows();
+    resetModelToWindow();
+    m_htmlCache.clear();
+}
+
+void ConversationExtension::resetSessionTransientState()
+{
+    if (m_streamTimer)
+        m_streamTimer->stop();
+    m_streamingText.clear();
+    m_pendingReplyImages.clear();
+    clearTurnMeta();
+    resetToolLoop();
+    m_lastContext.clear();
+    m_suppressTools = false;
+    m_htmlCache.clear();
+    if (!m_lastError.isEmpty()) {
+        m_lastError.clear();
+        emit errorChanged();
+    }
+    emit streamingChanged();
+}
+
+void ConversationExtension::createDefaultSession()
+{
+    SessionMeta m;
+    m.id = QStringLiteral("default");
+    m.title = TextBridge::t("#000496");
+    m.createdAt = m.updatedAt = QDateTime::currentDateTime().toString(Qt::ISODate);
+    m.count = 0;
+    m_sessions.append(m);
+    m_activeSessionId = m.id;
+    saveSessionFile(m, QJsonArray());
+    saveIndex();
+}
+
+void ConversationExtension::migrateLegacyConversation(const QJsonObject &oldRoot)
+{
+    const QString legacyPath = storagePath();
+    const QString bakPath = legacyPath + QStringLiteral(".bak");
+    if (QFile::exists(legacyPath) && !QFile::exists(bakPath))
+        QFile::copy(legacyPath, bakPath);
+    QJsonArray msgs = oldRoot.value(QStringLiteral("messages")).toArray();
+    while (msgs.size() > kMaxMessages)
+        msgs.removeAt(0);
+    SessionMeta m;
+    m.id = QStringLiteral("default");
+    m.title = TextBridge::t("#000496");
+    QString firstIso, lastIso;
+    for (const QJsonValue &v : msgs) {
+        const QString t = v.toObject().value(QStringLiteral("time")).toString();
+        if (!t.isEmpty()) {
+            if (firstIso.isEmpty())
+                firstIso = t;
+            lastIso = t;
+        }
+    }
+    m.createdAt = firstIso.isEmpty() ? QDateTime::currentDateTime().toString(Qt::ISODate) : firstIso;
+    m.updatedAt = lastIso.isEmpty() ? m.createdAt : lastIso;
+    m.count = msgs.size();
+    m_sessions.append(m);
+    m_activeSessionId = m.id;
+    saveSessionFile(m, msgs);
+    saveIndex();
+}
+
+void ConversationExtension::load()
+{
+    m_history = QJsonArray();
+    m_baseUrlCache.clear();
+    m_modelCache.clear();
+    m_sessions.clear();
+    m_activeSessionId.clear();
+    m_sessionDirty = false;
+
+    QJsonObject legacyRoot;
+    bool hasLegacy = false;
+    {
+        QFile f(storagePath());
+        if (f.open(QIODevice::ReadOnly)) {
+            const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+            if (doc.isObject()) {
+                legacyRoot = doc.object();
+                hasLegacy = true;
+            }
+        }
+    }
+    m_baseUrlCache = legacyRoot.value(QStringLiteral("baseUrl")).toString();
+    m_modelCache = legacyRoot.value(QStringLiteral("model")).toString();
+
+    bool hasIndex = false;
+    QJsonObject idx;
+    {
+        QFile f(DataPaths::conversationsIndexFile());
+        if (f.open(QIODevice::ReadOnly)) {
+            const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+            if (doc.isObject()) {
+                idx = doc.object();
+                hasIndex = true;
+            }
+        }
+    }
+    if (hasIndex) {
+        const QJsonArray arr = idx.value(QStringLiteral("sessions")).toArray();
+        for (const QJsonValue &v : arr) {
+            const QJsonObject o = v.toObject();
+            const QString id = o.value(QStringLiteral("id")).toString();
+            if (!isSafeSessionId(id) || metaIndex(id) >= 0)
+                continue;
+            SessionMeta m;
+            m.id = id;
+            m.title = o.value(QStringLiteral("title")).toString().trimmed();
+            if (m.title.isEmpty())
+                m.title = TextBridge::t("#000505");
+            m.createdAt = o.value(QStringLiteral("createdAt")).toString();
+            m.updatedAt = o.value(QStringLiteral("updatedAt")).toString();
+            if (m.updatedAt.isEmpty())
+                m.updatedAt = m.createdAt;
+            m.count = o.value(QStringLiteral("count")).toInt();
+            m_sessions.append(m);
+        }
+    }
+
+    if (m_sessions.isEmpty()) {
+        const bool legacyHasMessages = hasLegacy
+            && (legacyRoot.contains(QStringLiteral("messages"))
+                || legacyRoot.contains(QStringLiteral("baseUrl")));
+        if (!hasIndex && legacyHasMessages)
+            migrateLegacyConversation(legacyRoot);
+        else
+            createDefaultSession();
+    }
+
+    QString active = idx.value(QStringLiteral("activeSessionId")).toString();
+    if (metaIndex(active) < 0) {
+        const QList<int> order = sortedMetaIndices();
+        active = order.isEmpty() ? QString() : m_sessions.at(order.first()).id;
+    }
+    m_activeSessionId = active;
+    m_loadedCount = kInitialWindow;
+    setActiveHistory(readSessionMessages(m_activeSessionId));
+    emit sessionsChanged();
+    emit activeSessionChanged();
+    emit messagesChanged();
+    emit visibleMessagesChanged();
+    emit pageChanged();
+}
+
+void ConversationExtension::save()
+{
+    writeConfigFile();
+    if (m_activeSessionId.isEmpty())
+        return;
+    const int i = metaIndex(m_activeSessionId);
+    if (i < 0)
+        return;
+    bool metaChanged = false;
+    if (m_sessionDirty) {
+        m_sessions[i].updatedAt = QDateTime::currentDateTime().toString(Qt::ISODate);
+        m_sessionDirty = false;
+        metaChanged = true;
+    }
+    if (m_sessions[i].count != m_history.size()) {
+        m_sessions[i].count = m_history.size();
+        metaChanged = true;
+    }
+    saveSessionFile(m_sessions.at(i), m_history);
+    saveIndex();
+    if (metaChanged)
+        emit sessionsChanged();
+}
+
+QVariantList ConversationExtension::sessionList() const
+{
+    QVariantList out;
+    const QList<int> order = sortedMetaIndices();
+    out.reserve(order.size());
+    for (int i : order) {
+        const SessionMeta &m = m_sessions.at(i);
+        QVariantMap item;
+        item.insert(QStringLiteral("id"), m.id);
+        item.insert(QStringLiteral("title"), m.title);
+        item.insert(QStringLiteral("createdAt"), m.createdAt);
+        item.insert(QStringLiteral("updatedAt"), m.updatedAt);
+        item.insert(QStringLiteral("updatedLabel"), prettyTime(m.updatedAt));
+        item.insert(QStringLiteral("count"), m.id == m_activeSessionId ? m_history.size() : m.count);
+        item.insert(QStringLiteral("active"), m.id == m_activeSessionId);
+        out.append(item);
+    }
+    return out;
+}
+
+QString ConversationExtension::activeSessionTitle() const
+{
+    const int i = metaIndex(m_activeSessionId);
+    return i >= 0 ? m_sessions.at(i).title : QString();
+}
+
+QString ConversationExtension::newSession()
+{
+    if (m_busy)
+        cancel();
+    save();
+    SessionMeta m;
+    m.id = newSessionId();
+    m.title = newSessionTitle();
+    m.createdAt = m.updatedAt = QDateTime::currentDateTime().toString(Qt::ISODate);
+    m.count = 0;
+    m_sessions.append(m);
+    m_activeSessionId = m.id;
+    saveSessionFile(m, QJsonArray());
+    saveIndex();
+    setActiveHistory(QJsonArray());
+    resetSessionTransientState();
+    emit activeSessionChanged();
+    emit sessionsChanged();
+    emit messagesChanged();
+    emit visibleMessagesChanged();
+    emit pageChanged();
+    return m.id;
+}
+
+bool ConversationExtension::switchSession(const QString &id)
+{
+    if (!isSafeSessionId(id) || metaIndex(id) < 0)
+        return false;
+    if (id == m_activeSessionId)
+        return true;
+    if (m_busy)
+        cancel();
+    save();
+    m_activeSessionId = id;
+    setActiveHistory(readSessionMessages(id));
+    resetSessionTransientState();
+    emit activeSessionChanged();
+    emit sessionsChanged();
+    emit messagesChanged();
+    emit visibleMessagesChanged();
+    emit pageChanged();
+    return true;
+}
+
+bool ConversationExtension::renameSession(const QString &id, const QString &title)
+{
+    const int i = metaIndex(id);
+    if (i < 0)
+        return false;
+    const QString t = title.trimmed();
+    if (t.isEmpty() || t.size() > 80)
+        return false;
+    if (m_sessions[i].title == t)
+        return true;
+    m_sessions[i].title = t;
+    saveIndex();
+    emit sessionsChanged();
+    if (id == m_activeSessionId)
+        emit activeSessionChanged();
+    return true;
+}
+
+bool ConversationExtension::deleteSession(const QString &id)
+{
+    const int i = metaIndex(id);
+    if (i < 0)
+        return false;
+    const bool wasActive = (id == m_activeSessionId);
+    if (wasActive && m_busy)
+        cancel();
+    m_sessions.removeAt(i);
+    QFile::remove(sessionFilePath(id));
+    if (m_sessions.isEmpty()) {
+        createDefaultSession();
+        setActiveHistory(QJsonArray());
+        resetSessionTransientState();
+        emit activeSessionChanged();
+        emit sessionsChanged();
+        emit messagesChanged();
+        emit visibleMessagesChanged();
+        emit pageChanged();
+        return true;
+    }
+    if (wasActive) {
+        const QList<int> order = sortedMetaIndices();
+        m_activeSessionId = m_sessions.at(order.first()).id;
+        setActiveHistory(readSessionMessages(m_activeSessionId));
+        resetSessionTransientState();
+    }
+    saveIndex();
+    if (wasActive) {
+        emit activeSessionChanged();
+        emit messagesChanged();
+        emit visibleMessagesChanged();
+        emit pageChanged();
+    }
+    emit sessionsChanged();
+    return true;
+}
+
+QVariantList ConversationExtension::searchSessions(const QString &keyword) const
+{
+    const QString kw = keyword.trimmed();
+    QVariantList out;
+    if (kw.isEmpty())
+        return out;
+    const QList<int> order = sortedMetaIndices();
+    for (int idx : order) {
+        const SessionMeta &m = m_sessions.at(idx);
+        const bool titleMatch = m.title.contains(kw, Qt::CaseInsensitive);
+        QString snippet;
+        int matchCount = 0;
+        int firstIndex = -1;
+        QJsonArray msgs;
+        const QJsonArray *scan = nullptr;
+        if (m.id == m_activeSessionId) {
+            scan = &m_history;
+        } else {
+            msgs = readSessionMessages(m.id);
+            scan = &msgs;
+        }
+        for (int i = 0; i < scan->size(); ++i) {
+            const QString content =
+                scan->at(i).toObject().value(QStringLiteral("content")).toString();
+            if (content.contains(kw, Qt::CaseInsensitive)) {
+                if (firstIndex < 0) {
+                    firstIndex = i;
+                    snippet = searchSnippet(content, kw);
+                }
+                ++matchCount;
+            }
+        }
+        if (!titleMatch && matchCount == 0)
+            continue;
+        QVariantMap item;
+        item.insert(QStringLiteral("id"), m.id);
+        item.insert(QStringLiteral("title"), m.title);
+        item.insert(QStringLiteral("titleMatch"), titleMatch);
+        item.insert(QStringLiteral("matchCount"), matchCount);
+        item.insert(QStringLiteral("firstIndex"), firstIndex);
+        item.insert(QStringLiteral("snippet"), snippet);
+        item.insert(QStringLiteral("count"),
+                    m.id == m_activeSessionId ? m_history.size() : m.count);
+        item.insert(QStringLiteral("updatedAt"), m.updatedAt);
+        item.insert(QStringLiteral("updatedLabel"), prettyTime(m.updatedAt));
+        out.append(item);
+    }
+    return out;
+}
+
+QVariantMap ConversationExtension::sessionState() const
+{
+    QVariantMap out;
+    out.insert(QStringLiteral("activeId"), m_activeSessionId);
+    out.insert(QStringLiteral("activeTitle"), activeSessionTitle());
+    out.insert(QStringLiteral("sessionCount"), m_sessions.size());
+    out.insert(QStringLiteral("activeMessageCount"), m_history.size());
+    out.insert(QStringLiteral("activeLoadedCount"), loadedCount());
+    out.insert(QStringLiteral("activeLoadedStart"), loadedStart());
+    out.insert(QStringLiteral("activeRowCount"), m_allRows.size());
+    out.insert(QStringLiteral("activeRowsInModel"), m_model ? m_model->count() : 0);
+    out.insert(QStringLiteral("sessions"), sessionList());
+    return out;
 }
 
 QString ConversationExtension::apiBaseUrl() const
@@ -1150,9 +1622,10 @@ QList<ChatMessage> ConversationExtension::buildContext() const
 
 void ConversationExtension::cancel()
 {
-    if (m_activeRequest > 0 && m_llm)
-        m_llm->cancel();
+    const int cancelId = m_activeRequest;
     m_activeRequest = 0;
+    if (cancelId > 0 && m_llm)
+        m_llm->cancel();
     // D-110：中断异步工具批——清队列+置 inactive，worker 迟到结果按 batchReq 失配丢弃。
     // worker 里正在跑的那条网络请求无法立即中止（IHttpClient 同步语义），但它完成后
     // 回调发现 m_toolBatchActive=false 直接 return，不会续问模型/写历史。
@@ -1537,6 +2010,7 @@ void ConversationExtension::truncateHistoryForTest(int length)
 {
     while (m_history.size() > length)
         m_history.removeAt(m_history.size() - 1);
+    m_sessionDirty = true;
     rebuildAllRows();
     resetModelToWindow();
     save();
@@ -1774,6 +2248,7 @@ void ConversationExtension::appendMessageFull(const QString &role, const QString
     // 窗口语义：m_loadedCount = 可见窗口条数（尾部窗口），不变式：
     //   model.count() == min(m_loadedCount, m_history.size()) 且 model 行 == m_allRows 尾部切片。
     m_history.append(o);
+    m_sessionDirty = true;
     // T-999（D-116）：增量维护全量行缓存与可见窗口模型——
     // 新消息只 append 一行（已有 delegate 全部保留，不重建），窗口满/ FIFO 截断才丢头部。
     // dateLabel 按全量历史最后一条有效日期算，与 rebuildAllRows() 的口径一致。
@@ -1943,6 +2418,7 @@ void ConversationExtension::clearHistory()
 {
     cancel();
     m_history = QJsonArray();
+    m_sessionDirty = true;
     m_allRows.clear();
     m_loadedCount = kInitialWindow;
     if (m_model)
