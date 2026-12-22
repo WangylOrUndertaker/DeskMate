@@ -45,12 +45,25 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
 set(DESKMATE_APP_SOURCES
     app/main.cpp
-    app/selftest.cpp
     app/Bootstrap.cpp
     app/TodoAdapter.cpp
     app/Diagnostics.cpp
 )
 set(DESKMATE_APP_HEADERS
+    app/Bootstrap.h
+    app/TodoAdapter.h
+    app/Diagnostics.h
+)
+# D-120/T-1003：selftest 移出产品 exe——测试代码物理隔离到 deskmate-selftest.exe。
+# selftest.cpp/selftest.h 不再编进 DeskMate，改由独立自测 exe 编译（链接同套静态库）。
+set(DESKMATE_SELFTEST_SOURCES
+    app/selftest_main.cpp
+    app/selftest.cpp
+    app/Bootstrap.cpp
+    app/TodoAdapter.cpp
+    app/Diagnostics.cpp
+)
+set(DESKMATE_SELFTEST_HEADERS
     app/selftest.h
     app/Bootstrap.h
     app/TodoAdapter.h
@@ -306,6 +319,41 @@ set_property(SOURCE ui/assets/assets.qrc APPEND PROPERTY OBJECT_DEPENDS
 # ============ 模拟进度工具 ============
 add_executable(mock-progress tools/test/mock-progress.cpp)
 target_link_libraries(mock-progress PRIVATE Qt5::Core)
+
+# ============ 独立自测 exe（D-120 / T-1003）============
+# selftest 移出产品 DeskMate.exe：测试代码物理隔离到 deskmate-selftest.exe。
+# 链接同套静态库 + 共享 Bootstrap/Diagnostics/selftest 实现，断言对象是真实组合根，
+# E1~E71 进程内断言能力与 CLI 契约（--log/--only，日志行 E<n>+PASS，退出码）不变。
+add_executable(deskmate-selftest ${DESKMATE_SELFTEST_SOURCES} ${DESKMATE_SELFTEST_HEADERS})
+target_link_libraries(deskmate-selftest PRIVATE
+    dm_features dm_integration dm_core dm_platform dm_interfaces
+    Qt5::Core Qt5::Gui Qt5::Quick Qt5::QuickControls2 Qt5::Qml Qt5::Sql Qt5::Network Qt5::Concurrent
+)
+target_include_directories(deskmate-selftest PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/core
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform
+    ${CMAKE_CURRENT_SOURCE_DIR}/interfaces
+    ${CMAKE_CURRENT_SOURCE_DIR}/integration
+)
+# QML 资源（setupUi 建真实主窗，断言走真实 QML 路径，与产品同源）
+qt5_add_resources(SELFTEST_QRC_SOURCES "ui/qml/qml.qrc")
+target_sources(deskmate-selftest PRIVATE ${SELFTEST_QRC_SOURCES})
+qt5_add_resources(SELFTEST_ASSETS_QRC_SOURCES "ui/assets/assets.qrc")
+target_sources(deskmate-selftest PRIVATE ${SELFTEST_ASSETS_QRC_SOURCES})
+if(WIN32)
+    target_link_libraries(deskmate-selftest PRIVATE shell32 advapi32 comdlg32 dbghelp ole32)
+    target_compile_definitions(deskmate-selftest PRIVATE
+        WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
+    # GUI 子系统（与产品一致）：日志经 --log 落盘，无控制台
+    set_target_properties(deskmate-selftest PROPERTIES WIN32_EXECUTABLE TRUE)
+    # 内嵌品牌图标（与产品同源 app.rc）：E4/E24 断言查 exe 内嵌图标可加载与托盘尺寸，
+    # 独立 exe 必须带同一图标资源，否则这两条断言失败（T-1003 实测）。
+    target_sources(deskmate-selftest PRIVATE ui/assets/app.rc)
+endif()
+set_target_properties(deskmate-selftest PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
 
 # T-276：待办解析层的独立验证程序。
 # 解析是纯函数，缺陷形态是"某句话抽错槽"——写进 --selftest 只能看到整体

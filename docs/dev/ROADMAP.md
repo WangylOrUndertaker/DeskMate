@@ -66,36 +66,36 @@
 | REQ-003 | [飞书消息提醒](requirements/REQ-003-feishu-notify.md) | P1 | 提出 |
 | REQ-004 | [对话意图匹配升级：三层漏斗路由](requirements/REQ-004-intent-routing.md) | P1 | 第①步收表执行中（T-942，D-79）；L2/L3 先不做（T-930/931） |
 | REQ-967 | [聊天列表交互四项：置底跟随/清空/一键置底/复制粘贴](requirements/REQ-967-chat-list-interaction.md) | P1 | 已评审 → 开发中（T-967，D-85） |
-| REQ-973 | [页面滚动规则统一：共享 ScrollArea + R9 门禁](requirements/REQ-973-scroll-unify.md) | P1 | 已交付（T-973，D-90） |
-| REQ-974 | [研发流程可视化：脚本生成流程图](requirements/REQ-974-flowchart.md) | P2 | 已交付（T-974，D-91） |
-| REQ-975 | [插件化收敛：工具注册表 + function calling + /技能菜单 + 本地文件插件](requirements/REQ-975-plugin-tools.md) | P1 | 已交付（T-975，D-92） |
-| REQ-976 | [通用智能匹配策略 + 输入框复制粘贴规则](requirements/REQ-976-smart-match.md) | P1 | 已交付（T-976，D-93） |
-| REQ-977 | [对话稳定性反馈严谨化](requirements/REQ-977-stable-feedback.md) | P1 | 已交付（T-977，D-94） |
-| REQ-978 | [意图匹配架构 + 富 chip + 扩展强制门禁](requirements/REQ-978-intent-chip.md) | P1 | 已交付（T-978，D-95） |
-| REQ-979 | [文档更新四规则门禁](requirements/REQ-979-doc-gates.md) | P0 | 已交付（T-979，D-96） |
-| REQ-980 | [飞书直连修复 + 能力工具化门禁](requirements/REQ-980-feishu-direct.md) | P0 | 已交付（T-980，D-97） |
-| REQ-981 | [技能非必需 + 取数结果交AI加工 + 门禁B8](requirements/REQ-981-result-flow.md) | P0 | 已交付（T-981，D-98） |
-| REQ-982 | [设置页紧凑布局 + 共享确认弹窗 + 开关裁切修复](requirements/REQ-982-ui-compact-dialog.md) | P1 | 已交付（T-982，D-99） |
-| REQ-983 | [功能页分类规则重构（按用途统一归类 + 新增自动归入）](requirements/REQ-983-feature-categories.md) | P1 | 已交付（T-983，D-100） |
-| REQ-984 | [直读网页 + 域名白名单 + 分流闸门](requirements/REQ-984-web-read.md) | P0 | 已交付（T-984，D-101） |
-| REQ-985 | [站点无关化 + 令牌读写分离](requirements/REQ-985-generic-site.md) | P0 | 已交付（T-985，D-102） |
-| REQ-986 | [外部规则配置 + 本地文件读写](requirements/REQ-986-rules-file-io.md) | P0 | 已交付（T-986，D-103） |
-| REQ-987 | [联网交互重构：去总开关+全网按钮+卡片拆分](requirements/REQ-987-web-ux.md) | P0 | 已交付（T-987，D-104） |
-| REQ-988 | [联网按钮进输入框 + 路径选择对话框](requirements/REQ-988-netbtn-pathpick.md) | P0 | 已交付（T-988，D-105） |
-| REQ-989 | [登录墙误判修复 + 站点API通用JSON](requirements/REQ-989-loginwall-api-json.md) | P0 | 已交付（T-989，D-106） |
-| REQ-990 | [GitHub推送可靠性根治](requirements/REQ-990-push-reliability.md) | P0 | 已交付（T-990，D-107） |
-| REQ-991 | [隐私门禁 + 能力路由 + 通用站点检索](requirements/REQ-991-privacy-route-search.md) | P0 | 已交付（T-991，D-108） |
-| REQ-992 | [全网开关 + 默认检索 + 免费搜索 + 对话置底 + 搜索多层语义](requirements/REQ-992-web-open-search-bottom.md) | P0 | 已交付（T-992，D-109） |
-| REQ-993 | [工具执行多线程化——查询不再冻结界面](requirements/REQ-993-async-tool-exec.md) | P1 | 已交付（T-993，D-110） |
-| REQ-994 | [存储层收口——运行时文件一律进保存路径+外部目录门禁](requirements/REQ-994-storage-containment.md) | P0 | 已交付（T-994，D-111） |
-| REQ-995 | [界面文案 key 化——translate.json 唯一事实源+硬门禁](requirements/REQ-995-ui-text-key.md) | P0 | 已交付（T-995，D-112） |
-| REQ-996 | [模型回复多格式渲染 + 技能菜单滚动固定高度](requirements/REQ-996-markdown-render-skill-menu.md) | P0 | 已交付（T-996，D-113） |
-| REQ-997 | [站点读搜能力增强：地址规范化+通用响应净化](requirements/REQ-997-site-read-search.md) | P0 | 已交付（T-997，D-114） |
-| REQ-998 | [站点模板配置迁入规则目录规则文档（界面只配令牌）](requirements/REQ-998-site-template-rule-doc.md) | P0 | 已交付（T-998，D-115） |
-| REQ-999 | [对话列表性能与体验优化（分页加载/每次打开置底/滚动条/时间分隔/工具思考折叠）](requirements/REQ-999-chat-list-perf.md) | P0 | 已交付（T-999，D-116） |
-| REQ-914 | [多会话管理（新建/会话列表/切换/重命名/删除/搜索）](requirements/REQ-914-multi-session.md) | P1 | 已交付（T-914，D-118） |
-| REQ-916 | [对话页体验修复与页内搜索（分页提示/切页不卡/更多搜索/工具20轮）](requirements/REQ-916-chat-page-ux.md) | P0 | 已交付（T-916，D-117） |
-| REQ-1000 | [对话附件拖放与粘贴、图片上限10张、时间角标与read_file分段](requirements/REQ-1000-chat-attachments-time-badge.md) | P1 | 已交付（T-1000，D-119） |
+| REQ-973 | [页面滚动规则统一：共享 ScrollArea + R9 门禁](../archive/requirements/REQ-973-scroll-unify.md) | P1 | 已交付（T-973，D-90） |
+| REQ-974 | [研发流程可视化：脚本生成流程图](../archive/requirements/REQ-974-flowchart.md) | P2 | 已交付（T-974，D-91） |
+| REQ-975 | [插件化收敛：工具注册表 + function calling + /技能菜单 + 本地文件插件](../archive/requirements/REQ-975-plugin-tools.md) | P1 | 已交付（T-975，D-92） |
+| REQ-976 | [通用智能匹配策略 + 输入框复制粘贴规则](../archive/requirements/REQ-976-smart-match.md) | P1 | 已交付（T-976，D-93） |
+| REQ-977 | [对话稳定性反馈严谨化](../archive/requirements/REQ-977-stable-feedback.md) | P1 | 已交付（T-977，D-94） |
+| REQ-978 | [意图匹配架构 + 富 chip + 扩展强制门禁](../archive/requirements/REQ-978-intent-chip.md) | P1 | 已交付（T-978，D-95） |
+| REQ-979 | [文档更新四规则门禁](../archive/requirements/REQ-979-doc-gates.md) | P0 | 已交付（T-979，D-96） |
+| REQ-980 | [飞书直连修复 + 能力工具化门禁](../archive/requirements/REQ-980-feishu-direct.md) | P0 | 已交付（T-980，D-97） |
+| REQ-981 | [技能非必需 + 取数结果交AI加工 + 门禁B8](../archive/requirements/REQ-981-result-flow.md) | P0 | 已交付（T-981，D-98） |
+| REQ-982 | [设置页紧凑布局 + 共享确认弹窗 + 开关裁切修复](../archive/requirements/REQ-982-ui-compact-dialog.md) | P1 | 已交付（T-982，D-99） |
+| REQ-983 | [功能页分类规则重构（按用途统一归类 + 新增自动归入）](../archive/requirements/REQ-983-feature-categories.md) | P1 | 已交付（T-983，D-100） |
+| REQ-984 | [直读网页 + 域名白名单 + 分流闸门](../archive/requirements/REQ-984-web-read.md) | P0 | 已交付（T-984，D-101） |
+| REQ-985 | [站点无关化 + 令牌读写分离](../archive/requirements/REQ-985-generic-site.md) | P0 | 已交付（T-985，D-102） |
+| REQ-986 | [外部规则配置 + 本地文件读写](../archive/requirements/REQ-986-rules-file-io.md) | P0 | 已交付（T-986，D-103） |
+| REQ-987 | [联网交互重构：去总开关+全网按钮+卡片拆分](../archive/requirements/REQ-987-web-ux.md) | P0 | 已交付（T-987，D-104） |
+| REQ-988 | [联网按钮进输入框 + 路径选择对话框](../archive/requirements/REQ-988-netbtn-pathpick.md) | P0 | 已交付（T-988，D-105） |
+| REQ-989 | [登录墙误判修复 + 站点API通用JSON](../archive/requirements/REQ-989-loginwall-api-json.md) | P0 | 已交付（T-989，D-106） |
+| REQ-990 | [GitHub推送可靠性根治](../archive/requirements/REQ-990-push-reliability.md) | P0 | 已交付（T-990，D-107） |
+| REQ-991 | [隐私门禁 + 能力路由 + 通用站点检索](../archive/requirements/REQ-991-privacy-route-search.md) | P0 | 已交付（T-991，D-108） |
+| REQ-992 | [全网开关 + 默认检索 + 免费搜索 + 对话置底 + 搜索多层语义](../archive/requirements/REQ-992-web-open-search-bottom.md) | P0 | 已交付（T-992，D-109） |
+| REQ-993 | [工具执行多线程化——查询不再冻结界面](../archive/requirements/REQ-993-async-tool-exec.md) | P1 | 已交付（T-993，D-110） |
+| REQ-994 | [存储层收口——运行时文件一律进保存路径+外部目录门禁](../archive/requirements/REQ-994-storage-containment.md) | P0 | 已交付（T-994，D-111） |
+| REQ-995 | [界面文案 key 化——translate.json 唯一事实源+硬门禁](../archive/requirements/REQ-995-ui-text-key.md) | P0 | 已交付（T-995，D-112） |
+| REQ-996 | [模型回复多格式渲染 + 技能菜单滚动固定高度](../archive/requirements/REQ-996-markdown-render-skill-menu.md) | P0 | 已交付（T-996，D-113） |
+| REQ-997 | [站点读搜能力增强：地址规范化+通用响应净化](../archive/requirements/REQ-997-site-read-search.md) | P0 | 已交付（T-997，D-114） |
+| REQ-998 | [站点模板配置迁入规则目录规则文档（界面只配令牌）](../archive/requirements/REQ-998-site-template-rule-doc.md) | P0 | 已交付（T-998，D-115） |
+| REQ-999 | [对话列表性能与体验优化（分页加载/每次打开置底/滚动条/时间分隔/工具思考折叠）](../archive/requirements/REQ-999-chat-list-perf.md) | P0 | 已交付（T-999，D-116） |
+| REQ-914 | [多会话管理（新建/会话列表/切换/重命名/删除/搜索）](../archive/requirements/REQ-914-multi-session.md) | P1 | 已交付（T-914，D-118） |
+| REQ-916 | [对话页体验修复与页内搜索（分页提示/切页不卡/更多搜索/工具20轮）](../archive/requirements/REQ-916-chat-page-ux.md) | P0 | 已交付（T-916，D-117） |
+| REQ-1000 | [对话附件拖放与粘贴、图片上限10张、时间角标与read_file分段](../archive/requirements/REQ-1000-chat-attachments-time-badge.md) | P1 | 已交付（T-1000，D-119） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）

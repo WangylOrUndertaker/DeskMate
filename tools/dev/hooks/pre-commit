@@ -164,6 +164,16 @@ else
     fail=1
 fi
 
+# [4c] 台账分片标准（D-120 / T-1002）：历史正文进归档分类目录、主表保骨架+指针、内容不散开。
+# 用户要求「后期所有 AI 按此标准执行，需要门禁」。六条机械判据 S1~S6，违反即拒。
+if python tools/dev/check-ledger-shard.py . >/tmp/deskmate-gate-shard.log 2>&1; then
+    grep -E '✅' /tmp/deskmate-gate-shard.log | tail -1 | sed 's/^ */  /'
+else
+    echo "  ❌ 台账分片标准未满足（D-120）："
+    grep -E '❌|   - ' /tmp/deskmate-gate-shard.log | sed 's/^ */     /' | head -12
+    fail=1
+fi
+
 # ---- [6][5] 环境检查（D-89 按日摊销，读 .envcheck-passed 秒级复核）----
 #
 # D-89 起环境结论独立落 build-ninja/.envcheck-passed（日期+环境相关代码指纹+console/single）。

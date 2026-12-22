@@ -43,7 +43,7 @@ build-ninja\bin\DeskMate.exe
 ```
 
 需要先装 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`winget install --id JRSoftware.InnoSetup --exact`）。
-**卸载**：开始菜单「卸载 DeskMate」或 Windows 设置 → 应用。卸载只删程序，**设置与待办数据保留在** `%USERPROFILE%\.workbuddy\`（完成时会弹窗告知路径）。
+**卸载**：开始菜单「卸载 DeskMate」或 Windows 设置 → 应用。卸载只删程序，**设置与待办数据保留在设置页「保存路径」配置的目录**（默认 `%LOCALAPPDATA%\DeskMate`，完成时会弹窗告知实际路径）。
 
 **从源码构建**：Qt 5.15.2（msvc2019_64）、VS2019、Windows SDK 10.0.22621.0、CMake ≥ 3.21。在 "x64 Native Tools Command Prompt for VS 2019" 中：
 
@@ -61,7 +61,7 @@ F:\Qt\5.15.2\msvc2019_64\bin\windeployqt.exe build-ninja\bin\DeskMate.exe --qmld
 |---|---|
 | 版本 | v0.4.0（常驻主窗形态；AI 对话文字+贴图可用；意图匹配与本地技能可用；飞书查询可用、配置入口在设置页、缺日期先反问） |
 | 自动化验证 | `--selftest` 进程内断言 **E1~E71 全 PASS**，退出码 0 |
-| 交付项 | 127 项功能条目：112 项完全自动化通过；3 项 🤖 待沙箱外执行（见 [交付清单](docs/test/DELIVERY.md)） |
+| 交付项 | 131 项功能条目：116 项完全自动化通过；3 项 🤖 待沙箱外执行（见 [交付清单](docs/test/DELIVERY.md)） |
 | 安装包 | 约 13.96 MB，已验证完整安装→启动→自测→静默卸载闭环。`dist/` 不入库，默认是空的 |
 | 已知缺陷 | 见 [TASKS.md](docs/dev/TASKS.md) 缺陷节（`sp.py status` 可看分布）；安装包未做代码签名（SmartScreen 会提示"未知发布者"） |
 
@@ -112,7 +112,8 @@ python tools\dev\plan-tests.py        # 按本次改动+注册表推导必跑集
     ├── dev/              路线图 / 任务表 / 需求池 / 架构 / 流程
     ├── handoff/          对外交接书（交给外部 AI，自包含）
     ├── test/             交付清单 / 测试指南
-    └── todo/             待您处理（只有用户能做的事）
+    ├── todo/             待您处理（只有用户能做的事）
+    └── archive/          冷内容归档（历史正文，追溯时才读，D-120）
 ```
 
 ## 参与开发

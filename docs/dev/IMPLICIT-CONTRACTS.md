@@ -87,17 +87,20 @@
 
 ## 五、持久化文件格式（用户机器上的状态）
 
-**pet 前缀刻意保留**（D-79/D-80）：兼容老用户数据，不属品牌残留。改名须含数据迁移。
+**存储收口（D-111/T-994）**：运行时文件一律落 `<保存根>`（`DataPaths::saveRoot()`，默认 `%LOCALAPPDATA%/DeskMate`，设置页可改），文件名已去 pet 旧前缀。旧 `~/.workbuddy/pet*.json` 仅作首次启动一次性迁移源（`migrateLegacy`），不再是当前落盘位置。唯一事实源 `platform/DataPaths`。
 
 | 文件 | 内容 | 版本策略 | 守护 |
 |---|---|---|---|
-| `~/.workbuddy/pet3d-state.json` | 设置（开关/AI 配置/位置） | schemaVersion=1 + migrateSettingsJson 前向迁移（T-938/T-950） | unit-tests settingsLoadLegacyFile（旧文件可读） |
-| `~/.workbuddy/pet-todos.json` | 待办列表 | 无版本号（字段稳定） | E10~E14（待办往返）+ I5（跨进程持久） |
-| `~/.workbuddy/pet-conversation.json` | 对话历史 | 无版本号 | conv-send 真链路 |
-| `~/.workbuddy/pet-progress.json` | WorkBuddy 进度快照 | 外部写入，只读 | F2/F5 |
-| `~/.workbuddy/logs/DeskMate.log` | 默认滚动日志（T-948） | 2MB 上限滚一代，会话头带版本 | E26 + crash_probe.py |
-| `~/.workbuddy/crash/*.dmp` | 崩溃 minidump（T-948） | 文件名带版本+时间 | crash_probe.py |
-| Windows 凭据管理器 | 飞书 token / AI apiKey | 不落明文（ICredentialStore） | cred-probe / feishu-cred-selftest |
+| `<保存根>/settings.json` | 设置（开关/AI 配置/保存路径/站点令牌域等） | schemaVersion=4 + 前向迁移（v1 补版本号/v2 去白名单限额/v3 站点键规范化/v4 站点模板迁入规则文档） | unit-tests settingsLoadLegacyFile（旧文件可读、save 后写 v4） |
+| `<保存根>/todos.json` | 待办列表 | 无版本号（字段稳定） | E10~E14（待办往返）+ I5（跨进程持久） |
+| `<保存根>/intent-learn.json` | 意图学习表（确认过的说法） | 无版本号 | E35~E40（意图匹配） |
+| `<保存根>/conn-state.json` | 模型连通性自检结论 | 无版本号 | verify_conn_state.py（跨重启保留） |
+| `<保存根>/feishu-session.json` | 飞书连接状态快照 | 无版本号 | verify_auth_snapshot.py |
+| `<保存根>/logs/DeskMate.log` | 默认滚动日志（T-948） | 2MB 上限滚一代（.1），会话头带版本 | E26 + crash_probe.py |
+| `<保存根>/crash/DeskMate-<版本>-<时间>.dmp` | 崩溃 minidump（T-948） | 文件名带版本+时间 | crash_probe.py |
+| `~/.workbuddy/desk-pet-progress.json` | WorkBuddy 进度快照（**跨产品**，B14 豁免） | 外部写入，只读 | F2/F5 |
+| `~/.workbuddy/pet-task-snapshot.db` | WorkBuddy 任务快照库（**跨产品**，B14 豁免） | 外部写入，只读 URI（mode=ro&immutable=1） | F2/F5 |
+| Windows 凭据管理器 | 飞书 token / AI apiKey / 站点令牌 / 搜索 Key | 不落明文（ICredentialStore） | cred-probe / feishu-cred-selftest |
 | `<保存根>/conversation.json` | AI 配置（baseUrl/model/sessionStorage=conversations）；旧单会话数据（含 `messages`/`baseUrl`）作为首次启动迁移源 | T-914：无 index 且含 `messages`/`baseUrl` → 先备份 `conversation.json.bak` 再迁为 `default` 会话（幂等）；`storagePath()` 兼容 E60/E61 | E60/E61/E70 |
 | `<保存根>/conversations/index.json` | 会话元数据索引（`{activeId,sessions:[{id,title,createdAt,updatedAt,count}]}`，只存元数据不存正文） | T-914 新格式 | E70 |
 | `<保存根>/conversations/sessions/<id>.json` | 单会话正文（`{id,title,createdAt,updatedAt,messages:[...]}`）；**仅激活会话载入内存**，切换先存当前再按需读目标；非激活会话搜索逐个读后即释放 | T-914 新格式；`<id>` 白名单校验（防路径穿越） | E70 |
