@@ -18,3 +18,4 @@ SearchServiceCard 1.0 SearchServiceCard.qml
 LocalPathCard 1.0 LocalPathCard.qml
 SiteTokenCard 1.0 SiteTokenCard.qml
 ChatSearchDialog 1.0 ChatSearchDialog.qml
+ChatSessionPanel 1.0 ChatSessionPanel.qml

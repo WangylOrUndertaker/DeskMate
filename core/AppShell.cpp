@@ -1198,6 +1198,57 @@ QJsonObject AppShell::chatUxStateJson() const
     QObject *moreItemText = findByObjectName(quickWin, QStringLiteral("moreSearchItemText"), false);
     if (moreItemText)
         out[QStringLiteral("moreSearchItemText")] = moreItemText->property("text").toString();
+    // T-914（D-118）：更多菜单「会话列表」项
+    QObject *moreSessItem = findByObjectName(quickWin, QStringLiteral("moreSessionsItem"), false);
+    out[QStringLiteral("moreSessionItemFound")] = moreSessItem != nullptr;
+    QObject *moreSessText = findByObjectName(quickWin, QStringLiteral("moreSessionsItemText"), false);
+    if (moreSessText)
+        out[QStringLiteral("moreSessionItemText")] = moreSessText->property("text").toString();
+
+    // ── T-914（D-118）：会话面板（chatSessionPanel）──
+    QObject *sessPanel = findByObjectName(quickWin, QStringLiteral("chatSessionPanel"), false);
+    out[QStringLiteral("sessionPanelFound")] = sessPanel != nullptr;
+    if (sessPanel) {
+        out[QStringLiteral("sessionPanelVisible")] = sessPanel->property("visible").toBool();
+        out[QStringLiteral("sessionPanelWidth")] = sessPanel->property("width").toDouble();
+        out[QStringLiteral("sessionPanelHeight")] = sessPanel->property("height").toDouble();
+        out[QStringLiteral("sessionPanelX")] = sessPanel->property("x").toDouble();
+        out[QStringLiteral("sessionListCount")] = sessPanel->property("listCount").toInt();
+        out[QStringLiteral("sessionListEmpty")] = sessPanel->property("emptyState").toBool();
+        out[QStringLiteral("sessionEmptyText")] = sessPanel->property("emptyText").toString();
+        out[QStringLiteral("sessionSearching")] = sessPanel->property("searching").toBool();
+        out[QStringLiteral("sessionKeyword")] = sessPanel->property("keywordText").toString();
+        out[QStringLiteral("sessionRenameOpen")] = sessPanel->property("renameOpen").toBool();
+        out[QStringLiteral("sessionRenameText")] = sessPanel->property("renameText").toString();
+        out[QStringLiteral("sessionRenameTargetId")] = sessPanel->property("renameTargetId").toString();
+        out[QStringLiteral("sessionDeleteTargetId")] = sessPanel->property("deleteTargetId").toString();
+        out[QStringLiteral("sessionDeleteTargetTitle")] = sessPanel->property("deleteTargetTitle").toString();
+        out[QStringLiteral("sessionDeleteTargetCount")] = sessPanel->property("deleteTargetCount").toInt();
+        out[QStringLiteral("sessionDeleteConfirmVisible")] =
+            sessPanel->property("deleteConfirmVisible").toBool();
+        out[QStringLiteral("sessionActiveId")] = sessPanel->property("activeId").toString();
+        out[QStringLiteral("sessionActiveTitle")] = sessPanel->property("activeTitleText").toString();
+        // 列表项快照（只含元数据：标题/条数/是否当前/摘要；不含正文）
+        const QVariantList shown = sessPanel->property("searching").toBool()
+            ? sessPanel->property("searchResults").toList()
+            : sessPanel->property("items").toList();
+        QJsonArray listArr;
+        for (const QVariant &v : shown) {
+            const QVariantMap m = v.toMap();
+            QJsonObject o;
+            o[QStringLiteral("id")] = m.value(QStringLiteral("id")).toString();
+            o[QStringLiteral("title")] = m.value(QStringLiteral("title")).toString();
+            o[QStringLiteral("count")] = m.value(QStringLiteral("count")).toInt();
+            o[QStringLiteral("active")] = m.value(QStringLiteral("active")).toBool();
+            o[QStringLiteral("updatedLabel")] = m.value(QStringLiteral("updatedLabel")).toString();
+            o[QStringLiteral("titleMatch")] = m.value(QStringLiteral("titleMatch")).toBool();
+            o[QStringLiteral("matchCount")] = m.value(QStringLiteral("matchCount")).toInt();
+            o[QStringLiteral("firstIndex")] = m.value(QStringLiteral("firstIndex")).toInt();
+            o[QStringLiteral("snippet")] = m.value(QStringLiteral("snippet")).toString();
+            listArr.append(o);
+        }
+        out[QStringLiteral("sessionListItems")] = listArr;
+    }
 
     // ── 搜索弹窗（chatSearchDialog）──
     QObject *dlg = findByObjectName(quickWin, QStringLiteral("chatSearchDialog"), false);
@@ -1297,6 +1348,106 @@ bool AppShell::chatSearchPickForTest(int resultIndex)
     if (!dlg) return false;
     return QMetaObject::invokeMethod(dlg, "activateResult", Qt::DirectConnection,
                                      Q_ARG(QVariant, resultIndex));
+}
+
+// ---- T-914（D-118）：会话面板测试钩子 ----
+bool AppShell::chatSessionsOpenForTest(bool open)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *panel = findByObjectName(quickWin, QStringLiteral("chatSessionPanel"), false);
+    if (!panel) return false;
+    if (open)
+        return QMetaObject::invokeMethod(panel, "openPanel", Qt::DirectConnection);
+    return QMetaObject::invokeMethod(panel, "close", Qt::DirectConnection);
+}
+
+bool AppShell::chatSessionPickForTest(int rowIndex)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *panel = findByObjectName(quickWin, QStringLiteral("chatSessionPanel"), false);
+    if (!panel) return false;
+    return QMetaObject::invokeMethod(panel, "activateRow", Qt::DirectConnection,
+                                     Q_ARG(QVariant, rowIndex));
+}
+
+bool AppShell::chatSessionNewForTest()
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *panel = findByObjectName(quickWin, QStringLiteral("chatSessionPanel"), false);
+    if (!panel) return false;
+    QVariant ret;
+    const bool ok = QMetaObject::invokeMethod(panel, "createNewSession", Qt::DirectConnection,
+                                              Q_RETURN_ARG(QVariant, ret));
+    return ok && !ret.toString().isEmpty();
+}
+
+bool AppShell::chatSessionSearchForTest(const QString &keyword)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *panel = findByObjectName(quickWin, QStringLiteral("chatSessionPanel"), false);
+    if (!panel) return false;
+    return QMetaObject::invokeMethod(panel, "searchForTest", Qt::DirectConnection,
+                                     Q_ARG(QVariant, keyword));
+}
+
+bool AppShell::chatSessionRenameForTest(int rowIndex, const QString &newTitle)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *panel = findByObjectName(quickWin, QStringLiteral("chatSessionPanel"), false);
+    if (!panel) return false;
+    const QVariantList items = panel->property("items").toList();
+    if (rowIndex < 0 || rowIndex >= items.size())
+        return false;
+    const QVariantMap m = items.at(rowIndex).toMap();
+    const bool opened = QMetaObject::invokeMethod(panel, "openRename", Qt::DirectConnection,
+                                                  Q_ARG(QVariant, m.value(QStringLiteral("id")).toString()),
+                                                  Q_ARG(QVariant, m.value(QStringLiteral("title")).toString()));
+    if (!opened)
+        return false;
+    QObject *field = findByObjectName(quickWin, QStringLiteral("chatSessionRenameField"), false);
+    if (field)
+        field->setProperty("text", newTitle);
+    return QMetaObject::invokeMethod(panel, "commitRename", Qt::DirectConnection);
+}
+
+bool AppShell::chatSessionDeleteAskForTest(int rowIndex)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *panel = findByObjectName(quickWin, QStringLiteral("chatSessionPanel"), false);
+    if (!panel) return false;
+    const QVariantList items = panel->property("items").toList();
+    if (rowIndex < 0 || rowIndex >= items.size())
+        return false;
+    const QVariantMap m = items.at(rowIndex).toMap();
+    return QMetaObject::invokeMethod(panel, "askDelete", Qt::DirectConnection,
+                                     Q_ARG(QVariant, m.value(QStringLiteral("id")).toString()),
+                                     Q_ARG(QVariant, m.value(QStringLiteral("title")).toString()),
+                                     Q_ARG(QVariant, m.value(QStringLiteral("count")).toInt()));
+}
+
+bool AppShell::chatSessionDeleteDoForTest(bool confirm)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *panel = findByObjectName(quickWin, QStringLiteral("chatSessionPanel"), false);
+    if (!panel) return false;
+    QObject *confirmDlg = findByObjectName(quickWin, QStringLiteral("chatSessionDeleteConfirm"), false);
+    if (confirm) {
+        if (confirmDlg)
+            QMetaObject::invokeMethod(confirmDlg, "accept", Qt::DirectConnection);
+        else
+            return QMetaObject::invokeMethod(panel, "confirmDelete", Qt::DirectConnection);
+        return true;
+    }
+    if (confirmDlg)
+        QMetaObject::invokeMethod(confirmDlg, "reject", Qt::DirectConnection);
+    return true;
 }
 
 } // namespace DeskMate

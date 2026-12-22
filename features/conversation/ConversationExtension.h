@@ -71,6 +71,11 @@ class ConversationExtension : public QObject, public IFeature
     Q_PROPERTY(QString lastModelFailReason READ lastModelFailReason NOTIFY connCheckChanged)
     Q_PROPERTY(QString connCheckText READ connCheckText NOTIFY connCheckChanged)
     Q_PROPERTY(bool connChecking READ connChecking NOTIFY connCheckChanged)
+    // T-914（D-118）：多会话管理——会话列表只常驻元数据（id/标题/时间/条数），
+    // 消息正文只加载当前激活会话（切换时先存后载，其他会话文件按需读后释放）。
+    Q_PROPERTY(QVariantList sessionList READ sessionList NOTIFY sessionsChanged)
+    Q_PROPERTY(QString activeSessionId READ activeSessionId NOTIFY activeSessionChanged)
+    Q_PROPERTY(QString activeSessionTitle READ activeSessionTitle NOTIFY activeSessionChanged)
     // T-237：importError / customDirty 已删除——拖放导入功能按用户要求砍掉，
     // 只剩手动输入（输入即保存，"待保存"这个中间态不再存在）。
 
@@ -173,6 +178,23 @@ public:
     // 返回它在当前窗口模型中的行号；越界返回 -1。
     Q_INVOKABLE int revealMessage(int index);
 
+    // ---- T-914（D-118）：多会话管理 ----
+    // 新建会话并切换为激活会话（先保存当前会话）；返回新会话 id，失败返回空串。
+    Q_INVOKABLE QString newSession();
+    // 切换激活会话：先保存当前会话（生成中则按「中途关闭」口径停止并保留已得部分），
+    // 再按需载入目标会话消息（重置分页窗口/高亮/工具循环/思考与工具元数据）。
+    Q_INVOKABLE bool switchSession(const QString &id);
+    // 重命名会话（空标题拒绝）；激活会话同步刷新标题。
+    Q_INVOKABLE bool renameSession(const QString &id, const QString &title);
+    // 删除会话（删除文件与元数据）；删激活会话则切到其它会话，删最后一个则新建空默认会话。
+    Q_INVOKABLE bool deleteSession(const QString &id);
+    // 会话搜索：关键词匹配标题 + 各会话消息（大小写不敏感）。非激活会话逐个读文件、
+    // 本地解析后立即释放（不驻留内存）；返回 [{id,title,snippet,matchCount,firstIndex,
+    // count,updatedAt,updatedLabel,titleMatch}]，按最近更新排序；空关键词返回空。
+    Q_INVOKABLE QVariantList searchSessions(const QString &keyword) const;
+    // 刷新并返回只读诊断（memory/懒加载自检用）：只返回元数据与激活会话几何，不含其它会话正文。
+    Q_INVOKABLE QVariantMap sessionState() const;
+
     // 配置保存（设置面板调用）：apiKey 非空时才写入凭据管理器（空 = 保持原值）
     Q_INVOKABLE void saveApiConfig(const QString &baseUrl, const QString &model, const QString &apiKey);
     // D-92：setCustomEnabled 已删除——免费通道没了，配置齐全即生效，无需开关。
@@ -199,6 +221,9 @@ public:
     QString apiModel() const;
     bool apiKeySet() const;
     bool customReady() const { return !m_baseUrlCache.isEmpty() && !m_modelCache.isEmpty() && m_apiKeySet; }
+    QVariantList sessionList() const;
+    QString activeSessionId() const { return m_activeSessionId; }
+    QString activeSessionTitle() const;
 
     // ---- 模型连通性自检（T-243）----
     // 用户诉求："设置页面能直观知道是否连接成功模型，比如上一次连接成功模型"。
@@ -304,6 +329,8 @@ signals:
     void visibleMessagesChanged();   // T-999：分页窗口内容变化
     void pageChanged();              // T-999：窗口边界/总数变化（loadedStart/loadedCount/hasMoreOlder）
     void toolLimitChanged();         // T-916：工具循环暂停/恢复状态变化
+    void sessionsChanged();          // T-914：会话元数据列表变化（增删改/条数/排序）
+    void activeSessionChanged();     // T-914：当前激活会话变化（切换/新建/重命名/删除）
     // 连通性自检结果变化（设置页据此刷新"上次成功 …"那一行）
     void connCheckChanged();
     // 请求用户打开对话卡片（点击宠物时；由 main.cpp 创建/显示 ChatPanel 窗口）
@@ -382,6 +409,29 @@ private:
     void connectLlm();
     QList<ChatMessage> buildContext() const;
 
+    // ---- T-914（D-118）：多会话存储（只常驻元数据；激活会话消息在 m_history）----
+    struct SessionMeta {
+        QString id;
+        QString title;
+        QString createdAt;
+        QString updatedAt;
+        int count = 0;
+    };
+    void saveIndex();
+    void writeConfigFile();
+    void saveSessionFile(const SessionMeta &meta, const QJsonArray &messages) const;
+    QJsonArray readSessionMessages(const QString &id) const;
+    void migrateLegacyConversation(const QJsonObject &oldRoot);
+    void createDefaultSession();
+    void setActiveHistory(const QJsonArray &messages);
+    void resetSessionTransientState();
+    QString newSessionId() const;
+    QString newSessionTitle() const;
+    int metaIndex(const QString &id) const;
+    QList<int> sortedMetaIndices() const;
+    static QString sessionFilePath(const QString &id);
+    static bool isSafeSessionId(const QString &id);
+
     ILlmClient *m_llm = nullptr;
     ICredentialStore *m_creds = nullptr;
     CapabilityBus *m_bus = nullptr;   // 工具注册表（D-92；shutdown 置空，铁律 12）
@@ -412,7 +462,12 @@ private:
     // D-110：飞书桥异步取数代号（cancel 时自增作废迟到回调）。
     int m_feishuBridgeGen = 0;
 
-    QJsonArray m_history;         // [{role, content, images?, time?, reasoning?, tools?}]，最多 kMaxMessages 条
+    // T-914（D-118）：会话元数据列表（id/标题/创建与更新时间/条数）与当前激活会话 id。
+    // 消息正文不常驻：只加载激活会话到 m_history，其余会话按需读文件后立即释放。
+    QList<SessionMeta> m_sessions;
+    QString m_activeSessionId;
+    bool m_sessionDirty = false;  // 激活会话消息有增删改（save 时刷新 updatedAt 并通知列表重排）
+    QJsonArray m_history;         // [{role, content, images?, time?, reasoning?, tools?}]，最多 kMaxMessages 条（激活会话）
     // T-999：可见窗口（尾部窗口：模型始终持有最近 min(size, m_loadedCount) 条）。
     // 新消息到来时窗口不自动纳入更早消息（只滑一格），loadOlder() 才往前扩。
     QVariantList m_allRows;       // 与 m_history 下标对齐的全量行缓存

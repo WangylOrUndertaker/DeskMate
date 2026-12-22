@@ -1317,6 +1317,241 @@ void CommandChannel::handleCommand(const QString &line, QLocalSocket *client)
         return;
     }
 
+    // ---- T-914（D-118）：多会话管理命令 ----
+    // conv-session-state：只读诊断——当前激活会话/会话数/激活会话窗口几何/元数据列表
+    //（懒加载口径：只含元数据与激活会话几何，不含其它会话正文）。
+    if (cmd == QStringLiteral("conv-session-state")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            const QVariantMap st = m_core->m_conversation->sessionState();
+            const QVariantList sess = st.value(QStringLiteral("sessions")).toList();
+            reply["ok"] = true;
+            reply["activeId"] = st.value(QStringLiteral("activeId")).toString();
+            reply["activeTitle"] = st.value(QStringLiteral("activeTitle")).toString();
+            reply["sessionCount"] = st.value(QStringLiteral("sessionCount")).toInt();
+            reply["activeMessageCount"] = st.value(QStringLiteral("activeMessageCount")).toInt();
+            reply["activeLoadedCount"] = st.value(QStringLiteral("activeLoadedCount")).toInt();
+            reply["activeLoadedStart"] = st.value(QStringLiteral("activeLoadedStart")).toInt();
+            reply["activeRowCount"] = st.value(QStringLiteral("activeRowCount")).toInt();
+            reply["activeRowsInModel"] = st.value(QStringLiteral("activeRowsInModel")).toInt();
+            QJsonArray arr;
+            for (const QVariant &v : sess) {
+                const QVariantMap m = v.toMap();
+                QJsonObject o;
+                o["id"] = m.value(QStringLiteral("id")).toString();
+                o["title"] = m.value(QStringLiteral("title")).toString();
+                o["createdAt"] = m.value(QStringLiteral("createdAt")).toString();
+                o["updatedAt"] = m.value(QStringLiteral("updatedAt")).toString();
+                o["updatedLabel"] = m.value(QStringLiteral("updatedLabel")).toString();
+                o["count"] = m.value(QStringLiteral("count")).toInt();
+                o["active"] = m.value(QStringLiteral("active")).toBool();
+                arr.append(o);
+            }
+            reply["sessions"] = arr;
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // conv-session-list：只读——会话元数据列表（按最近更新降序）。
+    if (cmd == QStringLiteral("conv-session-list")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            QJsonArray arr;
+            for (const QVariant &v : m_core->m_conversation->sessionList()) {
+                const QVariantMap m = v.toMap();
+                QJsonObject o;
+                o["id"] = m.value(QStringLiteral("id")).toString();
+                o["title"] = m.value(QStringLiteral("title")).toString();
+                o["count"] = m.value(QStringLiteral("count")).toInt();
+                o["active"] = m.value(QStringLiteral("active")).toBool();
+                o["updatedLabel"] = m.value(QStringLiteral("updatedLabel")).toString();
+                arr.append(o);
+            }
+            reply["ok"] = true;
+            reply["sessions"] = arr;
+            reply["count"] = arr.size();
+            reply["activeId"] = m_core->m_conversation->activeSessionId();
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // conv-session-new：新建会话并切换为激活会话（返回新 id）。
+    if (cmd == QStringLiteral("conv-session-new")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            const QString id = m_core->m_conversation->newSession();
+            reply["ok"] = !id.isEmpty();
+            reply["id"] = id;
+            reply["activeId"] = m_core->m_conversation->activeSessionId();
+            reply["messageCount"] = m_core->m_conversation->messagesJson().size();
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // conv-session-switch <id>：切换激活会话（先存后载）。
+    if (cmd == QStringLiteral("conv-session-switch")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            const bool ok = m_core->m_conversation->switchSession(arg.trimmed());
+            reply["ok"] = ok;
+            reply["activeId"] = m_core->m_conversation->activeSessionId();
+            reply["activeTitle"] = m_core->m_conversation->activeSessionTitle();
+            reply["messageCount"] = m_core->m_conversation->messagesJson().size();
+            reply["loadedCount"] = m_core->m_conversation->loadedCount();
+            reply["loadedStart"] = m_core->m_conversation->loadedStart();
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // conv-session-rename <id>|<title>：重命名会话（空标题拒绝）。
+    if (cmd == QStringLiteral("conv-session-rename")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        const QStringList parts = arg.split(QLatin1Char('|'));
+        const QString id = parts.size() > 0 ? parts.at(0).trimmed() : QString();
+        const QString title = parts.size() > 1 ? parts.mid(1).join(QLatin1Char('|')) : QString();
+        if (m_core->m_conversation) {
+            reply["ok"] = m_core->m_conversation->renameSession(id, title);
+            reply["activeTitle"] = m_core->m_conversation->activeSessionTitle();
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // conv-session-delete <id>：删除会话（删激活则切到其它会话；删最后一个自动建默认会话）。
+    if (cmd == QStringLiteral("conv-session-delete")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            reply["ok"] = m_core->m_conversation->deleteSession(arg.trimmed());
+            reply["activeId"] = m_core->m_conversation->activeSessionId();
+            reply["sessionCount"] = m_core->m_conversation->sessionList().size();
+            reply["messageCount"] = m_core->m_conversation->messagesJson().size();
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // conv-session-search <keyword>：会话搜索（标题 + 各会话消息；非激活会话按需读文件后释放）。
+    if (cmd == QStringLiteral("conv-session-search")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        if (m_core->m_conversation) {
+            QJsonArray arr;
+            for (const QVariant &v : m_core->m_conversation->searchSessions(arg)) {
+                const QVariantMap m = v.toMap();
+                QJsonObject o;
+                o["id"] = m.value(QStringLiteral("id")).toString();
+                o["title"] = m.value(QStringLiteral("title")).toString();
+                o["titleMatch"] = m.value(QStringLiteral("titleMatch")).toBool();
+                o["matchCount"] = m.value(QStringLiteral("matchCount")).toInt();
+                o["firstIndex"] = m.value(QStringLiteral("firstIndex")).toInt();
+                o["snippet"] = m.value(QStringLiteral("snippet")).toString();
+                o["count"] = m.value(QStringLiteral("count")).toInt();
+                o["updatedLabel"] = m.value(QStringLiteral("updatedLabel")).toString();
+                arr.append(o);
+            }
+            reply["ok"] = true;
+            reply["results"] = arr;
+            reply["count"] = arr.size();
+        } else {
+            reply["ok"] = false;
+        }
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // chat-sessions-open <1|0>：测试用——打开/关闭会话面板。
+    if (cmd == QStringLiteral("chat-sessions-open")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        reply["ok"] = m_core->m_shell
+            ? m_core->m_shell->chatSessionsOpenForTest(arg.trimmed() != QStringLiteral("0")) : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // chat-session-pick <row>：测试用——点击会话面板列表第 row 行（切换会话）。
+    if (cmd == QStringLiteral("chat-session-pick")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        reply["ok"] = m_core->m_shell
+            ? m_core->m_shell->chatSessionPickForTest(arg.trimmed().toInt()) : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // chat-session-new：测试用——点会话面板「新建会话」。
+    if (cmd == QStringLiteral("chat-session-new")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        reply["ok"] = m_core->m_shell ? m_core->m_shell->chatSessionNewForTest() : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // chat-session-search <keyword>：测试用——往面板搜索框写关键词并立即搜索。
+    if (cmd == QStringLiteral("chat-session-search")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        reply["ok"] = m_core->m_shell ? m_core->m_shell->chatSessionSearchForTest(arg) : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // chat-session-rename <row>|<title>：测试用——重命名列表第 row 项。
+    if (cmd == QStringLiteral("chat-session-rename")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        const int sep = arg.indexOf(QLatin1Char('|'));
+        const int row = sep < 0 ? arg.trimmed().toInt() : arg.left(sep).trimmed().toInt();
+        const QString title = sep < 0 ? QString() : arg.mid(sep + 1);
+        reply["ok"] = m_core->m_shell
+            ? m_core->m_shell->chatSessionRenameForTest(row, title) : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // chat-session-delete-ask <row>：测试用——对列表第 row 项发起删除（弹出确认框）。
+    if (cmd == QStringLiteral("chat-session-delete-ask")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        reply["ok"] = m_core->m_shell
+            ? m_core->m_shell->chatSessionDeleteAskForTest(arg.trimmed().toInt()) : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
+    // chat-session-delete-do <1|0>：测试用——确认（1）/取消（0）删除确认框。
+    if (cmd == QStringLiteral("chat-session-delete-do")) {
+        QJsonObject reply;
+        reply["cmd"] = cmd;
+        reply["ok"] = m_core->m_shell
+            ? m_core->m_shell->chatSessionDeleteDoForTest(arg.trimmed() != QStringLiteral("0")) : false;
+        m_core->replyTo(reply, client);
+        return;
+    }
+
     // conv-tool-state（T-916 / D-117）：只读诊断——工具循环是否达上限暂停/上限次数/忙碌/错误。
     if (cmd == QStringLiteral("conv-tool-state")) {
         QJsonObject reply;

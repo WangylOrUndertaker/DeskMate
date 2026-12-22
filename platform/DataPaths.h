@@ -46,7 +46,7 @@ public:
 
     // 保存根变更迁移（D-111 用户确认「改了保存路径，目录下内容要迁到新目录，
     // 新增内容也存新目录」+「迁移完成旧路径内容删掉」）：把旧根的全部运行时
-    // 内容（六文件+logs/crash/images/cache）搬到新根，**复制成功后删除旧文件**。
+    // 内容（六文件+logs/crash/images/cache/conversations）搬到新根，**复制成功后删除旧文件**。
     // 目标已存在（新数据）不覆盖、旧文件保留（避免丢新数据）。
     // 返回搬动的文件数。须在 setSaveRoot 写引导文件**之前**调（此时 saveRoot()
     // 仍指旧根）。旧根==新根时直接返回 0。
@@ -63,6 +63,11 @@ public:
     static QString crashDir();          // crash/
     static QString imagesDir();         // images/（贴图/回复图临时文件，原系统 temp）
     static QString cacheDir();          // cache/（QML 编译缓存等运行时缓存，原 Qt 默认系统缓存目录）
+    // 多会话存储（D-118 / T-914）：conversations/ 目录下 index.json 只存会话元数据，
+    // sessions/<id>.json 存单个会话的消息（只加载当前激活会话，其余按需读后释放）。
+    static QString conversationsDir();       // conversations/
+    static QString conversationsIndexFile(); // conversations/index.json
+    static QString conversationSessionsDir();// conversations/sessions/
 
     // 规则目录默认值：saveRoot() 的**同级** DeskMateRule（用户可在设置页单独改）。
     // 与保存根分开（规则是用户放入的业务文件，不是程序运行时生成），但默认同地盘。

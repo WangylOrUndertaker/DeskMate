@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E69 断言。
+// 进程内行为自检（--selftest）：E1~E70 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -128,6 +128,15 @@ public:
     int nextId = 1;
     int busyId = 0;
     bool configured = true;
+    // T-914：慢流式模式——chat() 只记上下文并保持 busy，不自动回复；
+    // 由 emitDelta() 经真实 deltaReceived 信号推增量，直到 cancel()/finished。
+    bool stream = false;
+
+    void emitDelta(const QString &text)
+    {
+        if (busyId != 0)
+            emit deltaReceived(busyId, text);
+    }
 
     void setConfig(const LlmConfig &) override {}
     LlmConfig config() const override
@@ -147,6 +156,8 @@ public:
         seenTools.append(tools);
         const int id = nextId++;
         busyId = id;
+        if (stream)
+            return id;   // 慢流式：保持 busy，等外部 emitDelta()/cancel()
         Step st;
         if (!script.isEmpty())
             st = script.takeFirst();
@@ -214,7 +225,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E69 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E70 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -2167,7 +2178,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     // 对应消息」「右上角图标变成三个...图标（更多功能），打开菜单后文案改成搜索，
     // 搜索功能的图标不需要改」。
     // 守：① 更多按钮图标 = 三点 more（U+E918），菜单项图标仍 search（U+E912）、文案「搜索」；
-    //     ② 菜单开合尺寸（132×44 给死值）；③ 加载更早提示非常驻：到底部不显示、
+    //     ② 菜单开合尺寸（132×78 给死值：搜索 + T-914 会话列表两项）；③ 加载更早提示非常驻：到底部不显示、
     //        滚到顶加载中显示、加载完离开阈值即收起，到最早后滚顶也不显示；
     //     ④ 页内搜索：关键词（大小写不敏感、全量历史不受首屏窗口限制）+ 日期起止 +
     //        非法/颠倒日期 dateInvalid + 空条件空结果 + 摘要长度；弹窗尺寸 520×460、
@@ -2229,8 +2240,8 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                 expect68(uiOk, opened.value(QStringLiteral("ok")).toBool()
                                && f68(ux, "moreMenuVisible").toBool(), "打开更多菜单");
                 expect68(uiOk, qAbs(f68(ux, "moreMenuWidth").toDouble() - 132.0) <= 1.0
-                               && qAbs(f68(ux, "moreMenuHeight").toDouble() - 44.0) <= 1.0,
-                         "更多菜单尺寸固定 132×44（给死值不成环）");
+                               && qAbs(f68(ux, "moreMenuHeight").toDouble() - 78.0) <= 1.0,
+                         "更多菜单尺寸固定 132×78（给死值不成环）");
                 core.handleCommandForTest(QStringLiteral("chat-more-open"), QStringLiteral("0"));
                 waitMs68(120);
                 expect68(uiOk, !f68(ux68(), "moreMenuVisible").toBool(), "关闭更多菜单");
@@ -2677,6 +2688,674 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         }
         check(69, e69Ok, "工具循环 20 轮上限：达上限暂停提示(是否继续)+停止直呈工具结果+继续保留上下文续问");
     } else skip(69, "工具循环 20 轮上限");
+
+    // ---- T-914 / D-118：多会话管理（E70，B 档）----
+    // 用户原话：「支持多会话管理（新建/会话列表/切换/重命名/删除/搜索）……另有要求：
+    // 关注内存情况，多会话内容懒加载」。
+    // 守：① CRUD 与隔离：会话列表只常驻元数据、只有激活会话的消息进内存/模型；
+    //       切换/新建/删除后上下文只认激活会话；空标题/非法 id 被拒；删最后一个自动建默认会话；
+    //     ② 持久化与迁移：旧 conversation.json 首次启动自动迁为默认会话（先备份、幂等、
+    //       不覆盖已有多会话 index）；CRUD 后重启可恢复；
+    //     ③ 懒加载口径：activeRowCount==activeMessageCount、activeRowsInModel<=30；
+    //       切到 >30 条的会话首屏窗口 30 条且有更早可加载；搜索不留驻（激活会话窗口不变）；
+    //     ④ 状态隔离：工具上限/思考工具元数据/分页扩窗随切换重置，切回原会话消息完好；
+    //       生成中切换按既有中断口径保留已得部分、不串到目标会话；
+    //     ⑤ 搜索：标题 + 消息正文（大小写不敏感）、摘要/更新时间/命中数/首条下标、空关键词空；
+    //     ⑥ 真实 QML 路径：更多菜单「会话列表」项 + 面板显隐/贴左/列表/新建/切换/重命名/
+    //       删除确认/搜索/空态；切换后高亮与首屏置底重置。
+    if (want(70)) {
+        bool crudOk = true, migOk = true, lazyOk = true, isoOk = true;
+        bool searchOk = true, uiOk = true, switchOk = true;
+        QStringList why70;
+        auto expect70 = [&why70](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why70 << QString::fromUtf8(what); }
+        };
+        auto waitMs70 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        auto waitUntil70 = [](const std::function<bool()> &pred, int timeoutMs) {
+            QElapsedTimer t;
+            t.start();
+            while (!pred() && t.elapsed() < timeoutMs) {
+                QEventLoop loop;
+                QTimer::singleShot(5, &loop, &QEventLoop::quit);
+                loop.exec();
+            }
+            return pred();
+        };
+        auto f70 = [](const QJsonObject &o, const char *k) {
+            return o.value(QString::fromLatin1(k));
+        };
+        auto ux70 = [&core]() {
+            return core.handleCommandForTest(QStringLiteral("chat-ux-state"), QString())
+                       .value(QStringLiteral("ux")).toObject();
+        };
+        auto state70 = [&core]() {
+            return core.handleCommandForTest(QStringLiteral("conv-session-state"), QString());
+        };
+        auto list70 = [&core]() {
+            return core.handleCommandForTest(QStringLiteral("conv-session-list"), QString());
+        };
+        auto findSess70 = [](const QJsonArray &arr, const QString &id) -> QJsonObject {
+            for (const QJsonValue &v : arr)
+                if (v.toObject().value(QStringLiteral("id")).toString() == id)
+                    return v.toObject();
+            return QJsonObject();
+        };
+        ConversationExtension *conv70 = core.conversation();
+        if (!conv70) {
+            why70 << QStringLiteral("conversation 扩展不存在");
+            crudOk = migOk = lazyOk = isoOk = searchOk = uiOk = switchOk = false;
+        } else {
+            const QString savedRoot = DataPaths::saveRoot();
+            const QString origActive70 = conv70->activeSessionId();
+            QList<QString> made70;   // 测试期间新建的会话 id（收尾删除）
+            QString sidBig70;        // 45 条消息的大会话（懒加载/隔离/搜索复验用）
+            QString sidB70;          // 1 条消息的小会话（switch 隔离/上下文验证用）
+            ILlmClient *origLlm70 = conv70->llmClient();
+
+            // ① CRUD / 边界 / 持久化（先切到全新的空会话，隔离既有数据）
+            {
+                const QString sidA = conv70->newSession();
+                made70 << sidA;
+                expect70(crudOk, !sidA.isEmpty(), "newSession 返回新会话 id");
+                expect70(crudOk, conv70->activeSessionId() == sidA, "新建后新会话成为激活会话");
+                expect70(crudOk, conv70->totalCount() == 0, "新建会话消息为空");
+                expect70(crudOk, conv70->sessionList().size() >= 2, "会话列表含原会话 + 新会话");
+                expect70(crudOk, conv70->activeSessionTitle() == QStringLiteral("新会话"),
+                         "新会话默认标题「新会话」");
+                conv70->injectMessageForTest(QStringLiteral("user"), QStringLiteral("会话A 第一条"));
+                conv70->injectMessageForTest(QStringLiteral("assistant"), QStringLiteral("会话A 第二条"));
+                expect70(crudOk, conv70->totalCount() == 2, "会话 A 注入 2 条");
+                const QString sidB = conv70->newSession();
+                made70 << sidB;
+                sidB70 = sidB;
+                expect70(crudOk, conv70->totalCount() == 0, "再新建会话 B 为空（与 A 隔离）");
+                expect70(crudOk, conv70->activeSessionTitle() == QStringLiteral("新会话 2"),
+                         "第二个新会话自动编号「新会话 2」（不重名）");
+                conv70->injectMessageForTest(QStringLiteral("user"), QStringLiteral("会话B 唯一消息"));
+                expect70(crudOk, conv70->totalCount() == 1, "会话 B 注入 1 条");
+                expect70(crudOk, conv70->switchSession(sidA) && conv70->totalCount() == 2,
+                         "切回 A 消息完整（2 条）");
+                expect70(crudOk, conv70->switchSession(QStringLiteral("no-such-session")) == false,
+                         "切换到不存在的会话被拒");
+                expect70(crudOk, conv70->switchSession(QStringLiteral("../evil")) == false,
+                         "非法会话 id 被拒（路径穿越）");
+                expect70(crudOk, conv70->renameSession(sidA, QStringLiteral("   ")) == false,
+                         "空标题重命名被拒");
+                expect70(crudOk, conv70->renameSession(sidA, QString(81, QLatin1Char('x'))) == false,
+                         "超长标题（>80）重命名被拒");
+                expect70(crudOk, conv70->renameSession(sidA, QStringLiteral("工作汇报")),
+                         "重命名会话 A 成功");
+                expect70(crudOk, conv70->activeSessionTitle() == QStringLiteral("工作汇报"),
+                         "激活会话标题同步刷新");
+                // 会话文件与索引落盘（只进保存根）
+                const QString sessDir = DataPaths::conversationSessionsDir();
+                expect70(crudOk, QFile::exists(DataPaths::conversationsIndexFile()),
+                         "conversations/index.json 已落盘");
+                expect70(crudOk, QFile::exists(sessDir + QLatin1Char('/') + sidA + QStringLiteral(".json"))
+                                 && QFile::exists(sessDir + QLatin1Char('/') + sidB + QStringLiteral(".json")),
+                         "每会话独立文件 sessions/<id>.json 落盘");
+                expect70(crudOk, DataPaths::conversationsDir().startsWith(savedRoot),
+                         "会话文件在保存根下（不落系统目录）");
+                // 清空只清激活会话
+                conv70->clearHistory();
+                expect70(crudOk, conv70->totalCount() == 0, "clearHistory 清空激活会话");
+                const QJsonObject stA = state70();
+                const QJsonArray sessA = f70(stA, "sessions").toArray();
+                const QJsonObject bMeta = findSess70(sessA, sidB);
+                expect70(crudOk, bMeta.value(QStringLiteral("count")).toInt() == 1,
+                         "清空 A 不影响 B 的元数据条数（1 条）");
+                expect70(crudOk, conv70->switchSession(sidB) && conv70->totalCount() == 1,
+                         "切到 B 消息仍在（clearHistory 只清激活会话）");
+                // 删除非激活会话：只删元数据与文件；删除激活会话：切到其它；删最后一个：自动建默认会话
+                expect70(crudOk, conv70->deleteSession(sidA), "删除非激活会话 A");
+                expect70(crudOk, !QFile::exists(sessDir + QLatin1Char('/') + sidA + QStringLiteral(".json")),
+                         "删除会话同时删消息文件");
+                expect70(crudOk, conv70->activeSessionId() == sidB && conv70->totalCount() == 1,
+                         "删非激活会话不影响激活会话");
+                expect70(crudOk, conv70->deleteSession(QStringLiteral("no-such")) == false,
+                         "删除不存在的会话返回 false");
+                // 生成中切换：替身流式（busy 时切走）→ 停止并保留已得部分在 A，不串到 B
+                {
+                    const QString sidC = conv70->newSession();
+                    made70 << sidC;
+                    FakeLlmClient slowFake;
+                    slowFake.stream = true;
+                    conv70->setLlmForTest(&slowFake);
+                    const bool sent = conv70->sendMessage(QStringLiteral("生成中切换的提问"));
+                    const bool becameBusy =
+                        waitUntil70([conv70]() { return conv70->busy(); }, 3000);
+                    expect70(switchOk, sent && becameBusy, "慢流式替身：进入生成中状态");
+                    slowFake.emitDelta(QStringLiteral("已生成的半截答复"));
+                    waitMs70(150);
+                    expect70(switchOk, conv70->streamingText().contains(QStringLiteral("已生成的半截答复")),
+                             "流式已得部分在 streamingText 中");
+                    const bool sw = conv70->switchSession(sidB);
+                    expect70(switchOk, sw, "生成中切换会话返回 true");
+                    expect70(switchOk, !conv70->busy(), "生成中切换后 busy=false（按中断口径停止）");
+                    expect70(switchOk, conv70->streamingText().isEmpty(), "切换后 streamingText 已清空");
+                    expect70(switchOk, conv70->lastError().isEmpty(),
+                             "中断保留不写 lastError（与中途关闭口径一致）");
+                    expect70(switchOk, conv70->totalCount() == 1
+                                     && conv70->messages().last().toMap()
+                                            .value(QStringLiteral("content")).toString()
+                                            == QStringLiteral("会话B 唯一消息"),
+                             "目标会话 B 消息未被串入（仍 1 条）");
+                    waitMs70(120);
+                    expect70(switchOk, conv70->switchSession(sidC), "切回被中断的会话 C");
+                    expect70(switchOk, conv70->totalCount() == 2,
+                             "会话 C 保留已得部分（用户提问 + 半截 assistant 落为消息）");
+                    if (conv70->totalCount() == 2) {
+                        const QVariantMap last = conv70->messages().last().toMap();
+                        expect70(switchOk,
+                                 last.value(QStringLiteral("role")).toString() == QStringLiteral("assistant")
+                                     && last.value(QStringLiteral("content")).toString()
+                                            == QStringLiteral("已生成的半截答复"),
+                                 "已得部分落为 assistant 消息且正文完整");
+                    }
+                    conv70->setLlmForTest(origLlm70);
+                }
+                // 重启恢复：临时保存根新实例读回 CRUD 结果
+                {
+                    QTemporaryDir root70;
+                    if (root70.isValid()) {
+                        DataPaths::setSaveRoot(root70.path());
+                        FakeCreds creds70;
+                        FakeLlmClient llm70;
+                        ConversationExtension ext70(&llm70, &creds70, nullptr);
+                        ext70.initialize();
+                        const QString id1 = ext70.newSession();
+                        ext70.injectMessageForTest(QStringLiteral("user"), QStringLiteral("重启前的消息"));
+                        ext70.renameSession(id1, QStringLiteral("重启恢复的会话"));
+                        ext70.newSession();
+                        ext70.initialize();   // 幂等（已初始化直接返回）
+                        ConversationExtension ext71(&llm70, &creds70, nullptr);
+                        ext71.initialize();
+                        const QVariantList l = ext71.sessionList();
+                        QVariantMap meta1;
+                        for (const QVariant &v : l)
+                            if (v.toMap().value(QStringLiteral("id")).toString() == id1)
+                                meta1 = v.toMap();
+                        expect70(crudOk, l.size() == 3, "重启后会话数恢复（3 个：默认 + 改名会话 + 新会话）");
+                        expect70(crudOk, meta1.value(QStringLiteral("id")).toString() == id1
+                                         && meta1.value(QStringLiteral("title")).toString()
+                                                == QStringLiteral("重启恢复的会话")
+                                         && meta1.value(QStringLiteral("count")).toInt() == 1,
+                                 "重启后会话元数据（id/标题/条数）恢复");
+                        expect70(crudOk, ext71.switchSession(id1) && ext71.totalCount() == 1
+                                         && ext71.messages().first().toMap()
+                                                .value(QStringLiteral("content")).toString()
+                                                == QStringLiteral("重启前的消息"),
+                                 "重启后会话消息恢复");
+                        ext71.shutdown();
+                        ext70.shutdown();
+                    } else {
+                        expect70(crudOk, false, "临时保存根创建失败");
+                    }
+                    DataPaths::setSaveRoot(savedRoot);
+                }
+                // 删到只剩 1 个 → 删最后一个自动建空默认会话
+                {
+                    QTemporaryDir root70b;
+                    if (root70b.isValid()) {
+                        DataPaths::setSaveRoot(root70b.path());
+                        FakeCreds creds70b;
+                        FakeLlmClient llm70b;
+                        ConversationExtension ext70b(&llm70b, &creds70b, nullptr);
+                        ext70b.initialize();
+                        const QString only = ext70b.activeSessionId();
+                        ext70b.injectMessageForTest(QStringLiteral("user"), QStringLiteral("唯一会话"));
+                        expect70(crudOk, ext70b.deleteSession(only), "删除唯一的会话");
+                        expect70(crudOk, ext70b.sessionList().size() == 1
+                                         && ext70b.totalCount() == 0
+                                         && !ext70b.activeSessionId().isEmpty(),
+                                 "删最后一个自动建空默认会话");
+                        ext70b.shutdown();
+                    }
+                    DataPaths::setSaveRoot(savedRoot);
+                }
+                // 迁移：临时保存根 + 旧 conversation.json（含 messages）
+                {
+                    QTemporaryDir root70c;
+                    if (root70c.isValid()) {
+                        DataPaths::setSaveRoot(root70c.path());
+                        QJsonArray oldMsgs;
+                        const QString t0 = QDateTime::currentDateTime().addSecs(-300).toString(Qt::ISODate);
+                        const QString t1 = QDateTime::currentDateTime().toString(Qt::ISODate);
+                        oldMsgs.append(QJsonObject{{QStringLiteral("role"), QStringLiteral("user")},
+                                                   {QStringLiteral("content"), QStringLiteral("旧对话第一句")},
+                                                   {QStringLiteral("time"), t0}});
+                        oldMsgs.append(QJsonObject{{QStringLiteral("role"), QStringLiteral("assistant")},
+                                                   {QStringLiteral("content"), QStringLiteral("旧对话第二句")},
+                                                   {QStringLiteral("time"), t1}});
+                        QJsonObject oldRoot;
+                        oldRoot.insert(QStringLiteral("baseUrl"), QStringLiteral("https://old.example/v1"));
+                        oldRoot.insert(QStringLiteral("model"), QStringLiteral("old-model"));
+                        oldRoot.insert(QStringLiteral("messages"), oldMsgs);
+                        const QString legacy70 = ConversationExtension::storagePath();
+                        QDir().mkpath(QFileInfo(legacy70).absolutePath());
+                        {
+                            QFile f(legacy70);
+                            f.open(QIODevice::WriteOnly);
+                            f.write(QJsonDocument(oldRoot).toJson(QJsonDocument::Indented));
+                            f.close();
+                        }
+                        FakeCreds credsM;
+                        FakeLlmClient llmM;
+                        ConversationExtension extM(&llmM, &credsM, nullptr);
+                        extM.initialize();
+                        expect70(migOk, extM.sessionList().size() == 1
+                                        && extM.activeSessionTitle() == QStringLiteral("默认会话"),
+                                 "旧数据首次启动迁为「默认会话」");
+                        expect70(migOk, extM.totalCount() == 2
+                                        && extM.messages().first().toMap()
+                                               .value(QStringLiteral("content")).toString()
+                                               == QStringLiteral("旧对话第一句")
+                                        && extM.messages().last().toMap()
+                                               .value(QStringLiteral("content")).toString()
+                                               == QStringLiteral("旧对话第二句"),
+                                 "迁移后旧消息完整保留（2 条、顺序不变）");
+                        expect70(migOk, QFile::exists(legacy70 + QStringLiteral(".bak")),
+                                 "迁移前先备份 conversation.json.bak");
+                        expect70(migOk, QFile::exists(DataPaths::conversationsIndexFile())
+                                         && extM.apiBaseUrl() == QStringLiteral("https://old.example/v1")
+                                         && extM.apiModel() == QStringLiteral("old-model"),
+                                 "索引落盘且旧配置（baseUrl/model）保留");
+                        const QDateTime u0 = QDateTime::fromString(
+                            extM.sessionList().first().toMap()
+                                .value(QStringLiteral("updatedAt")).toString(), Qt::ISODate);
+                        expect70(migOk, u0 == QDateTime::fromString(t1, Qt::ISODate),
+                                 "迁移会话更新时间取末条消息时间");
+                        // 幂等：再建实例读回，不重复迁移、不丢消息、不覆盖新数据
+                        extM.injectMessageForTest(QStringLiteral("user"), QStringLiteral("迁移后新增"));
+                        extM.truncateHistoryForTest(extM.totalCount());   // 触发 save() 落盘
+                        extM.shutdown();
+                        ConversationExtension extM2(&llmM, &credsM, nullptr);
+                        extM2.initialize();
+                        expect70(migOk, extM2.sessionList().size() == 1 && extM2.totalCount() == 3,
+                                 "再次加载幂等：仍 1 个会话、3 条消息（不重复迁移不覆盖）");
+                        // 已有 index 时不按旧数据重建：index 会话数/标题优先
+                        extM2.renameSession(extM2.activeSessionId(), QStringLiteral("改名后的默认"));
+                        extM2.shutdown();
+                        ConversationExtension extM3(&llmM, &credsM, nullptr);
+                        extM3.initialize();
+                        expect70(migOk, extM3.sessionList().size() == 1
+                                        && extM3.activeSessionTitle() == QStringLiteral("改名后的默认")
+                                        && extM3.totalCount() == 3,
+                                 "已有 index 时以会话数据为准（不被旧文件覆盖）");
+                        extM3.shutdown();
+                    } else {
+                        expect70(migOk, false, "临时保存根创建失败（迁移）");
+                    }
+                    DataPaths::setSaveRoot(savedRoot);
+                }
+            }
+
+            // ② 懒加载口径 + 隔离性 + 搜索（在全局 core 上）
+            {
+                const QString sidBig = conv70->newSession();
+                made70 << sidBig;
+                sidBig70 = sidBig;
+                for (int i = 0; i < 45; ++i)
+                    conv70->injectMessageForTest(i % 2 == 0 ? QStringLiteral("user")
+                                                            : QStringLiteral("assistant"),
+                                                 QStringLiteral("大消息 %1 needleSession").arg(i));
+                const QJsonObject stBig = state70();
+                expect70(lazyOk, f70(stBig, "activeMessageCount").toInt() == 45,
+                         "激活会话消息 45 条");
+                expect70(lazyOk, f70(stBig, "activeRowCount").toInt() == 45,
+                         "全量行缓存只为激活会话建（45 行）");
+                expect70(lazyOk, f70(stBig, "activeLoadedCount").toInt() == 30
+                                 && f70(stBig, "activeRowsInModel").toInt() == 30
+                                 && f70(stBig, "activeLoadedStart").toInt() == 15,
+                         "模型只挂首屏窗口 30 行（不是 45 行）");
+                expect70(lazyOk, conv70->hasMoreOlder(), "45 条时还有更早历史（分页懒加载）");
+                const int added = conv70->loadOlder();
+                expect70(lazyOk, added == 15 && conv70->loadedCount() == 45 && conv70->loadedStart() == 0,
+                         "loadOlder 扩到最早（+15）");
+                // 会话列表只给元数据：非激活会话 count 来自元数据，不含正文
+                const QJsonObject lb = list70();
+                const QJsonArray lbArr = f70(lb, "sessions").toArray();
+                bool metaOnly = true;
+                for (const QJsonValue &v : lbArr) {
+                    const QJsonObject o = v.toObject();
+                    for (const QString &bad : {QStringLiteral("messages"), QStringLiteral("content"),
+                                               QStringLiteral("snippet")})
+                        if (o.contains(bad))
+                            metaOnly = false;
+                }
+                expect70(lazyOk, metaOnly, "conv-session-list 只含元数据（不含正文/消息数组）");
+                // 切到仅 1 条的 B：扩出的窗口重置、只载入 B 的消息（内存不累计）
+                const QString sidB = sidB70;
+                expect70(lazyOk, conv70->switchSession(sidB) && conv70->totalCount() == 1,
+                         "切到 B 后消息数=1（前一个会话 45 条不留在内存读数里）");
+                const QJsonObject stB = state70();
+                expect70(lazyOk, f70(stB, "activeLoadedCount").toInt() == 1
+                                 && f70(stB, "activeRowsInModel").toInt() == 1
+                                 && f70(stB, "activeLoadedStart").toInt() == 0,
+                         "切换后窗口/行缓存按目标会话重建（不残留上一会话行）");
+                // 再切回大消息会话：首屏窗口重置为 30（不保留扩到 45 的状态）
+                expect70(lazyOk, conv70->switchSession(sidBig), "切回大消息会话");
+                expect70(lazyOk, conv70->loadedCount() == 30 && conv70->loadedStart() == 15,
+                         "切回后首屏窗口重置为 30（懒加载窗口不跨会话残留）");
+                // 工具上限/思考工具元数据隔离
+                conv70->injectToolLimitForTest(true);
+                conv70->simulateReasoningForTest(QStringLiteral("这段思考不应跨会话"));
+                conv70->simulateToolStepForTest(QStringLiteral("list_tasks"), QStringLiteral("{}"),
+                                                QStringLiteral("ok"), true);
+                expect70(isoOk, conv70->toolLimitReached(), "注入工具上限暂停态");
+                expect70(isoOk, conv70->switchSession(sidB), "带工具暂停态切到 B");
+                expect70(isoOk, !conv70->toolLimitReached(), "切换会话清除工具循环暂停态");
+                expect70(isoOk, conv70->loadedCount() == 1 && conv70->loadedStart() == 0,
+                         "B 的窗口重置");
+                waitMs70(80);
+                const QJsonObject uxB = ux70();
+                expect70(isoOk, !f70(uxB, "toolLimitBarVisible").toBool(),
+                         "切换会话后工具上限提示条隐藏");
+                expect70(isoOk, conv70->switchSession(sidBig) && conv70->totalCount() == 45,
+                         "切回大消息会话完整");
+                const QVariantMap lastRow = conv70->messages().last().toMap();
+                expect70(isoOk, lastRow.value(QStringLiteral("reasoning")).toString().isEmpty()
+                                 && lastRow.value(QStringLiteral("tools")).toList().isEmpty(),
+                         "上一轮未落盘的思考/工具元数据未串到其他会话消息");
+                // 上下文隔离：在 B 发消息，模型看到的上下文只含 B 的消息
+                {
+                    FakeLlmClient ctxFake;
+                    conv70->setLlmForTest(&ctxFake);
+                    conv70->switchSession(sidB);
+                    FakeLlmClient::Step fin;
+                    fin.kind = FakeLlmClient::Final;
+                    fin.text = QStringLiteral("B 的答复");
+                    ctxFake.script.append(fin);
+                    const bool sent = conv70->sendMessage(QStringLiteral("B 的新提问"));
+                    expect70(isoOk, sent, "B 会话发送成功（替身）");
+                    const bool replied = waitUntil70([conv70, &ctxFake]() {
+                        return !ctxFake.seen.isEmpty() && !conv70->busy()
+                               && conv70->totalCount() == 3;
+                    }, 3000);
+                    expect70(isoOk, replied, "替身答复落盘（上下文已送达模型）");
+                    expect70(isoOk, conv70->totalCount() == 3, "B 会话变 3 条（原 1 + 提问 + 答复）");
+                    bool ctxClean = !ctxFake.seen.isEmpty();
+                    if (ctxClean) {
+                        const QList<ChatMessage> ctx = ctxFake.seen.first();
+                        bool hasOther = false, hasB = false;
+                        for (const ChatMessage &m : ctx) {
+                            // B 自己的两条（「会话B 唯一消息」+「B 的新提问」）允许出现；
+                            // 其它会话的大消息/旧迁移消息出现即串会话
+                            if (m.content.contains(QStringLiteral("needleSession"))
+                                || m.content.contains(QStringLiteral("会话A"))
+                                || m.content.contains(QStringLiteral("旧对话")))
+                                hasOther = true;
+                            if (m.role == QLatin1String("user")
+                                && m.content == QStringLiteral("B 的新提问"))
+                                hasB = true;
+                        }
+                        ctxClean = hasB && !hasOther;
+                    }
+                    expect70(isoOk, ctxClean, "模型上下文只含激活会话 B 的消息（不串其它会话）");
+                    conv70->setLlmForTest(origLlm70);
+                }
+                // 搜索：标题 + 消息（大小写不敏感）+ 摘要 + 命中数；非激活会话逐个读文件
+                {
+                    const QVariantList r0 = conv70->searchSessions(QString());
+                    expect70(searchOk, r0.isEmpty(), "空关键词搜索返回空");
+                    const QVariantList rNone = conv70->searchSessions(QStringLiteral("绝对不存在的词zzz"));
+                    expect70(searchOk, rNone.isEmpty(), "无匹配搜索返回空");
+                    const QVariantList rMsg = conv70->searchSessions(QStringLiteral("needlesession"));
+                    bool bigHit = false;
+                    for (const QVariant &v : rMsg) {
+                        const QVariantMap m = v.toMap();
+                        if (m.value(QStringLiteral("id")).toString() == sidBig) {
+                            bigHit = m.value(QStringLiteral("matchCount")).toInt() == 45
+                                     && m.value(QStringLiteral("firstIndex")).toInt() == 0
+                                     && !m.value(QStringLiteral("snippet")).toString().isEmpty()
+                                     && m.value(QStringLiteral("snippet")).toString().size() <= 74
+                                     && !m.value(QStringLiteral("updatedLabel")).toString().isEmpty()
+                                     && m.value(QStringLiteral("count")).toInt() == 45;
+                        }
+                    }
+                    expect70(searchOk, bigHit,
+                             "非激活会话搜索命中（大小写不敏感 45 条、首条下标 0、摘要≤74、带时间/条数）");
+                    // 激活会话（B）搜索走内存，不改变窗口/行数
+                    const int beforeTotal = conv70->totalCount();
+                    const int beforeRows = conv70->loadedCount();
+                    const QVariantList rB = conv70->searchSessions(QStringLiteral("B 的新提问"));
+                    expect70(searchOk, !rB.isEmpty(), "激活会话搜索命中自己的消息");
+                    expect70(searchOk, conv70->totalCount() == beforeTotal
+                                     && conv70->loadedCount() == beforeRows,
+                             "搜索不改变激活会话窗口/行数（不留驻）");
+                    // 标题匹配
+                    conv70->renameSession(sidBig, QStringLiteral("UniqueTitle 计划"));
+                    const QVariantList rTitle = conv70->searchSessions(QStringLiteral("uniquetitle"));
+                    expect70(searchOk, rTitle.size() == 1
+                                     && rTitle.first().toMap().value(QStringLiteral("id")).toString() == sidBig
+                                     && rTitle.first().toMap().value(QStringLiteral("titleMatch")).toBool(),
+                             "标题搜索命中（大小写不敏感，titleMatch=true）");
+                }
+            }
+
+            // ③ 真实 QML 路径：更多菜单「会话列表」项 + 会话面板全交互
+            {
+                core.handleCommandForTest(QStringLiteral("open-chat"), QString());
+                waitMs70(450);
+                conv70->switchSession(origActive70);
+                conv70->renameSession(origActive70, QStringLiteral("E70原文会话"));
+                waitMs70(120);
+
+                const QJsonObject ux0 = ux70();
+                expect70(uiOk, f70(ux0, "moreSessionItemFound").toBool(), "更多菜单有「会话列表」项");
+                expect70(uiOk, f70(ux0, "moreSessionItemText").toString() == QStringLiteral("会话列表"),
+                         "「会话列表」项文案正确");
+                core.handleCommandForTest(QStringLiteral("chat-more-open"), QStringLiteral("1"));
+                waitMs70(120);
+                const QJsonObject uxM = ux70();
+                expect70(uiOk, qAbs(f70(uxM, "moreMenuHeight").toDouble() - 78.0) <= 1.0,
+                         "更多菜单高度 78（两项：搜索 + 会话列表）");
+                expect70(uiOk, f70(uxM, "moreMenuWidth").toDouble() >= 131.0, "更多菜单宽度 132 不变");
+                core.handleCommandForTest(QStringLiteral("chat-more-open"), QStringLiteral("0"));
+                waitMs70(100);
+
+                const QJsonObject uxC = ux70();
+                expect70(uiOk, f70(uxC, "sessionPanelFound").toBool(), "会话面板组件存在");
+                expect70(uiOk, !f70(uxC, "sessionPanelVisible").toBool(), "默认会话面板收起");
+                const QJsonObject op =
+                    core.handleCommandForTest(QStringLiteral("chat-sessions-open"), QStringLiteral("1"));
+                waitMs70(150);
+                const QJsonObject uxO = ux70();
+                const int sessCount = f70(state70(), "sessionCount").toInt();
+                expect70(uiOk, op.value(QStringLiteral("ok")).toBool()
+                               && f70(uxO, "sessionPanelVisible").toBool(), "打开会话面板");
+                expect70(uiOk, qAbs(f70(uxO, "sessionPanelWidth").toDouble() - 300.0) <= 1.0
+                               && f70(uxO, "sessionPanelX").toDouble() <= 1.0
+                               && f70(uxO, "sessionPanelHeight").toDouble() > 300.0,
+                         "面板左侧滑出（贴左 x≈0、宽 300、高度撑满窗口）");
+                expect70(uiOk, f70(uxO, "sessionListCount").toInt() == sessCount,
+                         "面板列表项数 = 会话数");
+                const QJsonArray shown = f70(uxO, "sessionListItems").toArray();
+                bool activeShown = false;
+                for (const QJsonValue &v : shown)
+                    if (v.toObject().value(QStringLiteral("active")).toBool()
+                        && v.toObject().value(QStringLiteral("id")).toString() == origActive70)
+                        activeShown = true;
+                expect70(uiOk, activeShown, "面板列表当前会话项带 active 标记");
+                expect70(uiOk, f70(uxO, "sessionActiveId").toString() == origActive70,
+                         "面板 activeId 与激活会话一致");
+
+                // 新建会话（面板保持打开，列表 +1，新会话激活）
+                const int beforeNew = sessCount;
+                const QJsonObject nw =
+                    core.handleCommandForTest(QStringLiteral("chat-session-new"), QString());
+                waitMs70(150);
+                const QJsonObject uxN = ux70();
+                const QString newId = conv70->activeSessionId();
+                if (newId != origActive70)
+                    made70 << newId;
+                expect70(uiOk, nw.value(QStringLiteral("ok")).toBool()
+                               && newId != origActive70, "面板「新建会话」生效（切换到新会话）");
+                expect70(uiOk, f70(uxN, "sessionListCount").toInt() == beforeNew + 1,
+                         "新建后列表项 +1");
+                expect70(uiOk, conv70->totalCount() == 0, "新会话为空（空态引导）");
+
+                // 切换回原会话（点列表里原会话那一行）
+                int rowOrig = -1;
+                const QJsonArray shown2 = f70(uxN, "sessionListItems").toArray();
+                for (int i = 0; i < shown2.size(); ++i)
+                    if (shown2.at(i).toObject().value(QStringLiteral("id")).toString() == origActive70)
+                        rowOrig = i;
+                expect70(uiOk, rowOrig >= 0, "列表里能找到原会话行");
+                const QJsonObject pk = core.handleCommandForTest(
+                    QStringLiteral("chat-session-pick"), QString::number(rowOrig));
+                waitMs70(200);
+                const QJsonObject uxP = ux70();
+                expect70(uiOk, pk.value(QStringLiteral("ok")).toBool()
+                               && conv70->activeSessionId() == origActive70,
+                         "点列表行切换到原会话");
+                expect70(uiOk, !f70(uxP, "sessionPanelVisible").toBool(), "切换后会话面板自动收起");
+
+                // 切换后页面态重置：高亮清除、首屏置底重新进行（最终完成）
+                expect70(uiOk, f70(uxP, "highlightIndex").toInt() == -1,
+                         "切换会话后高亮下标重置 -1");
+                waitMs70(700);
+                const QJsonObject uxS = ux70();
+                expect70(uiOk, f70(uxS, "initialBottomDone").toBool(), "切换会话后重新完成首屏置底");
+
+                // 重命名
+                core.handleCommandForTest(QStringLiteral("chat-sessions-open"), QStringLiteral("1"));
+                waitMs70(150);
+                int rowNew = -1;
+                {
+                    const QJsonArray shown3 = f70(ux70(), "sessionListItems").toArray();
+                    for (int i = 0; i < shown3.size(); ++i)
+                        if (shown3.at(i).toObject().value(QStringLiteral("id")).toString() == newId)
+                            rowNew = i;
+                }
+                expect70(uiOk, rowNew >= 0, "面板列出新建的会话");
+                const QJsonObject rn = core.handleCommandForTest(
+                    QStringLiteral("chat-session-rename"),
+                    QString::number(rowNew) + QStringLiteral("|改名后的新会话"));
+                waitMs70(150);
+                const QJsonObject uxR = ux70();
+                expect70(uiOk, rn.value(QStringLiteral("ok")).toBool(), "面板重命名保存成功");
+                expect70(uiOk, !f70(uxR, "sessionRenameOpen").toBool(), "重命名弹窗关闭");
+                {
+                    const QJsonArray shown4 = f70(uxR, "sessionListItems").toArray();
+                    bool renamed = false;
+                    for (const QJsonValue &v : shown4)
+                        if (v.toObject().value(QStringLiteral("id")).toString() == newId
+                            && v.toObject().value(QStringLiteral("title")).toString()
+                                   == QStringLiteral("改名后的新会话"))
+                            renamed = true;
+                    expect70(uiOk, renamed, "面板列表标题刷新为「改名后的新会话」");
+                }
+                // 删除：先弹确认框（取消不删，确认才删）
+                const int beforeDel = f70(state70(), "sessionCount").toInt();
+                const QJsonObject da = core.handleCommandForTest(
+                    QStringLiteral("chat-session-delete-ask"), QString::number(rowNew));
+                waitMs70(150);
+                const QJsonObject uxD = ux70();
+                expect70(uiOk, da.value(QStringLiteral("ok")).toBool()
+                               && f70(uxD, "sessionDeleteConfirmVisible").toBool(),
+                         "删除前弹出确认框");
+                expect70(uiOk, f70(uxD, "sessionDeleteTargetId").toString() == newId
+                               && f70(uxD, "sessionDeleteTargetTitle").toString()
+                                      == QStringLiteral("改名后的新会话"),
+                         "确认框目标为所选会话（带标题/条数）");
+                const QJsonObject dno = core.handleCommandForTest(
+                    QStringLiteral("chat-session-delete-do"), QStringLiteral("0"));
+                waitMs70(150);
+                expect70(uiOk, dno.value(QStringLiteral("ok")).toBool()
+                               && f70(state70(), "sessionCount").toInt() == beforeDel,
+                         "取消删除：会话数不变");
+                core.handleCommandForTest(QStringLiteral("chat-session-delete-ask"),
+                                          QString::number(rowNew));
+                waitMs70(120);
+                const QJsonObject dyes = core.handleCommandForTest(
+                    QStringLiteral("chat-session-delete-do"), QStringLiteral("1"));
+                waitMs70(150);
+                expect70(uiOk, dyes.value(QStringLiteral("ok")).toBool()
+                               && f70(state70(), "sessionCount").toInt() == beforeDel - 1,
+                         "确认删除：会话数 -1");
+
+                // 搜索：命中态 / 无匹配空态 / 空关键词回列表
+                const QJsonObject s1 = core.handleCommandForTest(
+                    QStringLiteral("chat-session-search"), QStringLiteral("needleSession"));
+                waitMs70(150);
+                const QJsonObject uxSe = ux70();
+                expect70(uiOk, s1.value(QStringLiteral("ok")).toBool()
+                               && f70(uxSe, "sessionSearching").toBool()
+                               && f70(uxSe, "sessionListCount").toInt() >= 1
+                               && !f70(uxSe, "sessionListEmpty").toBool(),
+                         "面板搜索命中：搜索态、结果非空");
+                {
+                    const QJsonArray sr = f70(uxSe, "sessionListItems").toArray();
+                    bool hasSnippet = false;
+                    for (const QJsonValue &v : sr)
+                        if (v.toObject().value(QStringLiteral("matchCount")).toInt() > 0
+                            && !v.toObject().value(QStringLiteral("snippet")).toString().isEmpty())
+                            hasSnippet = true;
+                    expect70(uiOk, hasSnippet, "搜索结果带命中数与摘要");
+                }
+                core.handleCommandForTest(QStringLiteral("chat-session-search"),
+                                          QStringLiteral("绝对不存在的词zzz"));
+                waitMs70(150);
+                const QJsonObject uxNo = ux70();
+                expect70(uiOk, f70(uxNo, "sessionSearching").toBool()
+                               && f70(uxNo, "sessionListCount").toInt() == 0
+                               && f70(uxNo, "sessionListEmpty").toBool()
+                               && !f70(uxNo, "sessionEmptyText").toString().isEmpty(),
+                         "无匹配：空态提示显示");
+                core.handleCommandForTest(QStringLiteral("chat-session-search"), QString());
+                waitMs70(150);
+                const QJsonObject uxBack = ux70();
+                expect70(uiOk, !f70(uxBack, "sessionSearching").toBool()
+                               && f70(uxBack, "sessionListCount").toInt()
+                                      == f70(state70(), "sessionCount").toInt(),
+                         "清空关键词回到会话列表");
+                // 点搜索结果行：激活该会话并定位首条命中消息（高亮）
+                core.handleCommandForTest(QStringLiteral("chat-session-search"),
+                                          QStringLiteral("needleSession"));
+                waitMs70(150);
+                const QJsonObject pkS = core.handleCommandForTest(
+                    QStringLiteral("chat-session-pick"), QStringLiteral("0"));
+                waitMs70(250);
+                const QJsonObject uxLoc = ux70();
+                expect70(uiOk, pkS.value(QStringLiteral("ok")).toBool()
+                               && conv70->activeSessionId() == sidBig70,
+                         "点搜索结果行激活对应会话");
+                expect70(uiOk, f70(uxLoc, "highlightIndex").toInt() >= 0
+                               && f70(uxLoc, "highlightIndex").toInt() < 45,
+                         "会话搜索跳转后定位到首条命中并高亮");
+                core.handleCommandForTest(QStringLiteral("chat-sessions-open"), QStringLiteral("0"));
+                waitMs70(120);
+                expect70(uiOk, !f70(ux70(), "sessionPanelVisible").toBool(), "关闭会话面板");
+            }
+
+            // 收尾：恢复现场（删测试会话、切回原会话、恢复 LLM 与界面）
+            {
+                for (const QString &id : made70) {
+                    if (conv70->sessionList().size() <= 1)
+                        break;
+                    conv70->deleteSession(id);
+                }
+                if (conv70->switchSession(origActive70))
+                    conv70->clearHistory();
+                conv70->setLlmForTest(origLlm70);
+                waitMs70(150);
+            }
+        }
+        const bool e70Ok = crudOk && migOk && lazyOk && isoOk && searchOk && uiOk && switchOk;
+        if (!e70Ok) {
+            qWarning().noquote() << "      E70 分解：crud=" << crudOk << " mig=" << migOk
+                                 << " lazy=" << lazyOk << " iso=" << isoOk
+                                 << " search=" << searchOk << " ui=" << uiOk
+                                 << " switch=" << switchOk
+                                 << " 失败项=" << why70.join(QStringLiteral("、"));
+        }
+        check(70, e70Ok, "多会话管理：会话CRUD/切换隔离/旧数据迁移幂等/只常驻元数据+正文懒加载(每会话独立文件按需读)/搜索不驻留/真实面板交互");
+    } else skip(70, "多会话管理");
 
     // ---- T-998 / D-115：站点模板规则文档（E66，B 档）----
     // 守「界面只配令牌，读取 API 模板/检索模板/站点协议只在规则目录的规则文档里配」：
