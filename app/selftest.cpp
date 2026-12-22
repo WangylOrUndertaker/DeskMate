@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E74 断言。
+// 进程内行为自检（--selftest）：E1~E75 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -46,6 +46,7 @@
 #include "integration/HtmlToText.h"
 #include "integration/MarkdownRender.h"   // D-113：模型回复多格式渲染断言
 #include "integration/SiteSearchFormat.h"   // D-114：站点读搜能力增强断言
+#include "integration/LlmErrorText.h"   // T-1015：限流 Retry after 解析断言（E75）
 #include "features/webread/WebReadExtension.h"
 #include "features/rules/RuleMatch.h"
 #include "features/rules/RulesExtension.h"
@@ -233,7 +234,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E74 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E75 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -4537,6 +4538,214 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             qWarning().noquote() << "[DeskMate][selftest] E74 失败原因：" << why74.join(QStringLiteral("；"));
         check(74, ok74, "设置页改版：左分类切换/组折叠持久化/搜索过滤/子窗口草稿-保存-取消语义/行式结构/逐分类含关于不塌陷");
     } else skip(74, "设置页改版（左分类+行式+子窗口+搜索）");
+
+    // ---- T-1015 / D-125：意图匹配增强（E75，B 档）----
+    // A 词表治理 / B 三信号置信度 / D 有AI承接+限流降级 / E 模式化学习 / F 窗口bigram / G slash-fuzzy。
+    if (want(75)) {
+        bool ok75 = true;
+        QStringList why75;
+        auto expect75 = [&why75](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why75 << QString::fromUtf8(what); }
+        };
+        auto waitMs75 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        auto waitUntil75 = [&waitMs75](const std::function<bool()> &pred, int timeoutMs) {
+            QElapsedTimer t; t.start();
+            while (!pred() && t.elapsed() < timeoutMs) waitMs75(30);
+            return pred();
+        };
+
+        IntentResolver resolver(core.bus());
+
+        // ① A 词表治理：通用词干扰句不执行（候选/澄清），强表述仍直达
+        {
+            const QStringList noise = {
+                QStringLiteral("我今天的任务好多"), QStringLiteral("看看这天气"),
+                QStringLiteral("这个进度有点慢"), QStringLiteral("帮我写一首诗"),
+            };
+            for (const QString &t : noise) {
+                const auto r = resolver.resolve(t, false);
+                expect75(ok75, r.toolName.isEmpty(), "通用词干扰句不直接执行");
+            }
+            const auto rStrong = resolver.resolve(QStringLiteral("看看 C:\\note.txt"), false);
+            expect75(ok75, rStrong.toolName == QLatin1String("read_file")
+                          && rStrong.confidence >= 0.8, "强表述（看看+路径）仍直达 read_file");
+            const auto rTodo = resolver.resolve(QStringLiteral("明天九点提醒我交周报"), false);
+            expect75(ok75, rTodo.toolName == QLatin1String("create_todo"), "提醒我+时间仍直达 create_todo");
+        }
+
+        // ② A/G9 否决收窄：别+名词/不用谢 不误拦，别+动词 仍拦
+        {
+            QString reason;
+            expect75(ok75, !IntentResolver::isNegationOrQuery(QStringLiteral("别人发的文件在哪"), &reason),
+                     "「别人…」不被否决");
+            expect75(ok75, !IntentResolver::isNegationOrQuery(QStringLiteral("不用谢，帮我读文件"), &reason),
+                     "「不用谢…」不被否决");
+            expect75(ok75, IntentResolver::isNegationOrQuery(QStringLiteral("别打开文件"), &reason),
+                     "「别打开文件」仍被否决");
+            expect75(ok75, IntentResolver::isNegationOrQuery(QStringLiteral("我不想读文件"), &reason),
+                     "「我不想读文件」仍被否决");
+        }
+
+        // ③ B 三信号：残渣/弱锚定降置信（句中通用词命中不执行）
+        {
+            const auto r = resolver.resolve(QStringLiteral("今天的任务好多啊"), false);
+            expect75(ok75, r.toolName.isEmpty() && r.confidence < 0.8,
+                     "句中弱锚定命中降为候选（三信号置信度）");
+        }
+
+        // ④ E 模式化学习：学一次「看看 X」，换路径新句同模式命中；纠正降权
+        {
+            resolver.learnPattern(QStringLiteral("看看 C:\\a.txt"), QStringLiteral("read_file"));
+            const auto r = resolver.resolve(QStringLiteral("看看 D:\\b.md"), false);
+            expect75(ok75, r.toolName == QLatin1String("read_file")
+                          && r.source == QLatin1String("learned-pattern"),
+                     "模式化学习：换路径新句 learned-pattern 命中");
+            expect75(ok75, r.args.value(QStringLiteral("path")).toString().toLower()
+                          == QLatin1String("d:\\b.md"),
+                     "模式命中参数按新句提取（新路径）");
+            resolver.correctPattern(QStringLiteral("看看 D:\\b.md"), QStringLiteral("read_file"));
+            resolver.correctPattern(QStringLiteral("看看 D:\\b.md"), QStringLiteral("read_file"));
+            const auto r2 = resolver.resolve(QStringLiteral("看看 E:\\c.txt"), false);
+            expect75(ok75, r2.source != QLatin1String("learned-pattern"),
+                     "模式纠正降权后不再 learned-pattern 命中");
+            const QString pat = IntentResolver::patternOf(QStringLiteral("看看 C:\\a.txt"));
+            expect75(ok75, pat.contains(QStringLiteral("{*}")) && !pat.contains(QStringLiteral("C:")),
+                     "patternOf 掩码路径槽位");
+        }
+
+        // ⑤ E 学习表 v2 落盘/读回（含 patterns 段，旧格式兼容）
+        {
+            QTemporaryDir dir;
+            const QString p = dir.filePath(QStringLiteral("intent-learn.json"));
+            IntentResolver w(core.bus());
+            w.learn(QStringLiteral("瞧一眼 C:\\x.txt"), QStringLiteral("read_file"));
+            w.learnPattern(QStringLiteral("瞧一眼 C:\\x.txt"), QStringLiteral("read_file"));
+            w.saveLearned(p);
+            IntentResolver rd(core.bus());
+            rd.loadLearned(p);
+            const auto r1 = rd.resolve(QStringLiteral("瞧一眼 C:\\x.txt"), false);
+            expect75(ok75, r1.source == QLatin1String("learned"), "v2 落盘读回：整句 learned 命中");
+            const auto r2 = rd.resolve(QStringLiteral("瞧一眼 F:\\y.log"), false);
+            expect75(ok75, r2.source == QLatin1String("learned-pattern"), "v2 落盘读回：模式命中");
+            QFile old(p);
+            old.open(QIODevice::WriteOnly | QIODevice::Truncate);
+            old.write("{\"旧说法\":{\"tool\":\"read_file\",\"weight\":1.0}}");
+            old.close();
+            IntentResolver legacy(core.bus());
+            legacy.loadLearned(p);
+            const auto r3 = legacy.resolve(QStringLiteral("旧说法"), false);
+            expect75(ok75, r3.source == QLatin1String("learned"), "旧格式学习表兼容读");
+        }
+
+        // ⑥ F 窗口化 bigram：长句里的触发短语不被整句稀释
+        {
+            const double whole = IntentResolver::bigramSimilarity(
+                QStringLiteral("帮我把上周的会议纪要整理一下顺便读一读"), QStringLiteral("读一读"));
+            const double win = IntentResolver::windowBigram(
+                QStringLiteral("帮我把上周的会议纪要整理一下顺便读一读"), QStringLiteral("读一读"));
+            expect75(ok75, win > whole && win >= 0.9, "窗口 bigram ≥ 整句 bigram（长句不稀释）");
+        }
+
+        // ⑦ G slash-fuzzy：/读一下文件 → 确认提示（不直接执行、不报「没有技能」）
+        {
+            ConversationExtension *conv75 = core.conversation();
+            expect75(ok75, conv75 != nullptr, "conversation 存在");
+            if (conv75) {
+                conv75->clearHistory();
+                const bool handled = conv75->runSlashCommand(QStringLiteral("/读一下文件"));
+                expect75(ok75, handled, "模糊命令被处理（不落到模型）");
+                waitMs75(120);
+                const QVariantList msgs = conv75->messages();
+                QString last;
+                if (!msgs.isEmpty())
+                    last = msgs.last().toMap().value(QStringLiteral("content")).toString();
+                expect75(ok75, last.contains(QStringLiteral("读取文件"))
+                              && last.contains(QStringLiteral("吗")),
+                         "模糊命令给确认提示（你是想 /读取文件 吗）");
+                conv75->clearHistory();
+            }
+        }
+
+        // ⑧ D 有 AI 承接：模型工具执行成功后回记，「再查一遍」本地直达不再调模型
+        {
+            ConversationExtension *conv75 = core.conversation();
+            if (conv75) {
+                ILlmClient *origLlm = conv75->llmClient();
+                FakeLlmClient fake;
+                conv75->clearHistory();
+                conv75->setLlmForTest(&fake);
+                FakeLlmClient::Step st;
+                st.kind = FakeLlmClient::Tool;
+                st.toolName = QStringLiteral("list_tasks");
+                fake.script.append(st);
+                FakeLlmClient::Step fin;
+                fin.kind = FakeLlmClient::Final;
+                fin.text = QStringLiteral("任务列表已列出。");
+                fake.script.append(fin);
+                conv75->sendMessage(QStringLiteral("请列出当前任务列表"));
+                expect75(ok75, waitUntil75([conv75]() { return !conv75->busy(); }, 6000),
+                         "首轮模型工具循环正常结束");
+                waitMs75(300);   // 工具回调经 worker→GUI 队列，等回记落地
+                const int seenBefore = fake.seen.size();
+                conv75->sendMessage(QStringLiteral("再查一遍"));
+                waitMs75(600);
+                expect75(ok75, fake.seen.size() == seenBefore,
+                         "承接句本地直达，未再调模型（有AI承接）");
+                const QVariantList msgs = conv75->messages();
+                QString last;
+                if (!msgs.isEmpty())
+                    last = msgs.last().toMap().value(QStringLiteral("content")).toString();
+                expect75(ok75, !last.isEmpty(), "承接执行有结果回复");
+                conv75->setLlmForTest(origLlm);
+                conv75->clearHistory();
+            }
+        }
+
+        // ⑨ D 限流降级：注入限流错误 → 冷却窗口内新消息不发请求、给降级提示
+        {
+            ConversationExtension *conv75 = core.conversation();
+            if (conv75) {
+                ILlmClient *origLlm = conv75->llmClient();
+                FakeLlmClient fake;
+                conv75->clearHistory();
+                conv75->setLlmForTest(&fake);
+                FakeLlmClient::Step fail;
+                fail.kind = FakeLlmClient::Fail;
+                fail.text = QStringLiteral("接口有频率限制（每 45 秒 1 条消息），请等 37 秒再发。");
+                fake.script.append(fail);
+                conv75->sendMessage(QStringLiteral("今天天气怎么样"));
+                expect75(ok75, waitUntil75([conv75]() { return !conv75->busy(); }, 6000),
+                         "限流错误正常结束");
+                waitMs75(200);
+                const int seenBefore = fake.seen.size();
+                conv75->sendMessage(QStringLiteral("那明天呢"));
+                waitMs75(500);
+                expect75(ok75, fake.seen.size() == seenBefore,
+                         "冷却窗口内未发起模型请求（限流降级）");
+                const QVariantList msgs = conv75->messages();
+                QString last;
+                if (!msgs.isEmpty())
+                    last = msgs.last().toMap().value(QStringLiteral("content")).toString();
+                expect75(ok75, last.contains(QStringLiteral("限流")),
+                         "冷却窗口内给降级提示");
+                expect75(ok75, llmRetryAfterSeconds(QStringLiteral(
+                    "{\"error\":{\"code\":\"FREE_LIMIT\",\"message\":\"Retry after 37s\"}}"), 402) == 37,
+                         "Retry after 秒数解析=37");
+                expect75(ok75, llmRetryAfterSeconds(QStringLiteral("{}"), 200) == 0,
+                         "非限流返回 0");
+                conv75->setLlmForTest(origLlm);
+                conv75->clearHistory();
+            }
+        }
+
+        if (!ok75)
+            qWarning().noquote() << "[DeskMate][selftest] E75 失败原因：" << why75.join(QStringLiteral("；"));
+        check(75, ok75, "意图匹配增强：词表治理/否决收窄/三信号置信度/模式化学习+v2落盘/窗口bigram/slash-fuzzy确认/有AI承接/限流降级");
+    } else skip(75, "意图匹配增强（词表治理+置信度+承接+学习+语义+模糊命令）");
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")
                              .arg(pass).arg(fail);

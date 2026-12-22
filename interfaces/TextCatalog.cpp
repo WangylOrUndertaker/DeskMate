@@ -63,6 +63,8 @@ const QString kBlocked = QStringLiteral("这是%1，我先不执行。如果确�
 const QString kCandidateHead = QStringLiteral("你是想用这些技能吗？");
 const QString kCandidateTail = QStringLiteral("输入 / 查看全部，或照着示例说。");
 const QString kCorrected = QStringLiteral("好，已记下这次纠正，下次不会认错。");
+const QString kSlashFuzzyAsk = QStringLiteral("没有「%1」这个命令。你是想用 /%2 吗？确认后请重新发送完整命令。");
+const QString kRateLimitHold = QStringLiteral("接口还在限流冷却中（约 %1 秒），这条先不发送。请稍后重发；也可以换个说法，本地技能不受限流影响。");
 const QString kSystemPrompt = QStringLiteral(
     "你是 DeskMate，一个常驻用户桌面的办公助手。回答简洁、友好，用中文。"
     "你可以通过工具完成本地操作（读取文件、列出目录、创建待办、查询任务、查飞书、读网页等）。"

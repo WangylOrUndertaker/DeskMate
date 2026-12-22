@@ -29,6 +29,8 @@ public:
     using ToolsJsonFn = std::function<QJsonArray()>;
     using ChatFn = std::function<int(const QList<ChatMessage> &, const QJsonArray &)>;
     using StreamingClearFn = std::function<void()>;
+    // T-1015（D）：工具执行成功回调（承接/学习回记用）。
+    using ToolExecutedFn = std::function<void(const QString &name, const QJsonObject &args)>;
 
     explicit ToolLoopController(CapabilityBus *bus, QObject *parent = nullptr);
 
@@ -40,6 +42,7 @@ public:
     void setToolsJson(ToolsJsonFn f) { m_toolsJson = std::move(f); }
     void setChat(ChatFn f) { m_chat = std::move(f); }
     void setStreamingClear(StreamingClearFn f) { m_streamClear = std::move(f); }
+    void setToolExecuted(ToolExecutedFn f) { m_toolExecuted = std::move(f); }
 
     void setContext(const QList<ChatMessage> &ctx) { m_toolContext = ctx; }
     void onToolCalls(int requestId, const QList<ToolCall> &calls, int activeRequest);
@@ -103,6 +106,7 @@ private:
     ToolsJsonFn m_toolsJson;
     ChatFn m_chat;
     StreamingClearFn m_streamClear;
+    ToolExecutedFn m_toolExecuted;
 };
 
 } // namespace DeskMate

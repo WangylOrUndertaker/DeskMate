@@ -56,8 +56,8 @@ F:\Qt\5.15.2\msvc2019_64\bin\windeployqt.exe build-ninja\bin\DeskMate.exe --qmld
 | 维度 | 状态 |
 |---|---|
 | 版本 | v0.4.0（常驻主窗形态；AI 对话文字+贴图可用；意图匹配与本地技能可用；飞书查询可用、配置入口在设置页、缺日期先反问） |
-| 自动化验证 | `--selftest` 进程内断言 **E1~E74 全 PASS**，退出码 0 |
-| 交付项 | 143 项功能条目：128 项完全自动化通过；3 项 🤖 待沙箱外执行（见 [交付清单](docs/test/DELIVERY.md)） |
+| 自动化验证 | `--selftest` 进程内断言 **E1~E75 全 PASS**，退出码 0 |
+| 交付项 | 146 项功能条目：131 项完全自动化通过；3 项 🤖 待沙箱外执行（见 [交付清单](docs/test/DELIVERY.md)） |
 | 安装包 | 约 13.96 MB，已验证完整安装→启动→自测→静默卸载闭环。`dist/` 不入库，默认是空的 |
 | 已知缺陷 | 见 [TASKS.md](docs/dev/TASKS.md) 缺陷节（`sp.py status` 可看分布）；安装包未做代码签名（SmartScreen 会提示"未知发布者"） |
 
@@ -67,7 +67,7 @@ F:\Qt\5.15.2\msvc2019_64\bin\windeployqt.exe build-ninja\bin\DeskMate.exe --qmld
 python tools\dev\plan-tests.py        # 按本次改动+注册表推导必跑集
 .\tools\dev\selftest.ps1              # 常规提交：自动定向（A 档恒跑+按改动触发，环境当日摊销，约 6-8s）
 .\tools\dev\selftest.ps1 -Quick       # 日常改完就测（跳过环境，约 5s）
-.\tools\dev\selftest.ps1 -Full        # 串行区/架构变更/发版：E1~E74 全量+环境实跑（约 17s）
+.\tools\dev\selftest.ps1 -Full        # 串行区/架构变更/发版：E1~E75 全量+环境实跑（约 17s）
 ```
 
 **底线（D-89）：不删守有效契约的断言**——A 档核心契约（18 条）任何模式都跑；分级砍的是重复执行与无关断言的执行。死测试可凭退役登记正常删除。

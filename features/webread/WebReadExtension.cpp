@@ -365,7 +365,7 @@ void WebReadExtension::registerTools()
                                 QStringLiteral("打开链接")};
     fetch.synonyms = QStringList{QStringLiteral("网页"), QStringLiteral("链接"),
                                  QStringLiteral("这个页面"), QStringLiteral("网址"),
-                                 QStringLiteral("看看这个"), QStringLiteral("查一下这个")};
+                                 QStringLiteral("看看这个链接"), QStringLiteral("读一下这个网页")};
     fetch.examples = QStringList{QStringLiteral("/读网页 https://example.com"),
                                  QStringLiteral("帮我看看 https://example.com 讲了什么")};
     QJsonObject uparam;
@@ -515,9 +515,9 @@ void WebReadExtension::registerTools()
     search.description = Text::Web::kSearchToolDesc;
     search.aliases = QStringList{QStringLiteral("搜站点"), QStringLiteral("站内搜索"),
                                  QStringLiteral("搜网页")};
-    search.synonyms = QStringList{QStringLiteral("搜索"), QStringLiteral("搜一下"),
-                                  QStringLiteral("找文档"), QStringLiteral("查找"),
-                                  QStringLiteral("站内搜"), QStringLiteral("搜站点")};
+    search.synonyms = QStringList{QStringLiteral("站内搜"), QStringLiteral("搜站点"),
+                                  QStringLiteral("站内搜索"), QStringLiteral("找文档"),
+                                  QStringLiteral("在站点找")};
     search.examples = QStringList{QStringLiteral("/搜站点 wiki.example.com 客户配置"),
                                   QStringLiteral("在 wiki.example.com 上找客户配置文档")};
     QJsonObject spHost, spQuery;
@@ -633,9 +633,9 @@ void WebReadExtension::registerTools()
     webSearch.description = Text::Web::kWebSearchToolDesc;
     webSearch.aliases = QStringList{QStringLiteral("全网搜"), QStringLiteral("搜全网"),
                                     QStringLiteral("网上搜")};
-    webSearch.synonyms = QStringList{QStringLiteral("搜一下"), QStringLiteral("搜索"),
-                                     QStringLiteral("查一下"), QStringLiteral("最新"),
-                                     QStringLiteral("实时"), QStringLiteral("网上")};
+    webSearch.synonyms = QStringList{QStringLiteral("全网搜"), QStringLiteral("搜全网"),
+                                     QStringLiteral("网上搜"), QStringLiteral("最新消息"),
+                                     QStringLiteral("实时信息"), QStringLiteral("最近的新闻")};
     webSearch.examples = QStringList{QStringLiteral("/全网搜 今天油价调整"),
                                      QStringLiteral("搜一下最近的新闻")};
     QJsonObject wsQuery;

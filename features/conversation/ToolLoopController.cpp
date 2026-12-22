@@ -107,7 +107,7 @@ void ToolLoopController::runNextTool()
     const QJsonObject args = QJsonDocument::fromJson(tc.arguments.toUtf8()).object();
     const int batchReq = m_toolBatchRequest;
     m_bus->invokeToolAsync(tc.name, args,
-        [this, tc, batchReq](const QJsonObject &result) {
+        [this, tc, batchReq, args](const QJsonObject &result) {
             if (!m_toolBatchActive || batchReq != m_toolBatchRequest)
                 return;
             ChatMessage toolMsg;
@@ -121,6 +121,8 @@ void ToolLoopController::runNextTool()
                 const QString doneText = result.value(QStringLiteral("result")).toString();
                 if (!doneText.isEmpty())
                     m_toolDoneResults.append(qMakePair(tc.id, doneText));
+                if (m_toolExecuted)
+                    m_toolExecuted(tc.name, args);
             }
             m_toolContext.append(toolMsg);
             {

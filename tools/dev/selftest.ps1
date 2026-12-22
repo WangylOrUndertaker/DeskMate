@@ -16,7 +16,7 @@
 #
 # 用法：
 #   .\tools\dev\selftest.ps1                 # 自动定向（按 git 改动推导必跑集）+ 环境当日复用
-#   .\tools\dev\selftest.ps1 -Full           # 全量 E1~E74 + 环境实跑（串行区/发版/架构变更）
+#   .\tools\dev\selftest.ps1 -Full           # 全量 E1~E75 + 环境实跑（串行区/发版/架构变更）
 #   .\tools\dev\selftest.ps1 -Only E28,E29   # 真定向：core 恒跑 + 指定断言（跳过环境）
 #   .\tools\dev\selftest.ps1 -Quick          # 自动定向但跳过环境检查（日常改完就测）
 #   python tools/dev/plan-tests.py           # 让它告诉你该跑哪几条

@@ -426,6 +426,10 @@ add_executable(unit-tests
     core/SettingsStore.h
     core/SiteTemplateDoc.cpp
     core/SiteTemplateDoc.h
+    core/IntentResolver.cpp
+    core/IntentResolver.h
+    core/CapabilityBus.cpp
+    core/CapabilityBus.h
     integration/TodoIntent.cpp
     integration/TodoIntentParser.cpp
     integration/TodoIntent.h

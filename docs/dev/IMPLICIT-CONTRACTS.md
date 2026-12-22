@@ -102,7 +102,7 @@
 |---|---|---|---|
 | `<保存根>/settings.json` | 设置（开关/AI 配置/保存路径/站点令牌域等） | schemaVersion=4 + 前向迁移（v1 补版本号/v2 去白名单限额/v3 站点键规范化/v4 站点模板迁入规则文档） | unit-tests settingsLoadLegacyFile（旧文件可读、save 后写 v4） |
 | `<保存根>/todos.json` | 待办列表 | 无版本号（字段稳定） | E10~E14（待办往返）+ I5（跨进程持久） |
-| `<保存根>/intent-learn.json` | 意图学习表（确认过的说法） | 无版本号 | E35~E40（意图匹配） |
+| `<保存根>/intent-learn.json` | 意图学习表（确认过的说法；D-125 v2：version+entries+patterns，旧扁平格式兼容） | v2（version 字段；旧格式无版本号可读） | E35~E40+E75（意图匹配） |
 | `<保存根>/conn-state.json` | 模型连通性自检结论 | 无版本号 | verify_conn_state.py（跨重启保留） |
 | `<保存根>/feishu-session.json` | 飞书连接状态快照 | 无版本号 | verify_auth_snapshot.py |
 | `<保存根>/logs/DeskMate.log` | 默认滚动日志（T-948） | 2MB 上限滚一代（.1），会话头带版本 | E26 + crash_probe.py |
@@ -157,10 +157,10 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 | 新插件最小变更 | 目录 + AppCore 登记表一行 + CMake + 测试；声明 aliases+params 即获智能匹配，核心零改动 | features/localfiles 样板 | diff 核验 |
 | 话术静态化 | 用户可见文案在 interfaces/TextCatalog（具名常量）；解析词表/匹配关键词留原处 | 全仓 | grep 零散落花束 |
 | 输入框复制粘贴（R10） | 所有 TextInput/TextArea/TextEdit 必须 selectByMouse:true（用户规则）；新输入框自动遵循 | 全 QML | check-ui-spec R10 |
-| 意图匹配层（D-95） | IntentResolver：normalize→SlashChannel(模糊命令)→RuleChannel(同义词表+bigram)→否定询问否决→ContextStore(TTL5min)→Arbiter(≥0.8执行/0.5-0.8候选/<0.5澄清)→Fallback候选。规则有否决权 | ConversationExtension | E35-E40 |
-| 工具意图语料（G-INTENT/B6） | 新工具必须声明 synonyms≥1+examples≥1，注册即纳入匹配；菜单/兜底示例从 examples 派生（G-SRC 同源） | 全插件 | check-capability-sync B6 |
+| 意图匹配层（D-95；D-125 增强） | IntentResolver：normalize→学习表/模式表命中→SlashChannel(模糊命令)→RuleChannel(同义词表+窗口bigram)→否定询问否决（别/不要/不用须后接动作词）→ContextStore(TTL5min)→三信号置信度（残渣率+锚定强度扣分）→Arbiter(≥0.8执行/0.5-0.8候选/<0.5澄清)→Fallback候选。规则有否决权；单字同义词须本域锚点/路径token才0.9；有AI路径 tryAiAssist 承接/学习直达+限流冷却降级；唯一维护文档 docs/dev/INTENT-MATCHING.md（常驻不归档） | ConversationExtension/LocalSkillRouter | E35-E40+E75 |
+| 工具意图语料（G-INTENT/B6+B6b） | 新工具必须声明 synonyms≥1+examples≥1，注册即纳入匹配；菜单/兜底示例从 examples 派生（G-SRC 同源）；**B6b（D-125）：synonyms 禁单字词**（单字通用词误匹配面大），豁免须行内 capability-allow B6b+≥6字理由 | 全插件 | check-capability-sync B6/B6b |
 | 富 chip（G-CHIP/R11） | /命令必须走 CommandChip 原子对象（整体删/样式区分），禁纯文本填命令；参数区普通文本 R10 保持 | ChatPage | check-ui-spec R11 |
-| 本地学习表（Ph4） | learn 正映射/correct 负样本降权，落盘 ~/.workbuddy/deskmate-intent-learn.json，**只存本地不上传** | IntentResolver | E39/E40 |
+| 本地学习表（Ph4；D-125 v2） | learn 正映射/correct 负样本降权；**v2 含 patterns 段**（patternOf 掩码路径/URL/数字→{*}，learnPattern/correctPattern），落盘 **saveRoot/intent-learn.json**（DataPaths::intentLearnFile，D-111），旧扁平格式兼容读，**只存本地不上传**；会话切换/测试隔离经 resetIntentMemory+loadLearned 重载 | IntentResolver/LocalSkillRouter | E39/E40+E75+E60 |
 | 文档四规则（D-96） | ①流程变更必重生成 `流程图/`；②功能新增必同步 功能介绍/需求路线图/README，**这三份只写结果性与当前状态**（历史留在 TASKS/DIRECTIVES，渲染层 result_only 剥离）；③不确定/待确认必记 docs/todo 含问题+下一步；④AI 文档按变更同步。**任务卡必写「## 同步检查」四项逐项**，「无需更新」须带原因 | 全仓文档 | check-doc-rules R1-R4 |
 | 用户面文档生成 | `功能介绍.html`/`需求路线图.html` 由 gen-html-docs.py 生成，**禁手改**；已下线能力（gone）整条不渲染；功能类任务卡须声明 feature_ids 且条目在 FEATURE_GROUPS | gen-html-docs.py | --check + check-doc-rules R2 |
 | 能力必须工具化（D-97 B7） | 面向用户的能力必须 `registerTool`；**能力存在≠模型能用**——buildToolsJson 只声明注册表，没注册=对用户不存在（飞书事故）。新增 features/ 模块须在 CAPABILITY_TOOL_MAP 登记（做工具 or 写 EXEMPT_REASON） | 全插件 | check-capability-sync B7 + E41 |
