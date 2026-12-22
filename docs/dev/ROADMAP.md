@@ -95,6 +95,7 @@
 | REQ-999 | [对话列表性能与体验优化（分页加载/每次打开置底/滚动条/时间分隔/工具思考折叠）](requirements/REQ-999-chat-list-perf.md) | P0 | 已交付（T-999，D-116） |
 | REQ-914 | [多会话管理（新建/会话列表/切换/重命名/删除/搜索）](requirements/REQ-914-multi-session.md) | P1 | 已交付（T-914，D-118） |
 | REQ-916 | [对话页体验修复与页内搜索（分页提示/切页不卡/更多搜索/工具20轮）](requirements/REQ-916-chat-page-ux.md) | P0 | 已交付（T-916，D-117） |
+| REQ-1000 | [对话附件拖放与粘贴、图片上限10张、时间角标与read_file分段](requirements/REQ-1000-chat-attachments-time-badge.md) | P1 | 已交付（T-1000，D-119） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）

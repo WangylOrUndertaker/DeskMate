@@ -11,8 +11,9 @@ import ".."
 // ── 与旧 ChatPanel.qml 的关系（已删，T-935）─────────────────────────
 // 旧 ChatPanel.qml 是独立窗口，T-935 已删除（git 历史可找回）。
 // 本页是**嵌入式**实现：消息列表 + 输入框 + 发送/停止 + 粘贴发图（T-941）。
-// 发图入口 = 输入框 Ctrl+V 贴图（最多 4 张可撤销），无独立"图片"按钮（D-45）。
-// 清空/回到最新消息尚未迁入，需要时参考 git 历史里的旧 ChatPanel 实现。
+// 发图入口 = 输入框 Ctrl+V 贴图（T-1000 起最多 10 张可撤销）+ 拖放文件/文件夹
+//（T-1000/D-119：文本/代码文件嵌内容、文件夹与 docx/xlsx/pptx/pdf 只给路径引用）。
+// 无独立"图片"按钮（D-45）。清空/回到最新消息尚未迁入，需要时参考 git 历史里的旧 ChatPanel 实现。
 //
 // ── T-953：删掉重复的页头 ────────────────────────────────────────────
 // 原页头写着「对话」两个大字，而左侧导航当前选中的也是「对话」——
@@ -35,9 +36,87 @@ Item {
     ThemeTokens { id: theme }
 
     // T-941：待发图片路径列表（Ctrl+V 贴入，发送时随消息带走）。
-    // 最多 4 张（与旧 ChatPanel 一致）；用 JS 数组 + 重新赋值触发 QML 刷新。
+    // T-1000（D-119）：上限 4 → 10 张（C++ maxImages() 同一常量）；
+    // 用 JS 数组 + 重新赋值触发 QML 刷新。
     property var pendingImages: []
-    readonly property int maxImages: 4
+    readonly property int maxImages: 10
+
+    // T-1000（D-119）：待发文件/文件夹附件（拖放加入；[{path,name,kind,size,isDir}]）。
+    // 发送时交 C++ 分类落盘：文本/代码嵌内容，文件夹与文档只给路径引用。
+    property var pendingFiles: []
+    readonly property int maxAttachFiles: 20
+    // 拖入悬停态（拖放高亮覆盖层显隐）；诊断字段 dropActive 也用这个。
+    property bool dropActive: false
+    // 待发区内容是否非空（自适应高度与输入框定位的唯一判据）。
+    readonly property bool hasPending: pendingImages.length > 0 || pendingFiles.length > 0
+    // 待发图片按行折算（56 缩略图 + 8 间距，行宽按窗口 600 估 540 可用宽 → 每行 8 张，留余量）；
+    // 待发文件每项一行（文件名 chip 一行一个，长名省略）。
+    readonly property int pendingImageRows: pendingImages.length > 0
+                                           ? Math.ceil(pendingImages.length / 8) : 0
+    readonly property real stripTopH: page.pendingImageRows > 0
+                                    ? page.pendingImageRows * 64 + 4 : 0
+    readonly property real pendingListH: stripTopH
+                                       + (pendingFiles.length > 0 ? pendingFiles.length * 30 + 4 : 0)
+    readonly property real inputAreaH: 96 + (page.hasPending ? page.pendingListH + 8 : 0)
+
+    // T-1000（D-119）：处理拖入的本地路径（file:// URL 或本地路径统一交 C++ 分类）。
+    // 图片 → 待发图片（受 10 张上限）；文本/文件夹/文档/二进制 → 待发附件（去重、受 20 个上限）。
+    // 缺失/超大等不可用项 → pasteHint 如实提示（不静默丢弃）。
+    function acceptPaths(paths) {
+        if (!conversation || !paths || paths.length === 0) return
+        const metas = conversation.classifyPaths(paths)
+        var imgs = page.pendingImages.slice()
+        var files = page.pendingFiles.slice()
+        var hint = ""
+        for (var i = 0; i < metas.length; i++) {
+            const m = metas[i]
+            if (m.error && m.error.length > 0) {
+                if (hint === "") hint = m.error
+                continue
+            }
+            if (m.kind === "image") {
+                if (imgs.length >= page.maxImages) {
+                    if (hint === "") hint = tr.id("#000066").arg(page.maxImages)
+                    continue
+                }
+                if (imgs.indexOf(m.path) < 0) imgs.push(m.path)
+                continue
+            }
+            if (files.length >= page.maxAttachFiles) {
+                if (hint === "") hint = tr.id("#000510").arg(page.maxAttachFiles)
+                continue
+            }
+            var dup = false
+            for (var j = 0; j < files.length; j++) {
+                if (files[j].path === m.path) { dup = true; break }
+            }
+            if (!dup) files.push({ "path": m.path, "name": m.name, "kind": m.kind,
+                                   "size": m.size || 0, "isDir": !!m.isDir })
+        }
+        page.pendingImages = imgs
+        page.pendingFiles = files
+        page.pasteHint = hint
+    }
+
+    // 拖放事件入口（DropArea 调用；测试钩子 chatDropForTest 也走这里）。
+    // urls 为 QUrl 列表/字符串列表；只取本地文件（http 等非 file 链接忽略）。
+    // file:// URL 由 C++ classifyPaths 统一转成本地路径（QML 不做路径解析）。
+    function dropUrls(urls) {
+        if (!urls) return
+        var list = []
+        for (var i = 0; i < urls.length; i++) {
+            var s = ("" + urls[i])
+            if (s.indexOf("file:") === 0 || (s.length > 0 && s.indexOf("://") < 0))
+                list.push(s)
+        }
+        if (list.length > 0) page.acceptPaths(list)
+    }
+
+    function removeFile(idx) {
+        const arr = page.pendingFiles.slice()
+        arr.splice(idx, 1)
+        page.pendingFiles = arr
+    }
 
     // 粘贴：调 C++ saveClipboardImage 落临时文件，成功则加入待发列表。
     // D-92：免费通道已删，是否支持图片由付费服务端如实报错；
@@ -117,6 +196,10 @@ Item {
         highlightClearTimer.stop()
         page._initialBottomDone = false
         page._initialBottomRetries = 0
+        // T-1000（D-119）：待发附件/待发图片属于当前会话草稿，切会话时清空。
+        page.pendingImages = []
+        page.pendingFiles = []
+        page.pasteHint = ""
         if (page.loadingOlder)
             page.loadingOlder = false
         if (msgList) {
@@ -527,6 +610,8 @@ Item {
 
                         readonly property bool isUser: msgRole === "user"
                         readonly property var imgs: msgImages || []
+                        readonly property var files: msgFiles || []
+                        readonly property bool hasFiles: files.length > 0
                         readonly property var tools: msgTools || []
                         readonly property string reasoning: msgReasoning || ""
                         readonly property bool hasMeta: reasoning.length > 0 || tools.length > 0
@@ -584,11 +669,14 @@ Item {
                                     readonly property bool isUser: msgRow.isUser
                                     readonly property var imgs: msgRow.imgs
                                     readonly property bool hasImgs: imgs.length > 0
+                                    readonly property bool hasFiles: msgRow.hasFiles
                                     readonly property real maxBubbleW: msgList.width * 0.78
                                     // 文字可用宽度（单向，唯一算宽度处）。有图/有折叠卡片时给最小宽。
+                                    // T-1000（D-119）：有附件路径引用时给最小宽，避免 chip 被挤成一列。
                                     readonly property real textW: Math.min(maxBubbleW - 28,
                                                                            Math.max(bubbleText.implicitWidth,
                                                                                     hasImgs ? 168 : 0,
+                                                                                    msgRow.hasFiles ? 240 : 0,
                                                                                     msgRow.hasMeta ? 220 : 0))
 
                                     x: isUser ? parent.width - width : 0
@@ -767,6 +855,52 @@ Item {
                                                     fillMode: Image.PreserveAspectCrop
                                                     asynchronous: true
                                                     clip: true
+                                                }
+                                            }
+                                        }
+
+                                        // T-1000（D-119）：附件路径引用 chip（文件/文件夹只显示路径引用，
+                                        // 不把文本内容落进消息正文；模型读不到时由工具如实说明）。
+                                        Column {
+                                            id: bubbleFiles
+                                            objectName: "bubbleFiles_" + index
+                                            width: parent.width
+                                            spacing: theme.spaceXs
+                                            visible: bubble.hasFiles
+                                            Repeater {
+                                                model: bubble.files
+                                                Rectangle {
+                                                    width: bubbleFiles.width
+                                                    height: 26
+                                                    radius: theme.radiusSmall
+                                                    color: theme.surfaceSunken
+                                                    IconGlyph {
+                                                        id: bfIcon
+                                                        anchors.left: parent.left
+                                                        anchors.leftMargin: 6
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        name: "doc"
+                                                        size: 13
+                                                        color: theme.inkSecondary
+                                                    }
+                                                    Text {
+                                                        anchors.left: bfIcon.right
+                                                        anchors.leftMargin: 6
+                                                        anchors.right: parent.right
+                                                        anchors.rightMargin: 6
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        text: {
+                                                            const it = modelData || {}
+                                                            const kindLabel = it.isDir ? tr.id("#000511") : ""
+                                                            const nm = it.name || it.path || ""
+                                                            const full = it.path || ""
+                                                            return (kindLabel.length > 0 ? kindLabel : "")
+                                                                   + nm + (full.length > nm.length ? "  " + full : "")
+                                                        }
+                                                        font.pixelSize: theme.fontMicro
+                                                        color: theme.inkSecondary
+                                                        elide: Text.ElideMiddle
+                                                    }
                                                 }
                                             }
                                         }
@@ -1051,18 +1185,21 @@ Item {
 
         // ---- 输入区 ----
         Rectangle {
+            objectName: "chatInputArea"
             Layout.fillWidth: true
-            // 有待发图时加高容纳预览条（T-941）
-            Layout.preferredHeight: page.pendingImages.length > 0 ? 168 : 96
+            // T-1000（D-119）：高度自适应——待发图片按行数折算 + 待发文件 chip 逐项；
+            // 无待发项时回到 96（与旧版一致）。
+            Layout.preferredHeight: page.inputAreaH
             Layout.margins: 16
             radius: theme.radiusMedium
             color: theme.cardBg
             border.width: 1
             border.color: inputArea.activeFocus ? theme.fieldBorderFocus : theme.fieldBorder
 
-            // T-941：待发图片预览条（Ctrl+V 贴入，点 × 撤销，最多 4 张）
+            // T-941：待发图片预览条（Ctrl+V 贴入/拖入，点 × 撤销，最多 10 张）
             Flow {
                 id: pendingStrip
+                objectName: "pendingStrip"
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
@@ -1105,18 +1242,88 @@ Item {
                 }
             }
 
-            // 粘贴提示（免费通道不支持/超 4 张等）
+            // T-1000（D-119）：待发文件/文件夹附件 chip 列表（每项一行，带 × 撤销）。
+            // 显示文件名；文件夹带「目录」小标，docx/xlsx/pptx/pdf 等按原扩展名显示。
+            Column {
+                id: pendingFileList
+                objectName: "pendingFileList"
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: pendingStrip.visible ? pendingStrip.bottom : parent.top
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                anchors.topMargin: pendingStrip.visible ? 4 : 12
+                spacing: 4
+                visible: page.pendingFiles.length > 0
+                Repeater {
+                    model: page.pendingFiles
+                    Rectangle {
+                        width: pendingFileList.width
+                        height: 26
+                        radius: theme.radiusSmall
+                        color: theme.surfaceSunken
+                        IconGlyph {
+                            id: fileIcon
+                            anchors.left: parent.left
+                            anchors.leftMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "doc"
+                            size: 13
+                            color: theme.inkSecondary
+                        }
+                        Text {
+                            anchors.left: fileIcon.right
+                            anchors.leftMargin: 6
+                            anchors.right: fileClose.left
+                            anchors.rightMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: {
+                                const it = modelData || {}
+                                const kindLabel = it.isDir ? tr.id("#000511") : ""
+                                return (kindLabel.length > 0 ? kindLabel : "") + (it.name || it.path || "")
+                            }
+                            font.pixelSize: theme.fontHint
+                            color: theme.textPrimary
+                            elide: Text.ElideMiddle
+                        }
+                        Item {
+                            id: fileClose
+                            anchors.right: parent.right
+                            anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 18
+                            height: 18
+                            IconGlyph {
+                                anchors.centerIn: parent
+                                name: "win-close"
+                                size: 10
+                                color: theme.inkTertiary
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: page.removeFile(index)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 粘贴/拖放提示（超 10 张/超附件上限/文件不可用等）
             Text {
                 id: pasteHintText
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.top: parent.top
+                anchors.top: page.hasPending
+                             ? (pendingFileList.visible ? pendingFileList.bottom : pendingStrip.bottom)
+                             : parent.top
                 anchors.margins: 12
+                anchors.topMargin: page.hasPending ? 4 : 12
                 text: page.pasteHint
                 font.pixelSize: theme.fontHint
                 color: theme.hintErrorText
                 wrapMode: Text.Wrap
-                visible: page.pasteHint.length > 0 && page.pendingImages.length === 0
+                visible: page.pasteHint.length > 0
             }
 
             // D-95 Ph3：命令 chip（原子对象）显示在输入区左侧。
@@ -1144,7 +1351,12 @@ Item {
                 anchors.left: cmdChip.visible ? cmdChip.right : parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                anchors.top: page.pendingImages.length > 0 ? pendingStrip.bottom : parent.top
+                // T-1000（D-119）：输入框顶边跟随待发区（图片缩略图 + 文件 chip + 提示）
+                anchors.top: page.hasPending
+                             ? (pendingFileList.visible ? pendingFileList.bottom
+                                                        : pendingStrip.visible ? pendingStrip.bottom
+                                                                               : parent.top)
+                             : (pasteHintText.visible ? pasteHintText.bottom : parent.top)
                 anchors.margins: 12
                 anchors.leftMargin: cmdChip.visible ? 6 : 12
                 // D-109：全网开关按钮在输入框内（发送按钮左侧），rightMargin 让位 130
@@ -1317,7 +1529,7 @@ Item {
                 height: 32
                 radius: theme.radiusSmall
                 color: sendHover.hovered ? theme.accentHover : theme.accent
-                opacity: inputArea.text.trim() !== "" || page.pendingImages.length > 0 || (conversation && conversation.busy) ? 1.0 : 0.45
+                opacity: inputArea.text.trim() !== "" || page.hasPending || (conversation && conversation.busy) ? 1.0 : 0.45
 
                 HoverHandler { id: sendHover; cursorShape: Qt.PointingHandCursor }
 
@@ -1361,6 +1573,7 @@ Item {
         if (!conversation) return
         const text = inputArea.text.trim()
         const imgs = page.pendingImages
+        const files = page.pendingFiles.map(function(it) { return it.path })
         // D-95 Ph3：有 chip 时，组合 "/命令 参数" 发送（结构化→文本，
         // 后端 runSlashCommand 按命令词识别+extractArgs 提取参数）。
         var fullText = text
@@ -1372,14 +1585,18 @@ Item {
             }
             fullText = "/" + page.chipCommand + (text !== "" ? " " + text : "")
         }
-        if ((fullText === "" && imgs.length === 0) || conversation.busy) return
-        const ok = imgs.length > 0
-                   ? conversation.sendMessageWithImages(fullText, imgs)
-                   : conversation.sendMessage(fullText)
+        if ((fullText === "" && imgs.length === 0 && files.length === 0) || conversation.busy) return
+        var ok = false
+        // T-1000（D-119）：有附件走统一带附件发送；只有图片走原多模态通路；纯文字走原入口。
+        if (files.length > 0 || imgs.length > 0)
+            ok = conversation.sendMessageWithAttachments(fullText, imgs, files)
+        else
+            ok = conversation.sendMessage(fullText)
         if (ok) {
             inputArea.text = ""
             page.clearChip()
             page.pendingImages = []
+            page.pendingFiles = []
             page.pasteHint = ""
             page.jumpToBottom()
         }
@@ -1872,6 +2089,46 @@ Item {
             page.resetChatForSession()
             if (revealIndex >= 0)
                 page.revealFromSearch(revealIndex)
+        }
+    }
+
+    // ---- T-1000（D-119）：拖放文件/文件夹到对话页 → 加入待发区 ----
+    // DropArea 覆盖整页（含消息区与输入区）：拖入本地文件/文件夹，图片进待发图片（≤10），
+    // 文本/代码/文件夹/doc 类进待发附件（≤20）。拖入悬停时显示高亮层提示可松开。
+    DropArea {
+        id: chatDropArea
+        objectName: "chatDropArea"
+        anchors.fill: parent
+        z: 50
+        onEntered: function(drag) {
+            if (drag && drag.urls && drag.urls.length > 0)
+                page.dropActive = true
+        }
+        onExited: page.dropActive = false
+        onDropped: function(drop) {
+            page.dropActive = false
+            if (drop && drop.urls && drop.urls.length > 0)
+                page.dropUrls(drop.urls)
+            if (drop)
+                drop.acceptProposedAction()
+        }
+    }
+
+    // 拖入悬停高亮层（只做视觉提示，不吃鼠标事件）
+    Rectangle {
+        objectName: "dropOverlay"
+        anchors.fill: parent
+        z: 49
+        visible: page.dropActive
+        color: theme.accentSoft
+        opacity: 0.6
+        border.width: 2
+        border.color: theme.accent
+        Text {
+            anchors.centerIn: parent
+            text: tr.id("#000512")
+            font.pixelSize: theme.fontSection
+            color: theme.accent
         }
     }
 

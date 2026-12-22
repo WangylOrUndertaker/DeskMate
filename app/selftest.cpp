@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E70 断言。
+// 进程内行为自检（--selftest）：E1~E71 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -225,7 +225,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E70 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E71 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -1983,10 +1983,16 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                              "今天第二条不重复插日期分隔");
                     const QString tl0 = m0.value(QStringLiteral("timeLabel")).toString();
                     const QString tl1 = m1.value(QStringLiteral("timeLabel")).toString();
-                    expect67(tOk, tl0.contains(QLatin1Char(':')) && tl0.size() == 5,
-                             "消息时间 HH:mm（5 字符带冒号）");
-                    expect67(tOk, tl1.contains(QLatin1Char(':')) && tl1.size() == 5,
-                             "第二条同样有消息时间");
+                    // T-1000（D-119）：时间角标与日期分隔行同一规则——昨天带「昨天 HH:mm」，
+                    // 今天只给 HH:mm；两条都必须含 HH:mm 的冒号时间。
+                    const QString yHint = TextBridge::t("#000460") + QLatin1Char(' ');
+                    expect67(tOk, tl0.startsWith(yHint) && tl0.contains(QLatin1Char(':'))
+                                   && tl0.size() == yHint.size() + 5,
+                             "昨天消息时间带「昨天 HH:mm」");
+                    expect67(tOk, tl1 == tl0, "昨天第二条同样有消息时间");
+                    const QString tl2 = m2.value(QStringLiteral("timeLabel")).toString();
+                    expect67(tOk, tl2.contains(QLatin1Char(':')) && tl2.size() == 5,
+                             "今天消息时间 HH:mm（5 字符带冒号）");
                     // dateText：每条（带时间）都有所属日期组文案，供分页窗口首行兜底画分隔。
                     expect67(tOk, m2.value(QStringLiteral("dateText")).toString()
                                    == TextBridge::t("#000442"),
@@ -3659,6 +3665,679 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         skip(28, "文本剪贴板判据"); skip(29, "图片剪贴板判据");
         skip(30, "复制接口"); skip(31, "清空列表");
     }
+
+    // ---- T-1000 / D-119：对话附件拖放/粘贴、图片上限 10 张、时间角标四档、read_file 分段（E71，B 档）----
+    // 守：① 时间角标与日期分隔行同一规则：今天 HH:mm / 昨天 昨天 HH:mm / 同年 M月d日 HH:mm /
+    //       跨年 yyyy年M月d日 HH:mm；dateLabel/dateText 分隔规则不变；
+    //     ② 图片上限 4→10：对话页上限常量=10、附件 20；粘贴待发区撑高输入区、撤销后回落 96；
+    //       C++ 侧 11 张拒且文案含 10、10 张放行落盘 10 图；
+    //     ③ read_file：默认读 256KB + 剩余/下一 offset 提示、按 offset 续读、offset+limit 精确分段、
+    //       非法 offset/limit 如实拒绝、offset 越界拒绝、UTF-8 边界不吐半个字、二进制仍拒；
+    //       docx/xlsx/pptx/pdf 按扩展名如实拒绝（先于大小检查）；
+    //     ④ 拖放/粘贴附件：file:// 与本地路径归一+去重、分类（文本/缺失/文件夹/文档/二进制）、
+    //       待发上限 20 与超限提示、DropArea 覆盖整页、待发区自适应高度与撤销；
+    //     ⑤ 发送：文本/代码嵌内容（64KB 软上限 + read_file offset 续读提示）、文件夹与 docx 只给路径
+    //       并说明、二进制如实标注；历史落盘只记 files 元数据不落文本内容；无文字用占位文本；
+    //       模型 roleNames/msgFiles 可读；气泡渲染路径引用 chip（bubbleFiles_0）；新文案 key 可解析。
+    if (want(71)) {
+        bool timeOk = true, imgOk = true, readOk = true, attachOk = true, ctxOk = true, uiOk = true;
+        QStringList why71;
+        auto expect71 = [&why71](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why71 << QString::fromUtf8(what); }
+        };
+        auto waitMs71 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        auto waitUntil71 = [](const std::function<bool()> &pred, int timeoutMs) {
+            QElapsedTimer t;
+            t.start();
+            while (!pred() && t.elapsed() < timeoutMs) {
+                QEventLoop loop;
+                QTimer::singleShot(5, &loop, &QEventLoop::quit);
+                loop.exec();
+            }
+            return pred();
+        };
+        auto f71 = [](const QJsonObject &o, const char *k) {
+            return o.value(QString::fromLatin1(k));
+        };
+        auto ux71 = [&core]() {
+            return core.handleCommandForTest(QStringLiteral("chat-ux-state"), QString())
+                       .value(QStringLiteral("ux")).toObject();
+        };
+        auto toolRun71 = [&core](const QString &tool, const QJsonObject &args) {
+            const QString argStr = tool + QLatin1Char('|')
+                + QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact));
+            return core.handleCommandForTest(QStringLiteral("tool-run"), argStr);
+        };
+        auto isHm71 = [](const QString &s) {
+            if (s.size() != 5 || s.at(2) != QLatin1Char(':'))
+                return false;
+            const int pos[] = {0, 1, 3, 4};
+            for (int i : pos) {
+                if (s.at(i) < QLatin1Char('0') || s.at(i) > QLatin1Char('9'))
+                    return false;
+            }
+            return true;
+        };
+        auto clean71 = [](const QString &p) { return QDir::cleanPath(p); };
+        ConversationExtension *conv71 = core.conversation();
+        if (!conv71) {
+            why71 << QStringLiteral("conversation 扩展不存在");
+            timeOk = imgOk = readOk = attachOk = ctxOk = uiOk = false;
+        } else {
+            ILlmClient *origLlm71 = conv71->llmClient();
+            core.handleCommandForTest(QStringLiteral("open-chat"), QString());
+            waitMs71(450);
+
+            // 新文案 key / 复用 key 可解析
+            {
+                const QStringList keys = {QStringLiteral("#000510"), QStringLiteral("#000511"),
+                                          QStringLiteral("#000512"), QStringLiteral("#000066")};
+                for (const QString &k : keys) {
+                    const QByteArray msg = QByteArray("界面文案 key 可解析：") + k.toLatin1().constData();
+                    expect71(uiOk, TextBridge::t(k) != k && !TextBridge::t(k).isEmpty(), msg.constData());
+                }
+            }
+
+            // ① 时间角标四档（与日期分隔行同一规则）
+            {
+                conv71->clearHistory();
+                const QDateTime now = QDateTime::currentDateTime();
+                const QDate today = now.date();
+                QDateTime dtSameYear;
+                bool hasSameYear = false;
+                {
+                    QDate d = today.addDays(-40);
+                    if (d.year() != today.year()) {
+                        if (today.dayOfYear() >= 3)
+                            d = QDate(today.year(), 1, 1);
+                        else
+                            d = QDate();
+                    }
+                    if (d.isValid() && d != today && d != today.addDays(-1)) {
+                        dtSameYear = QDateTime(d, QTime(10, 5));
+                        hasSameYear = true;
+                    }
+                }
+                const QDateTime dtCross(QDate(today.year() - 1, 3, 5), QTime(9, 30));
+                const QDateTime dtYest = now.addDays(-1);
+                if (hasSameYear)
+                    conv71->injectMessageWithTimeForTest(QStringLiteral("user"), QStringLiteral("e71-same"),
+                                                         dtSameYear.toString(Qt::ISODate));
+                conv71->injectMessageWithTimeForTest(QStringLiteral("user"), QStringLiteral("e71-cross"),
+                                                     dtCross.toString(Qt::ISODate));
+                conv71->injectMessageWithTimeForTest(QStringLiteral("user"), QStringLiteral("e71-yest"),
+                                                     dtYest.toString(Qt::ISODate));
+                conv71->injectMessageWithTimeForTest(QStringLiteral("user"), QStringLiteral("e71-today"),
+                                                     now.toString(Qt::ISODate));
+                const QVariantList ms = conv71->messages();
+                const int base = hasSameYear ? 1 : 0;
+                expect71(timeOk, ms.size() == base + 3, "注入带时间消息条数正确");
+                if (ms.size() == base + 3) {
+                    if (hasSameYear) {
+                        const QVariantMap mSame = ms.at(0).toMap();
+                        const QString expectSame = dtSameYear.date().toString(QStringLiteral("M月d日"))
+                                                   + QStringLiteral(" 10:05");
+                        expect71(timeOk, mSame.value(QStringLiteral("timeLabel")).toString() == expectSame,
+                                 "同年更早消息时间角标 = M月d日 HH:mm");
+                        expect71(timeOk, mSame.value(QStringLiteral("dateLabel")).toString()
+                                         == dtSameYear.date().toString(QStringLiteral("M月d日")),
+                                 "同年更早消息日期分隔仍为 M月d日");
+                    }
+                    const QVariantMap mCross = ms.at(base).toMap();
+                    const QVariantMap mYest = ms.at(base + 1).toMap();
+                    const QVariantMap mToday = ms.at(base + 2).toMap();
+                    expect71(timeOk, mCross.value(QStringLiteral("timeLabel")).toString()
+                                     == QStringLiteral("%1年3月5日 09:30").arg(today.year() - 1),
+                             "跨年消息时间角标 = yyyy年M月d日 HH:mm");
+                    expect71(timeOk, mCross.value(QStringLiteral("dateLabel")).toString()
+                                     == QStringLiteral("%1年3月5日").arg(today.year() - 1),
+                             "跨年消息日期分隔 = yyyy年M月d日");
+                    const QString yText = TextBridge::t("#000460");
+                    const QString tlYest = mYest.value(QStringLiteral("timeLabel")).toString();
+                    expect71(timeOk, tlYest.startsWith(yText + QLatin1Char(' '))
+                                     && isHm71(tlYest.mid(yText.size() + 1)),
+                             "昨天消息时间角标 = 昨天 HH:mm");
+                    const QString tlToday = mToday.value(QStringLiteral("timeLabel")).toString();
+                    expect71(timeOk, isHm71(tlToday)
+                                     && tlToday == now.toString(QStringLiteral("HH:mm")),
+                             "今天消息时间角标 = HH:mm（不带日期）");
+                    expect71(timeOk, mToday.value(QStringLiteral("dateText")).toString()
+                                     == TextBridge::t("#000442"),
+                             "今天消息 dateText 仍为今天（日期分隔规则不变）");
+                }
+                conv71->clearHistory();
+            }
+
+            // ② 图片上限 10 张：QML 待发区自适应/撤销 + C++ 边界（11 拒、10 收）
+            {
+                conv71->clearHistory();
+                // C++ 侧 21 个附件被拒（同一条上限校验链）
+                {
+                    QStringList twentyOne;
+                    for (int i = 0; i < 21; ++i)
+                        twentyOne << QStringLiteral("C:/__e71_att_%1__.txt").arg(i);
+                    const bool rej21 = !conv71->sendMessageWithAttachments(
+                        QStringLiteral("E71附件上限测试"), QStringList(), twentyOne);
+                    expect71(imgOk, rej21 && conv71->lastError() == Text::Conv::kAttachTooMany.arg(20),
+                             "C++ 侧 21 个附件被拒且文案含上限 20");
+                }
+                QClipboard *clip = QGuiApplication::clipboard();
+                const QMimeData *savedMime = clip->mimeData();
+                QMimeData *backup = new QMimeData();
+                if (savedMime) {
+                    if (savedMime->hasText()) backup->setText(savedMime->text());
+                    if (savedMime->hasHtml()) backup->setHtml(savedMime->html());
+                    if (savedMime->hasImage()) backup->setImageData(savedMime->imageData());
+                    if (savedMime->hasUrls()) backup->setUrls(savedMime->urls());
+                }
+                const QJsonObject u0 = ux71();
+                expect71(imgOk, f71(u0, "maxImages").toInt() == 10, "对话页图片上限 10 张");
+                expect71(imgOk, f71(u0, "maxAttachFiles").toInt() == 20, "对话页附件上限 20 个");
+                QImage probe(4, 4, QImage::Format_ARGB32);
+                probe.fill(Qt::red);
+                clip->setImage(probe, QClipboard::Clipboard);
+                expect71(imgOk, shell->chatPasteImageForTest(), "粘贴第 1 张图成功");
+                expect71(imgOk, shell->chatPasteImageForTest(), "粘贴第 2 张图成功");
+                waitMs71(120);
+                const QJsonObject u1 = ux71();
+                expect71(imgOk, f71(u1, "pendingImageCount").toInt() == 2, "待发图片 2 张");
+                expect71(imgOk, f71(u1, "pendingStripVisible").toBool(), "待发图片预览条显示");
+                expect71(imgOk, f71(u1, "pendingHasFiles").toBool(), "有待发项标记");
+                expect71(imgOk, f71(u1, "inputAreaFound").toBool()
+                                && f71(u1, "inputAreaActualHeight").toDouble() > 96.0
+                                && f71(u1, "inputAreaHeight").toDouble() > 96.0,
+                         "待发区撑高输入区（自适应，不再固定 96）");
+                expect71(imgOk, shell->chatRemovePendingImageForTest(0), "撤销第 1 张待发图");
+                waitMs71(80);
+                expect71(imgOk, f71(ux71(), "pendingImageCount").toInt() == 1, "撤销后剩 1 张");
+                expect71(imgOk, shell->chatRemovePendingImageForTest(0), "撤销最后一张待发图");
+                waitMs71(80);
+                const QJsonObject u2 = ux71();
+                expect71(imgOk, f71(u2, "pendingImageCount").toInt() == 0
+                                && f71(u2, "inputAreaHeight").toDouble() == 96.0,
+                         "待发区清空后输入区高度回到 96");
+                clip->setMimeData(backup);
+                // C++ 侧 11 张拒绝
+                QStringList eleven;
+                for (int i = 0; i < 11; ++i)
+                    eleven << QStringLiteral("C:/__e71_img_%1__.png").arg(i);
+                const bool rej11 = !conv71->sendMessageWithAttachments(
+                    QStringLiteral("E71图片超限测试"), eleven, QStringList());
+                expect71(imgOk, rej11 && conv71->lastError() == Text::Conv::kImgTooMany.arg(10),
+                         "C++ 侧 11 张图片被拒且文案含上限 10");
+                // C++ 侧 10 张放行
+                QTemporaryDir imgTmp;
+                QStringList tenImgs;
+                for (int i = 0; i < 10; ++i) {
+                    const QString p = imgTmp.path() + QStringLiteral("/i71_%1.png").arg(i);
+                    QImage im(2, 2, QImage::Format_ARGB32);
+                    im.fill(Qt::red);
+                    if (im.save(p, "PNG"))
+                        tenImgs << p;
+                }
+                FakeLlmClient fakeImg;
+                conv71->setLlmForTest(&fakeImg);
+                conv71->clearHistory();
+                const bool ok10 = tenImgs.size() == 10
+                    && conv71->sendMessageWithAttachments(QStringLiteral("十张图"), tenImgs, QStringList());
+                const bool done10 = waitUntil71([conv71]() {
+                    return !conv71->busy() && conv71->messages().size() >= 2;
+                }, 3000);
+                expect71(imgOk, ok10 && done10, "10 张图片发送成功并收到回复");
+                if (conv71->messages().size() >= 2) {
+                    const QVariantMap uRow = conv71->messages().first().toMap();
+                    expect71(imgOk, uRow.value(QStringLiteral("images")).toStringList().size() == 10,
+                             "10 张图片全部落盘在该条消息 images 中");
+                }
+                conv71->setLlmForTest(origLlm71);
+                conv71->clearHistory();
+            }
+
+            // ③ read_file：offset/limit 分段续读 + 不支持格式如实拒绝
+            {
+                QTemporaryDir tmp;
+                const bool tmpOk = tmp.isValid();
+                expect71(readOk, tmpOk, "临时目录可用");
+                const CapabilityBus::ToolSpec *spec = core.bus()->findTool(QStringLiteral("read_file"));
+                const QJsonObject props = spec ? spec->paramsJson.value(QStringLiteral("properties")).toObject()
+                                               : QJsonObject();
+                expect71(readOk, spec
+                                 && props.contains(QStringLiteral("offset"))
+                                 && props.contains(QStringLiteral("limit")),
+                         "read_file 工具声明含 offset/limit 可选参数");
+                if (tmpOk) {
+                    const QString bigPath = tmp.path() + QStringLiteral("/big_e71.txt");
+                    const qint64 total = 300 * 1024;
+                    {
+                        QFile f(bigPath);
+                        if (f.open(QIODevice::WriteOnly)) {
+                            QByteArray chunk(64 * 1024, 'a');
+                            qint64 left = total;
+                            while (left > 0) {
+                                const qint64 n = f.write(chunk.constData(),
+                                                         qMin<qint64>(chunk.size(), left));
+                                if (n <= 0)
+                                    break;
+                                left -= n;
+                            }
+                            f.close();
+                        }
+                    }
+                    const QJsonObject r1 = toolRun71(QStringLiteral("read_file"),
+                                                     QJsonObject{{QStringLiteral("path"), bigPath}});
+                    const QString res1 = r1.value(QStringLiteral("result")).toString();
+                    const QString more1 = Text::Local::kReadMoreNote.arg(total).arg(262144).arg(262144);
+                    expect71(readOk, r1.value(QStringLiteral("ok")).toBool()
+                                    && res1.endsWith(more1)
+                                    && res1.size() == 262144 + more1.size(),
+                             "大文件默认读 256KB 并提示剩余与下一 offset（不再一刀切拒绝）");
+                    const QJsonObject r2 = toolRun71(QStringLiteral("read_file"),
+                        QJsonObject{{QStringLiteral("path"), bigPath},
+                                    {QStringLiteral("offset"), 262144}});
+                    const QString res2 = r2.value(QStringLiteral("result")).toString();
+                    const QString offNote2 = Text::Local::kReadOffsetNote.arg(262144);
+                    expect71(readOk, r2.value(QStringLiteral("ok")).toBool()
+                                    && res2.startsWith(offNote2)
+                                    && res2.size() == offNote2.size() + (total - 262144)
+                                    && !res2.contains(QStringLiteral("offset=")),
+                             "按 offset 续读剩余段：带已省略前文提示、读完不再提示继续");
+                    const QJsonObject r3 = toolRun71(QStringLiteral("read_file"),
+                        QJsonObject{{QStringLiteral("path"), bigPath},
+                                    {QStringLiteral("offset"), 100}, {QStringLiteral("limit"), 10}});
+                    const QString res3 = r3.value(QStringLiteral("result")).toString();
+                    const QString exp3 = Text::Local::kReadOffsetNote.arg(100)
+                        + QStringLiteral("aaaaaaaaaa")
+                        + Text::Local::kReadMoreNote.arg(total).arg(110).arg(110);
+                    expect71(readOk, r3.value(QStringLiteral("ok")).toBool() && res3 == exp3,
+                             "offset+limit 分段读取精确到字节并给出下一 offset");
+                    const QJsonObject bad1 = toolRun71(QStringLiteral("read_file"),
+                        QJsonObject{{QStringLiteral("path"), bigPath}, {QStringLiteral("offset"), -1}});
+                    expect71(readOk, !bad1.value(QStringLiteral("ok")).toBool()
+                                    && bad1.value(QStringLiteral("error")).toString()
+                                           == Text::Local::kReadBadRange.arg(QStringLiteral("-1"))
+                                                  .arg(QStringLiteral("0")),
+                             "offset=-1 被拒并提示需要非负整数");
+                    const QJsonObject bad2 = toolRun71(QStringLiteral("read_file"),
+                        QJsonObject{{QStringLiteral("path"), bigPath},
+                                    {QStringLiteral("offset"), QStringLiteral("abc")}});
+                    expect71(readOk, !bad2.value(QStringLiteral("ok")).toBool()
+                                    && bad2.value(QStringLiteral("error")).toString()
+                                           == Text::Local::kReadBadRange.arg(QStringLiteral("abc"))
+                                                  .arg(QStringLiteral("0")),
+                             "offset=\"abc\" 被拒并如实回显原值");
+                    const QJsonObject bad3 = toolRun71(QStringLiteral("read_file"),
+                        QJsonObject{{QStringLiteral("path"), bigPath}, {QStringLiteral("limit"), 1.5}});
+                    expect71(readOk, !bad3.value(QStringLiteral("ok")).toBool()
+                                    && bad3.value(QStringLiteral("error")).toString()
+                                           == Text::Local::kReadBadRange.arg(QStringLiteral("0"))
+                                                  .arg(QStringLiteral("1.5")),
+                             "limit=1.5 被拒（非整数）");
+                    const QJsonObject beyond = toolRun71(QStringLiteral("read_file"),
+                        QJsonObject{{QStringLiteral("path"), bigPath},
+                                    {QStringLiteral("offset"), static_cast<double>(total)}});
+                    expect71(readOk, !beyond.value(QStringLiteral("ok")).toBool()
+                                    && beyond.value(QStringLiteral("error")).toString()
+                                           == Text::Local::kOffsetBeyond.arg(total).arg(total),
+                             "offset 超出文件大小被拒并告知文件字节数");
+                    // UTF-8 分界：limit 落在汉字中间不回吐半个字
+                    const QString hanPath = tmp.path() + QStringLiteral("/han_e71.txt");
+                    {
+                        QFile f(hanPath);
+                        if (f.open(QIODevice::WriteOnly)) {
+                            f.write(QStringLiteral("汉汉汉").toUtf8());
+                            f.close();
+                        }
+                    }
+                    const QJsonObject rh1 = toolRun71(QStringLiteral("read_file"),
+                        QJsonObject{{QStringLiteral("path"), hanPath}, {QStringLiteral("limit"), 4}});
+                    expect71(readOk, rh1.value(QStringLiteral("ok")).toBool()
+                                    && rh1.value(QStringLiteral("result")).toString()
+                                           == QStringLiteral("汉")
+                                              + Text::Local::kReadMoreNote.arg(9).arg(3).arg(3),
+                             "UTF-8 截断落在汉字中间时回退到整字边界");
+                    const QJsonObject rh2 = toolRun71(QStringLiteral("read_file"),
+                        QJsonObject{{QStringLiteral("path"), hanPath},
+                                    {QStringLiteral("offset"), 3}, {QStringLiteral("limit"), 6}});
+                    expect71(readOk, rh2.value(QStringLiteral("result")).toString()
+                                    == Text::Local::kReadOffsetNote.arg(3) + QStringLiteral("汉汉"),
+                             "续读跨汉字分段不出现乱码");
+                    struct DocCase { const char *file; const char *kind; const char *ext; };
+                    const DocCase docCases[] = {
+                        {"a_e71.docx", "Word 文档", "docx"},
+                        {"b_e71.xlsx", "Excel 表格", "xlsx"},
+                        {"c_e71.pptx", "PowerPoint 演示", "pptx"},
+                        {"d_e71.pdf", "PDF 文档", "pdf"},
+                    };
+                    for (const DocCase &dc : docCases) {
+                        const QString p = tmp.path() + QLatin1Char('/') + QString::fromLatin1(dc.file);
+                        QFile f(p);
+                        if (f.open(QIODevice::WriteOnly)) {
+                            f.write(QByteArray(300 * 1024, 'x'));   // 超 256KB 也先报格式不支持
+                            f.close();
+                        }
+                        const QJsonObject rd = toolRun71(QStringLiteral("read_file"),
+                                                         QJsonObject{{QStringLiteral("path"), p}});
+                        const QByteArray msg = QByteArray("不支持格式如实拒绝（先于大小检查）：") + dc.ext;
+                        expect71(readOk, !rd.value(QStringLiteral("ok")).toBool()
+                                        && rd.value(QStringLiteral("error")).toString()
+                                               == Text::Local::kFormatUnsupported
+                                                      .arg(QString::fromUtf8(dc.kind))
+                                                      .arg(QString::fromLatin1(dc.ext)),
+                                 msg.constData());
+                    }
+                    const QString binPath = tmp.path() + QStringLiteral("/bin_e71.dat");
+                    {
+                        QFile f(binPath);
+                        if (f.open(QIODevice::WriteOnly)) {
+                            f.write(QByteArray("abc\0def", 7));
+                            f.close();
+                        }
+                    }
+                    const QJsonObject rb = toolRun71(QStringLiteral("read_file"),
+                                                     QJsonObject{{QStringLiteral("path"), binPath}});
+                    expect71(readOk, !rb.value(QStringLiteral("ok")).toBool()
+                                    && rb.value(QStringLiteral("error")).toString()
+                                           == Text::Local::kFileBinary.arg(binPath),
+                             "二进制文件仍如实拒绝");
+                }
+            }
+
+            // ④ 拖放/粘贴附件：分类/去重/上限/待发区 UI/发送注入/历史轻量/模型 role/气泡 chip
+            {
+                conv71->clearHistory();
+                QTemporaryDir tmp;
+                const bool tmpOk = tmp.isValid();
+                expect71(attachOk, tmpOk, "附件临时目录可用");
+                if (tmpOk) {
+                    const QString marker = QStringLiteral("E71_MARKER_7f3a");
+                    const QString notePath = tmp.path() + QStringLiteral("/note_e71.txt");
+                    const QString bigPath = tmp.path() + QStringLiteral("/big_e71.txt");
+                    const QString docPath = tmp.path() + QStringLiteral("/c_e71.docx");
+                    const QString binPath = tmp.path() + QStringLiteral("/d_e71.bin");
+                    const QString dirPath = tmp.path() + QStringLiteral("/sub_e71");
+                    const QString missPath = tmp.path() + QStringLiteral("/no_such_e71.txt");
+                    {
+                        QFile f(notePath);
+                        if (f.open(QIODevice::WriteOnly)) {
+                            f.write((marker + QStringLiteral("\n第二行附件内容")).toUtf8());
+                            f.close();
+                        }
+                    }
+                    {
+                        QFile f(bigPath);
+                        if (f.open(QIODevice::WriteOnly))
+                            f.write(QByteArray(80 * 1024, 'b'));
+                        f.close();
+                    }
+                    {
+                        QFile f(docPath);
+                        if (f.open(QIODevice::WriteOnly))
+                            f.write(QByteArray("PK docx placeholder"));
+                        f.close();
+                    }
+                    {
+                        QFile f(binPath);
+                        if (f.open(QIODevice::WriteOnly))
+                            f.write(QByteArray("abc\0def", 7));
+                        f.close();
+                    }
+                    QDir().mkpath(dirPath);
+
+                    // classifyPaths：file:// 与本地路径归一、去重、分类、缺失原因
+                    const QVariantList cls = conv71->classifyPaths(QStringList{
+                        QUrl::fromLocalFile(notePath).toString(), notePath, notePath,
+                        missPath, dirPath, docPath, binPath});
+                    expect71(attachOk, cls.size() == 5,
+                             "classifyPaths 去重（file:// URL 与本地路径归一，重复项只留一条）");
+                    if (cls.size() == 5) {
+                        QStringList kinds;
+                        for (const QVariant &v : cls)
+                            kinds << v.toMap().value(QStringLiteral("kind")).toString();
+                        const QStringList expKinds = {QStringLiteral("text"), QStringLiteral("missing"),
+                                                      QStringLiteral("folder"), QStringLiteral("doc"),
+                                                      QStringLiteral("binary")};
+                        expect71(attachOk, kinds == expKinds,
+                                 "classifyPaths 分类：文本/缺失/文件夹/文档/二进制");
+                        expect71(attachOk, cls.at(1).toMap().value(QStringLiteral("error")).toString()
+                                             == Text::Conv::kAttachMissing.arg(clean71(missPath)),
+                                 "不存在路径给出缺失原因（不静默丢弃）");
+                        expect71(attachOk, cls.at(2).toMap().value(QStringLiteral("isDir")).toBool()
+                                         && cls.at(2).toMap().value(QStringLiteral("name")).toString()
+                                                == QStringLiteral("sub_e71"),
+                                 "文件夹元数据带 isDir 与名称");
+                        expect71(attachOk, cls.at(0).toMap().value(QStringLiteral("error")).toString().isEmpty()
+                                         && cls.at(3).toMap().value(QStringLiteral("error")).toString().isEmpty()
+                                         && cls.at(4).toMap().value(QStringLiteral("error")).toString().isEmpty(),
+                                 "可用项 error 为空");
+                    }
+
+                    // 拖入：文本+文档+文件夹+缺失 → 待发附件 3 个 + 缺失提示 + 输入区撑高
+                    expect71(attachOk, shell->chatDropForTest({
+                        QUrl::fromLocalFile(notePath).toString(), docPath, dirPath, missPath}),
+                        "拖放入口调用成功");
+                    waitMs71(150);
+                    {
+                        const QJsonObject u = ux71();
+                        expect71(attachOk, f71(u, "pendingFileCount").toInt() == 3,
+                                 "拖入后待发附件 3 个（缺失项不入待发）");
+                        expect71(attachOk, f71(u, "pendingImageCount").toInt() == 0,
+                                 "非图片不进待发图片");
+                        expect71(attachOk, f71(u, "pasteHint").toString()
+                                         == Text::Conv::kAttachMissing.arg(clean71(missPath)),
+                                 "缺失路径如实提示（含路径）");
+                        expect71(attachOk, !f71(u, "dropActive").toBool(), "拖放结束高亮态复位");
+                        expect71(attachOk, f71(u, "dropAreaFound").toBool()
+                                         && f71(u, "dropAreaWidth").toDouble() > 0
+                                         && f71(u, "dropAreaHeight").toDouble() > 0,
+                                 "对话页存在覆盖整页的 DropArea");
+                        expect71(attachOk, f71(u, "inputAreaActualHeight").toDouble() > 96.0,
+                                 "拖入附件后输入区实际高度撑高");
+                        const QJsonArray pf = f71(u, "pendingFiles").toArray();
+                        bool kindsOk = pf.size() == 3;
+                        if (kindsOk) {
+                            kindsOk = pf.at(0).toObject().value(QStringLiteral("kind")).toString() == "text"
+                                && pf.at(1).toObject().value(QStringLiteral("kind")).toString() == "doc"
+                                && pf.at(2).toObject().value(QStringLiteral("kind")).toString() == "folder"
+                                && pf.at(2).toObject().value(QStringLiteral("isDir")).toBool();
+                        }
+                        expect71(attachOk, kindsOk, "待发附件元数据 kind（text/doc/folder）正确");
+                    }
+                    expect71(attachOk, shell->chatRemovePendingFileForTest(0), "撤销待发附件第 1 项");
+                    waitMs71(80);
+                    expect71(attachOk, f71(ux71(), "pendingFileCount").toInt() == 2, "撤销后待发附件剩 2 个");
+                    expect71(attachOk, shell->chatRemovePendingFileForTest(0)
+                                    && shell->chatRemovePendingFileForTest(0), "清空剩余待发附件");
+                    waitMs71(80);
+                    expect71(attachOk, f71(ux71(), "pendingFileCount").toInt() == 0, "待发附件清空");
+
+                    // 拖入 11 张图片 → 只收 10 张 + 上限提示
+                    QStringList imgUrls;
+                    for (int i = 0; i < 11; ++i) {
+                        const QString p = tmp.path() + QStringLiteral("/p_%1.png").arg(i);
+                        QImage im(2, 2, QImage::Format_ARGB32);
+                        im.fill(Qt::red);
+                        if (im.save(p, "PNG"))
+                            imgUrls << QUrl::fromLocalFile(p).toString();
+                    }
+                    expect71(attachOk, imgUrls.size() == 11, "准备 11 张图片用于拖入");
+                    expect71(attachOk, shell->chatDropForTest(imgUrls), "拖入 11 张图片");
+                    waitMs71(120);
+                    {
+                        const QJsonObject u = ux71();
+                        expect71(attachOk, f71(u, "pendingImageCount").toInt() == 10,
+                                 "拖入 11 张图片只收 10 张（上限 10）");
+                        expect71(attachOk, f71(u, "pendingFileCount").toInt() == 0,
+                                 "图片拖入走待发图片，不进待发附件");
+                        expect71(attachOk, f71(u, "pasteHint").toString()
+                                         == TextBridge::t("#000066").arg(10),
+                                 "超过 10 张给出上限提示（文案 key #000066）");
+                    }
+                    for (int i = 0; i < 10; ++i)
+                        shell->chatRemovePendingImageForTest(0);
+                    waitMs71(100);
+                    expect71(attachOk, f71(ux71(), "pendingImageCount").toInt() == 0, "清空待发图片");
+
+                    // 拖入 21 个文件 → 只收 20 个 + 上限提示
+                    QStringList manyPaths;
+                    for (int i = 0; i < 21; ++i) {
+                        const QString p = tmp.path() + QStringLiteral("/m71_%1.txt").arg(i);
+                        QFile f(p);
+                        if (f.open(QIODevice::WriteOnly)) {
+                            f.write("x");
+                            f.close();
+                        }
+                        manyPaths << p;
+                    }
+                    expect71(attachOk, shell->chatDropForTest(manyPaths), "拖入 21 个文件");
+                    waitMs71(120);
+                    {
+                        const QJsonObject u = ux71();
+                        expect71(attachOk, f71(u, "pendingFileCount").toInt() == 20,
+                                 "拖入 21 个文件只收 20 个（上限 20）");
+                        expect71(attachOk, f71(u, "pasteHint").toString()
+                                         == TextBridge::t("#000510").arg(20),
+                                 "超过 20 个给出上限提示（文案 key #000510）");
+                    }
+                    for (int i = 0; i < 20; ++i)
+                        shell->chatRemovePendingFileForTest(0);
+                    waitMs71(100);
+                    expect71(attachOk, f71(ux71(), "pendingFileCount").toInt() == 0, "清空待发附件（上限测试后）");
+
+                    // 发送：文本/超大文本/文档/文件夹/二进制 一起发送 → 上下文注入 + 历史轻量
+                    FakeLlmClient fake71;
+                    conv71->setLlmForTest(&fake71);
+                    conv71->clearHistory();
+                    fake71.script.clear();
+                    fake71.seen.clear();
+                    const QStringList sendPaths = {notePath, bigPath, docPath, dirPath, binPath};
+                    expect71(ctxOk, shell->chatDropForTest(sendPaths),
+                             "拖入 5 个附件（文本/超大文本/文档/文件夹/二进制）");
+                    expect71(ctxOk, shell->setChatInputForTest(QStringLiteral("看看这些文件")),
+                             "输入文字");
+                    waitMs71(100);
+                    expect71(ctxOk, shell->chatSendForTest(), "点击发送");
+                    const bool replied1 = waitUntil71([conv71, &fake71]() {
+                        return !fake71.seen.isEmpty() && !conv71->busy()
+                               && conv71->messages().size() >= 2;
+                    }, 3000);
+                    expect71(ctxOk, replied1, "发送后模型收到请求并落盘回复");
+                    expect71(ctxOk, f71(ux71(), "pendingFileCount").toInt() == 0,
+                             "发送成功后待发区清空");
+                    QString ctxUser;
+                    if (!fake71.seen.isEmpty()) {
+                        for (const ChatMessage &m : fake71.seen.last()) {
+                            if (m.role == QLatin1String("user")
+                                && m.content.startsWith(QStringLiteral("看看这些文件")))
+                                ctxUser = m.content;
+                        }
+                    }
+                    expect71(ctxOk, !ctxUser.isEmpty(), "模型上下文含本轮用户消息");
+                    expect71(ctxOk, ctxUser.contains(Text::Conv::kAttachIntro), "上下文带附件总标题");
+                    expect71(ctxOk, ctxUser.contains(Text::Conv::kAttachTextHeader.arg(
+                                                   QStringLiteral("note_e71.txt"), clean71(notePath)))
+                                    && ctxUser.contains(marker)
+                                    && ctxUser.contains(QStringLiteral("第二行附件内容")),
+                             "文本附件：内容嵌入上下文（含文件名/路径/正文）");
+                    expect71(ctxOk, ctxUser.contains(
+                                     Text::Conv::kAttachTextTruncated.arg(80).arg(64).arg(65536)),
+                             "超大文本：只嵌前 64KB 并给 read_file offset=65536 续读提示");
+                    expect71(ctxOk, ctxUser.contains(Text::Conv::kAttachFolder.arg(
+                                                   QStringLiteral("sub_e71"), clean71(dirPath))),
+                             "文件夹：只给路径并提示用 list_dir 看第一层（不自动递归）");
+                    expect71(ctxOk, ctxUser.contains(Text::Conv::kAttachDoc.arg(
+                                                   QStringLiteral("c_e71.docx"), clean71(docPath))),
+                             "docx：只给路径引用并说明 read_file 也不支持（不编造内容）");
+                    expect71(ctxOk, ctxUser.contains(Text::Conv::kAttachTextBinary.arg(
+                                                   QStringLiteral("d_e71.bin"), clean71(binPath))),
+                             "二进制附件：如实标注无法作为文本嵌入");
+                    const QVariantList msgs1 = conv71->messages();
+                    expect71(ctxOk, msgs1.size() >= 2, "历史含本轮问答");
+                    if (msgs1.size() >= 2) {
+                        const QVariantMap uRow = msgs1.at(msgs1.size() - 2).toMap();
+                        expect71(ctxOk, uRow.value(QStringLiteral("role")).toString() == "user"
+                                         && uRow.value(QStringLiteral("content")).toString()
+                                                == QStringLiteral("看看这些文件"),
+                                 "历史用户消息正文只保留用户输入（不把文件内容塞进正文）");
+                        const QVariantList fs = uRow.value(QStringLiteral("files")).toList();
+                        expect71(ctxOk, fs.size() == 5, "历史落盘 files 字段 5 个附件元数据");
+                        if (fs.size() == 5) {
+                            const QVariantMap f0 = fs.at(0).toMap();
+                            expect71(ctxOk, f0.value(QStringLiteral("path")).toString() == clean71(notePath)
+                                             && f0.value(QStringLiteral("name")).toString()
+                                                    == QStringLiteral("note_e71.txt")
+                                             && f0.value(QStringLiteral("kind")).toString()
+                                                    == QStringLiteral("text"),
+                                     "附件元数据含 path/name/kind（不含文本内容）");
+                        }
+                        const QString histJson = QString::fromUtf8(
+                            QJsonDocument(conv71->messagesJson()).toJson(QJsonDocument::Compact));
+                        expect71(ctxOk, !histJson.contains(marker),
+                                 "附件文本内容不落盘（历史保持轻量）");
+                    }
+
+                    // 只有附件、没文字 → 占位文本「看看这些附件」
+                    fake71.seen.clear();
+                    expect71(ctxOk, shell->chatDropForTest(QStringList{notePath}), "只拖入一个附件");
+                    expect71(ctxOk, shell->setChatInputForTest(QString()), "清空输入框");
+                    waitMs71(100);
+                    const int histBefore = conv71->messages().size();
+                    expect71(ctxOk, shell->chatSendForTest(), "空文本+附件点击发送");
+                    const bool replied2 = waitUntil71([conv71, &fake71, histBefore]() {
+                        return !fake71.seen.isEmpty() && !conv71->busy()
+                               && conv71->messages().size() >= histBefore + 2;
+                    }, 3000);
+                    expect71(ctxOk, replied2, "纯附件消息发送成功并收到回复");
+                    if (conv71->messages().size() >= histBefore + 2) {
+                        const QVariantMap uRow2 = conv71->messages().at(histBefore).toMap();
+                        expect71(ctxOk, uRow2.value(QStringLiteral("content")).toString()
+                                         == Text::Conv::kAttachPlaceholder,
+                                 "无文字时用户消息用占位文本（附件仍随消息发送）");
+                    }
+
+                    // 模型 roleNames/msgFiles + 气泡路径引用 chip
+                    waitMs71(250);
+                    auto *model71 = qobject_cast<ConversationMessageModel *>(conv71->messageModel());
+                    bool roleOk = model71 != nullptr;
+                    if (roleOk) {
+                        const QHash<int, QByteArray> rn = model71->roleNames();
+                        roleOk = rn.value(ConversationMessageModel::MsgFilesRole) == QByteArray("msgFiles");
+                        bool foundRow = false;
+                        for (int r = 0; r < model71->rowCount(); ++r) {
+                            const QModelIndex idx = model71->index(r);
+                            const QVariantList fl = model71->data(
+                                idx, ConversationMessageModel::MsgFilesRole).toList();
+                            if (!fl.isEmpty()) {
+                                const QVariantMap fm = fl.first().toMap();
+                                foundRow = fm.contains(QStringLiteral("path"))
+                                    && fm.contains(QStringLiteral("kind"));
+                                break;
+                            }
+                        }
+                        roleOk = roleOk && foundRow;
+                    }
+                    expect71(ctxOk, roleOk,
+                             "ConversationMessageModel 新增 msgFiles role 且带附件行可取到元数据");
+                    expect71(ctxOk, f71(ux71(), "bubbleFilesFound").toBool(),
+                             "带附件消息气泡渲染路径引用 chip（bubbleFiles_0）");
+                }
+                conv71->setLlmForTest(origLlm71);
+                conv71->clearHistory();
+                waitMs71(100);
+            }
+        }
+        const bool e71Ok = timeOk && imgOk && readOk && attachOk && ctxOk && uiOk;
+        if (!e71Ok) {
+            qWarning().noquote() << "      E71 分解：time=" << timeOk << " img=" << imgOk
+                                 << " read=" << readOk << " attach=" << attachOk
+                                 << " ctx=" << ctxOk << " ui=" << uiOk
+                                 << " 失败项=" << why71.join(QStringLiteral("、"));
+        }
+        check(71, e71Ok, "对话附件拖放/粘贴+图片上限10张+时间角标与日期分隔同规则+read_file分段续读与不支持格式如实拒绝");
+    } else skip(71, "对话附件拖放/粘贴与时间角标、read_file 分段");
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")
                              .arg(pass).arg(fail);

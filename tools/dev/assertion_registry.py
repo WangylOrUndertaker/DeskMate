@@ -105,6 +105,10 @@ TRIGGERS = {
          "ui/qml/ChatSessionPanel.qml", "ui/assets/translate.json", "core/AppShell",
          "core/CommandChannel", "integration/ILlmClient.h", "tools/test/unit_tests.cpp"],
         # 多会话管理：CRUD/切换隔离/旧数据迁移/会话列表只常驻元数据+正文懒加载/搜索/真实 QML 面板（D-118）
+    71: ["features/conversation/", "features/localfiles/", "ui/qml/pages/ChatPage.qml",
+         "ui/assets/translate.json", "interfaces/TextCatalog", "core/AppShell",
+         "core/CommandChannel", "tools/test/unit_tests.cpp"],
+        # 对话附件拖放/粘贴、图片上限10张、时间角标与日期分隔同规则、read_file 分段与不支持格式如实拒绝（D-119）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----
