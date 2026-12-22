@@ -49,6 +49,9 @@
 | `chatSessionNew` / `chatSessionSearch` / `chatSessionList` / `chatSessionResultLine` / `chatSessionEmpty` | ChatSessionPanel.qml | 面板内新建按钮 / 搜索框（FormField）/ 会话列表（ScrollArea，行内含重命名/删除小按钮）/ 搜索结果计数行 / 空态文案 |
 | `chatSessionRenameDialog` / `chatSessionRenameField` / `chatSessionRenameSave` / `chatSessionRenameCancel` | ChatSessionPanel.qml（Popup） | 重命名弹窗与输入框/保存/取消（T-914） |
 | `chatSessionDeleteConfirm` / `chatSessionDeleteConfirmOk` / `chatSessionDeleteConfirmCancel` | ChatSessionPanel.qml（ConfirmDialog） | 删除会话确认弹窗与确认/取消（T-914） |
+| `chatInputArea` / `pendingStrip` / `pendingFileList` | ChatPage.qml | 对话输入区容器（高度 `inputAreaH` 随待发区自适应）/ 待发区（图片与附件预览、可单个移除）/ 待发附件列表（T-1000/D-119） |
+| `chatDropArea` / `dropOverlay` | ChatPage.qml | 拖放区（接收本地文件/文件夹，拖入高亮 `dropActive`）/ 拖入时的遮罩提示（T-1000/D-119）；`findByObjectName(..., false)` 只查 QObject 树即可找到 |
+| `bubbleFiles_<index>` | ChatPage.qml（Repeater delegate 内） | 气泡附件 chip 容器（T-1000/D-119）；**Repeater delegate 只挂在视觉树（`QQuickItem::childItems()`），不在 window 的 QObject 子树**——`findChildren<QObject*>` 找不到，须用 `AppShell` 的 `findVisualByObjectName(quickWin->contentItem(), ...)` 递归视觉树 |
 
 ---
 
@@ -187,6 +190,18 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 - 诊断（`AppShell::chatUxStateJson` 新增）：`moreSessionItemFound/Text`、`sessionPanelFound/Visible/Width/Height/X`、`sessionListCount/Empty`、`sessionEmptyText`、`sessionSearching`、`sessionKeyword`、`sessionRenameOpen/Text/TargetId`、`sessionDeleteTargetId/Title/Count/ConfirmVisible`、`sessionActiveId/Title`、`sessionListItems`（按 `searching` 取搜索结果或列表项）。
 - 测试钩子（`AppShell`）：`chatSessionsOpenForTest`、`chatSessionPickForTest`、`chatSessionNewForTest`、`chatSessionSearchForTest`、`chatSessionRenameForTest`、`chatSessionDeleteAskForTest`、`chatSessionDeleteDoForTest`。
 - `DataPaths` 新增：`conversationsDir()`、`conversationsIndexFile()`、`conversationSessionsDir()`；`relocate` 递归搬 `conversations`。
+
+---
+
+## 五点九、对话附件与时间角标契约（T-1000 / D-119）
+
+- **消息字段**：每条消息可带 `files`（`QList<QVariantMap>`，每项 `{path,name,kind,size,isDir}`，`kind∈text/folder/doc/binary/image/missing`）落盘；图片仍走 `images`（不进 `files`）；附件文本内容不落盘，`ConversationExtension::buildContext()` 现读现拼；`LocalFilesExtension::read_file` 新增 `offset/limit` 参数与 `kReadOffsetNote/kReadMoreNote/kFormatUnsupported/kReadBadRange/kOffsetBeyond` 文案。
+- **模型角色**：`ConversationMessageModel` 新增 `MsgFilesRole`（角色名 `msgFiles`，`QVariantList`，无附件为空列表）；气泡绑定 `model.msgFiles` 渲染 `bubbleFiles_<index>` chip。
+- **`ConversationExtension` QML 面新增**：`kMaxImageCount=10`、`kMaxAttachFiles=20`、`kMaxAttachTextBytes=64*1024`；`Q_INVOKABLE sendMessageWithAttachments(text, imagePaths, filePaths)`（带附件发送；本地自然语言/意图否决分支要求 `filePaths.isEmpty()` 才走）、`classifyPaths(paths)`（返 `[{path,name,kind,size,isDir,error}]`，`kind∈missing/folder/image/doc/binary/text`，去重；不可用时 `error` 为原因文案，图片 >10MB 记 `kImgTooLarge`）、`maxImages()`、`maxAttachFiles()`；`timeLabel` 改由 `timeBadgeLabel` 生成（今日 `HH:mm`／昨天 `昨天 HH:mm`／同年更早 `M月d日 HH:mm`／跨年 `yyyy年M月d日 HH:mm`）。
+- **`TextCatalog` 新增常量**：`Conv::kImgTooMany/kAttachPlaceholder/kAttachTooMany/kAttachMissing/kAttachIntro/kAttachTextHeader/kAttachTextTruncated/kAttachTextBinary/kAttachTextMissing/kAttachFolder/kAttachDoc`、`Local::kFormatUnsupported/kReadBadRange/kOffsetBeyond/kReadOffsetNote/kReadMoreNote`；`translate.json` 新增 `#000510/#000511/#000512`（185 条）并改 `#000066`。
+- **诊断（`AppShell::chatUxStateJson` 新增）**：`pendingImageCount/pendingImagePaths/pendingFileCount/pendingFiles/pendingHasFiles/maxImages/maxAttachFiles/dropActive/pasteHint/inputAreaHeight/pendingStripVisible/inputAreaFound/inputAreaActualHeight/dropAreaFound/dropAreaWidth/dropAreaHeight/bubbleFilesFound`。
+- **测试钩子（`AppShell`）**：`chatDropForTest(QStringList urlsOrPaths)`、`chatPasteImageForTest()`、`chatRemovePendingImageForTest(int index)`、`chatRemovePendingFileForTest(int index)`、`chatSendForTest()`。
+- **视觉树查找**：`Repeater` delegate 上的 `objectName` 只能沿 `QQuickItem::childItems()` 找；`findVisualByObjectName` 为本契约专用递归（见 §二 `bubbleFiles_<index>`）。
 
 ## 六、维护规则
 
