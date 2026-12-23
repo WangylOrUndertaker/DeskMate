@@ -29,20 +29,9 @@ import glob
 import shutil
 
 import _cliargs
-
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import ROOT, read, write
 ARCHIVE = os.path.join(ROOT, "docs", "archive")
-
-
-def read(path):
-    with io.open(path, "r", encoding="utf-8") as f:
-        return f.read()
-
-
-def write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with io.open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
 
 
 def task_status_map():
@@ -108,7 +97,7 @@ def sync_pointers(moves, dry=False):
         if text != orig:
             changed += 1
             if not dry:
-                write(tp, text)
+                write(tp, text, mkdir=True)
     return changed
 
 

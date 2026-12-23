@@ -24,41 +24,11 @@ import re
 import sys
 
 import _cliargs
-
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-
-def read(path):
-    with io.open(path, "r", encoding="utf-8") as f:
-        return f.read()
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import ROOT, read, write
+from mdtable import split_md_row
 
 
-def write(path, text):
-    with io.open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
-
-
-def split_md_row(line):
-    s = line.strip()
-    if s.startswith("|"):
-        s = s[1:]
-    if s.endswith("|") and not s.endswith("\\|"):
-        s = s[:-1]
-    parts, cur, i = [], "", 0
-    while i < len(s):
-        if s[i] == "\\" and i + 1 < len(s) and s[i + 1] == "|":
-            cur += "|"
-            i += 2
-            continue
-        if s[i] == "|":
-            parts.append(cur.strip())
-            cur = ""
-            i += 1
-            continue
-        cur += s[i]
-        i += 1
-    parts.append(cur.strip())
-    return parts
 
 
 def norm_status(raw):

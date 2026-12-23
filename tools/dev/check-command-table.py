@@ -25,16 +25,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _cliargs
-
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import ROOT, read
 
 # 这些是测试脚本/参数，不是命令通道分发分支，不参与比对
 NON_COMMANDS = {"--selftest", "check-no-console", "check-single-instance"}
-
-
-def read(rel):
-    with io.open(os.path.join(ROOT, rel), encoding="utf-8") as f:
-        return f.read()
 
 
 def code_commands():

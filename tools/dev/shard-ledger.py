@@ -24,8 +24,9 @@ import re
 import sys
 
 import _cliargs
-
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import ROOT, read, write
+from mdtable import split_md_row
 ARCHIVE = os.path.join(ROOT, "docs", "archive")
 
 # 长条目阈值：超过此字符数才搬（短条目本身已是摘要，搬走反增指针开销）
@@ -34,39 +35,6 @@ DIRECTIVE_THRESHOLD = 600
 TASK_ACCEPT_THRESHOLD = 40
 
 
-def read(path):
-    with io.open(path, "r", encoding="utf-8") as f:
-        return f.read()
-
-
-def write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with io.open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
-
-
-def split_md_row(line):
-    """按 Markdown 语义拆表格行（\\| 是转义竖线，与 check-doc-facts 同口径）。"""
-    s = line.strip()
-    if s.startswith("|"):
-        s = s[1:]
-    if s.endswith("|") and not s.endswith("\\|"):
-        s = s[:-1]
-    parts, cur, i = [], "", 0
-    while i < len(s):
-        if s[i] == "\\" and i + 1 < len(s) and s[i + 1] == "|":
-            cur += "|"
-            i += 2
-            continue
-        if s[i] == "|":
-            parts.append(cur.strip())
-            cur = ""
-            i += 1
-            continue
-        cur += s[i]
-        i += 1
-    parts.append(cur.strip())
-    return parts
 
 
 def first_sentence(text, limit=120):
@@ -121,7 +89,7 @@ def shard_directives(dry=False):
                     f"主台账留结论摘要+指针，完整落地过程在此。\n\n"
                     + blk.split("\n", 1)[1].lstrip("\n"))
         if not dry:
-            write(os.path.join(ROOT, arc_rel), arc_body)
+            write(os.path.join(ROOT, arc_rel), arc_body, mkdir=True)
         # 主文件替换为摘要+指针（保留标题行与关联）
         link = f"archive/directives/{did}.md"
         new_blk = (f"### {did} {title}\n\n"
@@ -133,7 +101,7 @@ def shard_directives(dry=False):
         out.append(new_blk)
         moved.append((did, len(blk), len(new_blk)))
     if not dry:
-        write(path, "".join(out))
+        write(path, "".join(out), mkdir=True)
     print(f"[directives] 迁移 {len(moved)} 条长指令到归档，保留 {len(kept)} 条短/活跃指令")
     for did, old, new in moved[:8]:
         print(f"  {did}: {old} → {new} 字符")
@@ -200,14 +168,14 @@ def shard_tasks(dry=False):
                         f"主表留摘要+指针，完整验收叙述在此。\n\n"
                         f"{accept}\n")
             if not dry:
-                write(os.path.join(ROOT, arc_rel), arc_body)
+                write(os.path.join(ROOT, arc_rel), arc_body, mkdir=True)
             target = pointer
         cells[6] = f"{summary}（{target}）"
         new_line = "| " + " | ".join(cells) + " |"
         out.append(new_line)
         moved.append((tid, len(accept), len(cells[6])))
     if not dry:
-        write(path, "\n".join(out))
+        write(path, "\n".join(out), mkdir=True)
     print(f"[tasks] 迁移 {len(moved)} 条长验收叙述，保留 {len(kept)} 条短/已分片")
     for tid, old, new in moved[:6]:
         print(f"  {tid}: 验收列 {old} → {new} 字符")
@@ -227,7 +195,7 @@ def _append_acceptance_to_card(card, tid, accept):
     section = (f"\n\n{marker}\n\n"
                f"> 本节由 D-120/T-1002 从 TASKS.md 验收标准列迁入（完整叙述）。"
                f"主表留摘要+指针。\n\n{accept}\n")
-    write(card, text.rstrip() + section)
+    write(card, text.rstrip() + section, mkdir=True)
 
 
 DELIVERY_CELL_THRESHOLD = 300
@@ -276,7 +244,7 @@ def shard_delivery(dry=False):
         for i, content in long_cells:
             arc_body += f"## 列 {i+1}\n\n{content}\n\n"
         if not dry:
-            write(os.path.join(ROOT, arc_rel), arc_body)
+            write(os.path.join(ROOT, arc_rel), arc_body, mkdir=True)
         # 主表中间列压缩为摘要+指针（只压第一个长列，其余长列也压但共用指针）
         for i, content in long_cells:
             summary = first_sentence(content, limit=60)
@@ -284,7 +252,7 @@ def shard_delivery(dry=False):
         out.append("| " + " | ".join(cells) + " |")
         moved.append(fid)
     if not dry:
-        write(path, head + "\n".join(out) + tail)
+        write(path, head + "\n".join(out) + tail, mkdir=True)
     print(f"[delivery] 迁移 {len(moved)} 条长细节到归档")
     print(f"  示例：{', '.join(moved[:8])}")
     return 0

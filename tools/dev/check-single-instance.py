@@ -28,7 +28,8 @@ import subprocess
 import sys
 import time
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import ROOT
 EXE = os.path.join(ROOT, "build-ninja", "bin", "DeskMate.exe")
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)

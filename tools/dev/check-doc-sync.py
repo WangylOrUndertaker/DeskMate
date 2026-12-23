@@ -30,6 +30,10 @@ import sys
 
 # 同目录工具：未知参数直接报错，不再静默当路径用（T-266 / D-48）
 import _cliargs
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import read
+from mdtable import split_md_row
+from report import fail
 
 # 这些目录是构建产物 / 版本控制内部目录，不属于"项目结构"，不要求出现在 README 目录树
 IGNORED_DIRS = {".git", ".workbuddy", "build-ninja", "build-debug", "build-vs", "__pycache__"}
@@ -66,46 +70,6 @@ LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 READ_ORDER_RE = re.compile(r"^\|\s*\d+[a-z]?\s*\|\s*\[([^\]]+)\]\(([^)]+)\)", re.M)
 
 
-def split_md_row(line):
-    """按 Markdown 语义拆分表格行：`\\|` 是转义竖线，不是列分隔符。
-
-    T-288 修：追溯检查原本直接 `line.split("|")`，而 T-288 的描述里有
-    ``banner.isEmpty() \\|\\| 条件``（一段 C++ 代码）——两个转义竖线被当成
-    两个列分隔符，于是**后面的所有列整体错位**：状态列读到描述里、
-    来源列读到描述里的一句中文，报出「来源列 = '条件`，QML 没建好时…'」
-    这种看不懂的错误。
-
-    这个坑之前一直没暴露，是因为 T-288 当时状态是「开发中（步骤 1/3）」，
-    不在 STRICT_STATUS 里，整行被跳过。**判据没覆盖到的格式错误，
-    等于没有检查。**
-
-    check-doc-facts.py 里早已有同样语义的 split_md_row（T-237 的
-    `conv-set-api <baseUrl>\\|<model>\\|<key>` 踩过），同一份文件两套切法
-    必然对不上——所以这里是**复制而不是重写**，两边行为必须一致。
-    不去 import 它：check-doc-facts 有 argparse 副作用，import 会抢当前
-    进程的命令行参数。
-    """
-    s = line.strip()
-    if s.startswith("|"):
-        s = s[1:]
-    if s.endswith("|") and not s.endswith("\\|"):
-        s = s[:-1]
-    parts, cur, i = [], "", 0
-    while i < len(s):
-        if s[i] == "\\" and i + 1 < len(s) and s[i + 1] == "|":
-            cur += "|"          # 转义竖线，归入当前列的内容
-            i += 2
-            continue
-        if s[i] == "|":
-            parts.append(cur.strip())
-            cur = ""
-            i += 1
-            continue
-        cur += s[i]
-        i += 1
-    parts.append(cur.strip())
-    return parts
-
 # [7] 反向校验用：doc 目录下哪些子目录由台账索引、不要求在文档地图里逐条登记
 #   requirements/ —— 需求单，由 TASKS.md 的来源列（REQ-xxx）索引
 #   handoff/      —— 交接书，由 TASKS.md / DIRECTIVES.md 按任务号索引
@@ -121,11 +85,6 @@ MAIN_HANDBOOKS = ("README.md", "docs/DIRECTIVES.md",
                   "AI_WORK_GUIDE.md", "docs/dev/PROCESS-CHECKLIST.md")
 
 
-def read(path):
-    with open(path, encoding="utf-8") as f:
-        return f.read()
-
-
 def git_query(root, *args):
     """执行 git 查询，返回 stdout（去除首尾空白）；命令失败时返回 None。"""
     import subprocess
@@ -134,11 +93,6 @@ def git_query(root, *args):
     except OSError:
         return None
     return r.stdout.strip() if r.returncode == 0 else None
-
-
-def fail(errors, msg):
-    errors.append(msg)
-    print(f"  ❌ {msg}")
 
 
 def _assertion_registry():

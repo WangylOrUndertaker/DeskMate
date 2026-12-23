@@ -35,8 +35,8 @@ import subprocess
 import sys
 
 import _cliargs
-
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import ROOT, read
 PY = sys.executable
 
 # ---- R2 禁词：用户面文档只写结果性与当前状态 ----
@@ -67,11 +67,6 @@ FLOW_SOURCES = [
     "tools/dev/hooks/pre-commit",
     "tools/dev/hooks/commit-msg",
 ]
-
-
-def read(path):
-    with open(os.path.join(ROOT, path), encoding="utf-8") as f:
-        return f.read()
 
 
 def git(*args):

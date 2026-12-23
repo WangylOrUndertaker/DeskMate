@@ -33,7 +33,8 @@ import sys
 import json
 import argparse
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import ROOT, read
 
 SKIP_DIRS = {".git", ".workbuddy", "build-ninja", "build-debug", "build-vs",
              "__pycache__", "dist", "node_modules"}
@@ -83,11 +84,6 @@ HISTORY_HINT = ("已删除", "已删", "已归档", "已失效", "不再适用",
                 "不存在", "0 命中", "零调用", "归档")
 
 
-def read(p):
-    with open(p, encoding="utf-8", errors="replace") as f:
-        return f.read()
-
-
 def rel(p):
     return os.path.relpath(p, ROOT).replace(os.sep, "/")
 
@@ -110,7 +106,7 @@ def build_source_index():
         for fn in filenames:
             if fn.endswith((".cpp", ".h", ".qml", ".py", ".ps1", ".json", ".iss", ".rc", ".txt", ".qrc")):
                 try:
-                    buf.append(read(os.path.join(dirpath, fn)))
+                    buf.append(read(os.path.join(dirpath, fn), errors="replace"))
                 except OSError:
                     pass
     return "\n".join(buf)
@@ -126,7 +122,7 @@ def current_assert_max():
     p = os.path.join(ROOT, "app", "main.cpp")
     if not os.path.isfile(p):
         return 0
-    nums = [int(m) for m in re.findall(r"\bcheck\(\s*(\d+)\s*,", read(p))]
+    nums = [int(m) for m in re.findall(r"\bcheck\(\s*(\d+)\s*,", read(p, errors="replace"))]
     return max(nums) if nums else 0
 
 
@@ -145,7 +141,7 @@ def main():
     findings = {k: [] for k in "123456"}
 
     for doc in docs:
-        text = read(doc)
+        text = read(doc, errors="replace")
         r = rel(doc)
         base = os.path.dirname(doc)
         lines = text.split("\n")
