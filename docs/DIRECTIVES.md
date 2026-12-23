@@ -70,6 +70,7 @@
 | 设置页改版：左分类导航+行式设置+编辑子窗口（方案A） | D-123 | T-1013/REQ-1001：参照 WorkBuddy 设置页结构——左分类栏（组折叠持久化/最小窗图标栏/搜索过滤）+右栏行式三型（开关即点即存/值行摘要+编辑/列表行区）+页内模态编辑子窗口（保存才落盘，飞书 OAuth 例外）+声明式 section 扩展；**覆盖 D-99 卡片栅格布局规则，处理逻辑不变**；objectName 契约保留；Q1~Q7 全按推荐；E74+check-ui-spec 禁栅格回潮；设置页每次打开回通用（不恢复上次分类） |
 | ConversationExtension 拆四单元+滚动下沉+解析器接口化（P0-1） | D-124 | T-1014：ConversationExtension 2486 行热点拆 SessionStore/AttachmentIntake/ToolLoopController/MessageFacade/ChatScrollController/LocalSkillRouter/ConnProbe 七单元（各≤1000 行，用户拍板门槛 800→1000），门面只做装配协调；ChatPage 滚动/置底时序下沉 C++ ChatScrollController；TodoIntent 经 interfaces/ITextIntent 接口+integration/TodoIntentParser 注入（AppCore 组合根）；check-deps 同层跨模块拦截+check-ledger-shard S10 行数门禁；**外部行为/objectName/E 断言不变** |
 | 意图匹配唯一维护文档+六方向增强 | D-125 | T-1015：INTENT-MATCHING.md 常驻 docs/dev 永不归档（意图匹配唯一维护文档，后期只维护它）；按方案做 A 词表治理（单字同义词须本域锚点/路径 token）+B 三信号置信度（残渣率+锚定强度）+D 有AI承接/学习直达/限流冷却降级+E 模式化学习（patternOf 掩码槽位，学习表 v2 存 saveRoot）+F 窗口化 bigram+G slash-fuzzy 接通（模糊命令确认不直接执行）；C 结构化澄清本轮不做；**后期拓展必须遵循 INTENT-MATCHING.md 规则**：B6b 单字同义词门禁+E75 断言；学习表存储核实符合 D-111 保存根口径 |
+| 修复已配令牌内网站点被 SSRF 误拦 | D-126 | T-1016：T-1009 的 resolvesToPrivate 无条件拦解析到私网的域名，误杀用户已配令牌的内网站点（与 D-109/D-115「配令牌就能读内网站」冲突）；HttpClient 增 setTrustedHostPredicate（组合根注入已配令牌域谓词），解析后私网拦截对已信任域豁免；IP 字面量直连私网恒拒、未配域仍恒拒（安全底线不放松）；E72 补正向断言 |
 
 ---
 
@@ -1014,3 +1015,8 @@
 > 结论：用户指定 INTENT-MATCHING.md 为意图匹配唯一维护文档（常驻 docs/dev 永不归档，后期只维护它，其他规则不改）；拍板按方案做 A/B/D/E/F/G 六方向（C 结构化澄清本轮不做），顺序自定，学习表存储须在软件配置保存目录下，做好后自验，后期拓展必须遵循该文档规则。落地见 [D-125 归档](archive/directives/D-125.md)。
 
 关联：T-1015、E75、`docs/dev/INTENT-MATCHING.md`、`core/IntentResolver.*`、`features/conversation/LocalSkillRouter.*`、`features/conversation/ConversationExtension.*`、`features/conversation/ToolLoopController.*`、`integration/LlmErrorText.*`、`tools/dev/check-capability-sync.py`（B6b）、D-95/D-111（前序意图层与存储口径）
+### D-126 修复已配令牌内网站点被 SSRF 解析后拦截误杀（2026-12-23）
+
+> 结论：用户截图实证内网站点（已配只读令牌、域名解析到私网）被 T-1009 的 resolvesToPrivate 无条件拦死，与 D-109/D-115「配令牌就能读内网站」承诺冲突。修：HttpClient 增 setTrustedHostPredicate（组合根注入已配令牌域谓词），解析后私网拦截对已信任域豁免；IP 字面量直连私网恒拒、未配域仍恒拒（安全底线不放松）；E72 补正向断言。落地见 [D-126 归档](archive/directives/D-126.md)。
+
+关联：T-1016、E72、`integration/HttpClient.h/.cpp`、`app/Bootstrap.cpp`、`app/selftest.cpp`、D-109/D-115（配令牌读内网站承诺）、D-122/T-1009（引入回归的前序）
