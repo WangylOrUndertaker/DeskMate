@@ -372,7 +372,9 @@ listTasks.category = QStringLiteral("task");
         listTasks.aliases = QStringList{QStringLiteral("看任务"), QStringLiteral("任务列表")};
         listTasks.synonyms = QStringList{QStringLiteral("在做什么"), QStringLiteral("有哪些任务"),
                                          QStringLiteral("任务进度"), QStringLiteral("任务列表"),
-                                         QStringLiteral("查任务"), QStringLiteral("看任务")};
+                                         QStringLiteral("查任务"), QStringLiteral("看任务"),
+                                         QStringLiteral("我有什么任务"), QStringLiteral("我的任务"),
+                                         QStringLiteral("有什么任务"), QStringLiteral("任务")};
         listTasks.examples = QStringList{QStringLiteral("/查任务"), QStringLiteral("我有什么任务")};
         listTasks.params = QJsonArray();   // 无参数
         QJsonObject params;
@@ -429,7 +431,8 @@ listTodos.category = QStringLiteral("todo");
         listTodos.aliases = QStringList{QStringLiteral("待办列表"), QStringLiteral("看提醒")};
         listTodos.synonyms = QStringList{QStringLiteral("有什么提醒"), QStringLiteral("待办有哪些"),
                                          QStringLiteral("查待办"), QStringLiteral("看提醒"),
-                                         QStringLiteral("待办列表"), QStringLiteral("我的待办")};
+                                         QStringLiteral("待办列表"), QStringLiteral("我的待办"),
+                                         QStringLiteral("待办"), QStringLiteral("提醒")};
         listTodos.examples = QStringList{QStringLiteral("/查待办"), QStringLiteral("我有哪些待办")};
         QJsonObject ltParams;
         ltParams.insert(QStringLiteral("type"), QStringLiteral("object"));

@@ -50,6 +50,25 @@ bool LocalSkillRouter::runSlashCommand(const QString &text)
         if (!cands.isEmpty() && cands.first().confidence >= 0.7) {
             const CapabilityBus::ToolSpec *spec = m_bus->findTool(cands.first().toolName);
             if (spec) {
+                // T-1017：命令打错字但带了参数（/搜站 xxx）→ 按纠正后的命令直接执行，
+                // 参数不丢、不再问一轮；无参数才给确认提示。
+                if (!argStr.isEmpty()) {
+                    const QJsonObject ex = m_bus->extractArgs(*spec, argStr);
+                    const QJsonObject args = ex.value(QStringLiteral("args")).toObject();
+                    const QString leftover = ex.value(QStringLiteral("leftover")).toString();
+                    const bool directResult = spec->directResult;
+                    if (m_append) m_append(QStringLiteral("user"), trimmed, QString());
+                    if (m_save) m_save();
+                    emit messagesChanged();
+                    const int gen = ++m_localGen;
+                    m_bus->invokeToolAsync(cands.first().toolName, args,
+                        [this, gen, trimmed, directResult, leftover](const QJsonObject &result) {
+                            if (gen != m_localGen)
+                                return;
+                            finishLocalTool(trimmed, result, directResult, leftover);
+                        });
+                    return true;
+                }
                 if (m_append) {
                     m_append(QStringLiteral("user"), trimmed, QString());
                     m_append(QStringLiteral("assistant"),
@@ -313,16 +332,22 @@ void LocalSkillRouter::resetIntentMemory()
 QString LocalSkillRouter::buildCandidateReply(const IntentResolver::IntentResult &r) const
 {
     if (r.candidates.isEmpty())
-        return Text::Conv::kLocalGuide.arg(availableCommands().join(QStringLiteral("、")));
+        return Text::Conv::kLocalGuide;
     QString reply = Text::Conv::kCandidateHead;
     int n = 0;
     for (const IntentResolver::Candidate &c : r.candidates) {
         const CapabilityBus::ToolSpec *spec = m_bus->findTool(c.toolName);
         if (!spec)
             continue;
-        reply += QStringLiteral("\n· /") + spec->title;
-        if (!spec->examples.isEmpty())
-            reply += QStringLiteral("（例：") + spec->examples.first() + QStringLiteral("）");
+        QString example;
+        for (const QString &e : spec->examples) {
+            if (!e.trimmed().startsWith(QLatin1Char('/'))) { example = e; break; }
+        }
+        if (example.isEmpty() && !spec->examples.isEmpty())
+            example = spec->examples.first();
+        reply += QStringLiteral("\n· ") + spec->title;
+        if (!example.isEmpty())
+            reply += QStringLiteral("——直接说「") + example + QStringLiteral("」");
         if (++n >= 3)
             break;
     }

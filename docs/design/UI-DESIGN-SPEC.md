@@ -440,9 +440,9 @@ D-99 的「一功能一卡」响应式栅格已被覆盖——卡片粒度=功�
 
 | 属性 | 规范 |
 |---|---|
-| 左分类栏 | 宽 176（`settingsNav`）；页面宽 < 700 收 44px 图标栏（`iconRail`）；组标题（设置/功能/数据）可折叠，折叠态与当前分类落 settings.json（`settingsNavCollapsed`/`settingsNavCurrent`，重启保持） |
+| 左分类栏 | 宽 176（`settingsNav`）；页面宽 < 700 收 44px 图标栏（`iconRail`）；组标题（设置/功能/数据）仅作分组标签**不可折叠**（T-1017 用户拍板去掉折叠，分类常显）；当前分类不持久化——每次打开回第一个分类（通用） |
 | 分类条目 | 行高 36、圆角 `radiusControlSpec`；选中 `accentSoft` 底 + `accent` 字；搜索未命中置灰（opacity 0.45） |
-| 搜索 | 栏顶 `settingsSearch`（FormField）；纯 QML 过滤行标题/描述/分类名；命中高亮（`accentSoft`）+ 自动展开命中组；无命中右栏空态文案 |
+| 搜索 | 栏顶 `settingsSearch`（FormField）；纯 QML 过滤行标题/描述/分类名；命中高亮（`accentSoft`）；无命中右栏空态文案 |
 | 右栏分区 | 同主题 `surfaceCard` 圆角容器，**内部是行不是卡**：`SettingsRow` 行高 ≥48、1px `borderCard` 分隔线、容器内边距 8 |
 | 行三型 | 开关行（左标题+描述，右 ToggleSwitch，即点即存）；值行（左标题+描述，右值摘要+「编辑/更改」TextButton，密钥只显已配置/未配置）；列表行区（站点令牌每域一行+行内移除+头部添加） |
 | 编辑子窗口 | `SettingsEditDialog`（页内模态 Popup，宽 480、高 ≤560）；草稿态**保存才落盘**、取消/Esc 丢弃；飞书 OAuth「连接」子窗口内即发起（外部浏览器不可草稿化）；测试连接/必填校验在子窗口内 |

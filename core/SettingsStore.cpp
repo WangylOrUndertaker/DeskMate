@@ -315,31 +315,6 @@ void SettingsStore::setTaskNotification(bool on)
     touchAndSave();
 }
 
-// ---- 设置页导航状态（D-123 / T-1013）----
-
-QStringList SettingsStore::settingsNavCollapsed() const
-{
-    QMutexLocker lk(&m_mutex);
-    QStringList out;
-    const QJsonArray arr = m_root.value("settingsNavCollapsed").toArray();
-    for (const QJsonValue &v : arr)
-        if (v.isString()) out << v.toString();
-    return out;
-}
-
-void SettingsStore::setSettingsNavCollapsed(const QStringList &groups)
-{
-    QMutexLocker lk(&m_mutex);
-    if (settingsNavCollapsed() == groups)
-        return;
-    QJsonArray arr;
-    for (const QString &g : groups)
-        arr.append(g);
-    m_root["settingsNavCollapsed"] = arr;
-    touchAndSave();
-}
-
-
 // ---- AI 对话配置（T-205）----
 
 QString SettingsStore::llmBaseUrl() const

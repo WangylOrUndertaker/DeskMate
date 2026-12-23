@@ -25,7 +25,6 @@ Item {
     ]
 
     property string currentCategory: "general"
-    property var collapsedGroups: []
     property string searchText: ""
     property int searchMatchCount: 0
     property bool iconRail: false
@@ -44,31 +43,17 @@ Item {
 
     Component.onCompleted: {
         // 用户拍板：每次打开设置页都回到第一个分类（通用），不恢复上次分类；
-        // 组折叠态仍持久化（折叠是布局偏好，不是导航位置）。
+        // T-1017：左栏分组不再可折叠（用户要求去掉折叠），分类常显。
         currentCategory = "general"
-        if (petSettings)
-            collapsedGroups = petSettings.settingsNavCollapsed
         page.iconRail = width < 700
         page.navWidthActual = page.iconRail ? 44 : 176
         countMatches()
     }
 
-    function groupCollapsed(g) {
-        return collapsedGroups.indexOf(g) >= 0
-    }
-    function toggleGroup(g) {
-        var arr = collapsedGroups.slice()
-        var i = arr.indexOf(g)
-        if (i >= 0) arr.splice(i, 1)
-        else arr.push(g)
-        collapsedGroups = arr
-        if (petSettings) petSettings.setSettingsNavCollapsed(arr)
-    }
     function selectCategory(k) {
         currentCategory = k
     }
     function selectCategoryForTest(k) { selectCategory(k); return true }
-    function toggleGroupForTest(g) { toggleGroup(g); return true }
     function searchForTest(q) { searchText = q; return true }
     function openEditForTest(k) { openEdit(k); return true }
 
@@ -163,7 +148,6 @@ Item {
                             height: childrenRect.height
                             spacing: 2
                             property var g: modelData
-                            property bool collapsed: page.groupCollapsed(g.key)
                             property bool groupHasMatch: {
                                 if (page.searchText.length === 0) return true
                                 for (var i = 0; i < page.categories.length; ++i) {
@@ -179,25 +163,11 @@ Item {
                                 width: groupCol.width
                                 height: 22
                                 visible: !page.iconRail
-                                RowLayout {
+                                Text {
                                     anchors.fill: parent
-                                    spacing: 4
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: g.label
-                                        font.pixelSize: theme.fontHint
-                                        color: theme.inkTertiary
-                                    }
-                                    Text {
-                                        text: collapsed ? "▸" : "▾"
-                                        font.pixelSize: theme.fontHint
-                                        color: theme.inkTertiary
-                                    }
-                                }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: page.toggleGroup(g.key)
+                                    text: g.label
+                                    font.pixelSize: theme.fontHint
+                                    color: theme.inkTertiary
                                 }
                             }
 
@@ -211,7 +181,6 @@ Item {
                                     property bool dimmed: page.searchText.length > 0 && !page.categoryMatches(c)
                                     width: parent ? parent.width : 0
                                     height: 36
-                                    visible: !collapsed || page.searchText.length > 0
                                     radius: theme.radiusControlSpec
                                     color: selected ? theme.accentSoft : (navMouse.containsMouse ? theme.hoverOverlay : "transparent")
                                     opacity: dimmed ? 0.45 : 1.0

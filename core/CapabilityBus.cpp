@@ -308,7 +308,21 @@ QJsonObject CapabilityBus::extractArgs(const ToolSpec &spec, const QString &argS
         const QString kind = p.value(QStringLiteral("kind")).toString();
         if (name.isEmpty())
             continue;
-        if (kind == QLatin1String("path")) {
+        if (kind == QLatin1String("host")) {
+            // T-1017：显式域名只在句首才算（「wiki.example.com 客户配置」）；
+            // 无域名 → 空，handler 自动选已配令牌站点，剩余整句归 query。
+            static const QRegularExpression hostRe(
+                QStringLiteral("^(?:https?://)?[a-z0-9][a-z0-9-]*(?:\\.[a-z0-9][a-z0-9-]*)+(?::[0-9]+)?/?"),
+                QRegularExpression::CaseInsensitiveOption);
+            const QRegularExpressionMatch m = hostRe.match(remaining);
+            if (m.hasMatch()) {
+                args.insert(name, m.captured(0));
+                remaining.remove(m.capturedStart(0), m.capturedLength(0));
+                remaining = remaining.trimmed();
+            } else {
+                args.insert(name, QString());
+            }
+        } else if (kind == QLatin1String("path")) {
             const QRegularExpressionMatch m = pathRe.match(remaining);
             if (m.hasMatch()) {
                 QString path = m.captured(0);
@@ -324,7 +338,6 @@ QJsonObject CapabilityBus::extractArgs(const ToolSpec &spec, const QString &argS
                 args.insert(name, QString());   // 没提取到→空，handler 如实报错
             }
         } else {
-            // nl：取剩余自然语言（整段，不剥离）
             args.insert(name, remaining);
             remaining.clear();
         }

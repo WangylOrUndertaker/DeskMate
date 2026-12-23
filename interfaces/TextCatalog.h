@@ -78,10 +78,10 @@ extern const QString kEmptyReply;       // "模型没有返回内容，请稍后
 extern const QString kToolRelayFail;    // "工具结果回传失败，请检查接口配置"
 extern const QString kNotConfigured;    // 未配置引导（含 / 技能提示）
 extern const QString kLeftoverHint;     // "（%1）需配置 AI 后才能进一步分析。"
-extern const QString kLocalGuide;       // 无AI不命中引导："没听懂。可用本地技能：%1（输入 / 查看）。"
+extern const QString kLocalGuide;       // 无AI不命中引导：换说法示例 + / 仅查看
 extern const QString kBlocked;          // 否定/询问否决："这是%1，我先不执行。如需…请明确说。"
-extern const QString kCandidateHead;    // 候选兜底开头："你是想用这些技能吗？"
-extern const QString kCandidateTail;    // 候选兜底结尾："输入 / 查看全部，或照着示例说。"
+extern const QString kCandidateHead;    // 候选兜底开头："这句我有点拿不准，你是想："
+extern const QString kCandidateTail;    // 候选兜底结尾：直接回复即可；/ 仅查看
 extern const QString kCorrected;        // 显式纠正："好，已记下这次纠正，下次不会认错。"
 extern const QString kSlashFuzzyAsk;    // 模糊命令确认："没有「%1」，你是想 /%2 吗？确认后请重发。"
 extern const QString kRateLimitHold;    // 限流窗口内降级："接口还在限流冷却（约 %1 秒），这条先不发。可稍后重发，或换个说法用本地技能。"

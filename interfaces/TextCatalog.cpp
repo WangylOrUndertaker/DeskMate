@@ -58,10 +58,10 @@ const QString kNotConfigured = QStringLiteral(
     "尚未配置 AI 接口：请在设置页填写接口地址、模型名与密钥。"
     "没配置时输入 / 可使用本地技能（读取文件、设提醒等）。");
 const QString kLeftoverHint = QStringLiteral("「%1」需配置 AI 后才能进一步分析。");
-const QString kLocalGuide = QStringLiteral("没听懂这句话。可用本地技能：%1。输入 / 查看用法。");
+const QString kLocalGuide = QStringLiteral("这句我没把握对应到哪个能力，换个说法试试（比如「读取文件 C:\\note.txt」「明天九点提醒我交周报」）；输入 / 可以查看已支持的能力。");
 const QString kBlocked = QStringLiteral("这是%1，我先不执行。如果确实要做，请明确说一句（如「读取文件 C:\\note.txt」）。");
-const QString kCandidateHead = QStringLiteral("你是想用这些技能吗？");
-const QString kCandidateTail = QStringLiteral("输入 / 查看全部，或照着示例说。");
+const QString kCandidateHead = QStringLiteral("这句我有点拿不准，你是想：");
+const QString kCandidateTail = QStringLiteral("直接回复上面任意一句就行；输入 / 只是查看能力清单。");
 const QString kCorrected = QStringLiteral("好，已记下这次纠正，下次不会认错。");
 const QString kSlashFuzzyAsk = QStringLiteral("没有「%1」这个命令。你是想用 /%2 吗？确认后请重新发送完整命令。");
 const QString kRateLimitHold = QStringLiteral("接口还在限流冷却中（约 %1 秒），这条先不发送。请稍后重发；也可以换个说法，本地技能不受限流影响。");
@@ -355,13 +355,14 @@ const QString kLoginWallApiHint = QStringLiteral(
 const QString kSearchToolTitle = QStringLiteral("搜站点");
 const QString kSearchToolDesc = QStringLiteral(
     "在用户已配只读令牌的站点内按关键词/标题搜索，返回候选页面的标题与链接。"
-    "host 为已配令牌的域名，query 为搜索词。拿到链接后用 fetch_url 读正文。"
+    "query 为搜索词；host 可省略——省略时自动搜全部已配令牌站点，用户点名某站时才填 host。"
+    "拿到链接后用 fetch_url 读正文。"
     "仅当用户要在某站点找内容且没给链接时调用；配了只读令牌即可搜（默认通用检索模板，"
     "特殊站点可在规则目录的「站点模板规则.md」里配检索模板覆盖）。");
 const QString kSearchNeedQuery = QStringLiteral(
     "请给出搜索关键词，如 /搜站点 wiki.example.com 客户配置");
 const QString kSearchNeedHost = QStringLiteral(
-    "请给出要搜索的站点域名（须已在设置页配只读令牌），如 /搜站点 wiki.example.com 客户配置");
+    "还没配置可检索的站点。到设置页「站点令牌」给内网站点配个只读令牌，之后直接说「查询下 ××」就能搜；也可指定域名，如 /搜站点 wiki.example.com 客户配置");
 const QString kSearchNoToken = QStringLiteral(
     "域名 %1 还没配访问令牌，无法带身份检索。请到设置页「站点令牌」为该域添加只读令牌后重试。");
 const QString kSearchFail = QStringLiteral(

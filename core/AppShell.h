@@ -191,13 +191,12 @@ public:
     QJsonObject chatUxStateJson() const;
 
     // ---- D-123 / T-1013：设置页改版诊断与测试驱动 ----
-    // 只读快照：分类/折叠/搜索/子窗口/行式结构。规则仍在 QML，这里只读结果。
+    // 只读快照：分类/搜索/子窗口/行式结构。规则仍在 QML，这里只读结果。
     QJsonObject settingsUxStateJson() const;
-    // 测试用：设置页分类切换/组折叠/搜索/开子窗口/草稿/保存/取消（等价用户操作）。
+    // 测试用：设置页分类切换/搜索/开子窗口/草稿/保存/取消（等价用户操作）。
     bool settingsNavForTest(const QString &category);
     // 读导航项相对设置页根的几何（供真实鼠标点击探针/截图核对）。
     QJsonObject settingsItemRect(const QString &key) const;
-    bool settingsToggleGroupForTest(const QString &group);
     bool settingsSearchForTest(const QString &keyword);
     bool settingsOpenEditForTest(const QString &kind);
     bool settingsEditDraftForTest(const QString &field, const QString &value);

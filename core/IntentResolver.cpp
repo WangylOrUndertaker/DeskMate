@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QtMath>
 #include <algorithm>
+#include <climits>
 
 namespace DeskMate {
 
@@ -166,6 +167,18 @@ bool IntentResolver::hasTriggerResidue(const QString &text, const QString &hitWo
     QString rest = text;
     rest.remove(normalize(hitWord));
     rest = rest.simplified();
+    static const QStringList leadVerbs = {
+        QStringLiteral("帮我看看"), QStringLiteral("帮我查看"), QStringLiteral("查看"),
+        QStringLiteral("看看"), QStringLiteral("看下"), QStringLiteral("看一下"),
+        QStringLiteral("看一看"), QStringLiteral("打开"), QStringLiteral("列出"),
+        QStringLiteral("读一下"),
+    };
+    for (const QString &v : leadVerbs) {
+        if (rest.startsWith(v)) { rest = rest.mid(v.size()).trimmed(); break; }
+    }
+    static const QRegularExpression leadFiller(QStringLiteral(
+        "^(?:我们|我的|我|本地|一下|下)[\\s，,、]*"));
+    rest.remove(leadFiller);
     if (rest.size() < 2)
         return false;
     for (const CapabilityBus::ToolSpec &t : m_bus->tools()) {
@@ -241,14 +254,28 @@ QList<IntentResolver::Candidate> IntentResolver::rankCandidates(const QString &n
     static const QStringList baseAnchors = {
         QStringLiteral("文件"), QStringLiteral("目录"), QStringLiteral("文件夹"),
         QStringLiteral("路径"), QStringLiteral("内容"), QStringLiteral("文档"),
-        QStringLiteral("磁盘"), QStringLiteral("盘"),
+        QStringLiteral("磁盘"), QStringLiteral("盘"), QStringLiteral("仓库"),
     };
     static const QRegularExpression pathLikeRe(QStringLiteral(
         "(?:[a-z]:[\\\\/]|\\\\\\\\)|https?://"));
-    // 槽位信号：路径/URL/数字，或时间词（待办的事由+时间齐全也是强表述）。
+    // 槽位信号：路径/URL/数字；时间词只对待办类算槽位（「我今天的任务好多」的
+    // 「今天」是闲聊成分，不是任务查询的参数）。
     static const QRegularExpression slotRe(QStringLiteral(
-        "(?:[a-z]:[\\\\/]|\\\\\\\\)|https?://|[0-9]|"
+        "(?:[a-z]:[\\\\/]|\\\\\\\\|https?://|[0-9])"));
+    static const QRegularExpression timeSlotRe(QStringLiteral(
         "明天|今天|后天|大后天|明早|今晚|明晚|今早|下周|本周|周一|周二|周三|周四|周五|周六|周日|月底"));
+    // T-1017：句首豁免只给整句式触发短语（我有什么任务/有哪些文件…）。
+    // 泛动词（看看/查看）与裸通用词（任务/待办/搜索）在句首仍走 B 信号——
+    // 「看看这天气」「我今天的任务好多」降候选；「待办」「搜索 X」剥词后
+    // 无闲聊残渣不扣，保持直达。
+    static const QStringList genericVerbs = {
+        QStringLiteral("查看"), QStringLiteral("看看"), QStringLiteral("看下"),
+        QStringLiteral("看一下"), QStringLiteral("看一看"), QStringLiteral("打开"),
+        QStringLiteral("读一下"), QStringLiteral("读读"), QStringLiteral("瞧一眼"),
+        QStringLiteral("读一读"), QStringLiteral("查阅"), QStringLiteral("列出"),
+        QStringLiteral("任务"), QStringLiteral("待办"), QStringLiteral("提醒"),
+        QStringLiteral("进度"), QStringLiteral("搜索"), QStringLiteral("查询"),
+    };
 
     for (const CapabilityBus::ToolSpec &t : m_bus->tools()) {
         if (!t.localCallable)
@@ -264,7 +291,8 @@ QList<IntentResolver::Candidate> IntentResolver::rankCandidates(const QString &n
         } else if (t.category == QLatin1String("todo")) {
             domainAnchors << QStringLiteral("明天") << QStringLiteral("今天")
                           << QStringLiteral("后天") << QStringLiteral("点")
-                          << QStringLiteral("提醒");
+                          << QStringLiteral("提醒") << QStringLiteral("周报")
+                          << QStringLiteral("开会") << QStringLiteral("吃药");
         } else if (t.category == QLatin1String("feishu")) {
             domainAnchors << QStringLiteral("飞书") << QStringLiteral("考勤")
                           << QStringLiteral("打卡");
@@ -279,12 +307,14 @@ QList<IntentResolver::Candidate> IntentResolver::rankCandidates(const QString &n
         QStringList exact = t.aliases;
         exact.prepend(t.title);
         exact.prepend(t.name);
+        int exactIdx = -1;
         for (const QString &w : exact) {
             const QString nw = normalize(w);
             if (cmdWord == nw || (!isSlash && normText.contains(nw) && nw.size() >= 2)) {
                 best.confidence = 1.0;
                 best.source = isSlash ? QStringLiteral("slash-exact") : QStringLiteral("synonym");
                 best.hitWord = w;
+                exactIdx = normText.indexOf(nw);
                 break;
             }
         }
@@ -292,10 +322,18 @@ QList<IntentResolver::Candidate> IntentResolver::rankCandidates(const QString &n
         // ② 同义词表（synonyms）包含 → 0.9
         // T-1015（A）：单字同义词（读/看/写/存…）单独出现只给 0.55（候选不执行），
         // 须伴随本域锚点或路径/URL token 才升 0.9——D-56 准入标准推广到全部词表。
+        // T-1017：取最长命中词（「有哪些任务」优先于「任务」），剥词更准、残渣误判更少。
+        int synIdx = -1;
         if (best.confidence < 0.9) {
+            int bestLen = 0;
+            int bestIdx = INT_MAX;
             for (const QString &w : t.synonyms) {
                 const QString nw = normalize(w);
-                if (nw.size() >= 1 && normText.contains(nw)) {
+                const int idx = normText.indexOf(nw);
+                if (nw.size() >= 1 && idx >= 0
+                    && (nw.size() > bestLen || (nw.size() == bestLen && idx < bestIdx))) {
+                    bestLen = nw.size();
+                    bestIdx = idx;
                     if (nw.size() == 1 && !hasDomainAnchor && !hasPathToken && !isSlash) {
                         best.confidence = 0.55;
                     } else {
@@ -303,10 +341,11 @@ QList<IntentResolver::Candidate> IntentResolver::rankCandidates(const QString &n
                     }
                     best.source = QStringLiteral("synonym");
                     best.hitWord = w;
-                    break;
+                    synIdx = idx;
                 }
             }
         }
+        const int hitIdx = exactIdx >= 0 ? exactIdx : synIdx;
 
         // ③ 命令模糊（编辑距离≤2 或前缀）→ 0.7~0.85
         if (isSlash && best.confidence < 0.7 && !cmdWord.isEmpty()) {
@@ -341,23 +380,35 @@ QList<IntentResolver::Candidate> IntentResolver::rankCandidates(const QString &n
             }
         }
 
-        // T-1015（B）：三信号置信度——词面命中之上叠加残渣率与锚定强度。
-        // ① 剥词后仍有其它工具触发残渣 → 扣 0.25（这句话可能另有所指）；
-        // ② 剥词后剩余 ≥2 字、既无槽位（路径/URL/数字）也无本域锚点 → 扣 0.3——
-        // 「看看这天气」「我今天的任务好多」这类通用词干扰句从执行档拉回候选档。
-        // 强表述（「看看 C:\…」「明天九点提醒我交周报」）有槽位/锚点，不受影响。
-        if (!isSlash && best.confidence >= 0.8 && best.source != QLatin1String("learned")) {
-            if (hasTriggerResidue(normText, best.hitWord, t.name)) {
+        // T-1017（B 修正）：触发短语在句首且非泛动词/裸通用词 = 整句式指令
+        // （「我有什么任务」「有哪些文件」），不降档；其余叠加残渣率/锚定强度。
+        // 搜索类的剩余文本就是 query 本身，算槽位不扣（「搜索 夸克」直达）。
+        bool leading = hitIdx == 0;
+        if (leading) {
+            const QString nh = normalize(best.hitWord);
+            for (const QString &g : genericVerbs) {
+                if (nh == normalize(g)) { leading = false; break; }
+            }
+        }
+        if (!isSlash && best.confidence >= 0.8 && best.source != QLatin1String("learned") && !leading) {
+            const bool searchLike = t.name == QLatin1String("search_site")
+                || t.name == QLatin1String("web_search");
+            if (!searchLike && hasTriggerResidue(normText, best.hitWord, t.name)) {
                 best.confidence = qMax(0.5, best.confidence - 0.25);
-            } else {
+            } else if (!searchLike) {
                 QString rest = normText;
                 rest.remove(normalize(best.hitWord));
                 rest = rest.simplified();
+                static const QRegularExpression leadFiller(QStringLiteral(
+                    "^(?:我们|我的|我|本地|一下|下)[\\s，,、]*"));
+                rest.remove(leadFiller);
                 bool restHasAnchor = false;
                 for (const QString &a : domainAnchors) {
                     if (rest.contains(a)) { restHasAnchor = true; break; }
                 }
-                if (rest.size() >= 2 && !slotRe.match(rest).hasMatch() && !restHasAnchor)
+                const bool hasSlot = slotRe.match(rest).hasMatch()
+                    || (t.category == QLatin1String("todo") && timeSlotRe.match(rest).hasMatch());
+                if (rest.size() >= 2 && !hasSlot && !restHasAnchor)
                     best.confidence = qMax(0.5, best.confidence - 0.3);
             }
         }
@@ -366,7 +417,7 @@ QList<IntentResolver::Candidate> IntentResolver::rankCandidates(const QString &n
             out.append(best);
     }
 
-    std::sort(out.begin(), out.end(), [](const Candidate &a, const Candidate &b) {
+    std::stable_sort(out.begin(), out.end(), [](const Candidate &a, const Candidate &b) {
         return a.confidence > b.confidence;
     });
     return out;
@@ -413,7 +464,7 @@ QList<IntentResolver::Candidate> IntentResolver::slashFuzzyCandidates(const QStr
         if (best.confidence > 0.0)
             out.append(best);
     }
-    std::sort(out.begin(), out.end(), [](const Candidate &a, const Candidate &b) {
+    std::stable_sort(out.begin(), out.end(), [](const Candidate &a, const Candidate &b) {
         return a.confidence > b.confidence;
     });
     return out;
@@ -526,6 +577,39 @@ IntentResolver::IntentResult IntentResolver::resolve(const QString &text, bool h
 
     // ⑥ 候选 + 仲裁
     QList<Candidate> cands = rankCandidates(body, isSlash);
+
+    // T-1017：句首泛动词（查看/看看/查/列出…）本身不携带工具信息，它后面的
+    // 领域名词才决定意图（「查看我们本地有哪些仓库」→ 目录/仓库类）。
+    // 泛动词剥掉后让名词工具以句首身份参评，避免 read_file 的「查看」抢跑。
+    if (!isSlash && !cands.isEmpty() && cands.first().confidence <= 0.9
+        && cands.first().source == QLatin1String("synonym")) {
+        const QString topHit = normalize(cands.first().hitWord);
+        const bool topIsGenericVerb =
+            topHit == QLatin1String("查看") || topHit == QLatin1String("看看")
+            || topHit == QLatin1String("看下") || topHit == QLatin1String("看一下")
+            || topHit == QLatin1String("查一下") || topHit == QLatin1String("列出");
+        if (topIsGenericVerb && norm.startsWith(topHit) && norm.size() > topHit.size()) {
+            QString stripped = body.mid(topHit.size()).trimmed();
+            static const QRegularExpression leadFiller(QStringLiteral(
+                "^(?:我们|我的|我|本地|一下|下)[\\s，,、]*"));
+            stripped.remove(leadFiller);
+            const QList<Candidate> c2 = rankCandidates(stripped, false);
+            if (!c2.isEmpty() && c2.first().confidence >= 0.9
+                && c2.first().toolName != cands.first().toolName)
+                cands = c2;
+        }
+    }
+    // T-1017：泛动词单独一句（「查看」「列出」无宾语）→ 不执行，澄清问宾语。
+    // 裸通用词单独一句（「待办」「任务」）是完整查询意图，保持直达。
+    if (!isSlash && !cands.isEmpty() && cands.first().confidence <= 0.9) {
+        const QString topHit = normalize(cands.first().hitWord);
+        const bool bareVerb = topHit == QLatin1String("查看") || topHit == QLatin1String("看看")
+            || topHit == QLatin1String("看下") || topHit == QLatin1String("看一下")
+            || topHit == QLatin1String("列出") || topHit == QLatin1String("打开");
+        if (bareVerb && norm == topHit)
+            cands.clear();
+    }
+
     r.candidates = cands.mid(0, 3);
     if (cands.isEmpty()) {
         r.needClarify = true;
@@ -566,8 +650,6 @@ void IntentResolver::forgetContext()
     m_lastTool.clear();
     m_lastArgs = QJsonObject();
     m_lastAt = QDateTime();
-    m_learned.clear();
-    m_patterns.clear();
 }
 
 // ---- Ph4：反馈迭代（本地学习表）----

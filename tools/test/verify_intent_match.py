@@ -16,7 +16,7 @@ import time
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "test"))
 sys.path.insert(0, os.path.join(ROOT, "tools", "dev"))
-from e2e_test import ipc, wait_status, data_file  # noqa: E402
+from e2e_test import ipc, ipc_authed, wait_status, data_file  # noqa: E402
 from _cliargs import reject_unknown  # noqa: E402
 
 EXE = os.path.join(ROOT, "build-ninja", "bin", "DeskMate.exe")
@@ -33,10 +33,21 @@ def start():
 
 
 def last_assistant():
+    # D-118 多会话：conversation.json 只存 sessionStorage 指针，正文在
+    # conversations/sessions/<activeSessionId>.json；旧单文件结构兜底。
     try:
         with open(HIST, encoding="utf-8") as f:
-            hist = json.load(f).get("messages", [])
-        for m in reversed(hist):
+            root = json.load(f)
+        msgs = root.get("messages", [])
+        if not msgs:
+            idx_path = os.path.join(os.path.dirname(HIST), "conversations", "index.json")
+            with open(idx_path, encoding="utf-8") as f:
+                idx = json.load(f)
+            sid = idx.get("activeSessionId", "")
+            sp = os.path.join(os.path.dirname(HIST), "conversations", "sessions", sid + ".json")
+            with open(sp, encoding="utf-8") as f:
+                msgs = json.load(f).get("messages", [])
+        for m in reversed(msgs):
             if m.get("role") == "assistant":
                 return m.get("content", "")
     except Exception:
@@ -59,7 +70,7 @@ def main():
         if st.get("configured"):
             print("  ⏭ 已配置 AI，本地意图路由项跳过（有AI走function calling+否决）")
             # Ph2 否决：否定句不声明工具→模型只问答不执行。验回复不含工具执行结果。
-            ipc("conv-send 我不想读文件")
+            ipc_authed("conv-send 我不想读文件")
             # 等回复结束（busy true→false）
             deadline = time.time() + 40
             saw = False
@@ -85,25 +96,25 @@ def main():
         tmp.close()
 
         # ① 同义表述命中
-        ipc("conv-send 看看 %s" % tmp.name)
+        ipc_authed("conv-send 看看 %s" % tmp.name)
         time.sleep(0.8)
         r1 = last_assistant()
         check("同义「看看」命中 read_file 读到内容", marker in r1, fails, r1[:40])
 
         # ② 否定不执行
-        ipc("conv-send 我不想读文件")
+        ipc_authed("conv-send 我不想读文件")
         time.sleep(0.6)
         r2 = last_assistant()
         check("否定句不执行（先不执行）", "先不执行" in r2 or "否定" in r2, fails, r2[:40])
 
         # ③ 询问不执行
-        ipc("conv-send 读取文件是什么意思")
+        ipc_authed("conv-send 读取文件是什么意思")
         time.sleep(0.6)
         r3 = last_assistant()
         check("询问句不执行", "先不执行" in r3 or "询问" in r3, fails, r3[:40])
 
         # ④ 兜底给候选（不命中时）
-        ipc("conv-send 今天天气怎么样")
+        ipc_authed("conv-send 今天天气怎么样")
         time.sleep(0.6)
         r4 = last_assistant()
         check("不命中给候选/引导（非空）", len(r4) > 0, fails, r4[:40])

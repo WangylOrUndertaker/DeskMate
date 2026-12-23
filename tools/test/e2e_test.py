@@ -212,6 +212,49 @@ def _ipc_ctypes(cmd, timeout):
     return json.loads(data.decode("utf-8").strip().splitlines()[0])
 
 
+def ipc_authed(cmd, timeout=3.0):
+    """T-1011 后写命令须握手：同一连接内先 auth <saveRoot/.cmd-token> 再发 cmd。
+
+    ipc() 每次新开连接，握手态不跨连接——写命令（conv-send/todo-add 等）必须
+    用本函数在同一条管道里完成 auth+cmd，否则被「写命令需先握手」拒绝。
+    """
+    token_path = os.path.join(save_root(), ".cmd-token")
+    GENERIC_READ, GENERIC_WRITE, OPEN_EXISTING = 0x80000000, 0x40000000, 3
+    handle = kernel32.CreateFileW(PIPE_NAME, GENERIC_READ | GENERIC_WRITE, 0, None, OPEN_EXISTING, 0, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise RuntimeError("open pipe failed: %d" % kernel32.GetLastError())
+
+    def roundtrip(line):
+        written = wintypes.DWORD(0)
+        payload = (line + "\n").encode("utf-8")
+        kernel32.WriteFile(handle, payload, len(payload), ctypes.byref(written), None)
+        data = b""
+        deadline = time.time() + timeout
+        while time.time() < deadline and b"\n" not in data:
+            buf = ctypes.create_string_buffer(4096)
+            got = wintypes.DWORD(0)
+            if not kernel32.ReadFile(handle, buf, 4096, ctypes.byref(got), None):
+                break
+            data += buf.raw[: got.value]
+        if not data.strip():
+            raise RuntimeError("empty response from pipe")
+        return json.loads(data.decode("utf-8").strip().splitlines()[0])
+
+    try:
+        # token 懒生成：首次 auth 时服务端才写 .cmd-token。文件不在就先发一次
+        # 任意 auth 触发生成，再读文件拿真 token 在同连接握手。
+        if not os.path.exists(token_path):
+            roundtrip("auth bootstrap")
+        with open(token_path, encoding="utf-8") as f:
+            token = f.read().strip()
+        a = roundtrip("auth " + token)
+        if not a.get("ok"):
+            raise RuntimeError("auth failed: %s" % a)
+        return roundtrip(cmd)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def wait_status(timeout=10.0):
     """等待命令通道就绪并返回 status 响应。"""
     deadline = time.time() + timeout

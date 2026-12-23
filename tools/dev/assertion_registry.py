@@ -120,6 +120,10 @@ TRIGGERS = {
          "features/webread/", "core/AppCore", "integration/LlmErrorText",
          "tools/test/intent_corpus.json"],
         # 意图匹配增强：词表治理+三信号置信度+有AI承接/限流降级+模式化学习+窗口bigram+slash-fuzzy（T-1015/D-125）
+    76: ["core/IntentResolver", "core/CapabilityBus", "features/conversation/",
+         "features/localfiles/", "features/webread/", "core/AppCore",
+         "interfaces/TextCatalog", "tools/test/intent_corpus.json"],
+        # 意图交互修复：search_site自动选站+短表述直达+动词名词组合+默认目录+对话式澄清+学习表跨会话（T-1017/D-127）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

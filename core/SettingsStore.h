@@ -46,9 +46,6 @@ class SettingsStore : public QObject
     Q_PROPERTY(bool webOpenNet READ webOpenNet NOTIFY settingsChanged)
     // D-109：搜索服务地址（设置页「搜索服务」卡片绑定显示；Key 只进凭据管理器）
     Q_PROPERTY(QString webSearchEndpoint READ webSearchEndpoint NOTIFY settingsChanged)
-    // D-123：设置页左栏组折叠态（组 key 数组，重启保持）。
-    // 当前分类不持久化——用户拍板每次打开设置页都回到第一个分类（通用）。
-    Q_PROPERTY(QStringList settingsNavCollapsed READ settingsNavCollapsed NOTIFY settingsChanged)
 public:
     explicit SettingsStore(QObject *parent = nullptr);
     // T-950 / B9：测试注入路径（不传则用 DataPaths::settingsFile()，保存根下）。
@@ -80,12 +77,6 @@ public:
     // 不留死开关（T-911 教训：写了属性却没人读，开关看着能用实际无效）。
     bool taskNotification() const;      // 任务完成系统通知
     Q_INVOKABLE void setTaskNotification(bool on);
-
-    // ---- 设置页导航状态（D-123 / T-1013）----
-    // 折叠态/当前分类是纯 UI 状态，但用户要求重启保持，故落 settings.json
-    //（schema v4 内加键，读旧补默认，不升版本不迁移数据）。
-    QStringList settingsNavCollapsed() const;
-    Q_INVOKABLE void setSettingsNavCollapsed(const QStringList &groups);
 
     // ---- AI 对话配置（T-205）----
     // baseUrl / model 存 state.json（非敏感）；apiKey 只存 Windows 凭据管理器（经 ICredentialStore），

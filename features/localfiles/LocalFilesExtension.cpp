@@ -328,7 +328,11 @@ listDir.category = QStringLiteral("files");
     listDir.aliases = QStringList{QStringLiteral("列目录"), QStringLiteral("看目录"), QStringLiteral("打开目录")};
     listDir.synonyms = QStringList{QStringLiteral("列出"), QStringLiteral("目录里有什么"),
                                    QStringLiteral("看看目录"), QStringLiteral("有哪些文件"),
-                                   QStringLiteral("文件夹里有什么")};
+                                   QStringLiteral("文件夹里有什么"), QStringLiteral("有哪些仓库"),
+                                   QStringLiteral("哪些仓库"), QStringLiteral("本地有哪些"),
+                                   QStringLiteral("有哪些目录"), QStringLiteral("仓库列表"),
+                                   QStringLiteral("目录"), QStringLiteral("文件夹"),
+                                   QStringLiteral("仓库")};
     listDir.examples = QStringList{TextBridge::t("#000440"),
                                    TextBridge::t("#000441")};
     QJsonObject lparam;
@@ -340,21 +344,21 @@ listDir.category = QStringLiteral("files");
     QJsonObject dprops;
     QJsonObject dpathProp;
     dpathProp.insert(QStringLiteral("type"), QStringLiteral("string"));
-    dpathProp.insert(QStringLiteral("description"), QStringLiteral("目录绝对路径"));
+    dpathProp.insert(QStringLiteral("description"),
+                     QStringLiteral("目录绝对路径；可省略——省略时列保存目录"));
     dprops.insert(QStringLiteral("path"), dpathProp);
     dparams.insert(QStringLiteral("properties"), dprops);
-    dparams.insert(QStringLiteral("required"), QJsonArray{QStringLiteral("path")});
+    dparams.insert(QStringLiteral("required"), QJsonArray{});
     listDir.paramsJson = dparams;
     listDir.localCallable = true;
     listDir.slashUsage = QStringLiteral("/列出目录");
     listDir.directResult = false;
-    listDir.handler = [](const QJsonObject &args) -> QJsonObject {
+    SettingsStore *dirSettings = m_settings;
+    listDir.handler = [dirSettings](const QJsonObject &args) -> QJsonObject {
         QJsonObject out;
-        const QString path = args.value(QStringLiteral("path")).toString().trimmed();
+        QString path = args.value(QStringLiteral("path")).toString().trimmed();
         if (path.isEmpty()) {
-            out.insert(QStringLiteral("ok"), false);
-            out.insert(QStringLiteral("error"), Text::Local::kDirNeedPath);
-            return out;
+            path = dirSettings ? dirSettings->saveDir() : SettingsStore::defaultSaveDir();
         }
         QFileInfo fi(path);
         if (!fi.isAbsolute()) {

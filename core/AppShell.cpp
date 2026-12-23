@@ -1438,8 +1438,6 @@ QJsonObject AppShell::settingsUxStateJson() const
     }
     out[QStringLiteral("pageFound")] = true;
     out[QStringLiteral("category")] = page->property("currentCategory").toString();
-    out[QStringLiteral("collapsedGroups")] =
-        QJsonArray::fromStringList(page->property("collapsedGroups").toStringList());
     out[QStringLiteral("searchText")] = page->property("searchText").toString();
     out[QStringLiteral("matchCount")] = page->property("searchMatchCount").toInt();
     out[QStringLiteral("iconRail")] = page->property("iconRail").toBool();
@@ -1484,16 +1482,6 @@ QJsonObject AppShell::settingsItemRect(const QString &key) const
     out[QStringLiteral("rect")] = rect;
     out[QStringLiteral("visible")] = item->isVisible();
     return out;
-}
-
-bool AppShell::settingsToggleGroupForTest(const QString &group)
-{
-    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
-    if (!quickWin) return false;
-    QObject *page = findByObjectName(quickWin, QStringLiteral("settingsPage"), false);
-    if (!page) return false;
-    return QMetaObject::invokeMethod(page, "toggleGroupForTest", Qt::DirectConnection,
-                                     Q_ARG(QVariant, group));
 }
 
 bool AppShell::settingsSearchForTest(const QString &keyword)

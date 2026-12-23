@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E75） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E76） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -69,7 +69,7 @@ $log = "$env:TEMP\sp.log"
 Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 
-> 独立 exe 链接同套静态库 + 共享 Bootstrap/selftest 实现，E1~E75 断言对象是真实组合根，
+> 独立 exe 链接同套静态库 + 共享 Bootstrap/selftest 实现，E1~E76 断言对象是真实组合根，
 > 能力与 CLI 契约（`--log`/`--only`，日志行 `E<n>+PASS`，退出码 0/非0/2）与产品内自测完全一致。
 > 构建：`.\tools\dev\build.ps1 -Target deskmate-selftest`；`selftest.ps1` 已自动调它。
 
@@ -104,9 +104,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 |---|---|---|
 | （本轮无退役） | C 档候选 E3/E16/E24 仅登记于注册表 CANDIDATES，未退役 | T-972 待确认 |
 
-**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E75：
+**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E76：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E75）：
+[DeskMate][selftest] 主窗行为断言（E1~E76）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -122,13 +122,13 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E75 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E76 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E75 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E76 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64、T-997 补 E65、T-998 补 E66、T-999 补 E67、T-916 补 E68~E69、T-914 补 E70、T-1000 补 E71、T-1009 补 E72、T-1011 补 E73、T-1013 补 E74，现 E1~E75）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64、T-997 补 E65、T-998 补 E66、T-999 补 E67、T-916 补 E68~E69、T-914 补 E70、T-1000 补 E71、T-1009 补 E72、T-1011 补 E73、T-1013 补 E74，现 E1~E76）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -208,8 +208,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E71 对话附件与时间角标 | D-119 / T-1000 | ① 时间角标与日期分隔同规则：今日 `HH:mm`、昨天 `昨天 HH:mm`、同年更早 `M月d日 HH:mm`、跨年 `yyyy年M月d日 HH:mm`（`dateLabel`/`dateText` 不变），单测注入过去时间消息四档各验；② 图片上限 4→10：`ChatPage` `maxImages==10`、粘贴 2 图待发区显示/撤销/清空后输入区高度回到 96、C++ 侧 11 张被拒带 `kImgTooMany(10)`、10 张发送成功且 `images` 落盘 10 张；③ `read_file` 分段：300KB 文件默认读 256KB 带 `kReadMoreNote`、offset 续读带 `kReadOffsetNote`、offset+limit 精确切片、`offset=-1`/`abc`/`limit=1.5`/`offset>=total` 拒、UTF-8 边界不切半个字、docx/xlsx/pptx/pdf 先报「这类格式暂不支持直接读取」、二进制拒；④ 附件拖放/粘贴：`classifyPaths` 去重分类（file:// 与本地路径归一，文本/缺失/文件夹/文档/二进制）、拖入 3 附件+缺失提示+DropArea 尺寸>0+输入区撑高、撤销、拖 11 图收 10 带 `#000066` 提示、拖 21 文件收 20 带 `#000510` 提示、发送 5 附件→上下文含总标题/文本内容/80KB 截断到 64KB 带 offset=65536 续读提示/文件夹仅路径提示 `list_dir`/docx 仅路径说明读不了/二进制如实标注；历史正文只留用户输入、`files` 落盘 5 项元数据、历史 JSON 不含附件正文、纯附件发占位文本；⑤ `ConversationMessageModel` 暴露 `msgFiles` role 且带附件行可取元数据，气泡 `bubbleFiles_0` 渲染路径引用 chip。守「消息时间角标与日期分隔行一致；图片最多 10 张；read_file 可 offset/limit 分段且 docx/xlsx/pptx/pdf 如实拒绝；本地文件/文件夹可拖放或粘贴进待发区、文本类嵌入上下文（64KB 软上限）、其余只作路径引用」 |
 | E72 SSRF 防护与网络出口策略钩子 | T-1009；T-1016 补正向 | ① 私网 IP 字面量（127.0.0.1/10.x）发送前被拦（lastError 含「安全」），**即使信任谓词放行所有域也恒拒**；② 未配令牌的域解析后私网被拦（防 DNS rebinding，QHostInfo 复核）；③ 非 http 协议经策略钩子拒绝；④ 组合根注入的 WebPolicy 钩子对每个 hop（含重定向逐跳）强制评估；⑤ **T-1016 正向：已配令牌的域解析到私网豁免拦截**（内网站点正常形态，D-109「配令牌就能读内网站」）——给 localhost 配令牌后 fetch_url 不再报「内网」安全拒绝。守「未配内网恒拒 + 已配令牌内网站可读；安全边界从约定变结构」 |
 | E73 命令通道注册表与生产鉴权 | T-1011 | ① 注册表 readonly 分类：tool-list 只读、conv-set-api/todo-remove/quit 写、auth 在表；② 真实回环链路：写命令未握手被拒、错误 token 被拒、正确 token（saveRoot/.cmd-token）握手后写命令放行。守「生产默认只读开放；写命令需握手；管道限当前用户」 |
-| E74 设置页改版（左分类+行式+子窗口+搜索） | T-1013 | ① 设置页根可定位、卡片栅格已移除（行式≥2行）；② 分类切换生效且落 settings.json；③ 组折叠翻转并持久化；④ 搜索「飞书」有命中、清空恢复；⑤ 子窗口草稿不落盘/取消丢弃/保存才落盘（搜索服务地址探针）；⑥ 开关 setter 即点即存。守「方案A：左分类导航+行式三型+编辑子窗口保存语义+搜索过滤；处理逻辑不变」 |
+| E74 设置页改版（左分类+行式+子窗口+搜索） | T-1013；T-1017 去折叠 | ① 设置页根可定位、卡片栅格已移除（行式≥2行）；② 分类切换生效（当前分类不持久化，每次打开回通用）；③ 左栏分组不可折叠、features 组导航项常显（T-1017 用户拍板去掉折叠）；④ 搜索「飞书」有命中、清空恢复；⑤ 子窗口草稿不落盘/取消丢弃/保存才落盘（搜索服务地址探针）；⑥ 开关 setter 即点即存；⑦ 逐分类含关于右栏有行、左栏不塌陷。守「方案A：左分类导航+行式三型+编辑子窗口保存语义+搜索过滤；处理逻辑不变」 |
 | E75 意图匹配增强（词表治理+置信度+承接+学习+语义+模糊命令） | T-1015 / D-125 | ① A 词表治理：通用词干扰句（我今天的任务好多/看看这天气/这个进度有点慢/帮我写一首诗）不直接执行，强表述（看看+路径/提醒我+时间）仍直达；② 否决收窄：「别人…」「不用谢…」不误拦，「别打开文件」「我不想读文件」仍拦；③ B 三信号置信度：句中弱锚定命中降为候选；④ E 模式化学习：学一次「看看 X」换路径新句 learned-pattern 命中且参数按新句提取，纠正降权后不再命中，patternOf 掩码路径；⑤ 学习表 v2 落盘读回（整句+模式）且旧格式兼容；⑥ F 窗口 bigram ≥ 整句 bigram（长句不稀释）；⑦ G slash-fuzzy：/读一下文件 给「你是想 /读取文件 吗」确认提示（不直接执行）；⑧ D 有 AI 承接：模型工具执行成功回记后「再查一遍」本地直达不再调模型；⑨ D 限流降级：注入限流错误后冷却窗口内新消息不发请求、给降级提示，Retry after 秒数解析=37/非限流=0。守「减少误匹配、缩短澄清轮次、有AI与无AI体验一致；后期拓展遵循 INTENT-MATCHING.md 规则」 |
+| E76 意图交互修复（自动选站+短表述+默认目录+对话式澄清） | T-1017 / D-127 | ① 短表述直达：「我有什么任务」→list_tasks、「待办」→list_todos、「搜索 夸克」→web_search 且 query 干净，干扰句仍不执行（治理不回归）；② 动词+名词组合：「查看我们本地有哪些仓库」「看看目录」→list_dir（泛动词让位名词工具）；③ search_site 自动选站：缺 host 用已配令牌站点搜出结果（FakeHttp）、显式 host 优先、query 首尾标点/语气词清洗、extractArgs 句首域名归 host 剩余归 query；④ list_dir 无路径默认列保存目录不报错；⑤ 澄清文案对话式（给可直接回复的话术，不推旧菜单话术）；⑥ forgetContext 只清承接不清学习表（跨会话不丢）。守「对话就能检索/查询，技能只是查看；原本交互不变保持便捷」 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -514,7 +515,7 @@ python tools\test\verify_t970_ipc.py
 | `scroll-state` | `{"ok":true,"scroll":{page,available,contentY,contentHeight,viewportHeight,atBottom,scrollable,thumbOpacity,nearTop}}`（D-90：读当前页 ScrollArea 滚动几何，只读诊断；不在可滚动页时 available=false；D-116/T-999 增 `thumbOpacity`（滚动条滑块可见度，`>0`=可见）与 `nearTop`（是否靠近顶部，触发分页），查找 ScrollArea 优先可见实例） |
 | `settings-item-rect <分类>` | 读设置页导航项相对页根几何（只读，供真实鼠标点击探针/截图核对，D-123） |
 | `settings-nav <分类>` | 设置页分类切换（只读 UI 导航，D-123/T-1013；general/ai/feishu/web/storage/about） |
-| `settings-ux-state` | 设置页改版诊断快照（分类/折叠/搜索/子窗口/行式结构，D-123/T-1013；只读） |
+| `settings-ux-state` | 设置页改版诊断快照（分类/搜索/子窗口/行式结构，D-123/T-1013；只读） |
 | `scroll-to <y>` | `{"ok":bool}`（D-90：测试用，把当前页 ScrollArea 滚到指定 contentY，模拟用户滚动；夹到合法范围） |
 | `quit` | `{"ok":true}` 后进程退出，退出码 0 |
 | `open-settings` / `open-features` / `open-chat` | `{"ok":true}` + 切到对应页（自动化截图用） |

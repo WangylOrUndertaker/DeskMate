@@ -298,6 +298,48 @@ private slots:
         QVERIFY(win >= 0.9);
     }
 
+    // ---- T-1017（D-127）：host 提参——句首域名归 host、剩余归 query ----
+    void extractArgsHostKind()
+    {
+        CapabilityBus bus;
+        CapabilityBus::ToolSpec spec;
+        spec.name = QStringLiteral("search_site");
+        QJsonObject ph, pq;
+        ph.insert(QStringLiteral("name"), QStringLiteral("host"));
+        ph.insert(QStringLiteral("kind"), QStringLiteral("host"));
+        pq.insert(QStringLiteral("name"), QStringLiteral("query"));
+        pq.insert(QStringLiteral("kind"), QStringLiteral("nl"));
+        spec.params = QJsonArray{ph, pq};
+        const QJsonObject a = bus.extractArgs(spec, QStringLiteral("wiki.example.com 客户配置"))
+                                  .value(QStringLiteral("args")).toObject();
+        QCOMPARE(a.value(QStringLiteral("host")).toString(), QStringLiteral("wiki.example.com"));
+        QCOMPARE(a.value(QStringLiteral("query")).toString(), QStringLiteral("客户配置"));
+        const QJsonObject b = bus.extractArgs(spec, QStringLiteral("客户端设计文档"))
+                                  .value(QStringLiteral("args")).toObject();
+        QVERIFY(b.value(QStringLiteral("host")).toString().isEmpty());
+        QCOMPARE(b.value(QStringLiteral("query")).toString(), QStringLiteral("客户端设计文档"));
+        const QJsonObject c = bus.extractArgs(spec, QStringLiteral("http://Wiki.Example.com:8080/ 部署"))
+                                  .value(QStringLiteral("args")).toObject();
+        QCOMPARE(c.value(QStringLiteral("host")).toString(), QStringLiteral("http://Wiki.Example.com:8080/"));
+        QCOMPARE(c.value(QStringLiteral("query")).toString(), QStringLiteral("部署"));
+    }
+
+    // ---- T-1017（D-127）：forgetContext 只清承接、不清学习表 ----
+    void intentForgetKeepsLearned()
+    {
+        CapabilityBus bus;
+        CapabilityBus::ToolSpec spec;
+        spec.name = QStringLiteral("list_tasks");
+        spec.localCallable = true;
+        bus.registerTool(spec);
+        IntentResolver r(&bus);
+        r.learn(QStringLiteral("老说法查东西"), QStringLiteral("list_tasks"));
+        r.remember(QStringLiteral("list_tasks"), QJsonObject{});
+        r.forgetContext();
+        QCOMPARE(r.resolve(QStringLiteral("老说法查东西"), false).source, QStringLiteral("learned"));
+        QVERIFY(r.resolve(QStringLiteral("再查一遍"), false).source != QStringLiteral("context"));
+    }
+
     // ---- T-1015（D-125）：否决收窄（别+名词/不用谢不误拦）----
     void intentNegationNarrow()
     {

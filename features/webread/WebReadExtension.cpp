@@ -517,12 +517,14 @@ void WebReadExtension::registerTools()
                                  QStringLiteral("搜网页")};
     search.synonyms = QStringList{QStringLiteral("站内搜"), QStringLiteral("搜站点"),
                                   QStringLiteral("站内搜索"), QStringLiteral("找文档"),
-                                  QStringLiteral("在站点找")};
+                                  QStringLiteral("在站点找"), QStringLiteral("搜文档"),
+                                  QStringLiteral("查文档"), QStringLiteral("搜内网"),
+                                  QStringLiteral("查下"), QStringLiteral("搜下")};
     search.examples = QStringList{QStringLiteral("/搜站点 wiki.example.com 客户配置"),
                                   QStringLiteral("在 wiki.example.com 上找客户配置文档")};
     QJsonObject spHost, spQuery;
     spHost.insert(QStringLiteral("name"), QStringLiteral("host"));
-    spHost.insert(QStringLiteral("kind"), QStringLiteral("nl"));
+    spHost.insert(QStringLiteral("kind"), QStringLiteral("host"));
     spQuery.insert(QStringLiteral("name"), QStringLiteral("query"));
     spQuery.insert(QStringLiteral("kind"), QStringLiteral("nl"));
     search.params = QJsonArray{spHost, spQuery};
@@ -532,7 +534,7 @@ void WebReadExtension::registerTools()
     QJsonObject hostProp;
     hostProp.insert(QStringLiteral("type"), QStringLiteral("string"));
     hostProp.insert(QStringLiteral("description"),
-                    QStringLiteral("已配只读令牌的站点域名，如 wiki.example.com"));
+                    QStringLiteral("已配只读令牌的站点域名，如 wiki.example.com；可省略——省略时自动搜全部已配令牌站点"));
     sprops.insert(QStringLiteral("host"), hostProp);
     QJsonObject queryProp;
     queryProp.insert(QStringLiteral("type"), QStringLiteral("string"));
@@ -540,7 +542,7 @@ void WebReadExtension::registerTools()
     sprops.insert(QStringLiteral("query"), queryProp);
     sparams.insert(QStringLiteral("properties"), sprops);
     sparams.insert(QStringLiteral("required"),
-                   QJsonArray{QStringLiteral("host"), QStringLiteral("query")});
+                   QJsonArray{QStringLiteral("query")});
     search.paramsJson = sparams;
     search.localCallable = true;
     search.slashUsage = QStringLiteral("/搜站点");
@@ -555,68 +557,105 @@ void WebReadExtension::registerTools()
         };
         if (!settings || !http || !creds)
             return fail(Text::Web::kNotReady);
-        // T-997 / D-114：host 归一（接受「wiki.example.com」「http://wiki.example.com/」等形态）
-        const QString host = normalizeWebHost(args.value(QStringLiteral("host")).toString());
-        const QString query = args.value(QStringLiteral("query")).toString().trimmed();
-        if (host.isEmpty())
-            return fail(Text::Web::kSearchNeedHost);
+        QString query = args.value(QStringLiteral("query")).toString().trimmed();
+        // T-1017：NL 路径剥触发词后常剩逗号/语气词（「查询下，客户端设计文档」），
+        // 清掉首尾标点与「一下/下」尾缀，query 才是干净关键词。
+        static const QRegularExpression trimRe(QStringLiteral(
+            "^[\\s，,。．.、？?！!：:；;～~]+|[\\s，,。．.、？?！!：:；;～~]+$"));
+        query.remove(trimRe);
+        query.remove(QRegularExpression(QStringLiteral("(?:一下|下)$")));
+        query = query.trimmed();
         if (query.isEmpty())
             return fail(Text::Web::kSearchNeedQuery);
-        const QString scheme = settings->webTokenScheme(host);
-        const QString token = readSiteToken(host, settings, creds);
-        if (scheme.isEmpty() || token.isEmpty())
-            return fail(Text::Web::kSearchNoToken.arg(host));
-        // D-109：规则文档里的检索模板优先（T-998）；未配则用内置通用默认模板（不再拒绝「未配检索模板」）。
-        QString tpl = settings->webSearchTemplate(host);
-        if (tpl.isEmpty())
-            tpl = QStringLiteral("{scheme}://{host}/search?q={query}");
-
-        // 安全闸门（B10）：检索 URL 同样经 WebPolicy。search_site 的目标 host 已配令牌
-        //（上面已校验），故 hostConfigured=true——即使全网开关关也放行（在配置的地方查）。
-        // T-997：协议判定——模板自带 http:// 字面 → http；否则用用户配令牌时填的站点协议
-        //（http 内网站不会被强制 https）；都没写 → https。
-        const QString sch = resolveSiteScheme(tpl, settings->webSiteScheme(host));
-        const QString apiUrl = expandSearchUrl(tpl, sch, host, query);
-        WebPolicyInput in;
-        in.openNet = settings->webOpenNet();
-        in.hostConfigured = true;   // search_site 只对已配令牌host调用
-        const WebDecision d = evaluateWebUrl(apiUrl, in);
-        if (!d.allowed)
-            return fail(d.reason);
-
-        QMap<QString, QString> headers;
-        applyAuthHeader(scheme, token, headers);
-        headers.insert(QStringLiteral("Accept"), QStringLiteral("application/json, */*"));
-        headers.insert(QStringLiteral("User-Agent"), QStringLiteral("DeskMate/0.4"));
-        const auto resp = http->get(d.normalizedUrl, headers, kFetchTimeoutMs);
-        if (!resp.has_value())
-            return fail(Text::Web::kSearchFail.arg(http->lastError()));
-        const QString body = QString::fromUtf8(*resp);
-        if (body.trimmed().isEmpty())
-            return fail(Text::Web::kSearchEmpty.arg(query));
-
-        // T-997：站点无关的响应净化。通用候选列表形态（results/items 数组）→ 抽出
-        // 干净标题（去高亮标记/实体）、链接（优先 REST self）、摘要，编号交模型；
-        // 其它形态（非 JSON/单对象/空数组）仍整段原文交模型自行解析。
-        const QUrl finalUrl(d.normalizedUrl);
-        const QString baseOrigin = QStringLiteral("%1://%2")
-            .arg(finalUrl.scheme(), finalUrl.authority());
-        const SiteSearchFormatResult fr = formatSiteSearchJson(*resp, baseOrigin);
-        QString result = Text::Web::kSearchHead
-            .arg(host, query,
-                 QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd hh:mm")));
-        if (fr.recognized) {
-            if (fr.hits.isEmpty()) {
-                // 列表形态但一条可用候选都没有：按「无结果」如实报
-                return fail(Text::Web::kSearchEmpty.arg(query));
-            }
-            result += siteSearchHitsToText(fr);
-            result += Text::Web::kSearchMoreNote;
+        // T-1017：host 可省略——自动搜已配令牌站点（单站直用；多站逐站合并）。
+        // 用户预期「对话就能检索」，不该逼他背域名。显式 host 仍优先（归一后校验令牌）。
+        const QString hostArg = normalizeWebHost(args.value(QStringLiteral("host")).toString());
+        QStringList hosts;
+        if (!hostArg.isEmpty()) {
+            hosts << hostArg;
         } else {
-            result += body.left(kMaxBodyBytes);
+            const QVariantMap configured = settings->webTokenHosts();
+            for (auto it = configured.constBegin(); it != configured.constEnd(); ++it) {
+                const QString h = normalizeWebHost(it.key());
+                if (!h.isEmpty() && !readSiteToken(h, settings, creds).isEmpty())
+                    hosts << h;
+            }
+            hosts.sort();
         }
+        if (hosts.isEmpty())
+            return fail(Text::Web::kSearchNeedHost);
+
+        auto searchOne = [&](const QString &host, QString *errOut) -> QString {
+            const QString scheme = settings->webTokenScheme(host);
+            const QString token = readSiteToken(host, settings, creds);
+            if (scheme.isEmpty() || token.isEmpty()) {
+                *errOut = Text::Web::kSearchNoToken.arg(host);
+                return QString();
+            }
+            QString tpl = settings->webSearchTemplate(host);
+            if (tpl.isEmpty())
+                tpl = QStringLiteral("{scheme}://{host}/search?q={query}");
+            const QString sch = resolveSiteScheme(tpl, settings->webSiteScheme(host));
+            const QString apiUrl = expandSearchUrl(tpl, sch, host, query);
+            WebPolicyInput in;
+            in.openNet = settings->webOpenNet();
+            in.hostConfigured = true;
+            const WebDecision d = evaluateWebUrl(apiUrl, in);
+            if (!d.allowed) {
+                *errOut = d.reason;
+                return QString();
+            }
+            QMap<QString, QString> headers;
+            applyAuthHeader(scheme, token, headers);
+            headers.insert(QStringLiteral("Accept"), QStringLiteral("application/json, */*"));
+            headers.insert(QStringLiteral("User-Agent"), QStringLiteral("DeskMate/0.4"));
+            const auto resp = http->get(d.normalizedUrl, headers, kFetchTimeoutMs);
+            if (!resp.has_value()) {
+                *errOut = Text::Web::kSearchFail.arg(http->lastError());
+                return QString();
+            }
+            const QString body = QString::fromUtf8(*resp);
+            if (body.trimmed().isEmpty()) {
+                *errOut = Text::Web::kSearchEmpty.arg(query);
+                return QString();
+            }
+            const QUrl finalUrl(d.normalizedUrl);
+            const QString baseOrigin = QStringLiteral("%1://%2")
+                .arg(finalUrl.scheme(), finalUrl.authority());
+            const SiteSearchFormatResult fr = formatSiteSearchJson(*resp, baseOrigin);
+            QString result = Text::Web::kSearchHead
+                .arg(host, query,
+                     QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd hh:mm")));
+            if (fr.recognized) {
+                if (fr.hits.isEmpty()) {
+                    *errOut = Text::Web::kSearchEmpty.arg(query);
+                    return QString();
+                }
+                result += siteSearchHitsToText(fr);
+                result += Text::Web::kSearchMoreNote;
+            } else {
+                result += body.left(kMaxBodyBytes);
+            }
+            return result;
+        };
+
+        QStringList results;
+        QStringList errs;
+        for (const QString &h : hosts) {
+            QString err;
+            const QString text = searchOne(h, &err);
+            if (!text.isEmpty())
+                results << text;
+            else
+                errs << QStringLiteral("%1：%2").arg(h, err);
+        }
+        if (results.isEmpty())
+            return fail(errs.join(QStringLiteral("\n")));
+        QString merged = results.join(QStringLiteral("\n"));
+        if (!errs.isEmpty())
+            merged += QStringLiteral("\n（部分站点未返回结果：\n") + errs.join(QStringLiteral("\n")) + QStringLiteral("）");
         out.insert(QStringLiteral("ok"), true);
-        out.insert(QStringLiteral("result"), result);
+        out.insert(QStringLiteral("result"), merged);
         return out;
     };
     m_bus->registerTool(search);
@@ -635,7 +674,9 @@ void WebReadExtension::registerTools()
                                     QStringLiteral("网上搜")};
     webSearch.synonyms = QStringList{QStringLiteral("全网搜"), QStringLiteral("搜全网"),
                                      QStringLiteral("网上搜"), QStringLiteral("最新消息"),
-                                     QStringLiteral("实时信息"), QStringLiteral("最近的新闻")};
+                                     QStringLiteral("实时信息"), QStringLiteral("最近的新闻"),
+                                     QStringLiteral("搜索"), QStringLiteral("搜一下"),
+                                     QStringLiteral("查一下"), QStringLiteral("查询")};
     webSearch.examples = QStringList{QStringLiteral("/全网搜 今天油价调整"),
                                      QStringLiteral("搜一下最近的新闻")};
     QJsonObject wsQuery;

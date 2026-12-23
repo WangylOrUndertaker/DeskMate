@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E75 断言。
+// 进程内行为自检（--selftest）：E1~E76 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -234,7 +234,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E75 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E76 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -1036,16 +1036,17 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             const auto r3 = spec->handler(QJsonObject{{QStringLiteral("host"), h},
                 {QStringLiteral("query"), QString()}});
             ok &= !r3.value(QStringLiteral("ok")).toBool();
-            // ④ 缺 host
+            // ④ 缺 host → T-1017 自动选已配令牌站点搜（不再报「缺站点域名」；
+            //    .example.com 抓取失败属网络原因，只判不再要 host）
             const auto r4 = spec->handler(QJsonObject{{QStringLiteral("host"), QString()},
                 {QStringLiteral("query"), QStringLiteral("客户配置")}});
-            ok &= !r4.value(QStringLiteral("ok")).toBool();
+            ok &= !r4.value(QStringLiteral("error")).toString().contains(QStringLiteral("站点域名"));
             // 恢复现场
             core.webRead()->removeWebToken(h);
         } else {
             qWarning() << "[selftest] E56 search_site 工具或设置缺失";
         }
-        check(56, ok, "search_site真链路（D-109）：未配令牌/缺query/缺host如实报+引导；配只读令牌默认即可搜（不再拒绝未配模板）");
+        check(56, ok, "search_site真链路（D-109/T-1017）：未配令牌/缺query如实报+引导；缺host自动选已配站点；配只读令牌默认即可搜");
     } else skip(56, "search_site真链路");
 
     if (want(57)) {
@@ -4487,15 +4488,16 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                  "分类切换生效");
         // 当前分类不持久化（用户拍板每次打开回通用）；这里只验切换生效，持久化验折叠态。
 
-        // ② 组折叠 + 持久化
-        const QStringList before = core.settings() ? core.settings()->settingsNavCollapsed() : QStringList();
-        expect74(ok74, shell->settingsToggleGroupForTest(QStringLiteral("features")), "组折叠驱动成功");
-        waitMs74(120);
-        const QStringList after = core.settings() ? core.settings()->settingsNavCollapsed() : QStringList();
-        expect74(ok74, after.contains(QStringLiteral("features")) != before.contains(QStringLiteral("features")),
-                 "折叠态翻转并落 settings.json");
-        shell->settingsToggleGroupForTest(QStringLiteral("features"));   // 还原
-        waitMs74(120);
+        // ② T-1017：左栏分组不可折叠——分类常显（features 组三项导航项都可见）
+        {
+            const QStringList featCats = {QStringLiteral("ai"), QStringLiteral("feishu"), QStringLiteral("web")};
+            for (const QString &k : featCats) {
+                const QJsonObject rc = shell->settingsItemRect(k);
+                expect74(ok74, rc.value(QStringLiteral("ok")).toBool()
+                              && rc.value(QStringLiteral("visible")).toBool(),
+                         "分组不折叠：features 组导航项常显");
+            }
+        }
 
         // ③ 搜索过滤
         expect74(ok74, shell->settingsSearchForTest(QStringLiteral("飞书")), "搜索驱动成功");
@@ -4568,7 +4570,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         waitMs74(120);
         if (!ok74)
             qWarning().noquote() << "[DeskMate][selftest] E74 失败原因：" << why74.join(QStringLiteral("；"));
-        check(74, ok74, "设置页改版：左分类切换/组折叠持久化/搜索过滤/子窗口草稿-保存-取消语义/行式结构/逐分类含关于不塌陷");
+        check(74, ok74, "设置页改版：左分类切换/分组不折叠常显/搜索过滤/子窗口草稿-保存-取消语义/行式结构/逐分类含关于不塌陷");
     } else skip(74, "设置页改版（左分类+行式+子窗口+搜索）");
 
     // ---- T-1015 / D-125：意图匹配增强（E75，B 档）----
@@ -4778,6 +4780,128 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             qWarning().noquote() << "[DeskMate][selftest] E75 失败原因：" << why75.join(QStringLiteral("；"));
         check(75, ok75, "意图匹配增强：词表治理/否决收窄/三信号置信度/模式化学习+v2落盘/窗口bigram/slash-fuzzy确认/有AI承接/限流降级");
     } else skip(75, "意图匹配增强（词表治理+置信度+承接+学习+语义+模糊命令）");
+
+    // ---- T-1017 / D-127：意图交互修复（E76，B 档）----
+    // 用户预期「对话就能检索/查询，技能只是查看」：自动选站搜、短表述直达、
+    // 动词+名词组合、默认目录、对话式澄清、学习表跨会话不丢。
+    if (want(76)) {
+        bool ok76 = true;
+        QStringList why76;
+        auto expect76 = [&why76](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why76 << QString::fromUtf8(what); }
+        };
+        auto waitMs76 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        IntentResolver resolver76(core.bus());
+
+        // ① 短表述直达：整句式触发与裸查询词恢复执行档（T-1015 误降的回归修复）
+        {
+            const auto r1 = resolver76.resolve(QStringLiteral("我有什么任务"), false);
+            expect76(ok76, r1.toolName == QLatin1String("list_tasks"), "「我有什么任务」直达 list_tasks");
+            const auto r2 = resolver76.resolve(QStringLiteral("待办"), false);
+            expect76(ok76, r2.toolName == QLatin1String("list_todos"), "「待办」直达 list_todos");
+            const auto r3 = resolver76.resolve(QStringLiteral("搜索 夸克"), false);
+            expect76(ok76, r3.toolName == QLatin1String("web_search")
+                          && r3.args.value(QStringLiteral("query")).toString().contains(QStringLiteral("夸克")),
+                     "「搜索 夸克」直达 web_search 且 query 干净");
+            const auto r4 = resolver76.resolve(QStringLiteral("我今天的任务好多"), false);
+            expect76(ok76, r4.toolName.isEmpty(), "干扰句仍不执行（治理不回归）");
+        }
+
+        // ② 动词+名词组合：泛动词让位名词工具
+        {
+            const auto r = resolver76.resolve(QStringLiteral("查看我们本地有哪些仓库"), false);
+            expect76(ok76, r.toolName == QLatin1String("list_dir"), "「查看…有哪些仓库」→ list_dir");
+            const auto r2 = resolver76.resolve(QStringLiteral("看看目录"), false);
+            expect76(ok76, r2.toolName == QLatin1String("list_dir"), "「看看目录」→ list_dir");
+        }
+
+        // ③ search_site 自动选站：缺 host 用已配令牌站点搜（FakeHttp 不真联网）
+        {
+            QTemporaryDir tmp76;
+            SettingsStore st76(tmp76.filePath(QStringLiteral("settings.json")));
+            FakeCreds fc76;
+            FakeHttp fh76;
+            CapabilityBus bus76;
+            WebReadExtension ext76(&bus76, &st76, &fh76, &fc76);
+            ext76.initialize();
+            const CapabilityBus::ToolSpec *ss76 = bus76.findTool(QStringLiteral("search_site"));
+            expect76(ok76, ss76 != nullptr, "search_site 注册");
+            if (ss76) {
+                const QString h76 = QStringLiteral("auto76.example.com");
+                const QString tok76 = QStringLiteral("selftest_auto76_fake_xyz");  // secret-allow B12: 自检假令牌非真实凭据，测后删除
+                ext76.saveWebToken(h76, QStringLiteral("bearer"), tok76, QStringLiteral("read"));
+                fh76.nextBody = QByteArrayLiteral(
+                    "{\"results\":[{\"title\":\"客户端设计文档\",\"_links\":{\"self\":\"http://auto76.example.com/doc/1\"}}]}");
+                const auto r = ss76->handler(QJsonObject{{QStringLiteral("query"), QStringLiteral("客户端设计文档")}});
+                expect76(ok76, r.value(QStringLiteral("ok")).toBool()
+                              && r.value(QStringLiteral("result")).toString().contains(QStringLiteral("客户端设计文档")),
+                         "缺 host 自动选已配站点搜出结果");
+                expect76(ok76, fh76.lastUrl.contains(h76), "自动选站请求打到已配域");
+                // 显式 host 仍优先 + query 清洗（首尾标点/语气词）
+                const auto r2 = ss76->handler(QJsonObject{
+                    {QStringLiteral("host"), h76}, {QStringLiteral("query"), QStringLiteral("，客户配置，")}});
+                expect76(ok76, r2.value(QStringLiteral("ok")).toBool(), "显式 host+带标点 query 可搜");
+                // NL 提参：host 句首域名 + query 剩余
+                const QJsonObject ex = bus76.extractArgs(*ss76, QStringLiteral("auto76.example.com 客户配置"));
+                expect76(ok76, ex.value(QStringLiteral("args")).toObject().value(QStringLiteral("host")).toString() == h76
+                              && ex.value(QStringLiteral("args")).toObject().value(QStringLiteral("query")).toString() == QStringLiteral("客户配置"),
+                         "extractArgs：句首域名归 host、剩余归 query");
+                const QJsonObject ex2 = bus76.extractArgs(*ss76, QStringLiteral("客户端设计文档"));
+                expect76(ok76, ex2.value(QStringLiteral("args")).toObject().value(QStringLiteral("host")).toString().isEmpty()
+                              && ex2.value(QStringLiteral("args")).toObject().value(QStringLiteral("query")).toString() == QStringLiteral("客户端设计文档"),
+                         "extractArgs：无域名 host 空、整句归 query");
+                ext76.removeWebToken(h76);
+            }
+        }
+
+        // ④ list_dir 默认保存目录：无路径不再报错
+        {
+            const CapabilityBus::ToolSpec *ld = core.bus()->findTool(QStringLiteral("list_dir"));
+            expect76(ok76, ld != nullptr, "list_dir 注册");
+            if (ld) {
+                const auto r = ld->handler(QJsonObject{});
+                expect76(ok76, r.value(QStringLiteral("ok")).toBool(), "list_dir 无路径默认列保存目录");
+            }
+        }
+
+        // ⑤ 对话式澄清：候选给可直接回复的话术，不推 / 命令
+        {
+            ConversationExtension *conv76 = core.conversation();
+            expect76(ok76, conv76 != nullptr, "conversation 存在");
+            if (conv76) {
+                conv76->clearHistory();
+                conv76->tryLocalNaturalLanguage(QStringLiteral("随便聊聊人生"));
+                waitMs76(150);
+                const QVariantList msgs = conv76->messages();
+                QString last;
+                if (!msgs.isEmpty())
+                    last = msgs.last().toMap().value(QStringLiteral("content")).toString();
+                expect76(ok76, !last.isEmpty() && !last.contains(QStringLiteral("照着示例说")),
+                         "澄清文案对话式（不推旧菜单话术）");
+                conv76->clearHistory();
+            }
+        }
+
+        // ⑥ 学习表跨会话：forgetContext 只清承接，不清学习
+        {
+            IntentResolver w76(core.bus());
+            w76.learn(QStringLiteral("老说法查东西"), QStringLiteral("list_tasks"));
+            w76.remember(QStringLiteral("read_file"), QJsonObject{});
+            w76.forgetContext();
+            const auto r = w76.resolve(QStringLiteral("老说法查东西"), false);
+            expect76(ok76, r.source == QLatin1String("learned"), "forgetContext 后学习表仍在");
+            const auto rc = w76.resolve(QStringLiteral("再读一遍"), false);
+            expect76(ok76, rc.source != QLatin1String("context"), "forgetContext 清掉承接上下文");
+        }
+
+        if (!ok76)
+            qWarning().noquote() << "[DeskMate][selftest] E76 失败原因：" << why76.join(QStringLiteral("；"));
+        check(76, ok76, "意图交互修复：短表述直达/动词名词组合/search_site自动选站/默认目录/对话式澄清/学习表跨会话");
+    } else skip(76, "意图交互修复（自动选站+短表述+默认目录+对话式澄清）");
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")
                              .arg(pass).arg(fail);
