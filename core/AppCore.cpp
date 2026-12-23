@@ -248,8 +248,9 @@ void AppCore::setupExtensions()
             lines << (f && f->isConnected()
                 ? QStringLiteral("- 飞书：已连接（已授权能力可 query_feishu 直查：考勤/待办/日历等表内能力）")
                 : QStringLiteral("- 飞书：未连接（相关查询须先引导用户到设置页授权）"));
-            // ⑤ 保存目录（落盘口径 D-108②）
-            lines << QStringLiteral("- 保存目录：%1（write_file 相对文件名落此目录）").arg(st->saveDir());
+            // ⑤ 保存目录（落盘口径 D-108②；T-1018 用户文件与程序数据分开）
+            lines << QStringLiteral("- 保存目录：%1（程序数据根：会话/设置/日志）").arg(st->saveDir());
+            lines << QStringLiteral("- 用户文件目录：%1（write_file 纯文件名落此并按类别分子文件夹：文档/表格/图片/代码/数据/其他）").arg(st->userFilesDir());
             // ⑥ 网页访问口径（D-109：开关开任意公网；开关关仅已配令牌站点；内网IP恒拒绝）
             lines << QStringLiteral("- 网页：http/https；全网开关开→任意公网可读，关→仅已配令牌站点；内网/本机 IP 出于安全恒拒绝");
             return lines.join(QLatin1Char('\n'));

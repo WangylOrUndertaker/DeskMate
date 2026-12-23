@@ -146,6 +146,47 @@ QString resolveWritePath(const QString &raw, const QString &saveRoot, bool *outE
     }
     return QDir::cleanPath(saveRoot + QLatin1Char('/') + norm);
 }
+
+// T-1018：用户文件按类别分组（用户拍板「不要平铺」）。纯文件名按扩展名路由类别子文件夹；
+// 带子目录的相对路径尊重用户自己的结构，不再强加类别。
+QString categoryForFile(const QString &fileName)
+{
+    const QString suffix = QFileInfo(fileName).suffix().toLower();
+    static const QStringList docs = {QStringLiteral("txt"), QStringLiteral("md"), QStringLiteral("doc"),
+                                     QStringLiteral("docx"), QStringLiteral("pdf"), QStringLiteral("rtf"),
+                                     QStringLiteral("odt"), QStringLiteral("log")};
+    static const QStringList sheets = {QStringLiteral("csv"), QStringLiteral("tsv"), QStringLiteral("xls"),
+                                       QStringLiteral("xlsx"), QStringLiteral("ods")};
+    static const QStringList images = {QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"),
+                                       QStringLiteral("gif"), QStringLiteral("bmp"), QStringLiteral("webp"),
+                                       QStringLiteral("svg")};
+    static const QStringList code = {QStringLiteral("py"), QStringLiteral("js"), QStringLiteral("ts"),
+                                     QStringLiteral("cpp"), QStringLiteral("h"), QStringLiteral("c"),
+                                     QStringLiteral("hpp"), QStringLiteral("cs"), QStringLiteral("java"),
+                                     QStringLiteral("go"), QStringLiteral("rs"), QStringLiteral("sh"),
+                                     QStringLiteral("bat"), QStringLiteral("ps1"), QStringLiteral("qml"),
+                                     QStringLiteral("html"), QStringLiteral("css")};
+    static const QStringList data = {QStringLiteral("json"), QStringLiteral("xml"), QStringLiteral("yaml"),
+                                     QStringLiteral("yml"), QStringLiteral("ini"), QStringLiteral("toml"),
+                                     QStringLiteral("sql"), QStringLiteral("db"), QStringLiteral("sqlite")};
+    if (docs.contains(suffix)) return QStringLiteral("文档");
+    if (sheets.contains(suffix)) return QStringLiteral("表格");
+    if (images.contains(suffix)) return QStringLiteral("图片");
+    if (code.contains(suffix)) return QStringLiteral("代码");
+    if (data.contains(suffix)) return QStringLiteral("数据");
+    return QStringLiteral("其他");
+}
+
+QString userFileTarget(const QString &raw, const QString &userRoot, bool *outEscaped)
+{
+    const QString norm = QDir::fromNativeSeparators(raw.trimmed());
+    if (norm.contains(QLatin1Char('/')))
+        return resolveWritePath(raw, userRoot, outEscaped);
+    if (outEscaped)
+        *outEscaped = false;
+    return QDir::cleanPath(userRoot + QLatin1Char('/') + categoryForFile(norm)
+                           + QLatin1Char('/') + norm);
+}
 } // namespace
 
 LocalFilesExtension::LocalFilesExtension(CapabilityBus *bus, SettingsStore *settings,
@@ -324,7 +365,7 @@ readFile.category = QStringLiteral("files");
     listDir.name = QStringLiteral("list_dir");
 listDir.category = QStringLiteral("files");
     listDir.title = TextBridge::t("#000432");
-    listDir.description = QStringLiteral("列出目录下的文件与子目录（最多200条）。path 为绝对路径；不存在如实报错。");
+    listDir.description = QStringLiteral("列出目录下的文件与子目录（最多200条）。path 为绝对路径；省略时列用户文件目录；不存在如实报错。");
     listDir.aliases = QStringList{QStringLiteral("列目录"), QStringLiteral("看目录"), QStringLiteral("打开目录")};
     listDir.synonyms = QStringList{QStringLiteral("列出"), QStringLiteral("目录里有什么"),
                                    QStringLiteral("看看目录"), QStringLiteral("有哪些文件"),
@@ -345,7 +386,7 @@ listDir.category = QStringLiteral("files");
     QJsonObject dpathProp;
     dpathProp.insert(QStringLiteral("type"), QStringLiteral("string"));
     dpathProp.insert(QStringLiteral("description"),
-                     QStringLiteral("目录绝对路径；可省略——省略时列保存目录"));
+                     QStringLiteral("目录绝对路径；可省略——省略时列用户文件目录"));
     dprops.insert(QStringLiteral("path"), dpathProp);
     dparams.insert(QStringLiteral("properties"), dprops);
     dparams.insert(QStringLiteral("required"), QJsonArray{});
@@ -358,7 +399,8 @@ listDir.category = QStringLiteral("files");
         QJsonObject out;
         QString path = args.value(QStringLiteral("path")).toString().trimmed();
         if (path.isEmpty()) {
-            path = dirSettings ? dirSettings->saveDir() : SettingsStore::defaultSaveDir();
+            path = dirSettings ? dirSettings->userFilesDir() : SettingsStore::defaultUserFilesDir();
+            QDir().mkpath(path);   // 与 write_file 同口径：没有就建
         }
         QFileInfo fi(path);
         if (!fi.isAbsolute()) {
@@ -400,7 +442,9 @@ listDir.category = QStringLiteral("files");
     writeFile.name = QStringLiteral("write_file");
     writeFile.category = QStringLiteral("files");
     writeFile.title = TextBridge::t("#000433");
-    writeFile.description = TextBridge::t("#000434");
+    writeFile.description = QStringLiteral(
+        "把文本写入文件：纯文件名落到用户文件目录（设置页可配，与程序数据分开）并按类别自动分子文件夹"
+        "（文档/表格/图片/代码/数据/其他）；带子目录的相对路径尊重用户结构；绝对路径原样。写没写成直接回执。");
     writeFile.aliases = QStringList{QStringLiteral("写文件"), QStringLiteral("保存文件"),
                                     QStringLiteral("存文件"), QStringLiteral("导出文件")};
     writeFile.synonyms = QStringList{QStringLiteral("保存"), QStringLiteral("导出"),
@@ -421,7 +465,7 @@ listDir.category = QStringLiteral("files");
     QJsonObject wpathProp;
     wpathProp.insert(QStringLiteral("type"), QStringLiteral("string"));
     wpathProp.insert(QStringLiteral("description"),
-                     QStringLiteral("文件名（落到保存目录）或绝对路径"));
+                     QStringLiteral("文件名（落用户文件目录并按类别分组）或带子目录相对路径或绝对路径"));
     wprops.insert(QStringLiteral("path"), wpathProp);
     QJsonObject wcontentProp;
     wcontentProp.insert(QStringLiteral("type"), QStringLiteral("string"));
@@ -453,10 +497,10 @@ listDir.category = QStringLiteral("files");
             return fail(Text::Local::kWriteTooLarge
                             .arg(bytes.size() / 1024).arg(kMaxWriteBytes / 1024));
 
-        const QString saveRoot = settings ? settings->saveDir()
-                                          : SettingsStore::defaultSaveDir();
+        const QString userRoot = settings ? settings->userFilesDir()
+                                          : SettingsStore::defaultUserFilesDir();
         bool escaped = false;
-        const QString target = resolveWritePath(rawPath, saveRoot, &escaped);
+        const QString target = userFileTarget(rawPath, userRoot, &escaped);
         if (target.isEmpty()) {
             if (escaped)
                 return fail(QStringLiteral("相对路径不能含 ..（会逃出保存目录）：%1").arg(rawPath));

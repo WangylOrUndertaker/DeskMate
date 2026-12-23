@@ -213,6 +213,11 @@ QString DataPaths::defaultRuleDir()
     return fi.absoluteDir().absolutePath() + QStringLiteral("/DeskMateRule");
 }
 
+QString DataPaths::defaultUserFilesDir()
+{
+    return saveRoot() + QStringLiteral("/用户文件");
+}
+
 QString DataPaths::legacyDir()
 {
     return QDir::homePath() + QStringLiteral("/.workbuddy");

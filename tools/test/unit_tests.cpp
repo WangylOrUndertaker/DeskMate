@@ -324,6 +324,20 @@ private slots:
         QCOMPARE(c.value(QStringLiteral("query")).toString(), QStringLiteral("部署"));
     }
 
+    // ---- T-1018（D-128）：用户文件目录可配可回读、空恢复默认、与保存根区分 ----
+    void settingsUserFilesDir()
+    {
+        QTemporaryDir tmp;
+        SettingsStore st(tmp.filePath(QStringLiteral("settings.json")));
+        const QString def = st.userFilesDir();
+        QVERIFY(def.contains(QStringLiteral("用户文件")));
+        QVERIFY(def != st.saveDir());
+        st.setUserFilesDir(tmp.filePath(QStringLiteral("myfiles")));
+        QCOMPARE(st.userFilesDir(), QDir::fromNativeSeparators(tmp.filePath(QStringLiteral("myfiles"))));
+        st.setUserFilesDir(QString());
+        QCOMPARE(st.userFilesDir(), def);
+    }
+
     // ---- T-1017（D-127）：forgetContext 只清承接、不清学习表 ----
     void intentForgetKeepsLearned()
     {

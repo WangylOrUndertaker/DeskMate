@@ -728,6 +728,33 @@ void SettingsStore::setRuleDir(const QString &path)
     touchAndSave();
 }
 
+// ---- T-1018：用户文件目录（与程序运行时数据区分；write_file 相对名落此+类别子文件夹）----
+
+QString SettingsStore::userFilesDir() const
+{
+    QMutexLocker lk(&m_mutex);
+    const QString v = m_root.value("userFilesDir").toString().trimmed();
+    return v.isEmpty() ? defaultUserFilesDir() : QDir::fromNativeSeparators(v);
+}
+
+void SettingsStore::setUserFilesDir(const QString &path)
+{
+    QMutexLocker lk(&m_mutex);
+    const QString v = path.trimmed();
+    if (m_root.value("userFilesDir").toString() == v)
+        return;
+    if (v.isEmpty())
+        m_root.remove("userFilesDir");
+    else
+        m_root["userFilesDir"] = v;
+    touchAndSave();
+}
+
+QString SettingsStore::defaultUserFilesDir()
+{
+    return DataPaths::defaultUserFilesDir();
+}
+
 // ---- 状态项 ----
 
 QPointF SettingsStore::petPosition() const

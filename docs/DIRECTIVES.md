@@ -72,6 +72,7 @@
 | 意图匹配唯一维护文档+六方向增强 | D-125 | T-1015：INTENT-MATCHING.md 常驻 docs/dev 永不归档（意图匹配唯一维护文档，后期只维护它）；按方案做 A 词表治理（单字同义词须本域锚点/路径 token）+B 三信号置信度（残渣率+锚定强度）+D 有AI承接/学习直达/限流冷却降级+E 模式化学习（patternOf 掩码槽位，学习表 v2 存 saveRoot）+F 窗口化 bigram+G slash-fuzzy 接通（模糊命令确认不直接执行）；C 结构化澄清本轮不做；**后期拓展必须遵循 INTENT-MATCHING.md 规则**：B6b 单字同义词门禁+E75 断言；学习表存储核实符合 D-111 保存根口径 |
 | 修复已配令牌内网站点被 SSRF 误拦 | D-126 | T-1016：T-1009 的 resolvesToPrivate 无条件拦解析到私网的域名，误杀用户已配令牌的内网站点（与 D-109/D-115「配令牌就能读内网站」冲突）；HttpClient 增 setTrustedHostPredicate（组合根注入已配令牌域谓词），解析后私网拦截对已信任域豁免；IP 字面量直连私网恒拒、未配域仍恒拒（安全底线不放松）；E72 补正向断言 |
 | 意图交互修复+设置页去折叠 | D-127 | T-1017：用户实证短表述被误降候选+search_site 逼背域名；向前修不整体回退——search_site 缺 host 自动搜已配令牌站点（多站合并）+query 清洗+kind=host 提参；B 句首豁免只给整句式触发（泛动词/裸通用词仍走信号）；补≥2字无歧义词+动词名词组合；list_dir 默认保存目录；slash-fuzzy 带参直执行；对话式澄清；forgetContext 不清学习表；设置页左栏去折叠分类常显；E76+规则9 守便捷性不回归 |
+| 用户文件目录独立+类别分组 | D-128 | T-1018：设置页存储分类增「用户文件目录」（默认 saveRoot/用户文件，与程序数据区分，可配）；write_file 纯文件名按扩展名路由六类子文件夹（文档/表格/图片/代码/数据/其他）不平铺，带子目录相对路径尊重用户结构、绝对原样、.. 拒；list_dir 缺省列用户目录；子窗口草稿/保存语义；改目录只影响新文件不搬旧；E77 |
 
 ---
 
@@ -1027,3 +1028,9 @@
 > 结论：用户两张截图实证 T-1015 把整句式短表述误降候选、search_site 逼背域名（「查询下，客户端设计文档」摆菜单、「查看我们本地有哪些仓库」摆菜单）。拍板向前修不整体回退（回退丢误匹配治理与内网修复）：search_site 缺 host 自动搜已配令牌站点、B 句首豁免只给整句式触发、补≥2字无歧义词、动词+名词组合、list_dir 默认保存目录、slash-fuzzy 带参直执行、对话式澄清、forgetContext 不清学习表；另拍板设置页左栏去掉折叠（分类常显）。后期拓展遵循 INTENT-MATCHING.md 规则 9（便捷性不回归）。落地见 [D-127 归档](archive/directives/D-127.md)。
 
 关联：T-1017、E76、`core/IntentResolver.*`、`core/CapabilityBus.*`（kind=host）、`features/webread/WebReadExtension.*`、`features/localfiles/LocalFilesExtension.*`、`features/conversation/LocalSkillRouter.*`、`interfaces/TextCatalog.*`、`ui/qml/pages/SettingsPage.qml`、`core/SettingsStore.*`、`core/AppShell.*`、`tools/test/e2e_test.py`（ipc_authed）、`docs/dev/INTENT-MATCHING.md`、D-125/T-1015（引入回归的前序）、D-123/T-1013（设置页前序）
+
+### D-128 用户文件目录独立配置 + 按类别分组落盘（2026-12-23）
+
+> 结论：用户要求设置页可配「用户文件保存目录」，与程序自己生成的文件区分；用户文件内部按类别文件夹分组不平铺。落地：DataPaths/SettingsStore 增 userFilesDir（默认 saveRoot/用户文件，可配空恢复默认）；write_file 纯文件名按扩展名路由六类子文件夹（文档/表格/图片/代码/数据/其他），带子目录相对路径尊重用户结构、绝对路径原样、.. 逃逸拒；list_dir 缺省列用户目录；设置页存储分类新增行+编辑子窗口；改目录只影响新文件不搬旧。落地见 [D-128 归档](archive/directives/D-128.md)。
+
+关联：T-1018、E77、`platform/DataPaths.*`、`core/SettingsStore.*`、`features/localfiles/LocalFilesExtension.*`、`core/AppCore.cpp`、`ui/qml/settings/SectionStorage.qml`、`ui/qml/SettingsEditDialog.qml`、`ui/assets/translate.json`、D-103（写入前序）、D-123（设置页前序）

@@ -25,6 +25,7 @@ Popup {
     property string dTokenValue: ""
     property string dSaveDir: ""
     property string dRuleDir: ""
+    property string dUserFilesDir: ""
 
     readonly property bool valid: {
         if (kind === "ai") return dUrl.trim().length > 0 && dModel.trim().length > 0
@@ -33,6 +34,7 @@ Popup {
         if (kind === "token") return dTokenHost.trim().length > 0 && dTokenValue.length > 0
         if (kind === "saveDir") return dSaveDir.trim().length > 0
         if (kind === "ruleDir") return dRuleDir.trim().length > 0
+        if (kind === "userFilesDir") return dUserFilesDir.trim().length > 0
         return false
     }
 
@@ -64,6 +66,9 @@ Popup {
         } else if (k === "ruleDir") {
             title = tr.id("#000534")
             dRuleDir = petSettings ? petSettings.ruleDir : ""
+        } else if (k === "userFilesDir") {
+            title = tr.id("#000561")
+            dUserFilesDir = petSettings ? petSettings.userFilesDir : ""
         }
         open()
     }
@@ -80,6 +85,7 @@ Popup {
         else if (field === "tokenValue") dTokenValue = value
         else if (field === "saveDir") dSaveDir = value
         else if (field === "ruleDir") dRuleDir = value
+        else if (field === "userFilesDir") dUserFilesDir = value
         else return false
         draftDirty = true
         return true
@@ -114,6 +120,8 @@ Popup {
             if (petSettings) petSettings.setSaveDirAsync(dSaveDir)
         } else if (kind === "ruleDir") {
             if (petSettings) petSettings.setRuleDir(dRuleDir)
+        } else if (kind === "userFilesDir") {
+            if (petSettings) petSettings.setUserFilesDir(dUserFilesDir)
         }
         draftDirty = false
         close()
@@ -416,32 +424,41 @@ Popup {
 
         ColumnLayout {
             Layout.fillWidth: true
-            visible: dlg.kind === "saveDir" || dlg.kind === "ruleDir"
+            visible: dlg.kind === "saveDir" || dlg.kind === "ruleDir" || dlg.kind === "userFilesDir"
             spacing: theme.spaceSm
             RowLayout {
                 Layout.fillWidth: true
                 spacing: theme.spaceSm
                 FormField {
-                    objectName: dlg.kind === "saveDir" ? "setSaveDir" : "setRuleDir"
+                    objectName: dlg.kind === "saveDir" ? "setSaveDir"
+                              : (dlg.kind === "userFilesDir" ? "setUserFilesDir" : "setRuleDir")
                     Layout.fillWidth: true
-                    text: dlg.kind === "saveDir" ? dlg.dSaveDir : dlg.dRuleDir
+                    text: dlg.kind === "saveDir" ? dlg.dSaveDir
+                        : (dlg.kind === "userFilesDir" ? dlg.dUserFilesDir : dlg.dRuleDir)
                     placeholderText: tr.id("#000027").arg(dlg.kind === "saveDir"
                         ? (petSettings ? petSettings.defaultSaveDir() : "")
-                        : (petSettings ? petSettings.defaultRuleDir() : ""))
+                        : (dlg.kind === "userFilesDir"
+                            ? (petSettings ? petSettings.defaultUserFilesDir() : "")
+                            : (petSettings ? petSettings.defaultRuleDir() : "")))
                     onTextChanged: {
                         if (dlg.kind === "saveDir") dlg.dSaveDir = text
+                        else if (dlg.kind === "userFilesDir") dlg.dUserFilesDir = text
                         else dlg.dRuleDir = text
                         dlg.draftDirty = true
                     }
                 }
                 SecondaryButton {
-                    objectName: dlg.kind === "saveDir" ? "saveDirPick" : "ruleDirPick"
+                    objectName: dlg.kind === "saveDir" ? "saveDirPick"
+                              : (dlg.kind === "userFilesDir" ? "userFilesDirPick" : "ruleDirPick")
                     text: tr.id("#000028")
                     onClicked: {
                         if (typeof systemDialog === "undefined" || systemDialog === null) return
-                        var p = systemDialog.pickFolder(dlg.kind === "saveDir" ? dlg.dSaveDir : dlg.dRuleDir)
+                        var cur = dlg.kind === "saveDir" ? dlg.dSaveDir
+                                : (dlg.kind === "userFilesDir" ? dlg.dUserFilesDir : dlg.dRuleDir)
+                        var p = systemDialog.pickFolder(cur)
                         if (p && p.length > 0) {
                             if (dlg.kind === "saveDir") dlg.dSaveDir = p
+                            else if (dlg.kind === "userFilesDir") dlg.dUserFilesDir = p
                             else dlg.dRuleDir = p
                             dlg.draftDirty = true
                         }
@@ -450,7 +467,8 @@ Popup {
             }
             Text {
                 Layout.fillWidth: true
-                text: dlg.kind === "saveDir" ? tr.id("#000545") : tr.id("#000546")
+                text: dlg.kind === "saveDir" ? tr.id("#000545")
+                    : (dlg.kind === "userFilesDir" ? tr.id("#000560") : tr.id("#000546"))
                 font.pixelSize: theme.fontHint
                 color: theme.inkTertiary
                 wrapMode: Text.Wrap

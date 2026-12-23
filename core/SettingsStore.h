@@ -42,6 +42,8 @@ class SettingsStore : public QObject
     // D-103：本地路径（设置页「本地路径」卡片绑定显示）
     Q_PROPERTY(QString saveDir READ saveDir NOTIFY settingsChanged)
     Q_PROPERTY(QString ruleDir READ ruleDir NOTIFY settingsChanged)
+    // T-1018：用户文件目录（write_file 相对名落盘根，按类别分子文件夹；与程序数据区分）
+    Q_PROPERTY(QString userFilesDir READ userFilesDir NOTIFY settingsChanged)
     // D-109：全网开关（对话页联网按钮绑定显示，点一下开/关，默认关）
     Q_PROPERTY(bool webOpenNet READ webOpenNet NOTIFY settingsChanged)
     // D-109：搜索服务地址（设置页「搜索服务」卡片绑定显示；Key 只进凭据管理器）
@@ -154,8 +156,11 @@ public:
     Q_INVOKABLE void setSaveDirAsync(const QString &path);
     QString ruleDir() const;
     Q_INVOKABLE void setRuleDir(const QString &path);   // 空=恢复默认
+    QString userFilesDir() const;
+    Q_INVOKABLE void setUserFilesDir(const QString &path);   // 空=恢复默认
     Q_INVOKABLE static QString defaultSaveDir();    // %LOCALAPPDATA%/DeskMate（纯函数供单测/QML占位）
     Q_INVOKABLE static QString defaultRuleDir();    // %LOCALAPPDATA%/DeskMateRule
+    Q_INVOKABLE static QString defaultUserFilesDir();    // saveRoot/用户文件
 
     // ---- 状态项 ----
     QPointF petPosition() const;        // 宠物窗口位置

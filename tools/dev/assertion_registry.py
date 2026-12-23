@@ -124,6 +124,10 @@ TRIGGERS = {
          "features/localfiles/", "features/webread/", "core/AppCore",
          "interfaces/TextCatalog", "tools/test/intent_corpus.json"],
         # 意图交互修复：search_site自动选站+短表述直达+动词名词组合+默认目录+对话式澄清+学习表跨会话（T-1017/D-127）
+    77: ["core/SettingsStore", "platform/DataPaths", "features/localfiles/", "core/AppCore",
+         "ui/qml/settings/SectionStorage.qml", "ui/qml/SettingsEditDialog.qml",
+         "ui/assets/translate.json"],
+        # 用户文件目录独立配置+按类别分组落盘（T-1018/D-128）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E76 断言。
+// 进程内行为自检（--selftest）：E1~E77 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -234,7 +234,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E76 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E77 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -885,23 +885,22 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     } else skip(52, "规则文件名匹配");
 
     if (want(53)) {
-        // E53 write_file 真链路：相对名落默认目录(自动创建)+读回一致；..逃逸拒绝；空内容拒绝
+        // E53 write_file 真链路：相对名落用户文件目录+类别分组(自动创建)+读回一致；..逃逸拒绝；空内容拒绝
         bool ok = false;
         const CapabilityBus::ToolSpec *spec = core.bus()->findTool(QStringLiteral("write_file"));
         if (spec && spec->handler && core.settings()) {
             DeskMate::SettingsStore *st = core.settings();
-            const QString savedSave = st->saveDir();
+            const QString savedUser = st->userFilesDir();
             QTemporaryDir tmp;
             const bool tmpValid = tmp.isValid();   // 析构前快照（RAII 块尾会删目录）
-            st->setSaveDir(tmp.path());
-            // ① 相对文件名 → 落到配置目录，目录不存在自动创建
+            // ① 相对文件名 → 落到用户文件目录/文档（T-1018 类别分组），目录不存在自动创建
             const QString sub = tmp.path() + QStringLiteral("/auto_created_sub");
-            st->setSaveDir(sub);
+            st->setUserFilesDir(sub);
             const auto w = spec->handler(QJsonObject{
                 {QStringLiteral("path"), QStringLiteral("probe.txt")},
                 {QStringLiteral("content"), QStringLiteral("写入探针内容")}});
             const bool writeOk = w.value(QStringLiteral("ok")).toBool();
-            QFile f(sub + QStringLiteral("/probe.txt"));
+            QFile f(sub + QStringLiteral("/文档/probe.txt"));
             const bool fileExists = f.exists();   // 析构前快照
             bool contentOk = false;
             if (f.open(QIODevice::ReadOnly)) {
@@ -918,12 +917,12 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                 {QStringLiteral("path"), QStringLiteral("e.txt")},
                 {QStringLiteral("content"), QString()}});
             const bool emptyRejected = !empty.value(QStringLiteral("ok")).toBool();
-            st->setSaveDir(savedSave);   // 恢复现场
+            st->setUserFilesDir(savedUser);   // 恢复现场
             ok = tmpValid && writeOk && fileExists && contentOk && escRejected && emptyRejected;
         } else {
             qWarning() << "[selftest] E53 write_file 工具或设置缺失";
         }
-        check(53, ok, "write_file真链路：相对名落配置目录(自动创建)+读回一致/..逃逸拒绝/空内容拒绝");
+        check(53, ok, "write_file真链路：相对名落用户文件目录+类别分组(自动创建)+读回一致/..逃逸拒绝/空内容拒绝");
     } else skip(53, "write_file真链路");
 
     if (want(54)) {
@@ -4902,6 +4901,107 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             qWarning().noquote() << "[DeskMate][selftest] E76 失败原因：" << why76.join(QStringLiteral("；"));
         check(76, ok76, "意图交互修复：短表述直达/动词名词组合/search_site自动选站/默认目录/对话式澄清/学习表跨会话");
     } else skip(76, "意图交互修复（自动选站+短表述+默认目录+对话式澄清）");
+
+    // ---- T-1018 / D-128：用户文件目录独立+按类别分组（E77，B 档）----
+    if (want(77)) {
+        bool ok77 = true;
+        QStringList why77;
+        auto expect77 = [&why77](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why77 << QString::fromUtf8(what); }
+        };
+        auto waitMs77 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        DeskMate::SettingsStore *st77 = core.settings();
+        const CapabilityBus::ToolSpec *wf77 = core.bus()->findTool(QStringLiteral("write_file"));
+        expect77(ok77, st77 && wf77, "settings/write_file 就位");
+        if (st77 && wf77) {
+            const QString saved77 = st77->userFilesDir();
+            // ① 默认用户目录在保存根下且与程序数据根不同名
+            expect77(ok77, saved77.startsWith(st77->saveDir()) && saved77 != st77->saveDir(),
+                     "默认用户文件目录=保存根/用户文件（与程序数据区分）");
+            QTemporaryDir tmp77;
+            st77->setUserFilesDir(tmp77.path());
+            // ② 类别分组：md→文档、csv→表格、json→数据、bin→其他
+            struct CatProbe { const char *file; const char *cat; };
+            const CatProbe probes[] = {
+                {"报告.md", "文档"}, {"清单.csv", "表格"}, {"配置.json", "数据"}, {"未知.bin", "其他"},
+            };
+            for (const auto &p : probes) {
+                const auto r = wf77->handler(QJsonObject{
+                    {QStringLiteral("path"), QString::fromUtf8(p.file)},
+                    {QStringLiteral("content"), QStringLiteral("x")}});
+                expect77(ok77, r.value(QStringLiteral("ok")).toBool()
+                              && QFile::exists(tmp77.path() + QLatin1Char('/') + QString::fromUtf8(p.cat)
+                                               + QLatin1Char('/') + QString::fromUtf8(p.file)),
+                         "类别分组落盘");
+            }
+            // ③ 带子目录相对路径尊重用户结构，不强加类别
+            const auto rSub = wf77->handler(QJsonObject{
+                {QStringLiteral("path"), QStringLiteral("proj/notes.txt")},
+                {QStringLiteral("content"), QStringLiteral("x")}});
+            expect77(ok77, rSub.value(QStringLiteral("ok")).toBool()
+                          && QFile::exists(tmp77.path() + QStringLiteral("/proj/notes.txt")),
+                     "子目录相对路径不强加类别");
+            // ④ 绝对路径原样
+            const QString abs77 = tmp77.path() + QStringLiteral("/abs.txt");
+            const auto rAbs = wf77->handler(QJsonObject{
+                {QStringLiteral("path"), abs77}, {QStringLiteral("content"), QStringLiteral("x")}});
+            expect77(ok77, rAbs.value(QStringLiteral("ok")).toBool() && QFile::exists(abs77),
+                     "绝对路径原样");
+            // ⑤ .. 逃逸拒绝
+            const auto rEsc = wf77->handler(QJsonObject{
+                {QStringLiteral("path"), QStringLiteral("../esc.txt")},
+                {QStringLiteral("content"), QStringLiteral("x")}});
+            expect77(ok77, !rEsc.value(QStringLiteral("ok")).toBool(), ".. 逃逸拒绝");
+            // ⑥ list_dir 缺省列用户文件目录（能看到类别文件夹）
+            const CapabilityBus::ToolSpec *ld77 = core.bus()->findTool(QStringLiteral("list_dir"));
+            if (ld77) {
+                const auto rl = ld77->handler(QJsonObject{});
+                expect77(ok77, rl.value(QStringLiteral("ok")).toBool()
+                              && rl.value(QStringLiteral("result")).toString().contains(QStringLiteral("文档")),
+                         "list_dir 缺省列用户文件目录");
+            }
+            st77->setUserFilesDir(saved77);
+        }
+        // ⑦ 设置页存储分类含用户文件目录行；子窗口草稿不落盘/保存才落盘
+        {
+            core.handleCommandForTest(QStringLiteral("open-settings"), QString());
+            waitMs77(400);
+            shell->settingsNavForTest(QStringLiteral("storage"));
+            waitMs77(150);
+            const QJsonObject ux = core.handleCommandForTest(QStringLiteral("settings-ux-state"), QString())
+                                       .value(QStringLiteral("ux")).toObject();
+            expect77(ok77, ux.value(QStringLiteral("rowCount")).toInt() >= 3, "存储分类≥3行（含用户文件目录）");
+            if (st77) {
+                const QString orig77 = st77->userFilesDir();
+                expect77(ok77, shell->settingsOpenEditForTest(QStringLiteral("userFilesDir")), "开用户文件目录子窗口");
+                waitMs77(150);
+                const QString probe77 = orig77 + QStringLiteral("#probe");
+                shell->settingsEditDraftForTest(QStringLiteral("userFilesDir"), probe77);
+                waitMs77(80);
+                expect77(ok77, st77->userFilesDir() == orig77, "草稿未保存不落盘");
+                shell->settingsEditCancelForTest();
+                waitMs77(120);
+                shell->settingsOpenEditForTest(QStringLiteral("userFilesDir"));
+                waitMs77(150);
+                shell->settingsEditDraftForTest(QStringLiteral("userFilesDir"), probe77);
+                waitMs77(80);
+                expect77(ok77, shell->settingsEditSaveForTest(), "保存驱动成功");
+                waitMs77(120);
+                expect77(ok77, st77->userFilesDir() == probe77, "保存才落盘");
+                st77->setUserFilesDir(orig77);
+                waitMs77(80);
+            }
+            shell->settingsNavForTest(QStringLiteral("general"));
+            waitMs77(120);
+        }
+        if (!ok77)
+            qWarning().noquote() << "[DeskMate][selftest] E77 失败原因：" << why77.join(QStringLiteral("；"));
+        check(77, ok77, "用户文件目录独立配置+按类别分组：默认区分/四类路由/子目录尊重/绝对原样/逃逸拒/列表缺省/子窗口保存语义");
+    } else skip(77, "用户文件目录独立+类别分组");
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")
                              .arg(pass).arg(fail);
