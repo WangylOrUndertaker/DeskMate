@@ -33,7 +33,8 @@ import os
 import subprocess
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import ROOT
 
 # 扫描范围：本项目自己的脚本。刻意排除 build-ninja/（生成物）与 dist/（安装包）。
 SCAN_DIRS = ("tools", "installer")

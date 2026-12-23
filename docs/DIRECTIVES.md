@@ -73,6 +73,7 @@
 | 修复已配令牌内网站点被 SSRF 误拦 | D-126 | T-1016：T-1009 的 resolvesToPrivate 无条件拦解析到私网的域名，误杀用户已配令牌的内网站点（与 D-109/D-115「配令牌就能读内网站」冲突）；HttpClient 增 setTrustedHostPredicate（组合根注入已配令牌域谓词），解析后私网拦截对已信任域豁免；IP 字面量直连私网恒拒、未配域仍恒拒（安全底线不放松）；E72 补正向断言 |
 | 意图交互修复+设置页去折叠 | D-127 | T-1017：用户实证短表述被误降候选+search_site 逼背域名；向前修不整体回退——search_site 缺 host 自动搜已配令牌站点（多站合并）+query 清洗+kind=host 提参；B 句首豁免只给整句式触发（泛动词/裸通用词仍走信号）；补≥2字无歧义词+动词名词组合；list_dir 默认保存目录；slash-fuzzy 带参直执行；对话式澄清；forgetContext 不清学习表；设置页左栏去折叠分类常显；E76+规则9 守便捷性不回归 |
 | 用户文件目录独立+类别分组 | D-128 | T-1018：设置页存储分类增「用户文件目录」（默认 saveRoot/用户文件，与程序数据区分，可配）；write_file 纯文件名按扩展名路由六类子文件夹（文档/表格/图片/代码/数据/其他）不平铺，带子目录相对路径尊重用户结构、绝对原样、.. 拒；list_dir 缺省列用户目录；子窗口草稿/保存语义；改目录只影响新文件不搬旧；E77 |
+| 门禁脚本共享库（工具自身单一事实源） | D-129 | T-1019：tools/dev 35 脚本里 ROOT×23/read×16/split_md_row×5/fail·ok×4/write×3 各抄一份，收口到 tools/lib（repokit/mdtable/report），26 脚本改 import、删本地重复定义；read 各调用点显式保留原编码/路径/split 口径；**行为零变化**（18 门禁退出码+输出行集合=基线、11 工具脚本=HEAD 原版）；不合并行为不一致的同名函数（git/staged_files/qml_files/strip_qml_comment）；用户明确撤销「铁律一进一出封顶」「流程任务占比冻结」（流程/铁律是用户问题驱动的解决过程，非 AI 自发膨胀，不设限）；净减 123 行，核心价值是单一事实源非行数 |
 
 ---
 
@@ -1034,3 +1035,9 @@
 > 结论：用户要求设置页可配「用户文件保存目录」，与程序自己生成的文件区分；用户文件内部按类别文件夹分组不平铺。落地：DataPaths/SettingsStore 增 userFilesDir（默认 saveRoot/用户文件，可配空恢复默认）；write_file 纯文件名按扩展名路由六类子文件夹（文档/表格/图片/代码/数据/其他），带子目录相对路径尊重用户结构、绝对路径原样、.. 逃逸拒；list_dir 缺省列用户目录；设置页存储分类新增行+编辑子窗口；改目录只影响新文件不搬旧。落地见 [D-128 归档](archive/directives/D-128.md)。
 
 关联：T-1018、E77、`platform/DataPaths.*`、`core/SettingsStore.*`、`features/localfiles/LocalFilesExtension.*`、`core/AppCore.cpp`、`ui/qml/settings/SectionStorage.qml`、`ui/qml/SettingsEditDialog.qml`、`ui/assets/translate.json`、D-103（写入前序）、D-123（设置页前序）
+
+### D-129 门禁脚本共享库：工具自身单一事实源（2026-12-23）
+
+> 结论：用户认可「元系统瘦身」并拍板修正版——只做共享库收口，撤销铁律封顶与流程任务限流（用户澄清：流程/铁律都是他遇到问题主动提出的解决过程，非 AI 自发膨胀，不该设限）。落地：tools/lib 三模块（repokit=ROOT/read/write、mdtable=split_md_row/parse_table_rows、report=fail/ok），26 个脚本改 import 删本地重复定义；read 各调用点显式保留原 strict/replace 编码、相对/绝对路径、split 行列表口径；不合并行为不一致的同名函数（git×5/staged_files×2/qml_files×2/strip_qml_comment×2 各有差异，合并会改门禁行为）。**行为零变化**：18 项静态门禁退出码+输出行集合=重构前基线，11 个无基线工具脚本=HEAD 原版 dry-run/只读输出。净减 123 行（11247→11124）；普查证实重复集中在小 helper，大头是各脚本互不相同的检查逻辑，3~5k 行初估不成立，核心价值是单一事实源而非行数，如实登记。
+
+关联：T-1019、`tools/lib/repokit.py`、`tools/lib/mdtable.py`、`tools/lib/report.py`、tools/dev 26 脚本、D-50（脚本化下沉前序）、铁律 17（单一事实源）

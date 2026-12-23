@@ -31,8 +31,10 @@ import re
 import sys
 
 import _cliargs
-
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import ROOT, read
+from mdtable import split_md_row
+from report import fail
 
 # 长指令阈值：与 shard-ledger.py 一致（超过此字符数的主文件指令必须已分片）
 DIRECTIVE_THRESHOLD = 600
@@ -45,40 +47,6 @@ ARCHIVE_CATEGORIES = {
     "plans": re.compile(r"^PLAN-D-\d+\.md$"),
 }
 ARCHIVE_ROOT_ALLOW = {"README.md"}
-
-
-def read(path):
-    with open(path, encoding="utf-8", errors="replace") as f:
-        return f.read()
-
-
-def split_md_row(line):
-    """按 Markdown 语义拆表格行（\\| 转义竖线，与 check-doc-facts 同口径）。"""
-    s = line.strip()
-    if s.startswith("|"):
-        s = s[1:]
-    if s.endswith("|") and not s.endswith("\\|"):
-        s = s[:-1]
-    parts, cur, i = [], "", 0
-    while i < len(s):
-        if s[i] == "\\" and i + 1 < len(s) and s[i + 1] == "|":
-            cur += "|"
-            i += 2
-            continue
-        if s[i] == "|":
-            parts.append(cur.strip())
-            cur = ""
-            i += 1
-            continue
-        cur += s[i]
-        i += 1
-    parts.append(cur.strip())
-    return parts
-
-
-def fail(errors, msg):
-    errors.append(msg)
-    print(f"  ❌ {msg}")
 
 
 def check_s1_archive_structure(root, errors):
@@ -113,7 +81,7 @@ def check_s2_skeleton(root, errors):
     if os.path.isfile(tasks):
         bad = 0
         n = 0
-        for ln, line in enumerate(read(tasks).split("\n"), 1):
+        for ln, line in enumerate(read(tasks, errors="replace").split("\n"), 1):
             if not line.startswith("| T-"):
                 continue
             n += 1
@@ -125,14 +93,14 @@ def check_s2_skeleton(root, errors):
             print(f"  ✅ TASKS {n} 条任务行均为 9 列骨架")
     directives = os.path.join(root, "docs", "DIRECTIVES.md")
     if os.path.isfile(directives):
-        d_ids = re.findall(r"^###\s+(D-\d+)", read(directives), re.M)
+        d_ids = re.findall(r"^###\s+(D-\d+)", read(directives, errors="replace"), re.M)
         if not d_ids:
             fail(errors, "S2 DIRECTIVES.md 无 ### D-xx 标题（骨架被破坏）")
         else:
             print(f"  ✅ DIRECTIVES {len(d_ids)} 条 D-xx 标题在")
     delivery = os.path.join(root, "docs", "test", "DELIVERY.md")
     if os.path.isfile(delivery):
-        ids = re.findall(r"^\|\s*([A-Z]-?\d+[a-z]?)\s*\|", read(delivery), re.M)
+        ids = re.findall(r"^\|\s*([A-Z]-?\d+[a-z]?)\s*\|", read(delivery, errors="replace"), re.M)
         if not ids:
             fail(errors, "S2 DELIVERY.md 无功能行首列 ID（骨架被破坏）")
         else:
@@ -145,7 +113,7 @@ def check_s3_long_directive_sharded(root, errors):
     path = os.path.join(root, "docs", "DIRECTIVES.md")
     if not os.path.isfile(path):
         return
-    text = read(path)
+    text = read(path, errors="replace")
     blocks = re.split(r"(?=^###\s+D-\d+)", text, flags=re.M)
     bad = []
     checked = 0
@@ -178,7 +146,7 @@ def check_s4_pointer_reachable(root, errors):
         if not os.path.isfile(path):
             continue
         base = os.path.dirname(path)
-        for m in re.finditer(r"\]\((archive/[^)]+\.md)\)", read(path)):
+        for m in re.finditer(r"\]\((archive/[^)]+\.md)\)", read(path, errors="replace")):
             n += 1
             target = m.group(1).split("#")[0]
             full = os.path.normpath(os.path.join(base, target))
@@ -203,7 +171,7 @@ def check_s5_archive_backref(root, errors):
         if not fn.endswith(".md"):
             continue
         n += 1
-        if "归档自" not in read(os.path.join(arc, fn)):
+        if "归档自" not in read(os.path.join(arc, fn), errors="replace"):
             bad.append(fn)
     if bad:
         fail(errors, "S5 归档文件缺溯源说明（须含「归档自」指明来源台账）：" + "、".join(bad))
@@ -240,7 +208,7 @@ def check_s7_selftest_isolation(root, errors):
     if not os.path.isfile(cmake):
         fail(errors, "S7 缺 CMakeLists.txt，无法校验 selftest 隔离")
         return
-    text = read(cmake)
+    text = read(cmake, errors="replace")
     # 产品源清单 DESKMATE_APP_SOURCES 块内不得含 selftest.cpp
     m = re.search(r"set\(DESKMATE_APP_SOURCES(.*?)\)", text, re.S)
     if m and "selftest.cpp" in m.group(1):
@@ -254,7 +222,7 @@ def check_s7_selftest_isolation(root, errors):
         print("  ✅ 独立 deskmate-selftest 目标存在")
     # 产品 main.cpp 不得含 runSelfTest 调用
     main = os.path.join(root, "app", "main.cpp")
-    if os.path.isfile(main) and "runSelfTest" in read(main):
+    if os.path.isfile(main) and "runSelfTest" in read(main, errors="replace"):
         fail(errors, "S7 产品 main.cpp 含 runSelfTest 调用（自测入口必须在独立 exe）")
     else:
         print("  ✅ 产品 main.cpp 无自测入口")
@@ -266,7 +234,7 @@ def _task_status_map(root):
     out = {}
     if not os.path.isfile(path):
         return out
-    for l in read(path).split("\n"):
+    for l in read(path, errors="replace").split("\n"):
         m = re.match(r"^\|\s*(T-\d+)\s*\|", l)
         if not m:
             continue
@@ -286,7 +254,7 @@ def check_s9_tasks_indexed(root, errors):
     if not os.path.isfile(path):
         return
     bad = []
-    for ln, line in enumerate(read(path).split("\n"), 1):
+    for ln, line in enumerate(read(path, errors="replace").split("\n"), 1):
         if not line.startswith("| T-"):
             continue
         cells = split_md_row(line)
@@ -315,7 +283,7 @@ def check_s10_conversation_units(root, errors):
     for fn in sorted(os.listdir(d)):
         if not fn.endswith((".cpp", ".h")):
             continue
-        n = len(read(os.path.join(d, fn)).split("\n"))
+        n = len(read(os.path.join(d, fn), errors="replace").split("\n"))
         if n > 1000:
             bad.append(f"{fn}（{n} 行）")
     if bad:
@@ -335,7 +303,7 @@ def check_s8_completed_archived(root, errors):
     road = os.path.join(root, "docs", "dev", "ROADMAP.md")
     delivered_reqs = set()
     if os.path.isfile(road):
-        for l in read(road).split("\n"):
+        for l in read(road, errors="replace").split("\n"):
             m = re.match(r"^\|\s*REQ-(\d+)\s*\|.*已交付", l)
             if m:
                 delivered_reqs.add(m.group(1))
@@ -363,7 +331,7 @@ def check_s8_completed_archived(root, errors):
         for fn in os.listdir(dev_dir):
             if not re.match(r"PLAN-D-\d+\.md$", fn):
                 continue
-            t = read(os.path.join(dev_dir, fn))
+            t = read(os.path.join(dev_dir, fn), errors="replace")
             m = re.search(r"T-(\d+)", t[:150])
             if m and status.get("T-" + m.group(1)) == "已交付":
                 bad.append(f"dev/{fn} 对应任务已交付却未归档")

@@ -38,43 +38,12 @@ import sys
 
 # 同目录工具：未知参数直接报错，不再静默当路径用（T-266 / D-48）
 import _cliargs
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import read
+from mdtable import split_md_row, parse_table_rows
+from report import fail, ok
 
 # ---------- 通用读取与解析 ----------
-
-def read(path):
-    with open(path, encoding="utf-8") as f:
-        return f.read()
-
-
-def fail(errors, msg):
-    errors.append(msg)
-    print(f"  ❌ {msg}")
-
-
-def ok(msg):
-    print(f"  ✅ {msg}")
-
-
-def parse_table_rows(text, id_re):
-    """从 Markdown 表格行中取出首列匹配 id_re 的行，返回 [列列表]。
-
-    注意：首列可能是删除线形式 `~~C4~~`（表示该项已移除但保留记录），
-    必须先去掉 `~~` 再匹配，否则会静默漏掉整行——本脚本初版就因此
-    把 58 行算成 57 行，反而"证明"了文档写错。
-    """
-    rows = []
-    for line in text.split("\n"):
-        line = line.strip()
-        if not line.startswith("|"):
-            continue
-        cells = [c.strip() for c in line.strip("|").split("|")]
-        if not cells:
-            continue
-        first = cells[0].replace("~~", "").strip()
-        if re.match(id_re, first):
-            rows.append(cells)
-    return rows
-
 
 # ---------- 事实源采集 ----------
 
@@ -196,33 +165,6 @@ def fact_task_table_shape(root):
     return problems
 
 
-def split_md_row(line):
-    """按 Markdown 语义拆分表格行：`\\|` 是转义竖线，不是分隔符。
-
-    为什么单独写一个：TASKS.md 里有 `conv-set-api <baseUrl>\\|<model>\\|<key>`
-    这种写法（T-237），用 `line.split("|")` 会把它拆成多列，
-    于是"列数不符"会误报一堆。**转义竖线在 Markdown 表格里是合法内容**。
-    """
-    s = line.strip()
-    if s.startswith("|"):
-        s = s[1:]
-    if s.endswith("|") and not s.endswith("\\|"):
-        s = s[:-1]
-    parts, cur, i = [], "", 0
-    while i < len(s):
-        if s[i] == "\\" and i + 1 < len(s) and s[i + 1] == "|":
-            cur += "|"          # 转义竖线，归入当前列的内容
-            i += 2
-            continue
-        if s[i] == "|":
-            parts.append(cur.strip())
-            cur = ""
-            i += 1
-            continue
-        cur += s[i]
-        i += 1
-    parts.append(cur.strip())
-    return parts
 
 
 # ---------- 各项检查 ----------

@@ -30,13 +30,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _cliargs
-
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-
-def read(rel):
-    with io.open(os.path.join(ROOT, rel), encoding="utf-8") as f:
-        return f.read()
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import ROOT, read
 
 
 def todo_action_words():

@@ -40,6 +40,8 @@ import sys
 
 # 同目录工具：未知参数直接报错，不再静默当路径用（T-266 / D-48）
 import _cliargs
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import read
 
 # ---------- 规范事实源（改规范时必须同步改这里） ----------
 
@@ -78,12 +80,6 @@ WRAPPER_FILES = {"PrimaryButton.qml", "SecondaryButton.qml",
 # T-936：豁免必须带 ≥6 字理由（铁律 20）。原正则只匹配规则号，
 # 写 `// ui-spec-allow R1`（无理由）也放行——与「没有门禁」无异。
 ALLOW_RE = re.compile(r"//\s*ui-spec-allow\s+(R\d+)\s*[:：]\s*\S.{5,}")
-
-
-def read(path):
-    with open(path, encoding="utf-8", errors="replace") as f:
-        # 保留行号：逐行检查需要原始行
-        return f.read().split("\n")
 
 
 def has_allow(lines, idx, rule):
@@ -413,7 +409,7 @@ def main():
 
     for rel, path, fn in files:
         rel = f"ui/{rel}"
-        lines = read(path)
+        lines = read(path, errors="replace", split=True)
 
         check_imports(rel, lines, errors)
         # R1 的例外是"令牌文件本身"——它不是例外，它是唯一的事实源。
@@ -432,7 +428,7 @@ def main():
 
     # 令牌文件自身的一致性：字阶/圆角令牌值必须与规范表一致
     theme_path = os.path.join(qml_dir, theme_file)
-    th = "\n".join(read(theme_path))
+    th = "\n".join(read(theme_path, errors="replace", split=True))
     for tok, want in list(RADIUS_TOKENS.items()) + list(FONT_TOKENS_SPEC.items()):
         m = re.search(rf"property\s+(?:int|real)\s+{tok}\s*:\s*([0-9.]+)", th)
         if not m:

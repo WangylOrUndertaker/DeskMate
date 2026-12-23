@@ -24,7 +24,8 @@ import os
 import struct
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import ROOT
 ASSETS = os.path.join(ROOT, "ui", "assets")
 ICO = os.path.join(ASSETS, "deskmate.ico")
 

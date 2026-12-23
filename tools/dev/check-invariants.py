@@ -42,6 +42,9 @@ import sys
 
 # 同目录工具：未知参数直接报错，不再静默当路径用（T-266 / D-48）
 import _cliargs
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import read
+from report import fail, ok
 
 SKIP_DIRS = {"build-ninja", "build-debug", "build-vs", "dist", "__pycache__",
              ".git", ".workbuddy", "node_modules"}
@@ -51,11 +54,6 @@ CODE_DIRS = ("app", "core", "platform", "interfaces", "integration", "features",
 
 CPP_EXTS = (".cpp", ".h", ".hpp", ".cc")
 QML_EXTS = (".qml", ".js")
-
-
-def read(path):
-    with open(path, encoding="utf-8", errors="replace") as f:
-        return f.read()
 
 
 def iter_files(root, exts):
@@ -71,16 +69,7 @@ def iter_files(root, exts):
                     continue
                 full = os.path.join(dirpath, name)
                 rel = os.path.relpath(full, root).replace("\\", "/")
-                yield rel, full, read(full)
-
-
-def fail(errors, msg):
-    errors.append(msg)
-    print("  ❌ " + msg)
-
-
-def ok(msg):
-    print("  ✅ " + msg)
+                yield rel, full, read(full, errors="replace")
 
 
 # ---------- ① 注册表只写 HKCU（铁律 6） ----------

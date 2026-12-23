@@ -33,7 +33,8 @@ import os
 import subprocess
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import ROOT
 
 # 产品代码的判据（与 _product_code_changed 必须一致，否则哈希集合会对不上）
 PRODUCT_EXTS = (".cpp", ".h", ".qml", ".qrc")

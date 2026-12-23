@@ -37,7 +37,8 @@ import re
 import sys
 import argparse
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import ROOT, read
 SKIP_DIRS = {".git", ".workbuddy", "build-ninja", "build-debug", "build-vs",
              "__pycache__", "dist", "node_modules"}
 
@@ -76,11 +77,6 @@ LEDGER_DOCS = ("docs/dev/TASKS.md", "docs/DIRECTIVES.md", "docs/test/DELIVERY.md
                "docs/archive/", "docs/dev/tasks/")
 
 
-def read(p):
-    with open(p, encoding="utf-8", errors="replace") as f:
-        return f.read()
-
-
 def index_repo_names():
     """仓库里所有文件名（含相对路径），用于"这个名字存在吗"的判断。"""
     names = set()
@@ -117,7 +113,7 @@ def main():
         if any(rel.startswith(p) for p in LEDGER_DOCS):
             continue
         in_fence = False
-        for ln, line in enumerate(read(doc).split("\n"), 1):
+        for ln, line in enumerate(read(doc, errors="replace").split("\n"), 1):
             # 先更新代码块状态：围栏行本身不参与匹配（```powershell 里没有文件名）
             if FENCE_RE.match(line):
                 in_fence = not in_fence

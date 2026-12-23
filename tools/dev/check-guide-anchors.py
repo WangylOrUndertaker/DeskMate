@@ -33,8 +33,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _cliargs
-
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from repokit import ROOT, read
 
 SCAN_DOCS = ("AI_WORK_GUIDE.md", "docs/dev/WORKFLOW.md", "docs/dev/ARCHITECTURE.md")
 
@@ -43,11 +43,6 @@ SCAN_DOCS = ("AI_WORK_GUIDE.md", "docs/dev/WORKFLOW.md", "docs/dev/ARCHITECTURE.
 # 会把现行指引误豁免。只用精确历史短语。
 HIST = ("拆出", "从 main.cpp", "从main.cpp", "以前", "原先", "原来", "历史",
         "T-937", "T-947", "曾", "旧名", "→ E1~", "当年", "最初")
-
-
-def read(rel):
-    with io.open(os.path.join(ROOT, rel), encoding="utf-8") as f:
-        return f.read()
 
 
 def find_code_file(signature, dirs=("app", "core")):
