@@ -46,6 +46,12 @@ public:
     // 新插件不可能忘记过闸门。未注入时不做策略评估（自测/无网络环境）。
     void setUrlPolicy(std::function<QString(const QString &url)> policy);
 
+    // T-1016（D-126）：已配令牌域谓词（组合根注入）。解析后私网拦截对**用户显式
+    // 配了令牌的域名**豁免——D-109/D-115 承诺「配令牌就能读内网站」，内网站点
+    // 域名解析到私网是正常形态，不是 rebinding 攻击。IP 字面量直连私网仍恒拒；
+    // 未配域解析到私网仍恒拒（E72 安全底线不放松）。未注入=无豁免（自测/保守）。
+    void setTrustedHostPredicate(std::function<bool(const QString &host)> pred);
+
 private:
     std::optional<QByteArray> send(const QNetworkRequest &request, const QByteArray *body, int timeoutMs);
     void workerLoop();   // worker 线程主循环：取请求→执行→通知
@@ -70,6 +76,7 @@ private:
     std::atomic<bool> m_stop{false};
     QString m_lastError;              // m_mutex 保护
     std::function<QString(const QString &)> m_urlPolicy;   // m_mutex 保护（启动期注入）
+    std::function<bool(const QString &)> m_trustedHost;    // m_mutex 保护（T-1016 启动期注入）
 };
 
 } // namespace DeskMate

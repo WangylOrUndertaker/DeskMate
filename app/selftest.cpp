@@ -4370,7 +4370,39 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             const auto r = http72.get(QStringLiteral("ftp://example.com/"), {}, 3000);
             ok72 &= !r.has_value() && http72.lastError().contains(QStringLiteral("安全"));
         }
-        check(72, ok72, "SSRF防护：私网IP/解析后私网/非http/策略钩子 均在发送前拦截");
+        // T-1016（D-126）正向：已配令牌域豁免「解析后私网」拦截（内网站点正常形态）。
+        // 用真实组合根链路验：给一个解析到私网的域名配令牌 → fetch_url 不再报「内网」安全拒绝。
+        // localhost 解析到 127.0.0.1 是确定的私网形态，配令牌后应豁免（连接失败属网络错误）。
+        if (core.settings()) {
+            DeskMate::SettingsStore *st72 = core.settings();
+            const QString savedScheme = st72->webTokenScheme(QStringLiteral("localhost"));
+            st72->setWebTokenHost(QStringLiteral("localhost"), QStringLiteral("http"));
+            const CapabilityBus::ToolSpec *fetch72 = core.bus()->findTool(QStringLiteral("fetch_url"));
+            if (fetch72 && fetch72->handler) {
+                const auto rT = fetch72->handler(QJsonObject{{QStringLiteral("url"),
+                    QStringLiteral("http://localhost:9/x")}});
+                const QString eT = rT.value(QStringLiteral("error")).toString();
+                // 豁免后不应再出现「内网」安全拒绝（端口 9 无服务，网络错误可接受）
+                ok72 &= !eT.contains(QStringLiteral("内网"));
+            } else {
+                ok72 = false;
+            }
+            if (savedScheme.isEmpty())
+                st72->removeWebTokenHost(QStringLiteral("localhost"));
+            else
+                st72->setWebTokenHost(QStringLiteral("localhost"), savedScheme);
+        }
+        // 未配域解析后私网仍拦（上面 http72 无信任谓词已验 localhost）；
+        // IP 字面量直连私网恒拒（即使谓词信任所有域，信任不扩散到字面量）。
+        {
+            HttpClient http72c;
+            http72c.setTrustedHostPredicate([](const QString &) { return true; });
+            const auto rIp = http72c.get(QStringLiteral("http://127.0.0.1:9/"), {}, 3000);
+            ok72 &= !rIp.has_value() && http72c.lastError().contains(QStringLiteral("安全"));
+            const auto rIp2 = http72c.get(QStringLiteral("http://10.1.2.3:9/"), {}, 3000);
+            ok72 &= !rIp2.has_value() && http72c.lastError().contains(QStringLiteral("安全"));
+        }
+        check(72, ok72, "SSRF防护：私网IP/未配域解析后私网/非http/策略钩子拦截；已配令牌域豁免解析后拦截（T-1016）");
     } else skip(72, "SSRF 防护与网络出口策略钩子");
 
     // ---- T-1011：命令通道注册表 + 生产鉴权（E73，B 档）----

@@ -88,9 +88,11 @@ void HttpClient::workerLoop()
         // 重定向不自动跟随（NoLessSafeRedirectPolicy 手动实现），逐跳重新评估，
         // 防 DNS rebinding / 重定向到内网绕过。总时长仍受 p->timeoutMs 约束。
         std::function<QString(const QString &)> policy;
+        std::function<bool(const QString &)> trustedHost;
         {
             QMutexLocker lk(&m_mutex);
             policy = m_urlPolicy;
+            trustedHost = m_trustedHost;
         }
         QElapsedTimer clock;
         clock.start();
@@ -107,8 +109,11 @@ void HttpClient::workerLoop()
         forever {
             const QString url = req.url().toString();
             const QString host = req.url().host();
-            // 逐跳安全底线：私网 IP 字面量 + 解析后私网（防 rebinding），无论有无策略钩子。
-            if (isPrivateAddress(host) || resolvesToPrivate(host)) {
+            // 逐跳安全底线：私网 IP 字面量恒拒；解析后私网（防 rebinding）对
+            // 未配令牌的域恒拒。T-1016：用户显式配了令牌的域名豁免解析后拦截——
+            // 内网站点域名解析到私网是正常形态（D-109「配令牌就能读内网站」）。
+            const bool trusted = trustedHost && trustedHost(host);
+            if (isPrivateAddress(host) || (!trusted && resolvesToPrivate(host))) {
                 error = QStringLiteral("出于安全考虑，不允许直连内网/本机地址（%1）").arg(host);
                 break;
             }
@@ -232,6 +237,12 @@ void HttpClient::setUrlPolicy(std::function<QString(const QString &)> policy)
 {
     QMutexLocker lk(&m_mutex);
     m_urlPolicy = std::move(policy);
+}
+
+void HttpClient::setTrustedHostPredicate(std::function<bool(const QString &)> pred)
+{
+    QMutexLocker lk(&m_mutex);
+    m_trustedHost = std::move(pred);
 }
 
 } // namespace DeskMate

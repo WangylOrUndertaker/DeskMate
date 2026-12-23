@@ -55,6 +55,13 @@ bool AppBootstrap::initialize()
         const WebDecision d = evaluateWebUrl(url, in);
         return d.allowed ? QString() : d.reason;
     });
+    // T-1016（D-126）：已配令牌域豁免「解析后私网」拦截——内网站点域名解析到
+    // 私网是正常形态，用户配令牌=显式授权访问（D-109/D-115 承诺）。
+    // IP 字面量直连私网与未配域仍恒拒（HttpClient 内安全底线不放松）。
+    m_httpClient.setTrustedHostPredicate([this](const QString &host) -> bool {
+        SettingsStore *s = m_core.settings();
+        return s && !s->webTokenScheme(host).isEmpty();
+    });
     m_core.setFeishuConnector(feishuConnector);
     return m_core.initialize();
 }
