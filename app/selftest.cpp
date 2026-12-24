@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E79 断言。
+// 进程内行为自检（--selftest）：E1~E80 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -265,7 +265,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E79 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E80 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -5658,6 +5658,260 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             qWarning().noquote() << "[DeskMate][selftest] E79 失败原因：" << why79.join(QStringLiteral("；"));
         check(79, ok79, "思考归位+流式区限高可滚：splitThinkOut四态/finalize落盘/历史剥离/思考面板限高可收起/输入区可见");
     } else skip(79, "思考归位+流式区限高可滚");
+
+    // ---- T-1024 / D-134：思考步骤时间线（E80，B 档）----
+    if (want(80)) {
+        bool ok80 = true;
+        QStringList why80;
+        auto expect80 = [&why80](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why80 << QString::fromUtf8(what); }
+        };
+        auto waitMs80 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+
+        // ① 纯函数：normalizeSteps——有 steps 清洗 / 旧消息 reasoning+tools 兜底 / 都空为空
+        {
+            QJsonArray raw;
+            QJsonObject think;
+            think.insert(QStringLiteral("kind"), QStringLiteral("think"));
+            think.insert(QStringLiteral("text"), QStringLiteral("先看意图"));
+            think.insert(QStringLiteral("ms"), 1200);
+            raw.append(think);
+            QJsonObject tool;
+            tool.insert(QStringLiteral("kind"), QStringLiteral("tool"));
+            tool.insert(QStringLiteral("name"), QStringLiteral("read_file"));
+            tool.insert(QStringLiteral("ok"), false);
+            tool.insert(QStringLiteral("ms"), -3);
+            raw.append(tool);
+            QJsonObject junk;
+            junk.insert(QStringLiteral("kind"), QStringLiteral("unknown"));
+            raw.append(junk);
+            const QJsonArray clean = normalizeSteps(raw, QStringLiteral("旧思考"), QJsonArray());
+            expect80(ok80, clean.size() == 2
+                          && clean.at(0).toObject().value(QStringLiteral("kind")).toString() == QStringLiteral("think")
+                          && clean.at(0).toObject().value(QStringLiteral("ms")).toInt() == 1200
+                          && clean.at(1).toObject().value(QStringLiteral("kind")).toString() == QStringLiteral("tool")
+                          && clean.at(1).toObject().value(QStringLiteral("ok")).toBool() == false
+                          && clean.at(1).toObject().value(QStringLiteral("ms")).toInt() == 0,
+                     "normalizeSteps 有 steps：清洗未知 kind、负用时归零");
+            QJsonArray oldTools;
+            QJsonObject ot;
+            ot.insert(QStringLiteral("name"), QStringLiteral("web_read"));
+            ot.insert(QStringLiteral("args"), QStringLiteral("{}"));
+            ot.insert(QStringLiteral("result"), QStringLiteral("ok"));
+            ot.insert(QStringLiteral("ok"), true);
+            oldTools.append(ot);
+            const QJsonArray fb = normalizeSteps(QJsonArray(), QStringLiteral("旧思考"), oldTools);
+            expect80(ok80, fb.size() == 2
+                          && fb.at(0).toObject().value(QStringLiteral("kind")).toString() == QStringLiteral("think")
+                          && fb.at(0).toObject().value(QStringLiteral("text")).toString() == QStringLiteral("旧思考")
+                          && fb.at(0).toObject().value(QStringLiteral("ms")).toInt() == 0
+                          && fb.at(1).toObject().value(QStringLiteral("kind")).toString() == QStringLiteral("tool")
+                          && fb.at(1).toObject().value(QStringLiteral("name")).toString() == QStringLiteral("web_read")
+                          && fb.at(1).toObject().value(QStringLiteral("ms")).toInt() == 0,
+                     "normalizeSteps 旧消息兜底：reasoning 组 think 步、每条 tool 组 tool 步（ms=0）");
+            expect80(ok80, normalizeSteps(QJsonArray(), QStringLiteral("  "), QJsonArray()).isEmpty(),
+                     "normalizeSteps 都空：返回空数组（不造空步骤）");
+        }
+        // ② 真实扩展（临时保存根）：步骤顺序 think→tool、流式增量不清空步骤、落盘 steps、
+        //    末轮思考封口为末步、旧消息不回写靠展示行兜底
+        {
+            QTemporaryDir tmp80;
+            const QString savedRoot80 = DataPaths::saveRoot();
+            if (tmp80.isValid()) {
+                DataPaths::setSaveRoot(tmp80.path());
+                FakeCreds creds80;
+                FakeLlmClient llm80;
+                CapabilityBus bus80;
+                ConversationExtension ext80(&llm80, &creds80, &bus80);
+                ext80.initialize();
+                ext80.setEnabled(true);
+                // 已完成步骤：一段思考（1300ms）+ 一次工具（250ms）
+                ext80.simulateThinkStepForTest(QStringLiteral("STEP80_1 第一轮思考"), 1300);
+                ext80.simulateToolStepForTest(QStringLiteral("local_files"), QStringLiteral("{}"),
+                                              QStringLiteral("done"), true, 250);
+                waitMs80(120);
+                const QVariantList live80 = ext80.streamingSteps();
+                expect80(ok80, live80.size() == 2
+                              && live80.at(0).toMap().value(QStringLiteral("kind")).toString() == QStringLiteral("think")
+                              && live80.at(0).toMap().value(QStringLiteral("ms")).toInt() == 1300
+                              && live80.at(1).toMap().value(QStringLiteral("kind")).toString() == QStringLiteral("tool")
+                              && live80.at(1).toMap().value(QStringLiteral("name")).toString() == QStringLiteral("local_files")
+                              && live80.at(1).toMap().value(QStringLiteral("ms")).toInt() == 250,
+                         "流式步骤：think→tool 有序、各自带用时（ms）");
+                // 新一轮流式增量开始（含进行中的思考）：之前已完成步骤还在（不再「变少」）
+                ext80.simulateStreamingForTest(
+                    QStringLiteral("<think>THINK80 还在想</think>ANSWER80 正文"));
+                waitMs80(150);
+                expect80(ok80, ext80.streamingSteps().size() == 2,
+                         "流式增量期间已完成步骤不丢失（不再「变少」）");
+                expect80(ok80, ext80.busy()
+                              && ext80.streamingThinking().contains(QStringLiteral("THINK80")),
+                         "进行中的思考仍走 streamingThinking（E79 契约不变）");
+                // 结束落盘：末轮思考封口为最后一步，steps 随消息落盘；content 只留正文
+                ext80.simulateFinishedForTest(
+                    QStringLiteral("<think>FIN_THINK80 末轮思考</think>FIN_ANSWER80 正文"));
+                waitMs80(150);
+                const QJsonArray hist80 = ext80.messagesJson();
+                const QJsonObject last80 = hist80.isEmpty() ? QJsonObject() : hist80.last().toObject();
+                const QJsonArray stp80 = last80.value(QStringLiteral("steps")).toArray();
+                expect80(ok80, last80.value(QStringLiteral("content")).toString() == QStringLiteral("FIN_ANSWER80 正文")
+                              && last80.value(QStringLiteral("reasoning")).toString().contains(QStringLiteral("FIN_THINK80 末轮思考"))
+                              && last80.value(QStringLiteral("reasoning")).toString().contains(QStringLiteral("STEP80_1 第一轮思考")),
+                         "落盘：content 只留正文、reasoning 含前序与末轮思考（兼容字段）");
+                expect80(ok80, stp80.size() == 3
+                              && stp80.at(0).toObject().value(QStringLiteral("kind")).toString() == QStringLiteral("think")
+                              && stp80.at(0).toObject().value(QStringLiteral("ms")).toInt() == 1300
+                              && stp80.at(1).toObject().value(QStringLiteral("kind")).toString() == QStringLiteral("tool")
+                              && stp80.at(1).toObject().value(QStringLiteral("ok")).toBool() == true
+                              && stp80.at(2).toObject().value(QStringLiteral("kind")).toString() == QStringLiteral("think")
+                              && stp80.at(2).toObject().value(QStringLiteral("text")).toString() == QStringLiteral("FIN_THINK80 末轮思考")
+                              && stp80.at(2).toObject().value(QStringLiteral("ms")).toInt() >= 0,
+                         "落盘 steps：3 步有序 think→tool→think、末步为末轮思考");
+                expect80(ok80, ext80.streamingSteps().isEmpty(),
+                         "落盘后新一轮步骤清空");
+                // 旧消息（无 steps）：原始记录不改写、展示行由兜底组装步骤
+                ext80.injectMessageForTest(QStringLiteral("assistant"),
+                                           QStringLiteral("<think>OLD80 旧思考</think>OLD80 旧正文"));
+                waitMs80(120);
+                const QJsonArray hist80b = ext80.messagesJson();
+                const QJsonObject oldRaw80 = hist80b.isEmpty() ? QJsonObject() : hist80b.last().toObject();
+                expect80(ok80, !oldRaw80.contains(QStringLiteral("steps"))
+                              && oldRaw80.value(QStringLiteral("content")).toString().contains(QStringLiteral("<think>")),
+                         "旧消息：不回写 steps、原始记录不改写");
+                const QVariantList rows80 = ext80.visibleMessages();
+                const QVariantMap oldRow80 = rows80.isEmpty() ? QVariantMap() : rows80.last().toMap();
+                const QVariantList oldSteps80 = oldRow80.value(QStringLiteral("steps")).toList();
+                expect80(ok80, oldRow80.value(QStringLiteral("content")).toString() == QStringLiteral("OLD80 旧正文")
+                              && oldSteps80.size() == 1
+                              && oldSteps80.at(0).toMap().value(QStringLiteral("kind")).toString() == QStringLiteral("think")
+                              && oldSteps80.at(0).toMap().value(QStringLiteral("text")).toString() == QStringLiteral("OLD80 旧思考")
+                              && oldSteps80.at(0).toMap().value(QStringLiteral("ms")).toInt() == 0,
+                         "旧消息展示行：由 reasoning 兜底组装 think 步（ms=0）");
+                // 旧工具消息（无 steps、有 tools）：由 tools 兜底组装 tool 步
+                {
+                    QJsonArray oldTools;
+                    QJsonObject ot;
+                    ot.insert(QStringLiteral("name"), QStringLiteral("web_read"));
+                    ot.insert(QStringLiteral("args"), QStringLiteral("{}"));
+                    ot.insert(QStringLiteral("result"), QStringLiteral("r"));
+                    ot.insert(QStringLiteral("ok"), true);
+                    oldTools.append(ot);
+                    const QJsonArray fb = normalizeSteps(QJsonArray(), QString(),
+                                                         oldTools);
+                    expect80(ok80, fb.size() == 1
+                                  && fb.at(0).toObject().value(QStringLiteral("kind")).toString() == QStringLiteral("tool")
+                                  && fb.at(0).toObject().value(QStringLiteral("name")).toString() == QStringLiteral("web_read"),
+                             "旧工具消息兜底：仅 tools 时组 tool 步（不造空 think 步）");
+                }
+                ext80.shutdown();
+                DataPaths::setSaveRoot(savedRoot80);
+            } else {
+                expect80(ok80, false, "临时保存根创建失败");
+            }
+        }
+        // ③ 真实主窗 UI：流式步骤时间线折叠规则 + chat-stream-steps 命令 + 历史卡片步骤列表
+        {
+            ConversationExtension *conv80 = core.conversation();
+            if (conv80) {
+                core.handleCommandForTest(QStringLiteral("open-chat"), QString());
+                waitMs80(500);
+                conv80->clearHistory();
+                waitMs80(200);
+                auto ux80 = [&core]() {
+                    return core.handleCommandForTest(QStringLiteral("chat-ux-state"), QString())
+                               .value(QStringLiteral("ux")).toObject();
+                };
+                auto f80 = [](const QJsonObject &o, const char *k) {
+                    return o.value(QString::fromLatin1(k));
+                };
+                // 已完成 2 步（思考+工具） + 流式中间态（进行中思考 + 正文已出现）
+                conv80->simulateThinkStepForTest(QStringLiteral("STEP80_1 第一轮思考"), 1300);
+                conv80->simulateToolStepForTest(QStringLiteral("local_files"), QStringLiteral("{}"),
+                                                QStringLiteral("done"), true, 250);
+                conv80->simulateStreamingForTest(
+                    QStringLiteral("<think>THINK80 还在想</think>ANSWER80 正文"));
+                waitMs80(300);
+                const QJsonObject uxA = ux80();
+                expect80(ok80, f80(uxA, "streamStepListFound").toBool()
+                              && f80(uxA, "streamStepListVisible").toBool()
+                              && f80(uxA, "streamStepCount").toInt() == 2,
+                         "流式区步骤时间线存在、可见、2 步");
+                expect80(ok80, f80(uxA, "streamStepsGroupCollapsed").toBool()
+                              && f80(uxA, "streamStepRowsFound").toBool()
+                              && !f80(uxA, "streamStepRowsVisible").toBool()
+                              && f80(uxA, "streamStepRowCount").toInt() == 2,
+                         "正文出现 → 步骤整组自动收起（行存在但不可见）");
+                expect80(ok80, !f80(uxA, "streamStepsUserToggled").toBool()
+                              && f80(uxA, "streamStepExpandedCount").toInt() == 0,
+                         "默认：用户未手点、单步全部收起");
+                expect80(ok80, f80(uxA, "streamRowVisible").toBool()
+                              && f80(uxA, "inputAreaInWindow").toBool()
+                              && f80(uxA, "streamRowHeight").toDouble()
+                                     <= f80(uxA, "streamMaxH").toDouble() + 1.0,
+                         "新增步骤时间线不破坏流式区限高（输入区仍在窗口内）");
+                expect80(ok80, f80(uxA, "streamThinkFound").toBool()
+                              && f80(uxA, "streamThinkVisible").toBool(),
+                         "进行中思考仍走「思考中」面板（E79 契约回归）");
+                // 命令展开整组：用户手点后本轮内尊重用户选择
+                const QJsonObject repOpen =
+                    core.handleCommandForTest(QStringLiteral("chat-stream-steps"), QStringLiteral("1"));
+                waitMs80(150);
+                const QJsonObject uxB = ux80();
+                expect80(ok80, repOpen.value(QStringLiteral("ok")).toBool()
+                              && f80(uxB, "streamStepsUserToggled").toBool()
+                              && !f80(uxB, "streamStepsGroupCollapsed").toBool()
+                              && f80(uxB, "streamStepRowsVisible").toBool()
+                              && f80(uxB, "inputAreaInWindow").toBool(),
+                         "chat-stream-steps 1：整组展开、置用户手点、输入区仍在窗口内");
+                // 命令收起整组
+                core.handleCommandForTest(QStringLiteral("chat-stream-steps"), QStringLiteral("0"));
+                waitMs80(150);
+                const QJsonObject uxC = ux80();
+                expect80(ok80, f80(uxC, "streamStepsGroupCollapsed").toBool()
+                              && !f80(uxC, "streamStepRowsVisible").toBool(),
+                         "chat-stream-steps 0：整组收起");
+                // 再展开后结束落盘：历史消息带 steps，历史卡片默认折叠、步骤数正确
+                core.handleCommandForTest(QStringLiteral("chat-stream-steps"), QStringLiteral("1"));
+                waitMs80(120);
+                conv80->simulateFinishedForTest(
+                    QStringLiteral("<think>FIN_THINK80 末轮思考</think>FIN_ANSWER80 正文"));
+                waitMs80(300);
+                const QJsonArray hist80c = conv80->messagesJson();
+                const QJsonObject last80c = hist80c.isEmpty() ? QJsonObject() : hist80c.last().toObject();
+                expect80(ok80, last80c.value(QStringLiteral("content")).toString() == QStringLiteral("FIN_ANSWER80 正文")
+                              && last80c.value(QStringLiteral("steps")).toArray().size() == 3,
+                         "UI 结束落盘：steps 3 步随消息落盘");
+                const QJsonObject uxD = ux80();
+                expect80(ok80, !f80(uxD, "streamRowVisible").toBool()
+                              && f80(uxD, "streamStepCount").toInt() == 0,
+                         "结束后流式区隐藏、流式步骤列表清空");
+                expect80(ok80, f80(uxD, "histStepListCount").toInt() >= 1
+                              && f80(uxD, "histStepCount").toInt() == 3
+                              && !f80(uxD, "histStepVisible").toBool()
+                              && f80(uxD, "inputAreaInWindow").toBool(),
+                         "历史卡片：步骤列表存在、3 步、默认折叠（卡未展开）");
+                // 新轮开始：折叠状态复位（用户手点标记清空）
+                conv80->simulateStreamingForTest(QStringLiteral("ANSWER80 新一轮"));
+                waitMs80(250);
+                const QJsonObject uxE = ux80();
+                expect80(ok80, !f80(uxE, "streamStepsUserToggled").toBool()
+                              && f80(uxE, "streamStepsGroupCollapsed").toBool(),
+                         "新一轮开始：步骤折叠状态复位（用户手点标记清空）");
+                conv80->clearHistory();
+                waitMs80(150);
+            } else {
+                expect80(ok80, false, "conversation 扩展不存在");
+            }
+        }
+        if (!ok80)
+            qWarning().noquote() << "[DeskMate][selftest] E80 失败原因：" << why80.join(QStringLiteral("；"));
+        check(80, ok80, "思考步骤时间线：normalizeSteps兜底/流式步骤有序带用时/落盘steps/组折叠与命令/历史卡片默认折叠");
+    } else skip(80, "思考步骤时间线");
+
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")
                              .arg(pass).arg(fail);

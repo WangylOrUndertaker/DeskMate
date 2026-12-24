@@ -1126,6 +1126,18 @@ QQuickItem *findVisualByObjectName(QQuickItem *root, const QString &name)
     return nullptr;
 }
 
+// T-1024（D-134）：沿视觉树收集所有同名项（历史消息折叠卡片的步骤列表有多个实例）。
+QList<QQuickItem *> findVisualsByObjectName(QQuickItem *root, const QString &name)
+{
+    QList<QQuickItem *> out;
+    if (!root) return out;
+    if (root->objectName() == name) out.append(root);
+    const QList<QQuickItem *> kids = root->childItems();
+    for (QQuickItem *c : kids)
+        out += findVisualsByObjectName(c, name);
+    return out;
+}
+
 // T-916：在 QObject 子树里按 objectName 找对象；preferVisible=true 时优先可见实例。
 QObject *findByObjectName(QQuickWindow *win, const QString &name, bool preferVisible)
 {
@@ -1402,6 +1414,48 @@ QJsonObject AppShell::chatUxStateJson() const
         out[QStringLiteral("streamThinkHeight")] = thinkPanel->property("height").toDouble();
         out[QStringLiteral("streamThinkCollapsed")] = thinkPanel->property("collapsed").toBool();
     }
+    // T-1024（D-134）：步骤时间线诊断（流式 + 历史卡片；只读结果，规则仍在 QML）。
+    QObject *stepList = findByObjectName(quickWin, QStringLiteral("streamStepList"), true);
+    out[QStringLiteral("streamStepListFound")] = stepList != nullptr;
+    if (stepList) {
+        out[QStringLiteral("streamStepCount")] = stepList->property("stepCount").toInt();
+        out[QStringLiteral("streamStepsGroupCollapsed")] = stepList->property("groupCollapsed").toBool();
+        QQuickItem *sli = qobject_cast<QQuickItem *>(stepList);
+        out[QStringLiteral("streamStepListVisible")] = sli ? sli->isVisible()
+                                                           : stepList->property("visible").toBool();
+        out[QStringLiteral("streamStepListHeight")] = sli ? sli->height() : 0.0;
+    }
+    QObject *stepRows = findByObjectName(quickWin, QStringLiteral("streamStepRows"), true);
+    out[QStringLiteral("streamStepRowsFound")] = stepRows != nullptr;
+    if (stepRows) {
+        out[QStringLiteral("streamStepRowsVisible")] = stepRows->property("visible").toBool();
+        out[QStringLiteral("streamStepRowCount")] = stepRows->property("rowCount").toInt();
+    }
+    if (chatPage) {
+        out[QStringLiteral("streamStepsUserToggled")] =
+            chatPage->property("streamStepsUserToggled").toBool();
+        QVariant cnt;
+        if (QMetaObject::invokeMethod(chatPage, "streamExpandedStepCount", Qt::DirectConnection,
+                                      Q_RETURN_ARG(QVariant, cnt)))
+            out[QStringLiteral("streamStepExpandedCount")] = cnt.toInt();
+    }
+    // 历史卡片步骤列表：metaStepList 在每条 assistant 消息的折叠卡片内（Repeater 内视觉树）。
+    {
+        const QList<QQuickItem *> metas =
+            findVisualsByObjectName(quickWin->contentItem(), QStringLiteral("metaStepList"));
+        out[QStringLiteral("histStepListCount")] = metas.size();
+        QQuickItem *firstVis = nullptr;
+        for (QQuickItem *m : metas) {
+            if (m->isVisible()) { firstVis = m; break; }
+        }
+        out[QStringLiteral("histStepVisible")] = firstVis != nullptr;
+        // stepCount 是只读绑定（= steps.length），卡片折叠时也取第一个存在的列表。
+        QQuickItem *firstAny = !metas.isEmpty() ? metas.first() : nullptr;
+        if (firstAny) {
+            out[QStringLiteral("histStepCount")] = firstAny->property("stepCount").toInt();
+            out[QStringLiteral("histStepHeight")] = firstAny->height();
+        }
+    }
     QObject *streamAnswerText = findByObjectName(quickWin, QStringLiteral("streamingText"), true);
     out[QStringLiteral("streamAnswerFound")] = streamAnswerText != nullptr;
     if (streamAnswerText)
@@ -1427,6 +1481,17 @@ bool AppShell::chatStreamThinkForTest(bool collapsed)
     if (!chatPage) return false;
     chatPage->setProperty("streamThinkCollapsed", collapsed);
     return true;
+}
+
+// T-1024（D-134）：测试用——设置流式步骤组展开/收起（等价点组标题行）。
+bool AppShell::chatStreamStepsForTest(bool open)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QQuickItem *chatPage = findChatPageItem(quickWin);
+    if (!chatPage) return false;
+    return QMetaObject::invokeMethod(chatPage, "setStreamStepsUserOpen", Qt::DirectConnection,
+                                     Q_ARG(QVariant, QVariant(open)));
 }
 
 // T-916（D-117）：测试用——打开/关闭「更多」菜单（等价点 chatMoreBtn / 点空白收起）。

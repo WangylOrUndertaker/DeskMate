@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E79） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E80） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -73,7 +73,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 > 手动直接跑时，若出现 `module "QtQuick.Layouts" is not installed` 或找不到平台插件，
 > 先把 `build-ninja\bin` 加进 `PATH` / `QT_PLUGIN_PATH` / `QML2_IMPORT_PATH`（`selftest.ps1` 已自动注入这三项），
 > 或直接用 `.\tools\dev\selftest.ps1 -Full`（推荐）。
-> 独立 exe 链接同套静态库 + 共享 Bootstrap/selftest 实现，E1~E79 断言对象是真实组合根，
+> 独立 exe 链接同套静态库 + 共享 Bootstrap/selftest 实现，E1~E80 断言对象是真实组合根，
 > 能力与 CLI 契约（`--log`/`--only`，日志行 `E<n>+PASS`，退出码 0/非0/2）与产品内自测完全一致。
 > 构建：`.\tools\dev\build.ps1 -Target deskmate-selftest`；`selftest.ps1` 已自动调它。
 
@@ -108,9 +108,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 |---|---|---|
 | （本轮无退役） | C 档候选 E3/E16/E24 仅登记于注册表 CANDIDATES，未退役 | T-972 待确认 |
 
-**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E79：
+**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E80：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E79）：
+[DeskMate][selftest] 主窗行为断言（E1~E80）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -126,13 +126,13 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E79 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E80 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E79 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E80 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64、T-997 补 E65、T-998 补 E66、T-999 补 E67、T-916 补 E68~E69、T-914 补 E70、T-1000 补 E71、T-1009 补 E72、T-1011 补 E73、T-1013 补 E74，现 E1~E79）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64、T-997 补 E65、T-998 补 E66、T-999 补 E67、T-916 补 E68~E69、T-914 补 E70、T-1000 补 E71、T-1009 补 E72、T-1011 补 E73、T-1013 补 E74，现 E1~E80）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -218,6 +218,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E77 用户文件目录独立+按类别分组 | T-1018 / D-128 | ① 默认用户文件目录=保存根/用户文件，与程序数据根区分；② write_file 纯文件名按扩展名路由类别子文件夹（报告.md→文档、清单.csv→表格、配置.json→数据、未知.bin→其他，自动创建）；③ 带子目录相对路径尊重用户结构不强加类别；④ 绝对路径原样；⑤ .. 逃逸拒绝；⑥ list_dir 缺省列用户文件目录（见类别文件夹）；⑦ 设置页存储分类≥3行含用户文件目录行，子窗口草稿不落盘/保存才落盘。守「用户文件与程序数据分开；类别分组不平铺」 |
 | E78 出站消息 system 归一化（严格服务端不再 400） | T-1021 / D-131 | ① 纯函数 `normalizeOutgoingMessages`：末尾 system 合并置顶（只剩一条 system 且 index 0）、两条 system 开头也合并为一条（vLLM 两条开头同样 400）、空/空白 system 丢弃、无 system 原样返回（user/assistant/tool 顺序与条数不变）；② 真实 `OpenAiLlmClient` 对本地假服务（只认「恰好一条 system 且在最前」，否则回 400 `System message must be at the beginning.`）：调用方传入「末尾 system」非法形态，出站被归一化 → strictOk 成立且成功收到回复；③ 真实飞书桥链路：命中飞书桥（「查询本月工时」）后上下文只有一条 system 在 index 0、飞书取数结果仍在上下文里（并入了首条 system），不再追加末尾。守「任何 OpenAI 兼容服务端都不会因 system 位置/条数被 400 拒绝；飞书上下文仍完整传给模型」 |
 | E79 思考归位+流式区限高可滚（思考面板限高可收起/输入区可见） | T-1022 / D-132 | ① 纯函数 `splitThinkOut` 四态（闭合/只有 `</think>`/未闭合中间态/无标签）+ 标签外前后缀拼接；`finalizeAssistantOutput`（content 只留正文、思考进 reasoning 并换行合并已有 reasoning、只有思考时回退正文不落空回复、无标签原样）；② 真实落盘路径：`simulateFinishedForTest("<think>…</think>正文")` → 历史记录 content 无标签、reasoning 存思考；历史脏消息（旧版整段思考存 content）原始记录不改写、展示行剥离标签（content=正文、reasoning=思考）；③ 真实主窗 UI（模拟流式中间态：思考 6000 字 + 正文 3000 字）：流式区高度 ≤ max(140, 对话页高 45%)、内部 ScrollArea 可滚（内容高于视口）、「思考中」面板可见且限高（≤ 标题 26 + 间距 4 + 文本 120）、正文单独流式（`streamingText` 非空）、输入区仍在窗口内；点标题收起后只剩标题行（≤27）、再展开恢复限高面板；结束后流式区隐藏、回复内容只留正文思考进 reasoning、输入区仍在窗口内 |
+| E80 思考步骤时间线（流式与历史同一套折叠步骤，带用时） | T-1024 / D-134 | ① 纯函数 `normalizeSteps`：有 `steps` 清洗（未知 kind 丢弃、负用时归零、tool 缺 ok 视为成功）；旧消息无 `steps` 时由 `reasoning` 组 1 个 think 步 + 每条 `tools` 组 1 个 tool 步（ms=0）；都空返回空数组；② 真实扩展（临时保存根）：`simulateThinkStepForTest` + `simulateToolStepForTest(ms)` → `streamingSteps` 2 步有序 think→tool 带 ms；`simulateStreamingForTest` 新流式增量开始后已完成步骤不丢失（不再「变少」）、进行中思考仍走 `streamingThinking`；`simulateFinishedForTest` → 落盘 `steps` 3 步（末步为末轮思考）、`content` 只留正文、`reasoning` 含前序与末轮思考；旧消息不回写 `steps`、展示行由兜底组装 think 步；③ 真实主窗 UI：2 步已完成 + 流式中间态（进行中思考 + 正文）→ `streamStepList` 可见、2 步、正文出现整组自动收起（行存在不可见、用户未手点）、再进行中思考面板可见（E79 回归）、流式区限高不破；`chat-stream-steps 1` 整组展开置用户手点、`0` 收起；结束落盘历史卡片 `metaStepList` 1 个、3 步、默认折叠；新一轮开始折叠状态复位；`inputAreaInWindow` 全程为真 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -564,6 +565,7 @@ python tools\test\verify_t970_ipc.py
 | `chat-search-do <keyword>\|<fromDate>\|<toDate>` | `{"ok":bool}`（T-916/D-117：测试用，往搜索弹窗写三项输入并执行搜索，走真实 QML→C++ 链路） |
 | `chat-search-pick <resultIndex>` | `{"ok":bool}`（T-916/D-117：测试用，触发点结果行——关弹窗→定位→高亮） |
 | `chat-stream-think <0\|1>` | `{"ok":true}`（T-1022/D-132：设置流式「思考中」面板收起/展开——arg `1` 收起、`0` 展开；等价点面板标题行，供 E79 校验） |
+| `chat-stream-steps <0\|1>` | `{"ok":true}`（T-1024/D-134：设置流式步骤时间线整组展开/收起——arg `1` 展开、`0` 收起，并置「用户手点」标记；等价点组标题行，供 E80 校验） |
 | `conv-session-state` | `{"ok":true,"activeId":"...","activeTitle":"...","sessionCount":int,"activeMessageCount":int,"activeLoadedCount":int,"activeLoadedStart":int,"activeRowCount":int,"activeRowsInModel":int,"sessions":[{id,title,createdAt,updatedAt,updatedLabel,count,active}]}`（T-914/D-118：只读诊断——激活会话与懒加载几何，列表只含元数据不含其它会话正文） |
 | `conv-session-list` | `{"ok":true,"count":int,"activeId":"...","sessions":[{id,title,count,active,updatedLabel}]}`（T-914/D-118：会话元数据列表，按最近更新降序） |
 | `conv-session-new` | `{"ok":bool,"id":"...","activeId":"...","messageCount":int}`（T-914/D-118：新建会话并切为激活会话） |

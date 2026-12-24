@@ -216,6 +216,8 @@ public:
     bool chatMoreOpenForTest(bool open);
     // 测试用：流式「思考中」面板收起/展开（等价点面板标题行；T-1022/D-132）。
     bool chatStreamThinkForTest(bool collapsed);
+    // T-1024（D-134）：测试用——设置流式步骤组展开/收起（等价点组标题行；置用户手点标记）。
+    bool chatStreamStepsForTest(bool open);
 
     // ---- T-914（D-118）：多会话面板测试钩子 ----
     // 打开/关闭会话面板（等价点「更多」→「会话列表」/ 点空白收起）。
