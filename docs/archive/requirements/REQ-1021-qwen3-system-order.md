@@ -48,7 +48,7 @@
 | 2 | 末尾 system（飞书桥场景）被合并置顶后请求成功收到回复 | E78（构造 [system, user, system] 发出，假服务只认单条置顶 system） |
 | 3 | 空 system 内容不产生空消息；无 system 的上下文保持原样（user/assistant/tool 顺序与条数不变） | E78 纯函数逻辑断言 + 单测 `convFormatNormalizeOutgoing` |
 | 4 | 飞书桥注入后发送成功（上下文含飞书事实且只有一条 system） | E78（session 内注入飞书桥替身，走 sendMessage） |
-| 5 | 回归：E1~E78 全 PASS、退出码 0；单测全 PASS | `selftest.ps1 -Full` / `unit-tests.exe` |
+| 5 | 回归：E1~E79 全 PASS、退出码 0；单测全 PASS | `selftest.ps1 -Full` / `unit-tests.exe` |
 
 ## 5. 架构四问（新功能必答，WORKFLOW §六规则 3）
 

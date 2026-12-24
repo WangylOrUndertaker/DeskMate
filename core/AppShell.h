@@ -214,6 +214,8 @@ public:
     bool chatSearchPickForTest(int resultIndex);
     // 测试用：打开/关闭「更多」菜单（等价点 chatMoreBtn / 点空白收起；T-916）。
     bool chatMoreOpenForTest(bool open);
+    // 测试用：流式「思考中」面板收起/展开（等价点面板标题行；T-1022/D-132）。
+    bool chatStreamThinkForTest(bool collapsed);
 
     // ---- T-914（D-118）：多会话面板测试钩子 ----
     // 打开/关闭会话面板（等价点「更多」→「会话列表」/ 点空白收起）。

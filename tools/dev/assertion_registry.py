@@ -133,6 +133,10 @@ TRIGGERS = {
     78: ["integration/ConversationFormat", "integration/OpenAiLlmClient",
          "features/conversation/", "app/selftest.cpp"],
         # 出站消息 system 归一化：严格服务端（vLLM/Qwen3）只收单条置顶 system（T-1021/D-131）
+    79: ["integration/ConversationFormat", "features/conversation/", "ui/qml/pages/ChatPage.qml",
+         "ui/qml/ScrollArea.qml", "ui/assets/translate.json", "core/AppShell", "core/CommandChannel",
+         "tools/test/unit_tests.cpp", "app/selftest.cpp"],
+        # 思考标签归位 + 流式区限高可滚 + 「思考中」面板限高可收起 + 历史脏消息剥离（T-1022/D-132）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

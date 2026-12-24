@@ -54,6 +54,34 @@ QList<ChatMessage> normalizeOutgoingMessages(const QList<ChatMessage> &messages)
 // 前者不制造非法形态，后者是出站兜底。
 QList<ChatMessage> appendSystemContext(const QList<ChatMessage> &messages, const QString &text);
 
+// T-1022（D-132）：识别模型输出里的思维链标签（`<think>…</think>`）并把思考与正文分离。
+// 为什么（用户实测 vLLM/Qwen3，2026-12-24）：该服务未启用 reasoning 解析时，思维链直接
+// 落在 `content` 里（`<think>` 包裹），而现有链路只认 `reasoning`/`reasoning_content` 字段——
+// 于是思考文本既撑爆了流式区、又混进了最终回复正文。
+// 规则（按顺序）：
+//   1. 有 `<think>` 且有 `</think>`：thinking = 两者之间；answer = 前缀 + 后缀（前后空白裁掉）；
+//   2. 只有 `</think>`（未见起始标签）：thinking = 之前全部；answer = 之后全部；
+//   3. 只有 `<think>`（流式未闭合中间态）：thinking = 之后全部；answer 为空（正常中间态，
+//      调用方不得据此判「空回复」）；
+//   4. 都没有：thinking 为空；answer = 原文（不裁剪，保持原样）。
+// `answer` 为空且 `hasThink` 为真时，调用方仍应按「思考完还没出正文」看待。
+struct ThinkSplit {
+    QString thinking;
+    QString answer;
+    bool hasThink = false;
+};
+ThinkSplit splitThinkOut(const QString &raw);
+
+// T-1022（D-132）：落盘用的最终形态——把 raw 里的思考标签拆开：
+//   · 有正文 answer → content=answer；思考（非空）并入 existingReasoning（换行连接）；
+//   · 只有思考没有正文 → content=思考（避免整条消息变空被当「空回复」），reasoning 只留已有的；
+//   · 无标签 → 原样（content=raw，reasoning=existingReasoning）。
+struct ThinkFinal {
+    QString content;
+    QString reasoning;
+};
+ThinkFinal finalizeAssistantOutput(const QString &raw, const QString &existingReasoning);
+
 } // namespace DeskMate
 
 #endif // CONVERSATIONFORMAT_H
