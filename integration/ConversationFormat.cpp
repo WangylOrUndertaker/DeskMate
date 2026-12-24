@@ -288,4 +288,50 @@ QString searchSnippet(const QString &content, const QString &keyword)
     return out;
 }
 
+// T-1021（D-131）：出站消息归一化——全部 system 合并为一条置顶。
+// 服务端实测（vLLM/Qwen3）：system 在 user 之后 → 400；两条 system 开头也 → 400；
+// 仅「恰好一条、位于最前」被接受。合并顺序按出现顺序，空内容跳过。
+QList<ChatMessage> normalizeOutgoingMessages(const QList<ChatMessage> &messages)
+{
+    QStringList sysParts;
+    QList<ChatMessage> rest;
+    for (const ChatMessage &m : messages) {
+        if (m.role == QLatin1String("system")) {
+            if (!m.content.trimmed().isEmpty())
+                sysParts.append(m.content);
+        } else {
+            rest.append(m);
+        }
+    }
+    if (sysParts.isEmpty())
+        return rest;   // 无 system：不造空消息，原样返回（顺序/条数不变）
+    ChatMessage sys;
+    sys.role = QStringLiteral("system");
+    sys.content = sysParts.join(QLatin1Char('\n'));
+    QList<ChatMessage> out;
+    out.reserve(rest.size() + 1);
+    out.append(sys);
+    out.append(rest);
+    return out;
+}
+
+// T-1021（D-131）：system 上下文并入上下文——有 system 并进首条，没有则最前插一条。
+QList<ChatMessage> appendSystemContext(const QList<ChatMessage> &messages, const QString &text)
+{
+    QList<ChatMessage> out = messages;
+    if (text.trimmed().isEmpty())
+        return out;
+    for (ChatMessage &m : out) {
+        if (m.role == QLatin1String("system")) {
+            m.content += QLatin1Char('\n') + text;
+            return out;
+        }
+    }
+    ChatMessage sys;
+    sys.role = QStringLiteral("system");
+    sys.content = text;
+    out.prepend(sys);
+    return out;
+}
+
 } // namespace DeskMate

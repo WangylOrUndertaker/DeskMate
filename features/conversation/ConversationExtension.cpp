@@ -557,16 +557,19 @@ void ConversationExtension::startFeishuBridgeAsync(const QString &trimmed,
                     emit messagesChanged();
                     return;
                 }
-                ChatMessage ctxMsg;
-                ctxMsg.role = QStringLiteral("system");
+                QString feishuCtx;
                 if (cap == QLatin1String("status")) {
-                    ctxMsg.content = Text::Conv::kFeishuStatusCtx.arg(dataText);
+                    feishuCtx = Text::Conv::kFeishuStatusCtx.arg(dataText);
                 } else if (feishuErr.isEmpty()) {
-                    ctxMsg.content = Text::Conv::kFeishuDataCtx.arg(cap, dataText);
+                    feishuCtx = Text::Conv::kFeishuDataCtx.arg(cap, dataText);
                 } else {
-                    ctxMsg.content = Text::Conv::kFeishuErrCtx.arg(cap, feishuErr);
+                    feishuCtx = Text::Conv::kFeishuErrCtx.arg(cap, feishuErr);
                 }
-                ctx.append(ctxMsg);
+                // T-1021（D-131）：飞书上下文**并入首条 system**，不再追加到上下文末尾。
+                // 严格服务端（vLLM/Qwen3）只接受恰好一条、位于最开头的 system：
+                // 末尾 system → 400「System message must be at the beginning.」；
+                // 两条 system 开头也同样 400，所以必须合并成一条。
+                ctx = appendSystemContext(ctx, feishuCtx);
             }
             dispatchChat(ctx);
         }, Qt::QueuedConnection);
