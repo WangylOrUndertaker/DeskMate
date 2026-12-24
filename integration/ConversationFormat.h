@@ -82,6 +82,18 @@ struct ThinkFinal {
 };
 ThinkFinal finalizeAssistantOutput(const QString &raw, const QString &existingReasoning);
 
+// T-1024（D-134）：步骤时间线——一次回复轮次内的思考与工具调用按发生顺序组成有序步骤：
+//   {"kind":"think","text":"...","ms":1200}   一次思考（ms=该步用时，毫秒）
+//   {"kind":"tool","name":"read_file","args":"...","result":"...","ok":true,"ms":400}
+// normalizeSteps 把落盘的 steps（或旧消息兜底）整理成 QML/诊断可用的同一种形态：
+//   · 有 steps 字段且为数组 → 逐项清洗（缺 kind 的丢弃；think 的 ms 缺省 0；tool 缺 ok 视为 true）；
+//   · 没有 steps（T-1024 之前的历史消息）→ 由 reasoning + tools 兜底组装：一段 reasoning 作为一个
+//     think 步（ms=0，旧数据没有计时），每条 tool 作为一个 tool 步（ms=0）；
+//   · 两者都空 → 空数组（无折叠卡片）。
+// 旧消息只在展示层兜底，不改历史文件。
+QJsonArray normalizeSteps(const QJsonArray &rawSteps, const QString &reasoning,
+                          const QJsonArray &tools);
+
 } // namespace DeskMate
 
 #endif // CONVERSATIONFORMAT_H

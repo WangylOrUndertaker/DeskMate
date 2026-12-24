@@ -20,6 +20,7 @@
 #include "integration/MarkdownRender.h"
 #include "integration/SiteSearchFormat.h"
 #include "integration/ConversationFormat.h"
+#include "features/conversation/ToolLoopController.h"
 #include <QTemporaryDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -1157,6 +1158,125 @@ private slots:
             QCOMPARE(f.content, QStringLiteral("无标签正文"));
             QCOMPARE(f.reasoning, QStringLiteral("r"));
         }
+    }
+    // T-1024（D-134）：步骤时间线兜底/清洗——有 steps 用 steps；旧消息由 reasoning+tools 组装；都空为空
+    void convFormatNormalizeSteps()
+    {
+        // ① 有 steps：清洗未知 kind、缺省 ms 归零、tool 缺 ok 视为成功
+        {
+            QJsonArray raw;
+            QJsonObject a;
+            a.insert(QStringLiteral("kind"), QStringLiteral("think"));
+            a.insert(QStringLiteral("text"), QStringLiteral("想一下"));
+            a.insert(QStringLiteral("ms"), 1200);
+            raw.append(a);
+            QJsonObject b;
+            b.insert(QStringLiteral("kind"), QStringLiteral("tool"));
+            b.insert(QStringLiteral("name"), QStringLiteral("read_file"));
+            b.insert(QStringLiteral("args"), QStringLiteral("{}"));
+            b.insert(QStringLiteral("result"), QStringLiteral("ok"));
+            b.insert(QStringLiteral("ok"), false);
+            b.insert(QStringLiteral("ms"), -5);
+            raw.append(b);
+            QJsonObject c;
+            c.insert(QStringLiteral("kind"), QStringLiteral("tool"));
+            c.insert(QStringLiteral("name"), QStringLiteral("list_tasks"));
+            raw.append(c);
+            QJsonObject d;
+            d.insert(QStringLiteral("kind"), QStringLiteral("unknown"));
+            raw.append(d);
+            const QJsonArray out = normalizeSteps(raw, QStringLiteral("旧思考"), QJsonArray());
+            QCOMPARE(out.size(), 3);
+            QCOMPARE(out.at(0).toObject().value(QStringLiteral("kind")).toString(), QStringLiteral("think"));
+            QCOMPARE(out.at(0).toObject().value(QStringLiteral("ms")).toInt(), 1200);
+            QCOMPARE(out.at(1).toObject().value(QStringLiteral("ok")).toBool(), false);
+            QCOMPARE(out.at(1).toObject().value(QStringLiteral("ms")).toInt(), 0);
+            QCOMPARE(out.at(2).toObject().value(QStringLiteral("ok")).toBool(), true);
+            QCOMPARE(out.at(2).toObject().value(QStringLiteral("ms")).toInt(), 0);
+        }
+        // ② 旧消息：无 steps → reasoning 组 1 个 think 步 + 每条 tools 组 1 个 tool 步（ms=0）
+        {
+            QJsonArray tools;
+            QJsonObject t;
+            t.insert(QStringLiteral("name"), QStringLiteral("web_read"));
+            t.insert(QStringLiteral("args"), QStringLiteral("{\"url\":\"x\"}"));
+            t.insert(QStringLiteral("result"), QStringLiteral("r"));
+            t.insert(QStringLiteral("ok"), true);
+            tools.append(t);
+            const QJsonArray out = normalizeSteps(QJsonArray(), QStringLiteral("旧思考"), tools);
+            QCOMPARE(out.size(), 2);
+            QCOMPARE(out.at(0).toObject().value(QStringLiteral("kind")).toString(), QStringLiteral("think"));
+            QCOMPARE(out.at(0).toObject().value(QStringLiteral("text")).toString(), QStringLiteral("旧思考"));
+            QCOMPARE(out.at(0).toObject().value(QStringLiteral("ms")).toInt(), 0);
+            QCOMPARE(out.at(1).toObject().value(QStringLiteral("kind")).toString(), QStringLiteral("tool"));
+            QCOMPARE(out.at(1).toObject().value(QStringLiteral("name")).toString(), QStringLiteral("web_read"));
+            QCOMPARE(out.at(1).toObject().value(QStringLiteral("ms")).toInt(), 0);
+        }
+        // ③ 都没有：空数组（不造空步骤）
+        {
+            const QJsonArray out = normalizeSteps(QJsonArray(), QStringLiteral("   "), QJsonArray());
+            QVERIFY(out.isEmpty());
+        }
+        // ④ 只有 tools 没有 reasoning：只出 tool 步（不造空 think 步）
+        {
+            QJsonArray tools;
+            QJsonObject t;
+            t.insert(QStringLiteral("name"), QStringLiteral("read_file"));
+            tools.append(t);
+            const QJsonArray out = normalizeSteps(QJsonArray(), QString(), tools);
+            QCOMPARE(out.size(), 1);
+            QCOMPARE(out.at(0).toObject().value(QStringLiteral("kind")).toString(), QStringLiteral("tool"));
+        }
+    }
+    // T-1024（D-134）：步骤时间线顺序与封口——思考→工具→思考、mergeReasoning 不重复、用时封顶
+    void toolLoopStepsOrderAndSeal()
+    {
+        ToolLoopController loop(nullptr);
+        // reasoning 字段链路：增量累积 → sealLiveThink 封口成一步（并入兼容字段）
+        loop.appendReasoning(QStringLiteral("r1 "));
+        loop.appendReasoning(QStringLiteral("r2"));
+        loop.sealLiveThink(true);
+        QCOMPARE(loop.pendingSteps().size(), 1);
+        QCOMPARE(loop.pendingSteps().at(0).toObject().value(QStringLiteral("kind")).toString(),
+                 QStringLiteral("think"));
+        QCOMPARE(loop.pendingSteps().at(0).toObject().value(QStringLiteral("text")).toString(),
+                 QStringLiteral("r1 r2"));
+        QCOMPARE(loop.pendingReasoning(), QStringLiteral("r1 r2"));
+        // 空思考不产生步骤
+        loop.appendThinkStep(QStringLiteral("   "), 100, true);
+        loop.sealLiveThink(true);
+        QCOMPARE(loop.pendingSteps().size(), 1);
+        // 中途工具轮次：<think> 封口（mergeReasoning=true）→ 工具步接在后面
+        loop.sealStreamingThink(QStringLiteral("<think>t2 思考</think>答案"), true);
+        QJsonObject tool;
+        tool.insert(QStringLiteral("name"), QStringLiteral("read_file"));
+        tool.insert(QStringLiteral("args"), QStringLiteral("{}"));
+        tool.insert(QStringLiteral("result"), QStringLiteral("done"));
+        tool.insert(QStringLiteral("ok"), true);
+        loop.appendToolStep(tool, 400);
+        QCOMPARE(loop.pendingSteps().size(), 3);
+        QCOMPARE(loop.pendingSteps().at(1).toObject().value(QStringLiteral("kind")).toString(),
+                 QStringLiteral("think"));
+        QCOMPARE(loop.pendingSteps().at(1).toObject().value(QStringLiteral("text")).toString(),
+                 QStringLiteral("t2 思考"));
+        QCOMPARE(loop.pendingSteps().at(2).toObject().value(QStringLiteral("kind")).toString(),
+                 QStringLiteral("tool"));
+        QCOMPARE(loop.pendingSteps().at(2).toObject().value(QStringLiteral("ms")).toInt(), 400);
+        QCOMPARE(loop.pendingToolSteps().size(), 1);
+        QCOMPARE(loop.pendingReasoning(), QStringLiteral("r1 r2\nt2 思考"));
+        // 无标签且无 live 缓冲：不产生步骤
+        loop.sealStreamingThink(QStringLiteral("plain answer"), true);
+        QCOMPARE(loop.pendingSteps().size(), 3);
+        // 用时封顶（1 小时）与负值归零
+        loop.appendThinkStep(QStringLiteral("long"), 999999999, false);
+        QCOMPARE(loop.pendingSteps().last().toObject().value(QStringLiteral("ms")).toInt(), 3600 * 1000);
+        loop.appendThinkStep(QStringLiteral("neg"), -5, false);
+        QCOMPARE(loop.pendingSteps().last().toObject().value(QStringLiteral("ms")).toInt(), 0);
+        // 新一轮清空
+        loop.clearTurnMeta();
+        QVERIFY(loop.pendingSteps().isEmpty());
+        QVERIFY(loop.pendingToolSteps().isEmpty());
+        QVERIFY(loop.pendingReasoning().isEmpty());
     }
 };
 

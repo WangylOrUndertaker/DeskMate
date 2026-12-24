@@ -86,7 +86,13 @@ QVariantMap MessageFacade::makeRow(const QJsonObject &o, QDate *prevDate) const
     item.insert(QStringLiteral("dateLabel"), dateLabel);
     item.insert(QStringLiteral("dateText"), dateText);
     item.insert(QStringLiteral("reasoning"), rowReasoning);
-    item.insert(QStringLiteral("tools"), o.value(QStringLiteral("tools")).toArray().toVariantList());
+    const QJsonArray rowTools = o.value(QStringLiteral("tools")).toArray();
+    item.insert(QStringLiteral("tools"), rowTools.toVariantList());
+    // T-1024（D-134）：步骤时间线——新消息读 steps 字段；旧消息（无 steps）由 reasoning+tools 兜底。
+    // 只在展示行组装，不改历史文件（与 T-1022 脏消息剥离同口径）。
+    item.insert(QStringLiteral("steps"),
+                normalizeSteps(o.value(QStringLiteral("steps")).toArray(), rowReasoning, rowTools)
+                    .toVariantList());
     return item;
 }
 

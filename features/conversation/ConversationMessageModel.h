@@ -36,6 +36,7 @@ public:
         MsgReasoningRole,                  // 思考过程文本（折叠卡片）
         MsgToolsRole,                      // QVariantList of {name,args,result,ok}
         MsgFilesRole,                      // T-1000：拖入/粘贴的附件引用 [{path,name,kind,size,isDir}]
+        MsgStepsRole,                      // T-1024：步骤时间线 [{kind,text/name,args,result,ok,ms}]
     };
     Q_ENUM(Roles)
 

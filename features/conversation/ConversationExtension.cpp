@@ -82,8 +82,10 @@ void ConversationExtension::wireUnits()
 
     m_toolLoop->setAppendMessage([this](const QString &role, const QString &content,
                                         const QStringList &images, const QString &format,
-                                        const QString &reasoning, const QJsonArray &tools) {
-        appendMessageFull(role, content, images, format, QString(), reasoning, tools);
+                                        const QString &reasoning, const QJsonArray &tools,
+                                        const QJsonArray &steps) {
+        appendMessageFull(role, content, images, format, QString(), reasoning, tools,
+                          QJsonArray(), steps);
     });
     m_toolLoop->setSave([this]() { save(); });
     m_toolLoop->setBusy([this](bool b) { setBusy(b); });
@@ -657,10 +659,12 @@ void ConversationExtension::cancel()
     m_toolLoop->cancel();
     if (!m_streamingText.isEmpty()) {
         // T-1022（D-132）：取消时同样把思考标签拆开——content 只留正文、思考进 reasoning。
+        // T-1024（D-134）：本轮流式里的思考先封口成步骤（带用时），再随 steps 一并落盘。
+        m_toolLoop->sealStreamingThink(m_streamingText, false);
         const ThinkFinal tf = finalizeAssistantOutput(m_streamingText, m_toolLoop->pendingReasoning());
         appendMessageFull(QStringLiteral("assistant"), tf.content, m_pendingReplyImages,
                           QStringLiteral("markdown"), QString(), tf.reasoning,
-                          m_toolLoop->pendingToolSteps());
+                          m_toolLoop->pendingToolSteps(), QJsonArray(), m_toolLoop->pendingSteps());
         save();
     }
     clearTurnMeta();
@@ -679,6 +683,8 @@ void ConversationExtension::onDelta(int requestId, const QString &text)
     if (requestId != m_activeRequest)
         return;
     m_streamingText += text;
+    // T-1024（D-134）：思考步计时从首个思考增量开始（<think> 标签或正文尚未出现即视为思考阶段）。
+    m_toolLoop->beginThinkIfIdle();
     if (m_streamTimer) {
         if (!m_streamTimer->isActive())
             m_streamTimer->start();
@@ -708,10 +714,13 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
     }
     // T-1022（D-132）：`<think>` 标签输出的服务（vLLM/Qwen3 未开 reasoning 解析）——思考进
     // reasoning 折叠卡片，content 只写正文；无标签时原样（思考字段链路老样子）。
+    // T-1024（D-134）：最后一轮的思考封口为时间线最后一步（带用时），随 steps 落盘；
+    // 无标签时把 reasoning 链路的 live 缓冲封口。
+    m_toolLoop->sealStreamingThink(fullText, false);
     const ThinkFinal tf = finalizeAssistantOutput(fullText, m_toolLoop->pendingReasoning());
     appendMessageFull(QStringLiteral("assistant"), tf.content, m_pendingReplyImages,
                       QStringLiteral("markdown"), QString(), tf.reasoning,
-                      m_toolLoop->pendingToolSteps());
+                      m_toolLoop->pendingToolSteps(), QJsonArray(), m_toolLoop->pendingSteps());
     m_pendingReplyImages.clear();
     clearTurnMeta();
     if (m_streamTimer)
@@ -729,11 +738,12 @@ void ConversationExtension::onToolCalls(int requestId, const QList<ToolCall> &ca
 {
     // T-1022（D-132）：带 `<think>` 标签的服务在工具调用轮次里，思考也在 content/streamingText 中；
     // 工具循环会清空 streamingText，先把它并入 pendingReasoning，否则这一轮思考会丢失。
-    if (requestId == m_activeRequest) {
-        const ThinkSplit ts = splitThinkOut(m_streamingText);
-        if (ts.hasThink && !ts.thinking.trimmed().isEmpty())
-            m_toolLoop->appendReasoning(ts.thinking.trimmed());
-    }
+    // T-1024（D-134）：这一轮思考同时封口为时间线的一步（带用时），工具步接在它后面——
+    // 不再「变少」：已完成的思考留在步骤列表里，不再随 streamingText 一起被清掉。
+    if (requestId == m_activeRequest)
+        m_toolLoop->sealStreamingThink(m_streamingText, true);
+    else
+        m_toolLoop->sealLiveThink(true);
     m_toolLoop->onToolCalls(requestId, calls, m_activeRequest);
 }
 
@@ -792,11 +802,6 @@ void ConversationExtension::resetToolLoop()
     m_toolLoop->reset();
 }
 
-void ConversationExtension::clearTurnMeta()
-{
-    m_toolLoop->clearTurnMeta();
-}
-
 void ConversationExtension::appendMessage(const QString &role, const QString &content,
                                           const QString &format)
 {
@@ -812,7 +817,8 @@ void ConversationExtension::appendMessage(const QString &role, const QString &co
 void ConversationExtension::appendMessageFull(const QString &role, const QString &content,
                                               const QStringList &imagePaths, const QString &format,
                                               const QString &isoTime, const QString &reasoning,
-                                              const QJsonArray &tools, const QJsonArray &files)
+                                              const QJsonArray &tools, const QJsonArray &files,
+                                              const QJsonArray &steps)
 {
     QJsonObject o;
     o.insert(QStringLiteral("role"), role);
@@ -832,6 +838,9 @@ void ConversationExtension::appendMessageFull(const QString &role, const QString
         o.insert(QStringLiteral("reasoning"), reasoning);
     if (!tools.isEmpty())
         o.insert(QStringLiteral("tools"), tools);
+    // T-1024（D-134）：步骤时间线落盘（可选字段；旧读取方忽略未知字段，旧消息无此字段走兜底）。
+    if (!steps.isEmpty())
+        o.insert(QStringLiteral("steps"), steps);
     m_history.append(o);
     while (m_history.size() > MessageFacade::kMaxMessages)
         m_history.removeAt(0);
@@ -907,20 +916,16 @@ int ConversationExtension::injectMessageWithTimeForTest(const QString &role, con
     return before;
 }
 
-void ConversationExtension::simulateReasoningForTest(const QString &text)
-{
-    m_toolLoop->appendReasoning(text);
-}
-
 void ConversationExtension::simulateToolStepForTest(const QString &name, const QString &args,
-                                                    const QString &result, bool ok)
+                                                    const QString &result, bool ok, int ms)
 {
     QJsonObject step;
     step.insert(QStringLiteral("name"), name);
     step.insert(QStringLiteral("args"), clipSummary(args, 200));
     step.insert(QStringLiteral("result"), clipSummary(result, 300));
     step.insert(QStringLiteral("ok"), ok);
-    m_toolLoop->appendToolStep(step);
+    // T-1024（D-134）：同步进有序时间线（带用时 ms）。
+    m_toolLoop->appendToolStep(step, ms);
 }
 
 void ConversationExtension::injectToolLimitForTest(bool reached)

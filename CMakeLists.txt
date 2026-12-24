@@ -458,6 +458,8 @@ add_executable(unit-tests
     integration/SiteSearchFormat.h
     integration/ConversationFormat.cpp
     integration/ConversationFormat.h
+    features/conversation/ToolLoopController.cpp
+    features/conversation/ToolLoopController.h
     platform/DataPaths.cpp
     platform/DataPaths.h
     interfaces/TextCatalog.cpp

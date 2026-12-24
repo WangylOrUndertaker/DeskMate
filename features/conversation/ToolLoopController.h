@@ -20,9 +20,11 @@ class ToolLoopController : public QObject
 public:
     static constexpr int kMaxToolRounds = 20;
 
+    // T-1024（D-134）：新增 steps（有序步骤时间线：每轮思考/每次工具各一步，带用时）。
     using AppendMessageFn = std::function<void(const QString &role, const QString &content,
                                                const QStringList &images, const QString &format,
-                                               const QString &reasoning, const QJsonArray &tools)>;
+                                               const QString &reasoning, const QJsonArray &tools,
+                                               const QJsonArray &steps)>;
     using SaveFn = std::function<void()>;
     using BusyFn = std::function<void(bool)>;
     using ErrorFn = std::function<void(const QString &)>;
@@ -58,10 +60,24 @@ public:
     void injectToolLimitForTest(bool reached);
     QString collectToolPartial() const;
 
-    void appendReasoning(const QString &text) { m_pendingReasoning += text; }
-    void appendToolStep(const QJsonObject &step) { m_pendingToolSteps.append(step); }
+    // T-1024（D-134）：思考/工具步骤统一成有序时间线 m_pendingSteps。
+    // appendReasoning：模型 reasoning 字段增量（老链路）——累积到 live 缓冲并开始/延续计时；
+    // appendThinkStep：<think> 标签里的一整段思考封口成一步（ms<0 时按计时时钟现算）；
+    // sealLiveThink：把 live 缓冲封口成一步（工具调用前/结束时/取消时调）；空缓冲不产生步骤。
+    void appendReasoning(const QString &text);
+    // mergeReasoning=true：封口的 <think> 曲折思考同时并入兼容字段 pendingReasoning（工具轮次用；
+    // 最后一轮的思考由 finalizeAssistantOutput 合并，传 false 防重复拼接）。
+    // reasoning 字段链路（appendReasoning）已在增量时进了 pendingReasoning，封口不重复合并。
+    void appendThinkStep(const QString &text, int ms = -1, bool mergeReasoning = false);
+    void appendToolStep(const QJsonObject &step, int ms = 0);
+    void sealLiveThink(bool mergeReasoning = false);
+    // 一次流式尾巴的思考封口：带 <think> 标签取标签内思考；无标签则封口 reasoning 字段链路
+    // 的 live 缓冲。两条链路同一时刻只有一条在产思考，避免重复步骤（S10 门面瘦身）。
+    void sealStreamingThink(const QString &streamingText, bool mergeReasoning = false);
+    void beginThinkIfIdle();
     QString pendingReasoning() const { return m_pendingReasoning; }
     QJsonArray pendingToolSteps() const { return m_pendingToolSteps; }
+    QJsonArray pendingSteps() const { return m_pendingSteps; }
     void clearTurnMeta();
 
     int localToolGen() const { return m_localToolGen; }
@@ -96,6 +112,11 @@ private:
     int m_feishuBridgeGen = 0;
     QString m_pendingReasoning;
     QJsonArray m_pendingToolSteps;
+    // T-1024（D-134）：跳时间内有序步骤 + 当前正在进行的思考计时（live 缓冲/起钟时刻/是否计时中）。
+    QJsonArray m_pendingSteps;
+    QString m_liveThink;
+    qint64 m_thinkStartMs = 0;
+    bool m_thinkTiming = false;
     int m_activeRequest = 0;
     bool m_busy = false;
 

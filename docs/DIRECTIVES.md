@@ -77,6 +77,7 @@
 | 修复自建 Qwen3 模型对话报「System message must be at the beginning.」 | D-131 | T-1021：用户反馈公司自建 vLLM Qwen3（`http://192.168.69.22:8000/v1`）配置后对话失败「连接模型服务失败：{400}」，同一模型配 WorkBuddy 正常、其他外部模型也正常。根因：飞书桥把 system 上下文**追加到 messages 末尾**（`startFeishuBridgeAsync`），且 vLLM Qwen3 只接受**恰好一条且在最前**的 system（末尾/两条 system 开头都 400）。修：出站消息归一化（`normalizeOutgoingMessages` 把全部 system 合并为一条置顶）+ 飞书桥上下文并入首条 system；E78 断言（真实客户端对本地假服务 400 判据）；顺带修 `sync-github.ps1` 令牌校验：只在 `-UseApi`/API 回退路径强制，默认 git push 不再被用不到的令牌文件 throw（本轮实测 git push 可用但脚本被令牌文件卡住） |
 | 思考过程铺满页面无法滚动 + 思考混入正文 | D-132 | T-1022：用户截图实证「思考过程中，页面铺满了，而且没办法滚动」——vLLM 侧 Qwen3 未开 reasoning-parser 时把思维链放在 `content` 里（带 `<think>` 包裹，历史消息里已出现 `</think>` 结尾的整段思考），而流式区 `streamRow` 在 `ColumnLayout` 中按 `streamText.implicitHeight` 无限增高（无上限、且在 `ScrollArea` 之外不可滚动），把消息区压成 0、把输入框挤出窗口。方案（用户选 A）：解析 `<think>` → 思考/正文分离（纯函数 `splitThinkOut`）；流式期间思考进限高可滚「思考中」面板、正文单独流式；回复结束后思考落 `reasoning` 折叠卡片、`content` 只留正文；历史已存脏消息渲染时同样剥离。 |
 | 构建输出分层：产品运行目录与测试工具目录分离 | D-133 | T-1023：用户指出测试产物与产品产物都堆在 `build-ninja\bin`，质疑是否该另起测试目录；方案一（用户拍板）：**不另起构建根**（静态库/moc 只编一遍、指纹同源、约 20 个脚本引用 bin/），只在同一构建目录内分层——`bin\` 只放产品运行所需（DeskMate.exe + Qt 运行库/插件），测试/工具 exe（deskmate-selftest、unit-tests、todo-intent-test、mock-progress）全部收进 `bin\tools\`；`build.ps1` 产物检查按目标映射并透传构建错误，`selftest.ps1` 从新路径启动并注入运行所需路径；安装包暂存目录天然不含测试程序。 |
+| 思考步骤时间线：流式与历史同一套折叠步骤 | D-134 | T-1024：用户指出思考模式「内容变多后突然变少又继续输出」是上一次思考丢了（实为工具轮次清空流式文本），并拍板：走全量（流式区与历史卡片同一套步骤时间线）、思考步骤保留用时（秒）、默认折叠可手动展开。落地：`ToolLoopController` 增有序步骤数组（think/tool，各带用时 ms），`ConversationExtension` 暴露流式步骤、收尾写入 `steps` 字段，`MessageFacade` 旧消息按 reasoning+tools 兜底；流式区与历史卡片均按步骤折叠（进行中自动展开、完成折一行、正文出现整组收起、用户手点本轮内尊重）。 |
 
 ---
 
@@ -1062,3 +1063,9 @@
 > 结论：用户发现 `build-ninja\bin` 同时堆着产品 exe、自测 exe 与 `bin\tools` 工具，质疑该不该单独开一个测试产物目录。用户拍板方案一：**保留 `build-ninja` 为唯一构建目录，不另起构建根**（静态库/moc/qrc 只编一遍，selftest 与产品链接同一份编译产物保证指纹同源，约 20 个脚本硬编码 `bin`），只在同目录内分层——`bin\` 只放产品运行所需（`DeskMate.exe` + Qt 运行库/插件），测试/工具 exe（`deskmate-selftest`、`unit-tests`、`todo-intent-test`、`mock-progress`）全部收进 `bin\tools\`；`build.ps1` 产物检查按目标映射（产品→`bin\`、其余→`bin\tools\`）并透传 cmake/ninja 真实错误，`selftest.ps1` 从 `bin\tools\deskmate-selftest.exe` 启动并把 `bin\` 加入运行路径（Qt 插件/库可找到），安装包暂存天然不含测试程序。
 
 关联：T-1023、`CMakeLists.txt`、`tools/dev/build.ps1`、`tools/dev/selftest.ps1`、`tools/dev/build-installer.ps1`、`docs/test/TESTING.md`、`.github/workflows/ci.yml`、D-120（selftest 独立 exe 前序）、D-72（构建产物口径）
+
+### D-134 思考步骤时间线：流式与历史同一套折叠步骤（2026-12-24）
+
+> 结论：用户反馈思考模式下模型「内容变多后突然变少、又继续输出」，怀疑上一次思考被丢；核实是 bug——`ToolLoopController::onToolCalls` 每次工具调用触发 `m_streamClear()` 清空 `m_streamingText`，上一轮思考被悄悄并入 `pendingReasoning` 不再显示，流式面板归零重新累积。用户拍板：**走全量**（流式区与历史折叠卡片共用同一套步骤时间线）、**思考步骤保留用时（秒）**、**默认折叠可手动展开**。落地：`ToolLoopController` 增有序步骤数组 `m_pendingSteps`（`{kind:"think", text, ms}` / `{kind:"tool", name, args, result, ok, ms}`），保留 `m_pendingReasoning`/`m_pendingToolSteps` 兼容；`ConversationExtension` 新增只读属性 `streamingSteps`，思考步从首个思考增量计时到封口（`</think>` 出现 / 工具调用 / 结束），工具步从发起到回调计时；回复结束/工具轮次落盘 `steps` 字段（旧消息无 `steps` 时由 `MessageFacade` 用 `reasoning`+`tools` 兜底，不改历史文件）；`ChatPage` 流式区改为步骤时间线（进行中步骤自动展开限高 120 贴底、完成即折一行、正文出现整组收起为「思考过程 · N 步」、用户手点本轮内尊重），历史 `metaCard` 复用同一时间线（默认整卡折叠、单步可展开）；新增文案 key `#000563` 起；新增单测与 E80 断言。
+
+关联：T-1024、E80、`features/conversation/ToolLoopController.*`、`features/conversation/ConversationExtension.*`、`features/conversation/MessageFacade.cpp`、`ui/qml/pages/ChatPage.qml`、`ui/assets/translate.json`、`tools/test/unit_tests.cpp`、`app/selftest.cpp`、D-132（思考归位前序）、D-117（折叠卡片前序）

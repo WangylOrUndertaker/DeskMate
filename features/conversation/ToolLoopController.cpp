@@ -4,6 +4,17 @@
 
 #include <QJsonDocument>
 #include <QSet>
+#include <QDateTime>
+
+namespace {
+// T-1024（D-134）：单步用时（秒，一位小数）上限——计时异常/时钟跳变时封顶，避免界面出现荒唐数字。
+int clipStepMs(qint64 ms)
+{
+    if (ms < 0)
+        return 0;
+    return static_cast<int>(qMin<qint64>(ms, 3600 * 1000));
+}
+} // namespace
 
 namespace DeskMate {
 
@@ -47,6 +58,92 @@ void ToolLoopController::clearTurnMeta()
 {
     m_pendingReasoning.clear();
     m_pendingToolSteps = QJsonArray();
+    // T-1024（D-134）：步骤时间线与 live 思考计时一并清掉（新一轮从零开始）。
+    m_pendingSteps = QJsonArray();
+    m_liveThink.clear();
+    m_thinkStartMs = 0;
+    m_thinkTiming = false;
+}
+
+// T-1024（D-134）：模型 reasoning 字段增量（老链路）——累积并开始计时。
+void ToolLoopController::appendReasoning(const QString &text)
+{
+    m_pendingReasoning += text;
+    m_liveThink += text;
+    if (!m_thinkTiming) {
+        m_thinkTiming = true;
+        m_thinkStartMs = QDateTime::currentMSecsSinceEpoch();
+    }
+}
+
+// T-1024（D-134）：<think> 标签里的一整段思考封口成一步并记用时（秒）。
+void ToolLoopController::appendThinkStep(const QString &text, int ms, bool mergeReasoning)
+{
+    const QString t = text.trimmed();
+    if (!t.isEmpty()) {
+        int useMs = ms;
+        if (useMs < 0) {
+            useMs = m_thinkTiming
+                ? clipStepMs(QDateTime::currentMSecsSinceEpoch() - m_thinkStartMs) : 0;
+        }
+        QJsonObject o;
+        o.insert(QStringLiteral("kind"), QStringLiteral("think"));
+        o.insert(QStringLiteral("text"), t);
+        o.insert(QStringLiteral("ms"), clipStepMs(useMs));
+        m_pendingSteps.append(o);
+        // mergeReasoning=true 时并入兼容字段 pendingReasoning（中途工具轮次的思考）；
+        // 最后一轮传 false，由 finalizeAssistantOutput(fullText, pendingReasoning) 合并，避免重复拼接。
+        if (mergeReasoning)
+            m_pendingReasoning = m_pendingReasoning.isEmpty()
+                ? t : m_pendingReasoning + QLatin1Char('\n') + t;
+        // 步骤列表变化 → 流式区刷新（streamingSteps 绑定 streamingChanged）。
+        emit streamingChanged();
+    }
+    m_liveThink.clear();
+    m_thinkStartMs = 0;
+    m_thinkTiming = false;
+}
+
+void ToolLoopController::sealLiveThink(bool mergeReasoning)
+{
+    // reasoning 字段链路的增量在 appendReasoning 里已同步进 pendingReasoning，
+    // 封口成步骤时不能再 merge 一次（否则兼容字段重复拼接）；mergeReasoning 仅对
+    // <think> 标签链路（sealStreamingThink 的 think 分支）有意义。
+    Q_UNUSED(mergeReasoning);
+    if (!m_liveThink.trimmed().isEmpty())
+        appendThinkStep(m_liveThink, -1, false);
+    else {
+        m_liveThink.clear();
+        m_thinkStartMs = 0;
+        m_thinkTiming = false;
+    }
+}
+
+void ToolLoopController::beginThinkIfIdle()
+{
+    if (m_thinkTiming)
+        return;
+    m_thinkTiming = true;
+    m_thinkStartMs = QDateTime::currentMSecsSinceEpoch();
+}
+
+void ToolLoopController::sealStreamingThink(const QString &streamingText, bool mergeReasoning)
+{
+    const ThinkSplit ts = splitThinkOut(streamingText);
+    if (ts.hasThink && !ts.thinking.trimmed().isEmpty())
+        appendThinkStep(ts.thinking.trimmed(), -1, mergeReasoning);
+    else
+        sealLiveThink(mergeReasoning);
+}
+
+void ToolLoopController::appendToolStep(const QJsonObject &step, int ms)
+{
+    m_pendingToolSteps.append(step);
+    QJsonObject tl = step;
+    tl.insert(QStringLiteral("kind"), QStringLiteral("tool"));
+    tl.insert(QStringLiteral("ms"), clipStepMs(ms));
+    m_pendingSteps.append(tl);
+    emit streamingChanged();
 }
 
 void ToolLoopController::cancel()
@@ -106,14 +203,17 @@ void ToolLoopController::runNextTool()
     const ToolCall tc = m_pendingCalls.takeFirst();
     const QJsonObject args = QJsonDocument::fromJson(tc.arguments.toUtf8()).object();
     const int batchReq = m_toolBatchRequest;
+    const qint64 toolStartMs = QDateTime::currentMSecsSinceEpoch();
     m_bus->invokeToolAsync(tc.name, args,
-        [this, tc, batchReq, args](const QJsonObject &result) {
+        [this, tc, batchReq, args, toolStartMs](const QJsonObject &result) {
             if (!m_toolBatchActive || batchReq != m_toolBatchRequest)
                 return;
             ChatMessage toolMsg;
             toolMsg.role = QStringLiteral("tool");
             toolMsg.toolCallId = tc.id;
             const bool ok = result.value(QStringLiteral("ok")).toBool();
+            // T-1024（D-134）：工具步用时（从发起到回调，毫秒）。
+            const int toolMs = clipStepMs(QDateTime::currentMSecsSinceEpoch() - toolStartMs);
             toolMsg.content = ok
                 ? result.value(QStringLiteral("result")).toString()
                 : Text::Conv::kExecFailed.arg(result.value(QStringLiteral("error")).toString());
@@ -131,7 +231,8 @@ void ToolLoopController::runNextTool()
                 step.insert(QStringLiteral("args"), clipSummary(tc.arguments, 200));
                 step.insert(QStringLiteral("result"), clipSummary(toolMsg.content, 300));
                 step.insert(QStringLiteral("ok"), ok);
-                m_pendingToolSteps.append(step);
+                // T-1024（D-134）：同一步进入有序时间线（带 kind 与用时，顺序 = 思考→工具→思考…）。
+                appendToolStep(step, toolMs);
             }
             const CapabilityBus::ToolSpec *spec = m_bus->findTool(tc.name);
             if (spec && spec->directResult) {
@@ -152,7 +253,8 @@ void ToolLoopController::finishToolBatch()
     if (m_batchAllDirect && !m_batchDirectReply.isEmpty()) {
         if (m_append)
             m_append(QStringLiteral("assistant"), m_batchDirectReply.trimmed(),
-                     QStringList(), QStringLiteral("plain"), m_pendingReasoning, m_pendingToolSteps);
+                     QStringList(), QStringLiteral("plain"), m_pendingReasoning, m_pendingToolSteps,
+                     m_pendingSteps);
         clearTurnMeta();
         reset();
         setBusy(false);
@@ -197,7 +299,8 @@ void ToolLoopController::stopToolLoop()
     if (!partial.isEmpty()) {
         if (m_append)
             m_append(QStringLiteral("assistant"), partial.trimmed(),
-                     QStringList(), QStringLiteral("plain"), m_pendingReasoning, m_pendingToolSteps);
+                     QStringList(), QStringLiteral("plain"), m_pendingReasoning, m_pendingToolSteps,
+                     m_pendingSteps);
         if (m_save)
             m_save();
     }

@@ -137,6 +137,10 @@ TRIGGERS = {
          "ui/qml/ScrollArea.qml", "ui/assets/translate.json", "core/AppShell", "core/CommandChannel",
          "tools/test/unit_tests.cpp", "app/selftest.cpp"],
         # 思考标签归位 + 流式区限高可滚 + 「思考中」面板限高可收起 + 历史脏消息剥离（T-1022/D-132）
+    80: ["features/conversation/", "integration/ConversationFormat", "ui/qml/pages/ChatPage.qml",
+         "ui/assets/translate.json", "core/AppShell", "core/CommandChannel",
+         "tools/test/unit_tests.cpp", "app/selftest.cpp"],
+        # 思考步骤时间线：流式与历史同一套折叠步骤 + 用时（T-1024/D-134）
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

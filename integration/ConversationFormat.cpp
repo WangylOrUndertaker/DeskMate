@@ -391,4 +391,55 @@ ThinkFinal finalizeAssistantOutput(const QString &raw, const QString &existingRe
     return f;
 }
 
+// T-1024（D-134）：步骤时间线整理/旧消息兜底（规则见头文件）。
+QJsonArray normalizeSteps(const QJsonArray &rawSteps, const QString &reasoning,
+                          const QJsonArray &tools)
+{
+    QJsonArray out;
+    if (!rawSteps.isEmpty()) {
+        for (const QJsonValue &v : rawSteps) {
+            const QJsonObject s = v.toObject();
+            const QString kind = s.value(QStringLiteral("kind")).toString();
+            if (kind == QLatin1String("think")) {
+                QJsonObject o;
+                o.insert(QStringLiteral("kind"), QStringLiteral("think"));
+                o.insert(QStringLiteral("text"), s.value(QStringLiteral("text")).toString());
+                o.insert(QStringLiteral("ms"), qMax(0, s.value(QStringLiteral("ms")).toInt()));
+                out.append(o);
+            } else if (kind == QLatin1String("tool")) {
+                QJsonObject o;
+                o.insert(QStringLiteral("kind"), QStringLiteral("tool"));
+                o.insert(QStringLiteral("name"), s.value(QStringLiteral("name")).toString());
+                o.insert(QStringLiteral("args"), s.value(QStringLiteral("args")).toString());
+                o.insert(QStringLiteral("result"), s.value(QStringLiteral("result")).toString());
+                o.insert(QStringLiteral("ok"), s.contains(QStringLiteral("ok"))
+                                                ? s.value(QStringLiteral("ok")).toBool() : true);
+                o.insert(QStringLiteral("ms"), qMax(0, s.value(QStringLiteral("ms")).toInt()));
+                out.append(o);
+            }
+        }
+        return out;
+    }
+    if (!reasoning.trimmed().isEmpty()) {
+        QJsonObject o;
+        o.insert(QStringLiteral("kind"), QStringLiteral("think"));
+        o.insert(QStringLiteral("text"), reasoning);
+        o.insert(QStringLiteral("ms"), 0);
+        out.append(o);
+    }
+    for (const QJsonValue &v : tools) {
+        const QJsonObject t = v.toObject();
+        QJsonObject o;
+        o.insert(QStringLiteral("kind"), QStringLiteral("tool"));
+        o.insert(QStringLiteral("name"), t.value(QStringLiteral("name")).toString());
+        o.insert(QStringLiteral("args"), t.value(QStringLiteral("args")).toString());
+        o.insert(QStringLiteral("result"), t.value(QStringLiteral("result")).toString());
+        o.insert(QStringLiteral("ok"), t.contains(QStringLiteral("ok"))
+                                        ? t.value(QStringLiteral("ok")).toBool() : true);
+        o.insert(QStringLiteral("ms"), 0);
+        out.append(o);
+    }
+    return out;
+}
+
 } // namespace DeskMate

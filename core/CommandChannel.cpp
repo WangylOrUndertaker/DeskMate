@@ -1263,6 +1263,14 @@ void CommandChannel::registerCommands()
         m_core->replyTo(reply, client);
         return;
     });
+    reg("chat-stream-steps", false, [this](const QString &arg, QLocalSocket *client) {
+        QJsonObject reply;
+        reply["cmd"] = QStringLiteral("chat-stream-steps");
+        reply["ok"] = m_core->m_shell
+            ? m_core->m_shell->chatStreamStepsForTest(arg.trimmed() == QStringLiteral("1")) : false;
+        m_core->replyTo(reply, client);
+        return;
+    });
     reg("conv-session-state", true, [this](const QString &arg, QLocalSocket *client) {
         QJsonObject reply;
         reply["cmd"] = QStringLiteral("conv-session-state");

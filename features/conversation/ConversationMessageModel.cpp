@@ -28,6 +28,7 @@ QVariant ConversationMessageModel::fieldOf(const QVariantMap &row, int role)
     case MsgReasoningRole:  return row.value(QStringLiteral("reasoning"));
     case MsgToolsRole:      return row.value(QStringLiteral("tools"));
     case MsgFilesRole:      return row.value(QStringLiteral("files"));
+    case MsgStepsRole:      return row.value(QStringLiteral("steps"));
     default:                return QVariant();
     }
 }
@@ -53,6 +54,7 @@ QHash<int, QByteArray> ConversationMessageModel::roleNames() const
     r.insert(MsgReasoningRole, "msgReasoning");
     r.insert(MsgToolsRole, "msgTools");
     r.insert(MsgFilesRole, "msgFiles");
+    r.insert(MsgStepsRole, "msgSteps");
     return r;
 }
 

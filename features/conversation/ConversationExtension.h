@@ -42,6 +42,8 @@ class ConversationExtension : public QObject, public IFeature
     // T-1022（D-132）：流式内容按思考标签拆开——thinking 进独立「思考中」面板，answer 照常流式显示。
     Q_PROPERTY(QString streamingThinking READ streamingThinking NOTIFY streamingChanged)
     Q_PROPERTY(QString streamingAnswer READ streamingAnswer NOTIFY streamingChanged)
+    // T-1024（D-134）：流式步骤时间线（已完成步骤：think/tool 有序，各带 {kind,text/name,ms,...}）。
+    Q_PROPERTY(QVariantList streamingSteps READ streamingSteps NOTIFY streamingChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY errorChanged)
     Q_PROPERTY(bool configured READ configured NOTIFY configChanged)
     Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged)
@@ -135,6 +137,8 @@ public:
     // T-1022（D-132）：流式中间态的思考/正文拆分（未闭合时 answer 为空属正常）。
     QString streamingThinking() const { return splitThinkOut(m_streamingText).thinking; }
     QString streamingAnswer() const { return splitThinkOut(m_streamingText).answer; }
+    // T-1024（D-134）：已完成步骤的只读视图（进行中的思考仍是 streamingThinking 面板）。
+    QVariantList streamingSteps() const { return m_toolLoop->pendingSteps().toVariantList(); }
     QString lastError() const { return m_lastError; }
     bool configured() const;
     QJsonArray messagesJson() const;
@@ -188,9 +192,14 @@ public:
                                                    const QString &format);
     Q_INVOKABLE int injectMessageWithTimeForTest(const QString &role, const QString &content,
                                                  const QString &isoTime);
-    Q_INVOKABLE void simulateReasoningForTest(const QString &text);
+    // T-1024（D-134）：门面瘦身（S10）——一行转发内联在头文件。
+    Q_INVOKABLE void simulateReasoningForTest(const QString &text)
+    { m_toolLoop->appendReasoning(text); }
     Q_INVOKABLE void simulateToolStepForTest(const QString &name, const QString &args,
-                                             const QString &result, bool ok);
+                                             const QString &result, bool ok, int ms = 0);
+    // T-1024（D-134）：模拟一段已封口的思考步骤（带用时 ms；真实链路由 onToolCalls/onFinished 封口）。
+    Q_INVOKABLE void simulateThinkStepForTest(const QString &text, int ms)
+    { m_toolLoop->appendThinkStep(text, ms, true); }
     Q_INVOKABLE void injectToolLimitForTest(bool reached);
     void setLlmForTest(ILlmClient *llm);
     ILlmClient *llmClient() const { return m_llm; }
@@ -255,8 +264,9 @@ private:
     void appendMessageFull(const QString &role, const QString &content, const QStringList &imagePaths,
                            const QString &format, const QString &isoTime,
                            const QString &reasoning, const QJsonArray &tools,
-                           const QJsonArray &files = QJsonArray());
-    void clearTurnMeta();
+                           const QJsonArray &files = QJsonArray(),
+                           const QJsonArray &steps = QJsonArray());
+    void clearTurnMeta() { m_toolLoop->clearTurnMeta(); }   // T-1024：内联（S10）
     void resetToolLoop();
     QJsonArray buildToolsJson() const;
     void connectLlm();

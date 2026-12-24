@@ -310,6 +310,66 @@ Item {
     property bool streamThinkCollapsed: false
     function toggleStreamThink() { page.streamThinkCollapsed = !page.streamThinkCollapsed }
 
+    // ---- T-1024（D-134）：步骤时间线折叠状态 ----
+    // 规则（用户拍板「默认折叠、可手动展开」）：
+    //   · 已完成步骤逐个是一行标题（思考 · N 字 · Xs / 工具名 · 成功|失败 · Xs），默认折叠；
+    //   · 进行中的思考仍走「思考中」面板（streamThinkCollapsed 控，E79 既有契约）；
+    //   · 正文一出现（hasAnswer）→ 已完成步骤整组自动收起成一行「思考过程 · N 步」；
+    //   · 用户手点过组标题 → 本轮内尊重用户（不再被自动规则抢回去）；
+    //   · 单步展开：streamStepOpen 映射（key=步骤下标），手点即永久展开直到本轮结束。
+    property bool streamStepsUserToggled: false
+    property bool streamStepsOpen: false
+    property var streamStepOpen: ({})
+    property var histStepOpen: ({})
+    function streamStepExpanded(idx, active) {
+        if (active) return true
+        return page.streamStepOpen[idx] === true
+    }
+    function toggleStreamStep(idx, active) {
+        if (active) return
+        var m = page.streamStepOpen
+        m[idx] = !(m[idx] === true)
+        page.streamStepOpen = m
+    }
+    function setStreamStepsUserOpen(open) {
+        page.streamStepsUserToggled = true
+        page.streamStepsOpen = open
+    }
+    function streamExpandedStepCount() {
+        var n = 0
+        for (var k in page.streamStepOpen)
+            if (page.streamStepOpen[k] === true) n += 1
+        return n
+    }
+    function resetStreamSteps() {
+        page.streamStepsUserToggled = false
+        page.streamStepsOpen = false
+        page.streamStepOpen = ({})
+        page.histStepOpen = ({})
+        page.streamThinkCollapsed = false
+    }
+    function stepSecLabel(ms) { return tr.id("#000566").arg((Math.max(0, ms || 0) / 1000).toFixed(1)) }
+    function stepThinkText(step) {
+        return tr.id("#000569").arg((step.text || "").length).arg((Math.max(0, step.ms || 0) / 1000).toFixed(1))
+    }
+    function stepToolLabel(step) {
+        var okText = step.ok ? tr.id("#000472") : tr.id("#000473")
+        return (step.name || "") + " · " + okText + " · " + page.stepSecLabel(step.ms || 0)
+    }
+    function stepTitleText(step) {
+        if (step.kind === "think")
+            return page.stepThinkText(step)
+        return page.stepToolLabel(step)
+    }
+    function historyStepKey(msgTime, idx) { return String(msgTime || "") + "#" + idx }
+    function historyStepExpanded(msgTime, idx) { return page.histStepOpen[page.historyStepKey(msgTime, idx)] === true }
+    function toggleHistoryStep(msgTime, idx) {
+        var k = page.historyStepKey(msgTime, idx)
+        var m = page.histStepOpen
+        m[k] = !(m[k] === true)
+        page.histStepOpen = m
+    }
+
     // ---- D-95 Ph3：富 chip 状态（命令词=原子对象，与普通文本分离）----
     property string chipCommand: ""      // 当前 chip 命令显示名（空=无 chip）
     property string chipToolName: ""     // chip 对应工具稳定名
@@ -532,7 +592,9 @@ Item {
                         readonly property bool hasFiles: files.length > 0
                         readonly property var tools: msgTools || []
                         readonly property string reasoning: msgReasoning || ""
-                        readonly property bool hasMeta: reasoning.length > 0 || tools.length > 0
+                        // T-1024（D-134）：步骤时间线（新消息 steps 字段；旧消息由 makeRow 兜底组装）。
+                        readonly property var steps: msgSteps || []
+                        readonly property bool hasMeta: steps.length > 0
                         // T-916（D-117）：页内搜索定位命中的行（全量下标与当前窗口行号）。
                         readonly property bool isHighlight: page.highlightIndex >= 0
                                                             && (page.highlightIndex - conversation.loadedStart) === index
@@ -678,42 +740,64 @@ Item {
                                                     }
                                                 }
 
-                                                // 思考过程正文（展开可见）
-                                                Text {
-                                                    visible: msgRow.cardExpanded && msgRow.reasoning.length > 0
-                                                    width: parent.width
-                                                    text: msgRow.reasoning
-                                                    wrapMode: Text.Wrap
-                                                    font.pixelSize: theme.fontCaptionSpec
-                                                    color: theme.inkSecondary
-                                                    lineHeight: 1.4
-                                                }
-
-                                                // 工具调用步骤（展开可见）
+                                                // ── T-1024（D-134）：步骤时间线（与流式区同一套）──
+                                                // 每步一行：思考 · N 字 · Xs / 工具名 · 成功|失败 · Xs；
+                                                // 点单步行展开/收起该步内容（默认折叠，可手动展开）。
                                                 Column {
-                                                    visible: msgRow.cardExpanded && msgRow.tools.length > 0
+                                                    id: metaSteps
+                                                    objectName: "metaStepList"
+                                                    readonly property int stepCount: msgRow.steps.length
+                                                    visible: msgRow.cardExpanded && msgRow.steps.length > 0
                                                     width: parent.width
                                                     spacing: theme.spaceXs
                                                     Repeater {
-                                                        model: msgRow.tools
+                                                        model: msgRow.steps
                                                         Column {
                                                             width: parent.width
                                                             spacing: 2
-                                                            Row {
-                                                                spacing: 6
+                                                            readonly property bool stepOpen:
+                                                                page.historyStepExpanded(msgTime, index)
+                                                            readonly property bool isThink:
+                                                                modelData.kind === "think"
+                                                            Item {
+                                                                width: parent.width
+                                                                height: 20
                                                                 Text {
-                                                                    text: modelData.name || ""
-                                                                    font.pixelSize: theme.fontCaptionSpec
-                                                                    color: theme.inkPrimary
+                                                                    id: histStepArrow
+                                                                    anchors.verticalCenter: parent.verticalCenter
+                                                                    width: 10
+                                                                    text: parent.parent.stepOpen ? "▾" : "▸"
+                                                                    font.pixelSize: theme.fontMicro
+                                                                    color: theme.inkTertiary
                                                                 }
                                                                 Text {
-                                                                    text: modelData.ok ? tr.id("#000472") : tr.id("#000473")
+                                                                    anchors.left: histStepArrow.right
+                                                                    anchors.leftMargin: 4
+                                                                    anchors.right: parent.right
+                                                                    anchors.verticalCenter: parent.verticalCenter
+                                                                    text: page.stepTitleText(modelData)
+                                                                    elide: Text.ElideRight
                                                                     font.pixelSize: theme.fontCaptionSpec
-                                                                    color: modelData.ok ? theme.success : theme.error
+                                                                    color: theme.inkSecondary
+                                                                }
+                                                                MouseArea {
+                                                                    anchors.fill: parent
+                                                                    cursorShape: Qt.PointingHandCursor
+                                                                    onClicked: page.toggleHistoryStep(msgTime, index)
                                                                 }
                                                             }
                                                             Text {
-                                                                visible: (modelData.args || "").length > 0
+                                                                visible: parent.stepOpen && parent.isThink
+                                                                width: parent.width
+                                                                text: modelData.text || ""
+                                                                wrapMode: Text.Wrap
+                                                                font.pixelSize: theme.fontCaptionSpec
+                                                                color: theme.inkSecondary
+                                                                lineHeight: 1.4
+                                                            }
+                                                            Text {
+                                                                visible: parent.stepOpen && !parent.isThink
+                                                                         && (modelData.args || "").length > 0
                                                                 width: parent.width
                                                                 text: modelData.args || ""
                                                                 elide: Text.ElideRight
@@ -721,7 +805,8 @@ Item {
                                                                 color: theme.inkTertiary
                                                             }
                                                             Text {
-                                                                visible: (modelData.result || "").length > 0
+                                                                visible: parent.stepOpen && !parent.isThink
+                                                                         && (modelData.result || "").length > 0
                                                                 width: parent.width
                                                                 text: modelData.result || ""
                                                                 wrapMode: Text.Wrap
@@ -933,8 +1018,9 @@ Item {
                     if (conversation && !conversation.busy)
                         conversation.jumpToBottom()
                     // T-1022（D-132）：新一轮开始 → 思考面板回到展开态（收起只对当轮有效）
+                    // T-1024（D-134）：步骤折叠状态也按「只对当轮有效」复位（组展开/单步展开清空）。
                     if (conversation && conversation.busy)
-                        page.streamThinkCollapsed = false
+                        page.resetStreamSteps()
                 }
             }
 
@@ -975,6 +1061,12 @@ Item {
                                                ? conversation.streamingThinking.trim().length > 0 : false
             readonly property bool hasAnswer: conversation
                                              ? conversation.streamingAnswer.length > 0 : false
+            // T-1024（D-134）：已完成步骤时间线（think/tool 有序，各带用时 ms）。
+            readonly property var steps: conversation ? conversation.streamingSteps : []
+            readonly property int stepsCount: steps ? steps.length : 0
+            // 组折叠：正文出现 → 已完成步骤整组自动收起；用户手点过 → 本轮内尊重用户选择。
+            readonly property bool stepsGroupCollapsed: page.streamStepsUserToggled
+                                                        ? !page.streamStepsOpen : hasAnswer
             // 流式体高度 = min(内容自然高, 上限 - 头部)：preferredHeight 恒受 streamMaxH 约束。
             readonly property real bodyH: Math.min(streamScroll.contentHeight,
                                                    Math.max(0, page.streamMaxH - headH - 4))
@@ -1046,6 +1138,140 @@ Item {
                 height: streamRow.bodyH
                 spacing: 6
                 stickToBottom: true
+
+                // ── T-1024（D-134）：已完成步骤时间线（流式区与历史卡片同一套）──
+                // 每步一行：标题（思考 · N 字 · Xs / 工具名 · 成功|失败 · Xs），默认折叠，
+                // 点单步行展开该步内容；正文出现后整组自动收起为「思考过程 · N 步」一行人。
+                // 进行中的思考仍走下方「思考中」面板（streamThinkPanel，E79 契约不变）。
+                Column {
+                    id: streamStepList
+                    objectName: "streamStepList"
+                    readonly property int stepCount: streamRow.stepsCount
+                    readonly property bool groupCollapsed: streamRow.stepsGroupCollapsed
+                    visible: streamRow.stepsCount > 0
+                    width: parent.width
+                    spacing: 4
+
+                    Item {
+                        id: streamStepsHeader
+                        objectName: "streamStepsHeader"
+                        visible: streamStepList.visible
+                        width: parent.width
+                        height: 22
+                        Text {
+                            id: streamStepsArrow
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 12
+                            text: streamRow.stepsGroupCollapsed ? "▸" : "▾"
+                            font.pixelSize: theme.fontCaptionSpec
+                            color: theme.inkSecondary
+                        }
+                        Text {
+                            anchors.left: streamStepsArrow.right
+                            anchors.leftMargin: 4
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: tr.id("#000563").arg(streamRow.stepsCount)
+                            elide: Text.ElideRight
+                            font.pixelSize: theme.fontHint
+                            color: theme.inkSecondary
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: page.setStreamStepsUserOpen(streamRow.stepsGroupCollapsed)
+                        }
+                    }
+
+                    Column {
+                        id: streamStepRows
+                        objectName: "streamStepRows"
+                        // Repeater 自身也占一个 child，行数取 Repeater.count 才准确。
+                        readonly property int rowCount: streamStepRepeater.count
+                        visible: !streamRow.stepsGroupCollapsed
+                        width: parent.width
+                        spacing: 4
+                        Repeater {
+                            id: streamStepRepeater
+                            model: streamRow.steps
+                            Rectangle {
+                                id: streamStepRow
+                                objectName: "streamStepRow"
+                                readonly property bool stepExpanded: page.streamStepExpanded(index, false)
+                                readonly property bool isThink: modelData.kind === "think"
+                                width: parent.width
+                                height: streamStepCol.implicitHeight + 8
+                                radius: theme.radiusSmall
+                                color: theme.surfaceSunken
+                                border.width: 1
+                                border.color: theme.cardBorder
+
+                                Column {
+                                    id: streamStepCol
+                                    x: 8
+                                    y: 4
+                                    width: parent.width - 16
+                                    spacing: 2
+                                    Item {
+                                        width: parent.width
+                                        height: 20
+                                        Text {
+                                            id: streamStepArrow
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 10
+                                            text: streamStepRow.stepExpanded ? "▾" : "▸"
+                                            font.pixelSize: theme.fontMicro
+                                            color: theme.inkTertiary
+                                        }
+                                        Text {
+                                            anchors.left: streamStepArrow.right
+                                            anchors.leftMargin: 4
+                                            anchors.right: parent.right
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: page.stepTitleText(modelData)
+                                            elide: Text.ElideRight
+                                            font.pixelSize: theme.fontCaptionSpec
+                                            color: theme.inkSecondary
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: page.toggleStreamStep(index, false)
+                                        }
+                                    }
+                                    Text {
+                                        visible: streamStepRow.stepExpanded && streamStepRow.isThink
+                                        width: parent.width
+                                        text: modelData.text || ""
+                                        wrapMode: Text.Wrap
+                                        font.pixelSize: theme.fontCaptionSpec
+                                        color: theme.inkSecondary
+                                        lineHeight: 1.4
+                                    }
+                                    Text {
+                                        visible: streamStepRow.stepExpanded && !streamStepRow.isThink
+                                                 && (modelData.args || "").length > 0
+                                        width: parent.width
+                                        text: modelData.args || ""
+                                        elide: Text.ElideRight
+                                        font.pixelSize: theme.fontMicro
+                                        color: theme.inkTertiary
+                                    }
+                                    Text {
+                                        visible: streamStepRow.stepExpanded && !streamStepRow.isThink
+                                                 && (modelData.result || "").length > 0
+                                        width: parent.width
+                                        text: modelData.result || ""
+                                        wrapMode: Text.Wrap
+                                        font.pixelSize: theme.fontMicro
+                                        color: theme.inkTertiary
+                                        lineHeight: 1.3
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 // ── 「思考中」独立面板（T-1022/D-132）──
                 // 思考文本不能无限占高：限高 page.thinkMaxH（120）、内部贴底跟随最新思考、
