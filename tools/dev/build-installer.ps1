@@ -45,7 +45,9 @@ $wdqExit = $LASTEXITCODE
 $ErrorActionPreference = $prevEap
 if ($wdqExit -ne 0) { throw "windeployqt 部署失败（退出码 $wdqExit）" }
 
-# 安装包不能带上开发/测试用的工具，只保留程序运行所需文件
+# 安装包不能带上开发/测试用的工具，只保留程序运行所需文件。
+# T-1023（D-133）：构建输出已分层——bin\ 只放产品运行所需（DeskMate.exe + Qt 运行库/插件），
+# 测试/工具 exe 一律在 bin\tools\；这里仍排除 tools 作防御（若将来有人把东西放回 bin\ 也挡住）。
 $staging = Join-Path $root 'build-ninja\installer-staging'
 if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
 New-Item $staging -ItemType Directory | Out-Null

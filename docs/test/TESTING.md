@@ -63,12 +63,16 @@ python tools\dev\plan-tests.py
 手动跑单个自测时（D-120/T-1003：selftest 已独立成 deskmate-selftest.exe，产品 exe 不再含测试代码）：
 
 ```powershell
-cd build-ninja\bin
+# T-1023（D-133）：测试 exe 统一在 build-ninja\bin\tools\（产品 bin\ 只放 DeskMate.exe + Qt 运行库/插件）
+cd build-ninja\bin\tools
 $log = "$env:TEMP\sp.log"
 .\deskmate-selftest.exe --log $log          # 独立 exe 始终自测，无需 --selftest 参数
 Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 
+> 手动直接跑时，若出现 `module "QtQuick.Layouts" is not installed` 或找不到平台插件，
+> 先把 `build-ninja\bin` 加进 `PATH` / `QT_PLUGIN_PATH` / `QML2_IMPORT_PATH`（`selftest.ps1` 已自动注入这三项），
+> 或直接用 `.\tools\dev\selftest.ps1 -Full`（推荐）。
 > 独立 exe 链接同套静态库 + 共享 Bootstrap/selftest 实现，E1~E79 断言对象是真实组合根，
 > 能力与 CLI 契约（`--log`/`--only`，日志行 `E<n>+PASS`，退出码 0/非0/2）与产品内自测完全一致。
 > 构建：`.\tools\dev\build.ps1 -Target deskmate-selftest`；`selftest.ps1` 已自动调它。

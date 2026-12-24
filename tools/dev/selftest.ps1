@@ -93,14 +93,26 @@ if ($Full) {
 & (Join-Path $PSScriptRoot 'build.ps1') -Config $Config -Target deskmate-selftest
 
 # D-120/T-1003：selftest 独立成 deskmate-selftest.exe（产品 exe 不再含测试代码）。
-# 独立 exe 始终走自测路径，不再需要 --selftest 参数；--log/--only 契约不变。
-$exe = if ($Config -eq 'Debug') { 'build-debug\bin\deskmate-selftest.exe' } else { 'build-ninja\bin\deskmate-selftest.exe' }
+# T-1023（D-133）：测试/工具 exe 统一收进 bin\tools\（产品运行目录 bin\ 只放 DeskMate.exe + Qt 运行库）。
+$bldDir = if ($Config -eq 'Debug') { 'build-debug' } else { 'build-ninja' }
+$exe = "$bldDir\bin\tools\deskmate-selftest.exe"
 if (-not (Test-Path $exe)) { throw "未找到可执行文件：$exe（先构建 deskmate-selftest 目标）" }
 
 $logFile = Join-Path $env:TEMP ('deskmate-selftest-' + $PID + '.log')
 if (Test-Path $logFile) { Remove-Item $logFile -Force -Confirm:$false }
 
 $env:QT_FORCE_STDERR_LOGGING = '1'
+# T-1023（D-133）：测试 exe 在 bin\tools\，Qt 运行库与插件仍在 bin\。
+# 把产品运行目录（绝对路径）放进子进程 PATH：Windows 的 DLL 搜索与 Qt 的插件查找都认它；
+# 另设 QT_PLUGIN_PATH 指向 bin\（platforms\qwindows.dll 等），避免出现「找不到平台插件」。
+$binAbs = (Resolve-Path (Join-Path $root "$bldDir\bin")).Path
+$env:PATH = "$binAbs;$env:PATH"
+$env:QT_PLUGIN_PATH = $binAbs
+# QML 模块（QtQuick.2 / QtQuick/Controls.2 / QtQuick/Layouts / QtQuick/Window.2 等）
+# 与 Qt 运行库一起部署在 bin\ 下（qtdeploy 的布局：bin\QtQuick.2、bin\QtQuick\...）。
+# exe 在 bin\tools\ 时 Qt 不会自动往上一级找 QML 导入目录，必须显式把 bin\ 加进导入路径，
+# 否则 QQmlApplicationEngine 会报 module "QtQuick.Layouts" is not installed 并 exit(-1)。
+$env:QML2_IMPORT_PATH = $binAbs
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 $exeArgs = @('--log', $logFile)

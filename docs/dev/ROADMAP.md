@@ -100,6 +100,7 @@
 | REQ-1019 | [门禁脚本共享库：扫描/读取/对账/报告逻辑去重收口 tools/lib](../archive/requirements/REQ-1019-devtools-shared-lib.md) | P1 | 已交付（T-1019，D-129） |
 | REQ-1021 | [修复自建 Qwen3 对话报 System message must be at the beginning](../archive/requirements/REQ-1021-qwen3-system-order.md) | P0 | 已交付（T-1021，D-131） |
 | REQ-1022 | [思考过程铺满页面且无法滚动（思考归位 + 限高可滚）](../archive/requirements/REQ-1022-think-stream-panel.md) | P0 | 已交付（T-1022，D-132） |
+| REQ-1023 | [构建输出分层：产品 bin 与测试工具 bin/tools 分离](../archive/requirements/REQ-1023-build-output-layout.md) | P1 | 已交付（T-1023，D-133） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）
