@@ -1532,6 +1532,42 @@ bool AppShell::settingsEditCancelForTest()
     return QMetaObject::invokeMethod(dlg, "cancelForTest", Qt::DirectConnection);
 }
 
+bool AppShell::settingsEditTestConnForTest()
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QObject *dlg = findByObjectName(quickWin, QStringLiteral("settingsEditDialog"), false);
+    if (!dlg) return false;
+    return QMetaObject::invokeMethod(dlg, "testConnForTest", Qt::DirectConnection);
+}
+
+QJsonObject AppShell::settingsEditDialogRect() const
+{
+    QJsonObject out;
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) { out[QStringLiteral("ok")] = false; return out; }
+    QObject *dlg = findByObjectName(quickWin, QStringLiteral("settingsEditDialog"), false);
+    if (!dlg) { out[QStringLiteral("ok")] = false; return out; }
+    out[QStringLiteral("ok")] = true;
+    out[QStringLiteral("opened")] = dlg->property("opened").toBool();
+    out[QStringLiteral("kind")] = dlg->property("kind").toString();
+    out[QStringLiteral("width")] = dlg->property("width").toDouble();
+    out[QStringLiteral("height")] = dlg->property("height").toDouble();
+    out[QStringLiteral("maxH")] = dlg->property("maxH").toDouble();
+    out[QStringLiteral("sceneH")] = dlg->property("sceneH").toDouble();
+    out[QStringLiteral("bodyViewportH")] = dlg->property("bodyViewportH").toDouble();
+    out[QStringLiteral("bodyContentH")] = dlg->property("bodyContentH").toDouble();
+    out[QStringLiteral("bodyScrollable")] = dlg->property("bodyScrollable").toBool();
+    out[QStringLiteral("chromeH")] = dlg->property("chromeH").toDouble();
+    out[QStringLiteral("shellH")] = dlg->property("shellH").toDouble();
+    out[QStringLiteral("dialogPadding")] = dlg->property("dialogPadding").toDouble();
+    QQuickItem *scroll = findVisualByObjectName(quickWin->contentItem(),
+                                                QStringLiteral("settingsEditBodyScroll"));
+    out[QStringLiteral("scrollFound")] = scroll != nullptr;
+    out[QStringLiteral("scrollH")] = scroll ? scroll->height() : 0.0;
+    return out;
+}
+
 void AppShell::openLogsDir()
 {
     // 平台行为收在 core（QML 零 IO，R8）：资源管理器打开日志目录。

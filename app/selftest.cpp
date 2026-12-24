@@ -63,11 +63,14 @@
 #include "core/CommandChannel.h"   // T-1011：命令通道鉴权断言（E73）
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QEventLoop>
 #include <QTimer>
 #include <QFile>
 #include <QMap>
 #include "Diagnostics.h"
+#include "integration/OpenAiLlmClient.h"
 
 namespace DeskMate {
 
@@ -147,7 +150,13 @@ public:
             emit deltaReceived(busyId, text);
     }
 
-    void setConfig(const LlmConfig &) override {}
+    LlmConfig appliedConfig;
+    int setConfigCalls = 0;
+    int probeCalls = 0;
+    LlmConfig lastProbeConfig;
+    QString probeReply = QStringLiteral("ok");
+    QString probeFail;
+    void setConfig(const LlmConfig &c) override { appliedConfig = c; ++setConfigCalls; }
     LlmConfig config() const override
     {
         LlmConfig c;
@@ -159,6 +168,27 @@ public:
         return c;
     }
     bool isConfigured() const override { return configured; }
+    int chatWithConfig(const LlmConfig &config, const QList<ChatMessage> &,
+                       const QJsonArray & = QJsonArray()) override
+    {
+        ++probeCalls;
+        lastProbeConfig = config;
+        const int id = nextId++;
+        busyId = id;
+        if (stream)
+            return id;
+        QTimer::singleShot(0, this, [this, id]() {
+            if (busyId != id)
+                return;
+            busyId = 0;
+            if (!probeFail.isEmpty()) {
+                emit failed(id, probeFail);
+                return;
+            }
+            emit finished(id, probeReply);
+        });
+        return id;
+    }
     int chat(const QList<ChatMessage> &messages, const QJsonArray &tools = QJsonArray()) override
     {
         seen.append(messages);
@@ -2912,6 +2942,52 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                     }
                     DataPaths::setSaveRoot(savedRoot);
                 }
+                // 模型配置持久化：保存后会话操作不覆盖 conversation.json，重启后 baseUrl/model/key 仍在
+                {
+                    QTemporaryDir root70p;
+                    if (root70p.isValid()) {
+                        DataPaths::setSaveRoot(root70p.path());
+                        FakeCreds credsP;
+                        FakeLlmClient llmP;
+                        ConversationExtension extP(&llmP, &credsP, nullptr);
+                        extP.initialize();
+                        extP.saveApiConfig(QStringLiteral("https://api.persist.test/v1"),
+                                           QStringLiteral("persist-model"),
+                                           QStringLiteral("persist-key"));
+                        const QString sidP = extP.newSession();
+                        extP.injectMessageForTest(QStringLiteral("user"), QStringLiteral("会话里发一句"));
+                        extP.renameSession(sidP, QStringLiteral("持久化会话"));
+                        extP.clearHistory();
+                        extP.deleteSession(sidP);
+                        extP.shutdown();
+                        QJsonObject diskP;
+                        {
+                            QFile f(ConversationExtension::storagePath());
+                            if (f.open(QIODevice::ReadOnly)) {
+                                const QJsonDocument d = QJsonDocument::fromJson(f.readAll());
+                                if (d.isObject())
+                                    diskP = d.object();
+                            }
+                        }
+                        expect70(crudOk, diskP.value(QStringLiteral("baseUrl")).toString()
+                                     == QStringLiteral("https://api.persist.test/v1")
+                                     && diskP.value(QStringLiteral("model")).toString()
+                                     == QStringLiteral("persist-model")
+                                     && diskP.value(QStringLiteral("sessionStorage")).toString()
+                                     == QStringLiteral("conversations"),
+                                 "会话操作后 conversation.json 仍保留 baseUrl/model/sessionStorage");
+                        ConversationExtension extP2(&llmP, &credsP, nullptr);
+                        extP2.initialize();
+                        expect70(crudOk, extP2.apiBaseUrl() == QStringLiteral("https://api.persist.test/v1")
+                                     && extP2.apiModel() == QStringLiteral("persist-model")
+                                     && extP2.apiKeySet(),
+                                 "重启后模型配置保留（baseUrl/model/key 不丢）");
+                        extP2.shutdown();
+                    } else {
+                        expect70(crudOk, false, "临时保存根创建失败（配置持久化）");
+                    }
+                    DataPaths::setSaveRoot(savedRoot);
+                }
                 // 删到只剩 1 个 → 删最后一个自动建空默认会话
                 {
                     QTemporaryDir root70b;
@@ -2992,6 +3068,9 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                         extM2.initialize();
                         expect70(migOk, extM2.sessionList().size() == 1 && extM2.totalCount() == 3,
                                  "再次加载幂等：仍 1 个会话、3 条消息（不重复迁移不覆盖）");
+                        expect70(migOk, extM2.apiBaseUrl() == QStringLiteral("https://old.example/v1")
+                                        && extM2.apiModel() == QStringLiteral("old-model"),
+                                 "保存会话后旧配置（baseUrl/model）不丢");
                         // 已有 index 时不按旧数据重建：index 会话数/标题优先
                         extM2.renameSession(extM2.activeSessionId(), QStringLiteral("改名后的默认"));
                         extM2.shutdown();
@@ -4535,6 +4614,188 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             expect74(ok74, false, "settings  store 不存在");
         }
 
+        // ④b T-1020：通用编辑弹窗自适应（无底部留白 / 内容高决定高度 / 超高内部滚动 / 宽按视口夹取）
+        {
+            auto dlgRect74 = [shell]() { return shell->settingsEditDialogRect(); };
+            const QStringList kinds74 = {QStringLiteral("saveDir"), QStringLiteral("ai"),
+                                         QStringLiteral("feishu"), QStringLiteral("search"),
+                                         QStringLiteral("token"), QStringLiteral("ruleDir"),
+                                         QStringLiteral("userFilesDir")};
+            bool firstOpenTight = true;
+            for (const QString &k : kinds74) {
+                shell->settingsOpenEditForTest(k);
+                waitMs74(160);
+                const QJsonObject r = dlgRect74();
+                const double h = r.value(QStringLiteral("height")).toDouble();
+                const double sceneH = r.value(QStringLiteral("sceneH")).toDouble();
+                const double viewH = r.value(QStringLiteral("bodyViewportH")).toDouble();
+                const double contentH = r.value(QStringLiteral("bodyContentH")).toDouble();
+                expect74(ok74, r.value(QStringLiteral("ok")).toBool()
+                              && r.value(QStringLiteral("opened")).toBool()
+                              && r.value(QStringLiteral("kind")).toString() == k,
+                         "编辑弹窗按 kind 打开（场景实例化）");
+                expect74(ok74, r.value(QStringLiteral("width")).toDouble() <= 480.5
+                              && r.value(QStringLiteral("width")).toDouble() >= 280,
+                         "编辑弹窗宽度≤480 且不低于最小宽度");
+                expect74(ok74, h <= 560.5, "编辑弹窗高度≤560 封顶");
+                expect74(ok74, viewH <= r.value(QStringLiteral("maxH")).toDouble() + 0.5,
+                         "内容区视口不超过可用高度");
+                expect74(ok74, sceneH > 0 && viewH <= sceneH + 0.5,
+                         "内容区高度不超过场景内容高度");
+                expect74(ok74, contentH <= viewH + 0.5 || r.value(QStringLiteral("bodyScrollable")).toBool(),
+                         "内容超出时才内部滚动");
+                const double pad = r.value(QStringLiteral("dialogPadding")).toDouble();
+                const double chrome = r.value(QStringLiteral("chromeH")).toDouble();
+                const double bodyH = r.value(QStringLiteral("bodyViewportH")).toDouble();
+                const double bodyContentH = r.value(QStringLiteral("bodyContentH")).toDouble();
+                const bool tight = qAbs(h - (viewH + chrome + pad)) <= 0.5;
+                const bool bodyTight = qAbs(bodyH - qMin(bodyContentH, r.value(QStringLiteral("maxH")).toDouble() - pad - chrome)) <= 0.5;
+                expect74(ok74, tight && bodyTight, "弹窗高度=内容高度+固定壳（无多余留白）");
+                if (k == QStringLiteral("saveDir") || k == QStringLiteral("ruleDir")
+                    || k == QStringLiteral("userFilesDir"))
+                    expect74(ok74, qAbs(viewH - sceneH) <= 0.5, "路径类场景紧贴内容");
+                if (k == QStringLiteral("saveDir"))
+                    firstOpenTight = tight;
+            }
+            expect74(ok74, firstOpenTight, "首次打开即自适应（不留旧高度残留）");
+            // 关闭后重开同一场景高度一致（无累积漂移）
+            shell->settingsEditCancelForTest();
+            waitMs74(100);
+            shell->settingsOpenEditForTest(QStringLiteral("saveDir"));
+            waitMs74(160);
+            const QJsonObject rAgain = dlgRect74();
+            const double hAgain = rAgain.value(QStringLiteral("height")).toDouble();
+            const double padAgain = rAgain.value(QStringLiteral("dialogPadding")).toDouble();
+            expect74(ok74, qAbs(hAgain - (rAgain.value(QStringLiteral("bodyViewportH")).toDouble()
+                                          + rAgain.value(QStringLiteral("chromeH")).toDouble() + padAgain)) <= 0.5
+                          && rAgain.value(QStringLiteral("bodyViewportH")).toDouble()
+                                 <= rAgain.value(QStringLiteral("sceneH")).toDouble() + 0.5,
+                     "关闭重开后高度稳定（无累积留白）");
+            shell->settingsEditCancelForTest();
+            waitMs74(100);
+        }
+
+        // ④c T-1020：测试连接按编辑器当前草稿配置尝试（未保存也能测 / 不落盘不改对话配置）
+        if (ConversationExtension *conv74 = core.conversation()) {
+            ILlmClient *origLlm74 = conv74->llmClient();
+            FakeLlmClient fake74;
+            conv74->setLlmForTest(&fake74);
+            const QString savedUrl74 = conv74->apiBaseUrl();
+            const QString savedModel74 = conv74->apiModel();
+            shell->settingsOpenEditForTest(QStringLiteral("ai"));
+            waitMs74(160);
+            shell->settingsEditDraftForTest(QStringLiteral("url"), QStringLiteral("https://draft.example/v1"));
+            shell->settingsEditDraftForTest(QStringLiteral("model"), QStringLiteral("draft-model-x"));
+            shell->settingsEditDraftForTest(QStringLiteral("key"), QStringLiteral("draft-key-x"));
+            waitMs74(80);
+            const int callsBefore74 = fake74.probeCalls;
+            const bool clicked74 = shell->settingsEditTestConnForTest();
+            waitMs74(220);
+            expect74(ok74, clicked74 && fake74.probeCalls == callsBefore74 + 1,
+                     "测试连接按草稿发起探针请求");
+            expect74(ok74, fake74.lastProbeConfig.baseUrl == QStringLiteral("https://draft.example/v1")
+                          && fake74.lastProbeConfig.model == QStringLiteral("draft-model-x")
+                          && fake74.lastProbeConfig.apiKey == QStringLiteral("draft-key-x"),
+                     "探针使用编辑器草稿 URL/模型/Key（非已保存配置）");
+            expect74(ok74, conv74->apiBaseUrl() == savedUrl74 && conv74->apiModel() == savedModel74
+                          && fake74.setConfigCalls == 0,
+                     "测试连接不改已保存配置与对话客户端配置");
+            expect74(ok74, conv74->connCheckText().contains(QStringLiteral("成功")),
+                     "草稿测试成功结果回显在弹窗");
+            // 改一个乱写的模型名再测 → 仍用草稿发起，且失败原因如实回显
+            fake74.probeFail = QStringLiteral("模型不存在：draft-bogus-model");
+            shell->settingsEditDraftForTest(QStringLiteral("model"), QStringLiteral("draft-bogus-model"));
+            waitMs74(60);
+            const bool clicked74b = shell->settingsEditTestConnForTest();
+            waitMs74(220);
+            expect74(ok74, clicked74b && fake74.probeCalls == callsBefore74 + 2
+                          && fake74.lastProbeConfig.model == QStringLiteral("draft-bogus-model"),
+                     "再次测试使用改后的草稿模型名");
+            expect74(ok74, conv74->connCheckText().contains(QStringLiteral("模型不存在"))
+                          && !fake74.lastProbeConfig.model.isEmpty(),
+                     "草稿测试失败原因如实回显（旧配置成功不掩盖）");
+            expect74(ok74, conv74->apiBaseUrl() == savedUrl74 && conv74->apiModel() == savedModel74,
+                     "测试完成后已保存配置仍未改变");
+            shell->settingsEditCancelForTest();
+            waitMs74(100);
+            conv74->setLlmForTest(origLlm74);
+        }
+        // ④d 真实客户端：chatWithConfig 按草稿 URL/模型/Key 发请求且不改常驻配置
+        {
+            QTcpServer srv74;
+            QByteArray reqRaw74;
+            bool replied74 = false;
+            if (srv74.listen(QHostAddress::LocalHost, 0)) {
+                QObject::connect(&srv74, &QTcpServer::newConnection, &srv74, [&]() {
+                    QTcpSocket *c = srv74.nextPendingConnection();
+                    if (!c) return;
+                    QObject::connect(c, &QTcpSocket::readyRead, &srv74, [&, c]() {
+                        reqRaw74 += c->readAll();
+                        const int sep = reqRaw74.indexOf("\r\n\r\n");
+                        if (sep < 0) return;
+                        const QByteArray head = reqRaw74.left(sep);
+                        const int bodyStart = sep + 4;
+                        int contentLen = -1;
+                        for (const QByteArray &line : head.split('\n')) {
+                            const QByteArray l = line.trimmed();
+                            if (l.toLower().startsWith("content-length:"))
+                                contentLen = l.mid(15).trimmed().toInt();
+                        }
+                        if (contentLen < 0 || reqRaw74.size() - bodyStart < contentLen) return;
+                        if (replied74) return;
+                        replied74 = true;
+                        const QByteArray sse =
+                            "data: {\"choices\":[{\"delta\":{\"content\":\"好\"}}]}\n\n"
+                            "data: [DONE]\n\n";
+                        c->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                                 "Connection: close\r\nContent-Length: " + QByteArray::number(sse.size())
+                                 + "\r\n\r\n" + sse);
+                        c->flush();
+                        c->disconnectFromHost();
+                    });
+                });
+                OpenAiLlmClient real74;
+                LlmConfig savedCfg74;
+                savedCfg74.baseUrl = QStringLiteral("http://127.0.0.1:1/v1");
+                savedCfg74.model = QStringLiteral("saved-model-y");
+                savedCfg74.apiKey = QStringLiteral("saved-key-y");
+                real74.setConfig(savedCfg74);
+                LlmConfig draftCfg74;
+                draftCfg74.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv74.serverPort());
+                draftCfg74.model = QStringLiteral("draft-model-y");
+                draftCfg74.apiKey = QStringLiteral("draft-key-y");
+                int gotId74 = 0;
+                QString gotText74;
+                QString gotFail74;
+                QObject::connect(&real74, &ILlmClient::finished, &real74,
+                                 [&](int id, const QString &text) { if (id == gotId74) gotText74 = text; });
+                QObject::connect(&real74, &ILlmClient::failed, &real74,
+                                 [&](int id, const QString &msg) { if (id == gotId74) gotFail74 = msg; });
+                QList<ChatMessage> probeMsgs74;
+                ChatMessage pm74; pm74.role = QStringLiteral("user"); pm74.content = QStringLiteral("在吗");
+                probeMsgs74.append(pm74);
+                gotId74 = real74.chatWithConfig(draftCfg74, probeMsgs74);
+                waitMs74(600);
+                const int sep74 = reqRaw74.indexOf("\r\n\r\n");
+                const QByteArray head74 = sep74 >= 0 ? reqRaw74.left(sep74) : QByteArray();
+                const QByteArray body74 = sep74 >= 0 ? reqRaw74.mid(sep74 + 4) : QByteArray();
+                const bool headOk74 = head74.contains("POST /v1/chat/completions")
+                                      && head74.contains("Bearer draft-key-y");
+                const bool bodyOk74 = body74.contains("\"model\":\"draft-model-y\"");
+                expect74(ok74, gotId74 > 0 && replied74 && gotText74 == QStringLiteral("好")
+                              && gotFail74.isEmpty(),
+                         "真实客户端按草稿 URL 成功发出并收到回复（未用已保存 URL）");
+                expect74(ok74, headOk74 && bodyOk74,
+                         "真实请求携带草稿模型的 Authorization 与 model 字段");
+                expect74(ok74, real74.config().baseUrl == savedCfg74.baseUrl
+                              && real74.config().model == savedCfg74.model
+                              && real74.config().apiKey == savedCfg74.apiKey,
+                         "真实客户端常驻配置未被草稿请求改动");
+            } else {
+                expect74(ok74, false, "本地 mock 服务启动失败");
+            }
+        }
+
         // ⑤ 开关行即点即存（沿用 E15 语义，这里验设置页驱动链路）
         if (DeskMate::SettingsStore *st74b = core.settings()) {
             const bool origAuto = st74b->autoStart();
@@ -4979,6 +5240,18 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                 const QString orig77 = st77->userFilesDir();
                 expect77(ok77, shell->settingsOpenEditForTest(QStringLiteral("userFilesDir")), "开用户文件目录子窗口");
                 waitMs77(150);
+                {
+                    const QJsonObject dr = shell->settingsEditDialogRect();
+                    const double vh = dr.value(QStringLiteral("bodyViewportH")).toDouble();
+                    const double sh = dr.value(QStringLiteral("sceneH")).toDouble();
+                    expect77(ok77, dr.value(QStringLiteral("ok")).toBool()
+                                  && dr.value(QStringLiteral("opened")).toBool()
+                                  && qAbs(vh - sh) <= 0.5
+                                  && qAbs(dr.value(QStringLiteral("height")).toDouble()
+                                          - (vh + dr.value(QStringLiteral("chromeH")).toDouble()
+                                             + dr.value(QStringLiteral("dialogPadding")).toDouble())) <= 0.5,
+                             "用户文件目录子窗口高度紧贴内容（通用弹窗无底部留白）");
+                }
                 const QString probe77 = orig77 + QStringLiteral("#probe");
                 shell->settingsEditDraftForTest(QStringLiteral("userFilesDir"), probe77);
                 waitMs77(80);

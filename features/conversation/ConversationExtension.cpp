@@ -69,6 +69,10 @@ void ConversationExtension::wireUnits()
 
     m_probe->setConfigured([this]() { return m_llm && m_llm->isConfigured(); });
     m_probe->setChat([this](const QList<ChatMessage> &ctx) { return m_llm ? m_llm->chat(ctx) : 0; });
+    m_probe->setChatWithConfig([this](const LlmConfig &cfg, const QList<ChatMessage> &ctx) {
+        return m_llm ? m_llm->chatWithConfig(cfg, ctx) : 0;
+    });
+    m_probe->setSavedConfig([this]() { return m_llm ? m_llm->config() : LlmConfig(); });
     connect(m_probe, &ConnProbe::connCheckChanged, this, &ConversationExtension::connCheckChanged);
 
     m_facade->setHistoryProvider([this]() -> const QJsonArray & { return m_history; });
@@ -233,6 +237,7 @@ void ConversationExtension::applyConfigToClient()
         cfg.apiKey = *m_creds->get(apiKeyCredKey());
     }
     m_llm->setConfig(cfg);
+    m_probe->syncDraftToSaved(cfg);
     emit configChanged();
 }
 
@@ -251,6 +256,7 @@ void ConversationExtension::clearApiKey()
 {
     if (m_creds)
         m_creds->remove(apiKeyCredKey());
+    m_probe->clearDraftResult();
     applyConfigToClient();
 }
 
@@ -263,6 +269,20 @@ void ConversationExtension::checkModelConnection()
 {
     m_probe->check();
 }
+
+void ConversationExtension::checkModelConnectionWithConfig(const QString &baseUrl,
+                                                           const QString &model,
+                                                           const QString &apiKey)
+{
+    LlmConfig cfg{baseUrl.trimmed(), apiKey.trimmed(), model.trimmed()};
+    if (cfg.apiKey.isEmpty() && m_creds) {
+        if (const auto saved = m_creds->get(apiKeyCredKey()))
+            cfg.apiKey = *saved;
+    }
+    m_probe->checkWithConfig(cfg);
+}
+
+void ConversationExtension::resetDraftConnCheck() { m_probe->clearDraftResult(); }
 
 void ConversationExtension::restoreModelConnectionOnStartup()
 {

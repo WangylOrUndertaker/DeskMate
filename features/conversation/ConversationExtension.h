@@ -149,6 +149,9 @@ public:
     QString activeSessionTitle() const;
 
     Q_INVOKABLE void checkModelConnection();
+    Q_INVOKABLE void checkModelConnectionWithConfig(const QString &baseUrl, const QString &model,
+                                                    const QString &apiKey);
+    Q_INVOKABLE void resetDraftConnCheck();
     void restoreModelConnectionOnStartup();
     QString lastModelOkAt() const;
     QString lastModelFailReason() const;

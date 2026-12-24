@@ -143,18 +143,6 @@ void SessionStore::saveSessionFile(const SessionMeta &meta, const QJsonArray &me
     out.commit();
 }
 
-void SessionStore::writeConfigFile()
-{
-    QJsonObject root;
-    root.insert(QStringLiteral("sessionStorage"), QStringLiteral("conversations"));
-    QDir().mkpath(QFileInfo(storagePath()).absolutePath());
-    QSaveFile out(storagePath());
-    if (!out.open(QIODevice::WriteOnly))
-        return;
-    out.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    out.commit();
-}
-
 void SessionStore::saveIndex()
 {
     QJsonArray arr;
@@ -305,7 +293,6 @@ bool SessionStore::takeDirty()
 
 void SessionStore::save()
 {
-    writeConfigFile();
     if (m_activeSessionId.isEmpty())
         return;
     const int i = metaIndex(m_activeSessionId);

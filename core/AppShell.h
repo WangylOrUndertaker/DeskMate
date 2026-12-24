@@ -202,6 +202,8 @@ public:
     bool settingsEditDraftForTest(const QString &field, const QString &value);
     bool settingsEditSaveForTest();
     bool settingsEditCancelForTest();
+    bool settingsEditTestConnForTest();
+    QJsonObject settingsEditDialogRect() const;
     // 关于页「打开日志目录」：资源管理器定位（平台行为收在 core，QML 零 IO）。
     Q_INVOKABLE void openLogsDir();
     // 测试用：往搜索弹窗输入框写关键字并触发搜索（等价用户输入后点「搜索」）。

@@ -172,9 +172,9 @@ void OpenAiLlmClient::setEndpointOverride(const QString &url)
     m_endpointOverride = url;
 }
 
-QString OpenAiLlmClient::endpoint() const
+QString OpenAiLlmClient::endpointFor(const LlmConfig &config) const
 {
-    QString base = m_endpointOverride.isEmpty() ? m_config.baseUrl : m_endpointOverride;
+    QString base = m_endpointOverride.isEmpty() ? config.baseUrl : m_endpointOverride;
     base = base.trimmed();
     if (base.isEmpty())
         return QString();
@@ -188,21 +188,35 @@ QString OpenAiLlmClient::endpoint() const
 
 int OpenAiLlmClient::chat(const QList<ChatMessage> &messages, const QJsonArray &tools)
 {
-    if (!m_config.isComplete() && m_endpointOverride.isEmpty())
+    return sendChat(m_config, messages, tools);
+}
+
+int OpenAiLlmClient::chatWithConfig(const LlmConfig &config,
+                                    const QList<ChatMessage> &messages,
+                                    const QJsonArray &tools)
+{
+    return sendChat(config, messages, tools);
+}
+
+int OpenAiLlmClient::sendChat(const LlmConfig &config,
+                              const QList<ChatMessage> &messages,
+                              const QJsonArray &tools)
+{
+    if (!config.isComplete() && m_endpointOverride.isEmpty())
         return 0;
 
     // 同一时刻只允许一个请求：新请求取消旧请求（旧请求不收到 finished）
     cancel();
 
-    QNetworkRequest request(endpoint());
+    QNetworkRequest request(endpointFor(config));
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     // D-92：免费通道已删除，密钥必有（isComplete 要求）；空密钥仅测试 override 场景
-    if (!m_config.apiKey.isEmpty())
-        request.setRawHeader("Authorization", QStringLiteral("Bearer %1").arg(m_config.apiKey).toUtf8());
+    if (!config.apiKey.isEmpty())
+        request.setRawHeader("Authorization", QStringLiteral("Bearer %1").arg(config.apiKey).toUtf8());
     request.setRawHeader("Accept", QStringLiteral("text/event-stream").toUtf8());
 
     QJsonObject body;
-    body.insert(QStringLiteral("model"), m_config.model);
+    body.insert(QStringLiteral("model"), config.model);
     QJsonArray msgs;
     for (const ChatMessage &m : messages) {
         QJsonObject o;

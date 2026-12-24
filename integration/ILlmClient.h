@@ -82,6 +82,10 @@ public:
     virtual int chat(const QList<ChatMessage> &messages,
                      const QJsonArray &tools = QJsonArray()) = 0;
 
+    virtual int chatWithConfig(const LlmConfig &config,
+                               const QList<ChatMessage> &messages,
+                               const QJsonArray &tools = QJsonArray()) = 0;
+
     // 取消进行中的请求（已生成的部分内容不回滚）
     virtual void cancel() = 0;
 

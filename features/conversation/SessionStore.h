@@ -68,7 +68,6 @@ private:
     QList<int> sortedMetaIndices() const;
     QJsonArray readSessionMessages(const QString &id) const;
     void saveSessionFile(const SessionMeta &meta, const QJsonArray &messages) const;
-    void writeConfigFile();
     void saveIndex();
     void createDefaultSession();
     void migrateLegacyConversation(const QJsonObject &oldRoot);

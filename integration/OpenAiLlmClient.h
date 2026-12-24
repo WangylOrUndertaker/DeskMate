@@ -46,6 +46,9 @@ public:
 
     int chat(const QList<ChatMessage> &messages,
              const QJsonArray &tools = QJsonArray()) override;
+    int chatWithConfig(const LlmConfig &config,
+                       const QList<ChatMessage> &messages,
+                       const QJsonArray &tools = QJsonArray()) override;
     void cancel() override;
     bool isBusy() const override { return m_reply != nullptr; }
 
@@ -64,7 +67,9 @@ private slots:
 
 private:
     void resetRequestState();
-    QString endpoint() const;
+    int sendChat(const LlmConfig &config, const QList<ChatMessage> &messages,
+                 const QJsonArray &tools);
+    QString endpointFor(const LlmConfig &config) const;
     QString friendlyError(const QString &raw, int httpCode) const;
 
     // 三段超时阈值（T-243）。取值的依据是用户实际遇到的场景，不是凭感觉：
