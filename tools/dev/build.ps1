@@ -219,8 +219,32 @@ if (Test-Path (Join-Path $buildDir 'CMakeCache.txt')) {
     }
 }
 
-cmake --build $buildDir --target $Target
-if ($LASTEXITCODE -ne 0) { throw "构建失败（$Config / $Target）" }
+# T-1023（D-133）：构建失败时必须把 cmake/ninja 的**真实错误**显示出来。
+# 早先这里只写 `cmake --build ...; if ($LASTEXITCODE -ne 0) { throw "构建失败（$Config / $Target）" }`，
+# 错误文本被吞掉（T-1022 实测：deskmate-selftest 编译报 C3861 看不到，只能手动拼环境变量重跑）。
+# 做法：临时把 ErrorActionPreference 降为 Continue（PS5.1 会把原生程序 stderr 当 NativeCommandError），
+# 用 Tee-Object 把输出同时打到屏幕并存下来，失败时把最后 30 行再汇总一遍。
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$buildOut = $null
+& cmake --build $buildDir --target $Target 2>&1 | Tee-Object -Variable buildOut | ForEach-Object { Write-Host $_ }
+$buildCode = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
+if ($buildCode -ne 0) {
+    Write-Host ""
+    Write-Host "❌ 构建失败（$Config / $Target），cmake/ninja 错误摘要（最后 30 行）：" -ForegroundColor Red
+    @($buildOut) | Select-Object -Last 30 | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+    throw "构建失败（$Config / $Target）——真实错误见上方 cmake/ninja 输出"
+}
+
+# T-1023（D-133）：测试/工具 exe 已改到 bin\tools\（CMake 改输出目录后旧位置残留不会被自动清）。
+# 旧位置残留会误导「双击旧程序」和产物检查，这里在构建成功后清掉 deskmate-selftest 的旧副本。
+$oldSelftest = Join-Path $buildDir 'bin\deskmate-selftest.exe'
+if (Test-Path $oldSelftest) {
+    Remove-Item -Force $oldSelftest -ErrorAction SilentlyContinue
+    Remove-Item -Force ($oldSelftest + '.manifest') -ErrorAction SilentlyContinue
+    Write-Host "已清理旧位置残留：$buildDir\bin\deskmate-selftest.exe（T-1023 起在 bin\tools\）" -ForegroundColor DarkGray
+}
 
 # ── 构建新鲜度自检（T-291）──────────────────────────────────────────────
 #
@@ -250,8 +274,12 @@ if ($LASTEXITCODE -ne 0) { throw "构建失败（$Config / $Target）" }
 # 这个缺陷与本次改动无关，也不能靠改本脚本修掉（换 CMake 版本或把仓库放到纯 ASCII
 # 路径下才能根治）。写在这里是为了让下一个人看到"每次构建 10 秒"时知道原因，
 # 而不是再来排查一遍。
-$exePath = Join-Path $buildDir "bin\$Target.exe"
-if (-not (Test-Path $exePath)) { throw "构建声称成功，但产物不存在：$exePath" }
+# T-1023（D-133）：产物路径按目标映射——产品 DeskMate 在 bin\，测试/工具 exe 在 bin\tools\。
+# 早先这里写死 bin\<Target>.exe：deskmate-selftest 在 bin\ 时能过，unit-tests/todo-intent-test
+# 在 bin\tools\ 时会被误报「产物不存在」。现在与 CMakeLists 的 RUNTIME_OUTPUT_DIRECTORY 一一对应。
+$outSub = if ($Target -eq 'DeskMate') { 'bin' } else { 'bin\tools' }
+$exePath = Join-Path $buildDir "$outSub\$Target.exe"
+if (-not (Test-Path $exePath)) { throw "构建声称成功，但产物不存在：$exePath（目标 $Target 的输出目录应为 $outSub）" }
 
 $srcDirs = @('app', 'core', 'platform', 'integration', 'features', 'interfaces', 'ui')
 # ⚠ T-917 修：**必须包含 .ico**。
@@ -289,4 +317,4 @@ if ($newestInputTime -gt $exeTime) {
 Write-Host ("产物时间 " + $exeTime.ToString('yyyy-MM-dd HH:mm:ss') + "，不早于最新输入（" +
             $(if ($newestSrc) { $newestSrc.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss') } else { '无' }) + "）") -ForegroundColor DarkGray
 
-Write-Host "✅ 构建成功：$buildDir\bin\$Target.exe" -ForegroundColor Green
+Write-Host "✅ 构建成功：$buildDir\$outSub\$Target.exe" -ForegroundColor Green

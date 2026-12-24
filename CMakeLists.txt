@@ -374,8 +374,11 @@ if(WIN32)
     # 独立 exe 必须带同一图标资源，否则这两条断言失败（T-1003 实测）。
     target_sources(deskmate-selftest PRIVATE ui/assets/app.rc)
 endif()
+# T-1023（D-133）：构建输出分层——产品运行目录 bin\ 只放 DeskMate.exe + Qt 运行库/插件，
+# 测试/工具 exe 一律进 bin\tools\（与 unit-tests/todo-intent-test 同处）。安装包暂存直接
+# 取 bin\ 不含测试程序；selftest.ps1 启动时把 bin\ 加入子进程 PATH 以找到 Qt 运行库/插件。
 set_target_properties(deskmate-selftest PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/tools
 )
 
 # T-276：待办解析层的独立验证程序。
@@ -409,6 +412,7 @@ endif()
 set_target_properties(DeskMate PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
+# T-1023（D-133）：mock-progress 也收进 bin\tools（原本已是 bin/tools，保留原位并注明分层约定）。
 set_target_properties(mock-progress PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/tools
 )
