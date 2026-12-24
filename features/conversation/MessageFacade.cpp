@@ -43,7 +43,17 @@ QVariantMap MessageFacade::makeRow(const QJsonObject &o, QDate *prevDate) const
     const QString role = o.value(QStringLiteral("role")).toString();
     QVariantMap item;
     item.insert(QStringLiteral("role"), role);
-    item.insert(QStringLiteral("content"), o.value(QStringLiteral("content")).toString());
+    // T-1022（D-132）：历史脏消息渲染时剥离 `<think>`/`</think>`——旧版把未开启 reasoning 解析
+    // 的服务输出整段存进 content；这里只在**展示行**拆开（思考并入 reasoning、正文归一），
+    // 不改会话文件、不迁移。写入侧已由 finalizeAssistantOutput 处理，新消息此处为空操作。
+    QString contentType = o.value(QStringLiteral("content")).toString();
+    QString rowReasoning = o.value(QStringLiteral("reasoning")).toString();
+    if (role == QLatin1String("assistant")) {
+        const ThinkFinal tf = finalizeAssistantOutput(contentType, rowReasoning);
+        contentType = tf.content;
+        rowReasoning = tf.reasoning;
+    }
+    item.insert(QStringLiteral("content"), contentType);
     item.insert(QStringLiteral("format"),
                 normalizeFormat(role, o.value(QStringLiteral("format")).toString()));
     QStringList imgs;
@@ -75,7 +85,7 @@ QVariantMap MessageFacade::makeRow(const QJsonObject &o, QDate *prevDate) const
     item.insert(QStringLiteral("timeLabel"), timeLabel);
     item.insert(QStringLiteral("dateLabel"), dateLabel);
     item.insert(QStringLiteral("dateText"), dateText);
-    item.insert(QStringLiteral("reasoning"), o.value(QStringLiteral("reasoning")).toString());
+    item.insert(QStringLiteral("reasoning"), rowReasoning);
     item.insert(QStringLiteral("tools"), o.value(QStringLiteral("tools")).toArray().toVariantList());
     return item;
 }

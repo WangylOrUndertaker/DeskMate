@@ -1087,6 +1087,77 @@ private slots:
             QCOMPARE(out.at(0).role, QStringLiteral("user"));
         }
     }
+    // T-1022（D-132）：思考标签切分四态——闭合/只有闭合/未闭合/无标签 + 前后缀拼接
+    void convFormatSplitThinkOut()
+    {
+        // ① 闭合：thinking 在标签之间，answer 是标签外文本
+        {
+            const ThinkSplit r = splitThinkOut(QStringLiteral("<think>先查工时再回答</think>本月工时 168 小时"));
+            QVERIFY(r.hasThink);
+            QCOMPARE(r.thinking, QStringLiteral("先查工时再回答"));
+            QCOMPARE(r.answer, QStringLiteral("本月工时 168 小时"));
+        }
+        // ② 只有闭合标签（未见起始标签）：之前全部是思考，之后是正文
+        {
+            const ThinkSplit r = splitThinkOut(QStringLiteral("推理过程</think>正文"));
+            QVERIFY(r.hasThink);
+            QCOMPARE(r.thinking, QStringLiteral("推理过程"));
+            QCOMPARE(r.answer, QStringLiteral("正文"));
+        }
+        // ③ 只有起始标签（流式未闭合中间态）：全部是思考，answer 为空（正常中间态）
+        {
+            const ThinkSplit r = splitThinkOut(QStringLiteral("<think>还在想"));
+            QVERIFY(r.hasThink);
+            QCOMPARE(r.thinking, QStringLiteral("还在想"));
+            QVERIFY(r.answer.isEmpty());
+        }
+        // ④ 无标签：原样返回，不裁剪
+        {
+            const ThinkSplit r = splitThinkOut(QStringLiteral("  纯正文 <b>x</b>  "));
+            QVERIFY(!r.hasThink);
+            QVERIFY(r.thinking.isEmpty());
+            QCOMPARE(r.answer, QStringLiteral("  纯正文 <b>x</b>  "));
+        }
+        // ⑤ 标签外有前后缀：answer = 前缀 + 后缀（trimmed）
+        {
+            const ThinkSplit r = splitThinkOut(QStringLiteral("前言<think>想</think>后记"));
+            QVERIFY(r.hasThink);
+            QCOMPARE(r.thinking, QStringLiteral("想"));
+            QCOMPARE(r.answer, QStringLiteral("前言后记"));
+        }
+    }
+    // T-1022（D-132）：落盘最终形态——思考进 reasoning、content 只留正文；只有思考时回退正文
+    void convFormatFinalizeAssistantOutput()
+    {
+        // ① 正常：content=正文，reasoning=思考
+        {
+            const ThinkFinal f = finalizeAssistantOutput(QStringLiteral("<think>思考段</think>正文段"),
+                                                         QString());
+            QCOMPARE(f.content, QStringLiteral("正文段"));
+            QCOMPARE(f.reasoning, QStringLiteral("思考段"));
+        }
+        // ② 已有 reasoning（reasoning 字段链路）→ 换行合并，不覆盖
+        {
+            const ThinkFinal f = finalizeAssistantOutput(QStringLiteral("<think>思考段</think>正文段"),
+                                                         QStringLiteral("已有思考"));
+            QCOMPARE(f.content, QStringLiteral("正文段"));
+            QCOMPARE(f.reasoning, QStringLiteral("已有思考\n思考段"));
+        }
+        // ③ 只有思考没有正文：content 回退为思考（不落空回复），reasoning 不重复记
+        {
+            const ThinkFinal f = finalizeAssistantOutput(QStringLiteral("<think>只有思考</think>"),
+                                                         QString());
+            QCOMPARE(f.content, QStringLiteral("只有思考"));
+            QVERIFY(f.reasoning.isEmpty());
+        }
+        // ④ 无标签：原样保留（content=raw，reasoning=existing）
+        {
+            const ThinkFinal f = finalizeAssistantOutput(QStringLiteral("无标签正文"),
+                                                         QStringLiteral("r"));
+            QCOMPARE(f.content, QStringLiteral("无标签正文"));
+            QCOMPARE(f.reasoning, QStringLiteral("r"));
+        }
+    }
 };
 
 QTEST_MAIN(UnitTests)

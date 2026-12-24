@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E78 断言。
+// 进程内行为自检（--selftest）：E1~E79 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -265,7 +265,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E78 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E79 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -5469,6 +5469,195 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             qWarning().noquote() << "[DeskMate][selftest] E77 失败原因：" << why77.join(QStringLiteral("；"));
         check(77, ok77, "用户文件目录独立配置+按类别分组：默认区分/四类路由/子目录尊重/绝对原样/逃逸拒/列表缺省/子窗口保存语义");
     } else skip(77, "用户文件目录独立+类别分组");
+
+    // ---- T-1022 / D-132：思考归位 + 流式区限高可滚（E79，B 档）----
+    if (want(79)) {
+        bool ok79 = true;
+        QStringList why79;
+        auto expect79 = [&why79](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why79 << QString::fromUtf8(what); }
+        };
+        auto waitMs79 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+
+        // ① 纯函数：splitThinkOut 四态 + 前后缀
+        {
+            const ThinkSplit a = splitThinkOut(QStringLiteral("<think>先查工时</think>本月工时 168 小时"));
+            expect79(ok79, a.hasThink && a.thinking == QStringLiteral("先查工时")
+                          && a.answer == QStringLiteral("本月工时 168 小时"),
+                     "splitThinkOut 闭合态：thinking 在标签内、answer 是正文");
+            const ThinkSplit b = splitThinkOut(QStringLiteral("推理过程</think>正文"));
+            expect79(ok79, b.hasThink && b.thinking == QStringLiteral("推理过程")
+                          && b.answer == QStringLiteral("正文"),
+                     "splitThinkOut 只有闭合标签：之前是思考、之后是正文");
+            const ThinkSplit c = splitThinkOut(QStringLiteral("<think>还在想"));
+            expect79(ok79, c.hasThink && c.thinking == QStringLiteral("还在想") && c.answer.isEmpty(),
+                     "splitThinkOut 未闭合中间态：全是思考、answer 为空");
+            const ThinkSplit d = splitThinkOut(QStringLiteral("纯正文"));
+            expect79(ok79, !d.hasThink && d.thinking.isEmpty() && d.answer == QStringLiteral("纯正文"),
+                     "splitThinkOut 无标签：原样返回");
+            const ThinkSplit e = splitThinkOut(QStringLiteral("前言<think>想</think>后记"));
+            expect79(ok79, e.thinking == QStringLiteral("想") && e.answer == QStringLiteral("前言后记"),
+                     "splitThinkOut 标签外前后缀：answer = 前缀 + 后缀");
+        }
+        // ② 纯函数：finalizeAssistantOutput
+        {
+            const ThinkFinal f1 = finalizeAssistantOutput(QStringLiteral("<think>思考段</think>正文段"), QString());
+            expect79(ok79, f1.content == QStringLiteral("正文段") && f1.reasoning == QStringLiteral("思考段"),
+                     "finalize：content 只留正文、思考进 reasoning");
+            const ThinkFinal f2 = finalizeAssistantOutput(QStringLiteral("<think>思考段</think>正文段"),
+                                                          QStringLiteral("已有思考"));
+            expect79(ok79, f2.reasoning == QStringLiteral("已有思考\n思考段"),
+                     "finalize：已有 reasoning 换行合并");
+            const ThinkFinal f3 = finalizeAssistantOutput(QStringLiteral("<think>只有思考</think>"), QString());
+            expect79(ok79, f3.content == QStringLiteral("只有思考") && f3.reasoning.isEmpty(),
+                     "finalize：只有思考时 content 回退思考（不落空回复）");
+            const ThinkFinal f4 = finalizeAssistantOutput(QStringLiteral("无标签正文"), QStringLiteral("r"));
+            expect79(ok79, f4.content == QStringLiteral("无标签正文") && f4.reasoning == QStringLiteral("r"),
+                     "finalize：无标签原样");
+        }
+        // ③ 真实落盘 + 历史脏消息展示行剥离（临时保存根，不碰真实数据）
+        {
+            QTemporaryDir tmp79;
+            const QString savedRoot79 = DataPaths::saveRoot();
+            if (tmp79.isValid()) {
+                DataPaths::setSaveRoot(tmp79.path());
+                FakeCreds creds79;
+                FakeLlmClient llm79;
+                CapabilityBus bus79;
+                ConversationExtension ext79(&llm79, &creds79, &bus79);
+                ext79.initialize();
+                ext79.setEnabled(true);
+                ext79.simulateFinishedForTest(
+                    QStringLiteral("<think>THINK79 秘密思考</think>ANSWER79 正文"));
+                waitMs79(120);
+                const QJsonArray hist79 = ext79.messagesJson();
+                const QJsonObject last79 = hist79.isEmpty() ? QJsonObject() : hist79.last().toObject();
+                expect79(ok79, last79.value(QStringLiteral("role")).toString() == QStringLiteral("assistant")
+                              && last79.value(QStringLiteral("content")).toString() == QStringLiteral("ANSWER79 正文")
+                              && last79.value(QStringLiteral("reasoning")).toString() == QStringLiteral("THINK79 秘密思考"),
+                         "结束落盘：content 无思考标签、思考进 reasoning");
+                // 历史脏消息：旧版把整段思考存进 content —— 历史文件不改，展示行剥离
+                ext79.injectMessageForTest(QStringLiteral("assistant"),
+                                           QStringLiteral("<think>OLD79 旧思考</think>OLD79 旧正文"));
+                waitMs79(120);
+                const QJsonArray hist79b = ext79.messagesJson();
+                const QJsonObject oldRaw79 = hist79b.isEmpty() ? QJsonObject() : hist79b.last().toObject();
+                expect79(ok79, oldRaw79.value(QStringLiteral("content")).toString().contains(QStringLiteral("<think>")),
+                         "历史脏消息：原始记录不改写（仍带标签）");
+                const QVariantList rows79 = ext79.visibleMessages();
+                const QVariantMap oldRow79 = rows79.isEmpty() ? QVariantMap() : rows79.last().toMap();
+                expect79(ok79, oldRow79.value(QStringLiteral("content")).toString() == QStringLiteral("OLD79 旧正文")
+                              && oldRow79.value(QStringLiteral("reasoning")).toString() == QStringLiteral("OLD79 旧思考"),
+                         "历史脏消息：展示行剥离 think 标签（content=正文、reasoning=思考）");
+                ext79.shutdown();
+                DataPaths::setSaveRoot(savedRoot79);
+            } else {
+                expect79(ok79, false, "临时保存根创建失败");
+            }
+        }
+        // ④ 真实主窗 UI：超长思考 + 长正文流式中间态 → 流式区限高可滚、思考面板限高、输入区在窗口内
+        {
+            ConversationExtension *conv79 = core.conversation();
+            if (conv79) {
+                core.handleCommandForTest(QStringLiteral("open-chat"), QString());
+                waitMs79(500);
+                conv79->clearHistory();
+                waitMs79(200);
+                // 构造流式中间态：思考 6000 字、正文 3000 字（真实 Qwen3 思维链体量）
+                const QString think79 = QStringLiteral("THINK79 ") + QString(6000, QLatin1Char('t'));
+                const QString answer79 = QStringLiteral("ANSWER79 ") + QString(3000, QLatin1Char('a'));
+                conv79->simulateStreamingForTest(
+                    QStringLiteral("<think>") + think79 + QStringLiteral("</think>") + answer79);
+                waitMs79(300);
+                auto ux79 = [&core]() {
+                    return core.handleCommandForTest(QStringLiteral("chat-ux-state"), QString())
+                               .value(QStringLiteral("ux")).toObject();
+                };
+                auto f79 = [](const QJsonObject &o, const char *k) {
+                    return o.value(QString::fromLatin1(k));
+                };
+                const QJsonObject ux = ux79();
+                const double winH = f79(ux, "windowHeight").toDouble();
+                const double pageH = f79(ux, "pageHeight").toDouble();
+                const double maxH = f79(ux, "streamMaxH").toDouble();
+                expect79(ok79, conv79->streamingThinking().startsWith(QStringLiteral("THINK79"))
+                              && !conv79->streamingThinking().contains(QStringLiteral("ANSWER79")),
+                         "流式中间态：streamingThinking 只含思考（不含正文）");
+                expect79(ok79, conv79->streamingAnswer().startsWith(QStringLiteral("ANSWER79"))
+                              && !conv79->streamingAnswer().contains(QStringLiteral("THINK79")),
+                         "流式中间态：streamingAnswer 只含正文（不含思考）");
+                expect79(ok79, f79(ux, "streamRowFound").toBool() && f79(ux, "streamRowVisible").toBool(),
+                         "流式区存在且可见");
+                expect79(ok79, maxH > 0.0 && qAbs(maxH - qMax(140.0, pageH * 0.45)) <= 1.0,
+                         "流式区上限 = max(140, 对话页高 45%)");
+                expect79(ok79, f79(ux, "streamRowHeight").toDouble() <= maxH + 1.0
+                              && f79(ux, "streamRowHeight").toDouble() < winH * 0.6,
+                         "流式区高度受限（不再铺满整页）");
+                expect79(ok79, f79(ux, "streamScrollFound").toBool()
+                              && f79(ux, "streamScrollable").toBool()
+                              && f79(ux, "streamScrollContentH").toDouble()
+                                     > f79(ux, "streamScrollViewportH").toDouble(),
+                         "流式体内部可滚（内容高于视口）");
+                expect79(ok79, f79(ux, "streamThinkFound").toBool()
+                              && f79(ux, "streamThinkVisible").toBool()
+                              && !f79(ux, "streamThinkCollapsed").toBool(),
+                         "「思考中」面板存在、可见、默认展开");
+                expect79(ok79, f79(ux, "streamThinkHeight").toDouble() <= 26.0 + 4.0 + 120.0 + 1.0,
+                         "思考面板限高（≤ 标题 26 + 间距 4 + 文本 120）");
+                expect79(ok79, f79(ux, "streamRowHasThinking").toBool()
+                              && f79(ux, "streamRowHasAnswer").toBool()
+                              && f79(ux, "streamAnswerFound").toBool()
+                              && f79(ux, "streamAnswerLen").toInt() > 0,
+                         "正文单独流式显示（streamingText 非空）");
+                expect79(ok79, f79(ux, "inputAreaInWindow").toBool(),
+                         "输入区仍在窗口内（不被挤出）");
+                // 收起：面板只剩标题行，流式区/输入区仍正常
+                const QJsonObject colReply =
+                    core.handleCommandForTest(QStringLiteral("chat-stream-think"), QStringLiteral("1"));
+                waitMs79(150);
+                const QJsonObject uxCol = ux79();
+                expect79(ok79, colReply.value(QStringLiteral("ok")).toBool()
+                              && f79(uxCol, "streamThinkCollapsed").toBool()
+                              && f79(uxCol, "streamThinkHeight").toDouble() <= 27.0
+                              && f79(uxCol, "inputAreaInWindow").toBool(),
+                         "思考面板可收起（只剩标题行，输入区仍在窗口内）");
+                // 再次展开：恢复限高面板
+                core.handleCommandForTest(QStringLiteral("chat-stream-think"), QStringLiteral("0"));
+                waitMs79(150);
+                const QJsonObject uxExp = ux79();
+                expect79(ok79, !f79(uxExp, "streamThinkCollapsed").toBool()
+                              && f79(uxExp, "streamThinkHeight").toDouble() > 27.0
+                              && f79(uxExp, "streamThinkHeight").toDouble() <= 26.0 + 4.0 + 120.0 + 1.0,
+                         "思考面板可再展开（回到限高面板）");
+                // 结束落盘：思考归 reasoning、正文只留 content；流式区消失
+                conv79->simulateFinishedForTest(
+                    QStringLiteral("<think>FIN_THINK79</think>FIN_ANSWER79"));
+                waitMs79(300);
+                const QJsonArray hist79c = conv79->messagesJson();
+                const QJsonObject last79c = hist79c.isEmpty() ? QJsonObject() : hist79c.last().toObject();
+                expect79(ok79, last79c.value(QStringLiteral("content")).toString() == QStringLiteral("FIN_ANSWER79")
+                              && last79c.value(QStringLiteral("reasoning")).toString() == QStringLiteral("FIN_THINK79"),
+                         "UI 结束落盘：content 只留正文、思考进 reasoning");
+                const QJsonObject uxEnd = ux79();
+                // 不可见项已不参与 ColumnLayout 布局（不占位）；高度属性保留上次值属正常。
+                expect79(ok79, !f79(uxEnd, "streamRowVisible").toBool()
+                              && f79(uxEnd, "inputAreaInWindow").toBool()
+                              && conv79->totalCount() >= 1,
+                         "结束后流式区隐藏（不占位、回复已入消息列表），输入区仍在窗口内");
+                conv79->clearHistory();
+                waitMs79(150);
+            } else {
+                expect79(ok79, false, "conversation 扩展不存在");
+            }
+        }
+        if (!ok79)
+            qWarning().noquote() << "[DeskMate][selftest] E79 失败原因：" << why79.join(QStringLiteral("；"));
+        check(79, ok79, "思考归位+流式区限高可滚：splitThinkOut四态/finalize落盘/历史剥离/思考面板限高可收起/输入区可见");
+    } else skip(79, "思考归位+流式区限高可滚");
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")
                              .arg(pass).arg(fail);

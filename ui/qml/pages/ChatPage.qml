@@ -299,6 +299,17 @@ Item {
             skillScroll.scrollToForTest(bottom - vh)
     }
 
+    // ---- T-1022（D-132）：流式区/思考面板限高与收起态 ----
+    // 用户截图实证：vLLM/Qwen3 思维链很长时流式区按内容无限增高，把消息区压成 0、
+    // 输入区挤出窗口，且整页没有可滚区域。现在：
+    //   · 流式区整体限高 streamMaxH（窗口高 45%，至少 140），内部走共享 ScrollArea 滚动；
+    //   · 思考进「思考中」独立面板（限高 thinkMaxH、尾部跟随、点标题可收起）；
+    //   · 正文单独流式（streamingAnswer），不再和思考混在一段里。
+    readonly property real streamMaxH: Math.max(140, page.height * 0.45)
+    readonly property real thinkMaxH: 120
+    property bool streamThinkCollapsed: false
+    function toggleStreamThink() { page.streamThinkCollapsed = !page.streamThinkCollapsed }
+
     // ---- D-95 Ph3：富 chip 状态（命令词=原子对象，与普通文本分离）----
     property string chipCommand: ""      // 当前 chip 命令显示名（空=无 chip）
     property string chipToolName: ""     // chip 对应工具稳定名
@@ -921,6 +932,9 @@ Item {
                 function onBusyChanged() {
                     if (conversation && !conversation.busy)
                         conversation.jumpToBottom()
+                    // T-1022（D-132）：新一轮开始 → 思考面板回到展开态（收起只对当轮有效）
+                    if (conversation && conversation.busy)
+                        page.streamThinkCollapsed = false
                 }
             }
 
@@ -937,28 +951,42 @@ Item {
             // 而且和滚动共用右下角区域。
         }
 
-        // ---- 正在响应 / 流式增量（T-923 重做）----
-        // 原来只有一个裸 Text 显示 streamingText，长度 44、没有前缀，
-        // 用户看不出"这是它正在说的话"还是"一条已完成的旧消息"。
-        //
-        // 现在三态：
+        // ---- 正在响应 / 流式增量（T-923 重做；T-1022/D-132 限高可滚 + 思考归位）----
+        // 三态不变：
         //   ① busy 且还没有任何增量 → 脉动三点 + 「正在响应…」
-        //      ★ 这是用户明确要求补的那个提示。它填的是"发出去到首字到达"
-        //        之间那 1~3 秒的空窗，没有它用户无法区分"在等"和"卡死"。
-        //   ② 有增量 → 「正在响应…」+ 已生成的内容（逐字增长）
+        //   ② 有增量 → 头部 + 限高可滚的流式体（「思考中」面板 + 正文）
         //   ③ 都没有 → 整块高度为 0，不占位
+        //
+        // T-1022（D-132）修的两个问题：
+        //   · 原来流式区按 streamText.implicitHeight 无限增高、且在 msgList（ScrollArea）之外 →
+        //     思考几千字把消息区压成 0、输入区挤出窗口，整页没法滚。现在整体高度封顶
+        //     page.streamMaxH（窗口高 45%），超出部分在流式区内部用共享 ScrollArea 滚（贴底跟随）。
+        //   · 自建 vLLM/Qwen3 未开 reasoning 解析时思维链落在 content 里（带 <think> 标签），
+        //     原来整段当正文画。现在 conversation.streamingThinking 进「思考中」独立面板
+        //     （限高 page.thinkMaxH、尾部跟随、点标题可收起），conversation.streamingAnswer 单独流式。
         Item {
             id: streamRow
+            objectName: "streamRow"
             Layout.fillWidth: true
             Layout.leftMargin: 20
             Layout.rightMargin: 20
-            Layout.preferredHeight: visible ? Math.max(28, streamText.implicitHeight + 10) : 0
+            readonly property real headH: 20
+            readonly property bool hasThinking: conversation
+                                               ? conversation.streamingThinking.trim().length > 0 : false
+            readonly property bool hasAnswer: conversation
+                                             ? conversation.streamingAnswer.length > 0 : false
+            // 流式体高度 = min(内容自然高, 上限 - 头部)：preferredHeight 恒受 streamMaxH 约束。
+            readonly property real bodyH: Math.min(streamScroll.contentHeight,
+                                                   Math.max(0, page.streamMaxH - headH - 4))
+            Layout.preferredHeight: visible ? headH + 4 + bodyH : 0
             visible: conversation && (conversation.busy || conversation.streamingText !== "")
 
             Row {
                 id: streamHead
                 anchors.left: parent.left
+                anchors.right: parent.right
                 anchors.top: parent.top
+                height: streamRow.headH
                 spacing: 7
 
                 // 三条竖点脉动。不用动画图片/图标：常驻窗口里每个动画都占 CPU，
@@ -1007,28 +1035,115 @@ Item {
                 }
             }
 
-            // T-996（D-113）：流式回复是模型输出（Markdown），每次增量重算整段受控 HTML
-            // 用 RichText 展示（标题/加粗/列表/代码块/链接与最终消息一致，不再"流式纯文本、
-            // 落盘后变富文本"闪一下）。Text 的 RichText 支持 linkActivated。
-            Text {
-                id: streamText
-                objectName: "streamingText"
+            // 流式体（共享 ScrollArea，D-90/R9）：贴底跟随；高度由 streamRow.bodyH 给定（≤ 上限）。
+            ScrollArea {
+                id: streamScroll
+                objectName: "streamingScroll"
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: streamHead.bottom
                 anchors.topMargin: 4
-                text: {
-                    if (!conversation || conversation.streamingText === "")
-                        return ""
-                    return conversation.renderStreamingHtml(conversation.streamingText, page.mdTheme)
+                height: streamRow.bodyH
+                spacing: 6
+                stickToBottom: true
+
+                // ── 「思考中」独立面板（T-1022/D-132）──
+                // 思考文本不能无限占高：限高 page.thinkMaxH（120）、内部贴底跟随最新思考、
+                // 点标题行收起/展开（收起态只剩一行标题，不占视图）。
+                Rectangle {
+                    id: streamThinkPanel
+                    objectName: "streamThinkPanel"
+                    readonly property bool collapsed: page.streamThinkCollapsed
+                    visible: streamRow.hasThinking
+                    width: parent.width
+                    height: visible ? (26 + (collapsed ? 0 : 4 + thinkScroll.height)) : 0
+                    radius: theme.radiusSmall
+                    color: theme.surfaceSunken
+                    border.width: 1
+                    border.color: theme.cardBorder
+
+                    Item {
+                        id: thinkHead
+                        objectName: "streamThinkHead"
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        height: 26
+
+                        Text {
+                            id: thinkArrow
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: 8
+                            width: 12
+                            text: page.streamThinkCollapsed ? "▸" : "▾"
+                            font.pixelSize: theme.fontCaptionSpec
+                            color: theme.inkSecondary
+                        }
+                        Text {
+                            anchors.left: thinkArrow.right
+                            anchors.leftMargin: 4
+                            anchors.right: parent.right
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            // 正文还没出来 = 仍在思考（「思考中…」）；正文已开始 = 「思考过程」
+                            text: streamRow.hasAnswer ? tr.id("#000465") : tr.id("#000562")
+                            elide: Text.ElideRight
+                            font.pixelSize: theme.fontHint
+                            color: theme.inkSecondary
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: page.toggleStreamThink()
+                        }
+                    }
+
+                    ScrollArea {
+                        id: thinkScroll
+                        objectName: "streamThinkScroll"
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: thinkHead.bottom
+                        anchors.topMargin: 4
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        visible: streamThinkPanel.visible && !page.streamThinkCollapsed
+                        height: visible ? Math.min(page.thinkMaxH, thinkText.implicitHeight) : 0
+                        spacing: 0
+                        stickToBottom: true
+
+                        Text {
+                            id: thinkText
+                            objectName: "streamingThinking"
+                            width: parent.width
+                            text: conversation ? conversation.streamingThinking : ""
+                            wrapMode: Text.Wrap
+                            font.pixelSize: theme.fontCaptionSpec
+                            color: theme.inkSecondary
+                            lineHeight: 1.4
+                        }
+                    }
                 }
-                textFormat: Text.RichText
-                font.pixelSize: theme.fontBody
-                color: theme.inkSecondary
-                wrapMode: Text.Wrap
-                lineHeight: 1.5
-                visible: text.length > 0
-                onLinkActivated: function(link) { page.openLink(link) }
+
+                // T-996（D-113）：流式回复是模型输出（Markdown），每次增量重算整段受控 HTML
+                // 用 RichText 展示。T-1022：只画正文（streamingAnswer），思考已在上面面板里。
+                Text {
+                    id: streamText
+                    objectName: "streamingText"
+                    visible: streamRow.hasAnswer
+                    width: parent.width
+                    text: {
+                        if (!conversation || conversation.streamingAnswer === "")
+                            return ""
+                        return conversation.renderStreamingHtml(conversation.streamingAnswer, page.mdTheme)
+                    }
+                    textFormat: Text.RichText
+                    font.pixelSize: theme.fontBody
+                    color: theme.inkSecondary
+                    wrapMode: Text.Wrap
+                    lineHeight: 1.5
+                    onLinkActivated: function(link) { page.openLink(link) }
+                }
             }
         }
 

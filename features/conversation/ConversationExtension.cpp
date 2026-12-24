@@ -656,8 +656,10 @@ void ConversationExtension::cancel()
         m_llm->cancel();
     m_toolLoop->cancel();
     if (!m_streamingText.isEmpty()) {
-        appendMessageFull(QStringLiteral("assistant"), m_streamingText, m_pendingReplyImages,
-                          QStringLiteral("markdown"), QString(), m_toolLoop->pendingReasoning(),
+        // T-1022（D-132）：取消时同样把思考标签拆开——content 只留正文、思考进 reasoning。
+        const ThinkFinal tf = finalizeAssistantOutput(m_streamingText, m_toolLoop->pendingReasoning());
+        appendMessageFull(QStringLiteral("assistant"), tf.content, m_pendingReplyImages,
+                          QStringLiteral("markdown"), QString(), tf.reasoning,
                           m_toolLoop->pendingToolSteps());
         save();
     }
@@ -704,8 +706,11 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
         emit streamingChanged();
         return;
     }
-    appendMessageFull(QStringLiteral("assistant"), fullText, m_pendingReplyImages,
-                      QStringLiteral("markdown"), QString(), m_toolLoop->pendingReasoning(),
+    // T-1022（D-132）：`<think>` 标签输出的服务（vLLM/Qwen3 未开 reasoning 解析）——思考进
+    // reasoning 折叠卡片，content 只写正文；无标签时原样（思考字段链路老样子）。
+    const ThinkFinal tf = finalizeAssistantOutput(fullText, m_toolLoop->pendingReasoning());
+    appendMessageFull(QStringLiteral("assistant"), tf.content, m_pendingReplyImages,
+                      QStringLiteral("markdown"), QString(), tf.reasoning,
                       m_toolLoop->pendingToolSteps());
     m_pendingReplyImages.clear();
     clearTurnMeta();
@@ -722,6 +727,13 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
 
 void ConversationExtension::onToolCalls(int requestId, const QList<ToolCall> &calls)
 {
+    // T-1022（D-132）：带 `<think>` 标签的服务在工具调用轮次里，思考也在 content/streamingText 中；
+    // 工具循环会清空 streamingText，先把它并入 pendingReasoning，否则这一轮思考会丢失。
+    if (requestId == m_activeRequest) {
+        const ThinkSplit ts = splitThinkOut(m_streamingText);
+        if (ts.hasThink && !ts.thinking.trimmed().isEmpty())
+            m_toolLoop->appendReasoning(ts.thinking.trimmed());
+    }
     m_toolLoop->onToolCalls(requestId, calls, m_activeRequest);
 }
 
@@ -859,20 +871,14 @@ void ConversationExtension::simulateFinishedForTest(const QString &fullText)
     onFinished(999999, fullText);
 }
 
-QString ConversationExtension::renderMessageBody(const QString &raw) const
+// T-1022（D-132）：模拟流式中间态（思考标签未闭合的中间态也要能测）。
+// 直接写 m_streamingText 并置 busy：QML 的 streamingThinking/streamingAnswer 据此绑定。
+void ConversationExtension::simulateStreamingForTest(const QString &text)
 {
-    return m_facade->renderMessageBody(raw);
-}
-
-QString ConversationExtension::renderMessageHtml(const QString &content, const QString &format,
-                                                 const QVariantMap &theme) const
-{
-    return m_facade->renderMessageHtml(content, format, theme);
-}
-
-QString ConversationExtension::renderStreamingHtml(const QString &text, const QVariantMap &theme) const
-{
-    return m_facade->renderStreamingHtml(text, theme);
+    m_activeRequest = 999999;
+    setBusy(true);
+    m_streamingText = text;
+    emit streamingChanged();
 }
 
 bool ConversationExtension::openExternalLink(const QString &url)
@@ -970,26 +976,12 @@ void ConversationExtension::clearHistory()
     emit pageChanged();
 }
 
-int ConversationExtension::highlightIndex() const { return m_scroll->highlightIndex(); }
-bool ConversationExtension::initialBottomDone() const { return m_scroll->initialBottomDone(); }
-bool ConversationExtension::loadingOlder() const { return m_scroll->loadingOlder(); }
-void ConversationExtension::enterChat() { m_scroll->enterChat(); }
-void ConversationExtension::resetChatForSession() { m_scroll->resetForSession(); }
-void ConversationExtension::jumpToBottom() { m_scroll->jumpToBottom(); }
-void ConversationExtension::onScrollContentHeightChanged() { m_scroll->onContentHeightChanged(); }
-void ConversationExtension::onScrollNearTop() { m_scroll->onNearTop(); }
-
 void ConversationExtension::revealFromSearch(int msgIndex)
 {
     const int row = m_facade->revealMessage(msgIndex);
     if (row < 0)
         return;
     m_scroll->revealFromSearch(msgIndex, row);
-}
-
-void ConversationExtension::requestLoadOlder()
-{
-    m_scroll->requestLoadOlder();
 }
 
 void ConversationExtension::wireScroll(QObject *bridge)

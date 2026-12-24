@@ -1254,6 +1254,15 @@ void CommandChannel::registerCommands()
         m_core->replyTo(reply, client);
         return;
     });
+    // T-1022（D-132）：流式「思考中」面板收起/展开（arg "1" 收起、"0" 展开）。
+    reg("chat-stream-think", false, [this](const QString &arg, QLocalSocket *client) {
+        QJsonObject reply;
+        reply["cmd"] = QStringLiteral("chat-stream-think");
+        reply["ok"] = m_core->m_shell
+            ? m_core->m_shell->chatStreamThinkForTest(arg.trimmed() == QStringLiteral("1")) : false;
+        m_core->replyTo(reply, client);
+        return;
+    });
     reg("conv-session-state", true, [this](const QString &arg, QLocalSocket *client) {
         QJsonObject reply;
         reply["cmd"] = QStringLiteral("conv-session-state");

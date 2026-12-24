@@ -223,7 +223,7 @@
 
 | T-1021 | 修复自建 Qwen3 对话报 System message must be at the beginning | 缺陷 | P0 | 集成 | 已交付 | 详见任务卡 [T-1021](../archive/tasks/T-1021.md)（出站消息 system 归一化：全部 system 合并为一条置顶；OpenAiLlmClient 出站前统一兜底；飞书桥上下文并入首条 system 不再追加末尾；严格服务端 vLLM/Qwen3 不再 400；E78） | — | D-131 |
 
-| T-1022 | 思考过程铺满页面且无法滚动：思考归位+限高可滚+结束折叠 | 缺陷 | P0 | 能力 | 提出 | 待补充 | — | D-132 |
+| T-1022 | 思考过程铺满页面且无法滚动：思考归位+限高可滚+结束折叠 | 缺陷 | P0 | 能力 | 已交付 | 详见任务卡 [T-1022](../archive/tasks/T-1022.md)（splitThinkOut/finalizeAssistantOutput 纯函数；落盘思考进 reasoning、content 只留正文；历史脏消息渲染剥离；流式区限高 max(140,页面高45%) 内部可滚、思考面板限高120 可收起；E79+单测79） | — | D-132 |
 
 ### 缺陷（AI 内部处理，不单独向用户汇报）
 

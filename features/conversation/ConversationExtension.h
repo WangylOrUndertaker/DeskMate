@@ -19,6 +19,7 @@
 #include "features/conversation/LocalSkillRouter.h"
 #include "features/conversation/ConnProbe.h"
 #include "integration/ILlmClient.h"
+#include "integration/ConversationFormat.h"   // T-1022（D-132）：streamingThinking/streamingAnswer 内联 getter 用 splitThinkOut
 #include "integration/MarkdownRender.h"
 #include "core/CapabilityBus.h"
 #include "core/IntentResolver.h"
@@ -38,6 +39,9 @@ class ConversationExtension : public QObject, public IFeature
     Q_OBJECT
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString streamingText READ streamingText NOTIFY streamingChanged)
+    // T-1022（D-132）：流式内容按思考标签拆开——thinking 进独立「思考中」面板，answer 照常流式显示。
+    Q_PROPERTY(QString streamingThinking READ streamingThinking NOTIFY streamingChanged)
+    Q_PROPERTY(QString streamingAnswer READ streamingAnswer NOTIFY streamingChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY errorChanged)
     Q_PROPERTY(bool configured READ configured NOTIFY configChanged)
     Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged)
@@ -128,6 +132,9 @@ public:
 
     bool busy() const { return m_busy; }
     QString streamingText() const { return m_streamingText; }
+    // T-1022（D-132）：流式中间态的思考/正文拆分（未闭合时 answer 为空属正常）。
+    QString streamingThinking() const { return splitThinkOut(m_streamingText).thinking; }
+    QString streamingAnswer() const { return splitThinkOut(m_streamingText).answer; }
     QString lastError() const { return m_lastError; }
     bool configured() const;
     QJsonArray messagesJson() const;
@@ -165,11 +172,17 @@ public:
     Q_INVOKABLE void truncateHistoryForTest(int length);
     Q_INVOKABLE void injectErrorForTest(const QString &msg);
     Q_INVOKABLE void simulateFinishedForTest(const QString &fullText);
+    // T-1022（D-132）：模拟「流式进行中」——把 streamingText 置为 text 并置 busy（不落盘）。
+    Q_INVOKABLE void simulateStreamingForTest(const QString &text);
 
-    Q_INVOKABLE QString renderMessageBody(const QString &raw) const;
+    // T-1022（D-132）：门面瘦身（S10 ≤1000 行）——纯转发一行定义改内联在头文件。
+    Q_INVOKABLE QString renderMessageBody(const QString &raw) const
+    { return m_facade->renderMessageBody(raw); }
     Q_INVOKABLE QString renderMessageHtml(const QString &content, const QString &format,
-                                          const QVariantMap &theme) const;
-    Q_INVOKABLE QString renderStreamingHtml(const QString &text, const QVariantMap &theme) const;
+                                          const QVariantMap &theme) const
+    { return m_facade->renderMessageHtml(content, format, theme); }
+    Q_INVOKABLE QString renderStreamingHtml(const QString &text, const QVariantMap &theme) const
+    { return m_facade->renderStreamingHtml(text, theme); }
     Q_INVOKABLE bool openExternalLink(const QString &url);
     Q_INVOKABLE int injectMessageWithFormatForTest(const QString &role, const QString &content,
                                                    const QString &format);
@@ -183,16 +196,17 @@ public:
     ILlmClient *llmClient() const { return m_llm; }
 
     // ---- T-1014：滚动时序控制器对外（QML 绑定/调用，行为不变）----
-    int highlightIndex() const;
-    bool initialBottomDone() const;
-    bool loadingOlder() const;
-    Q_INVOKABLE void enterChat();
-    Q_INVOKABLE void resetChatForSession();
-    Q_INVOKABLE void jumpToBottom();
+    // T-1022（D-132）：一行转发定义内联在头文件（S10 门面 ≤1000 行）。
+    int highlightIndex() const { return m_scroll->highlightIndex(); }
+    bool initialBottomDone() const { return m_scroll->initialBottomDone(); }
+    bool loadingOlder() const { return m_scroll->loadingOlder(); }
+    Q_INVOKABLE void enterChat() { m_scroll->enterChat(); }
+    Q_INVOKABLE void resetChatForSession() { m_scroll->resetForSession(); }
+    Q_INVOKABLE void jumpToBottom() { m_scroll->jumpToBottom(); }
     Q_INVOKABLE void revealFromSearch(int msgIndex);
-    Q_INVOKABLE void requestLoadOlder();
-    Q_INVOKABLE void onScrollContentHeightChanged();
-    Q_INVOKABLE void onScrollNearTop();
+    Q_INVOKABLE void requestLoadOlder() { m_scroll->requestLoadOlder(); }
+    Q_INVOKABLE void onScrollContentHeightChanged() { m_scroll->onContentHeightChanged(); }
+    Q_INVOKABLE void onScrollNearTop() { m_scroll->onNearTop(); }
     // QML 传一个 JS 桥对象（含 scrollToBottom/scrollToIndex/beginPrependAnchor/
     // endPrependAnchor/loadOlder/hasMoreOlder/contentY/nearTopThreshold 方法），
     // 控制器经 QMetaObject::invokeMethod 调用；时序逻辑在 C++。

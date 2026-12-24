@@ -334,4 +334,61 @@ QList<ChatMessage> appendSystemContext(const QList<ChatMessage> &messages, const
     return out;
 }
 
+// T-1022（D-132）：思考标签切分——`<think>…</think>` → {thinking, answer}。
+// 四种形态见头文件注释（闭合 / 只有闭合 / 只有开始=流式中间态 / 无标签原样）。
+ThinkSplit splitThinkOut(const QString &raw)
+{
+    ThinkSplit r;
+    const QLatin1String openTag("<think>");
+    const QLatin1String closeTag("</think>");
+    const int o = raw.indexOf(openTag);
+    const int c = raw.indexOf(closeTag);
+    if (o >= 0 && c > o) {
+        r.thinking = raw.mid(o + openTag.size(), c - o - openTag.size());
+        const QString before = raw.left(o);
+        const QString after = raw.mid(c + closeTag.size());
+        const QString merged = before + after;
+        r.answer = merged.trimmed();
+        r.hasThink = true;
+        return r;
+    }
+    if (c >= 0) {
+        // 只有闭合标签（服务端把开标签吃掉了）：闭合前全是思考
+        r.thinking = raw.left(c);
+        r.answer = raw.mid(c + closeTag.size()).trimmed();
+        r.hasThink = true;
+        return r;
+    }
+    if (o >= 0) {
+        // 只有开始标签（流式未闭合）：后面都是思考，还没有正文
+        r.thinking = raw.mid(o + openTag.size());
+        r.answer = QString();
+        r.hasThink = true;
+        return r;
+    }
+    r.answer = raw;
+    return r;
+}
+
+// T-1022（D-132）：落盘最终形态（规则见头文件）。
+ThinkFinal finalizeAssistantOutput(const QString &raw, const QString &existingReasoning)
+{
+    ThinkFinal f;
+    const ThinkSplit ts = splitThinkOut(raw);
+    f.reasoning = existingReasoning;
+    if (!ts.hasThink) {
+        f.content = raw;
+        return f;
+    }
+    const QString th = ts.thinking.trimmed();
+    if (ts.answer.isEmpty()) {
+        f.content = th;
+        return f;
+    }
+    f.content = ts.answer;
+    if (!th.isEmpty())
+        f.reasoning = f.reasoning.isEmpty() ? th : f.reasoning + QLatin1Char('\n') + th;
+    return f;
+}
+
 } // namespace DeskMate

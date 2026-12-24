@@ -1369,7 +1369,64 @@ QJsonObject AppShell::chatUxStateJson() const
                 ++n;
         out[QStringLiteral("chatPageInstances")] = n;
     }
+
+    // ── T-1022（D-132）：流式区限高可滚 / 「思考中」面板 / 输入区在窗口内 ──
+    // 只读结果：高度上限与收起逻辑仍在 QML，这里只读几何与显隐供断言核对。
+    out[QStringLiteral("windowHeight")] = quickWin->height();
+    if (chatPage) {
+        out[QStringLiteral("streamMaxH")] = chatPage->property("streamMaxH").toDouble();
+        out[QStringLiteral("pageHeight")] = chatPage->property("height").toDouble();
+    }
+    QQuickItem *streamRowItem = qobject_cast<QQuickItem *>(
+        findByObjectName(quickWin, QStringLiteral("streamRow"), true));
+    out[QStringLiteral("streamRowFound")] = streamRowItem != nullptr;
+    if (streamRowItem) {
+        out[QStringLiteral("streamRowVisible")] = streamRowItem->isVisible();
+        out[QStringLiteral("streamRowHeight")] = streamRowItem->height();
+        out[QStringLiteral("streamRowHasThinking")] = streamRowItem->property("hasThinking").toBool();
+        out[QStringLiteral("streamRowHasAnswer")] = streamRowItem->property("hasAnswer").toBool();
+    }
+    QObject *streamScrollObj = findByObjectName(quickWin, QStringLiteral("streamingScroll"), true);
+    out[QStringLiteral("streamScrollFound")] = streamScrollObj != nullptr;
+    if (streamScrollObj) {
+        out[QStringLiteral("streamScrollable")] = streamScrollObj->property("scrollable").toBool();
+        out[QStringLiteral("streamScrollContentH")] = streamScrollObj->property("contentHeight").toDouble();
+        out[QStringLiteral("streamScrollViewportH")] = streamScrollObj->property("viewportHeight").toDouble();
+    }
+    QObject *thinkPanel = findByObjectName(quickWin, QStringLiteral("streamThinkPanel"), true);
+    out[QStringLiteral("streamThinkFound")] = thinkPanel != nullptr;
+    if (thinkPanel) {
+        QQuickItem *tqi = qobject_cast<QQuickItem *>(thinkPanel);
+        out[QStringLiteral("streamThinkVisible")] =
+            tqi ? tqi->isVisible() : thinkPanel->property("visible").toBool();
+        out[QStringLiteral("streamThinkHeight")] = thinkPanel->property("height").toDouble();
+        out[QStringLiteral("streamThinkCollapsed")] = thinkPanel->property("collapsed").toBool();
+    }
+    QObject *streamAnswerText = findByObjectName(quickWin, QStringLiteral("streamingText"), true);
+    out[QStringLiteral("streamAnswerFound")] = streamAnswerText != nullptr;
+    if (streamAnswerText)
+        out[QStringLiteral("streamAnswerLen")] =
+            streamAnswerText->property("text").toString().size();
+    if (QQuickItem *iai = qobject_cast<QQuickItem *>(
+            findByObjectName(quickWin, QStringLiteral("chatInputArea"), true))) {
+        const QPointF tl = iai->mapToScene(QPointF(0, 0));
+        out[QStringLiteral("inputAreaTop")] = tl.y();
+        out[QStringLiteral("inputAreaBottom")] = tl.y() + iai->height();
+        out[QStringLiteral("inputAreaInWindow")] =
+            iai->isVisible() && tl.y() >= 0 && tl.y() + iai->height() <= quickWin->height() + 1.0;
+    }
     return out;
+}
+
+// T-1022（D-132）：测试用——设置流式「思考中」面板收起/展开（等价点面板标题行）。
+bool AppShell::chatStreamThinkForTest(bool collapsed)
+{
+    auto *quickWin = qobject_cast<QQuickWindow *>(m_window);
+    if (!quickWin) return false;
+    QQuickItem *chatPage = findChatPageItem(quickWin);
+    if (!chatPage) return false;
+    chatPage->setProperty("streamThinkCollapsed", collapsed);
+    return true;
 }
 
 // T-916（D-117）：测试用——打开/关闭「更多」菜单（等价点 chatMoreBtn / 点空白收起）。
