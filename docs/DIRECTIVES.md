@@ -75,6 +75,7 @@
 | 用户文件目录独立+类别分组 | D-128 | T-1018：设置页存储分类增「用户文件目录」（默认 saveRoot/用户文件，与程序数据区分，可配）；write_file 纯文件名按扩展名路由六类子文件夹（文档/表格/图片/代码/数据/其他）不平铺，带子目录相对路径尊重用户结构、绝对原样、.. 拒；list_dir 缺省列用户目录；子窗口草稿/保存语义；改目录只影响新文件不搬旧；E77 |
 | 门禁脚本共享库（工具自身单一事实源） | D-129 | T-1019：tools/dev 35 脚本里 ROOT×23/read×16/split_md_row×5/fail·ok×4/write×3 各抄一份，收口到 tools/lib（repokit/mdtable/report），26 脚本改 import、删本地重复定义；read 各调用点显式保留原编码/路径/split 口径；**行为零变化**（18 门禁退出码+输出行集合=基线、11 工具脚本=HEAD 原版）；不合并行为不一致的同名函数（git/staged_files/qml_files/strip_qml_comment）；用户明确撤销「铁律一进一出封顶」「流程任务占比冻结」（流程/铁律是用户问题驱动的解决过程，非 AI 自发膨胀，不设限）；净减 123 行，核心价值是单一事实源非行数 |
 | 修复自建 Qwen3 模型对话报「System message must be at the beginning.」 | D-131 | T-1021：用户反馈公司自建 vLLM Qwen3（`http://192.168.69.22:8000/v1`）配置后对话失败「连接模型服务失败：{400}」，同一模型配 WorkBuddy 正常、其他外部模型也正常。根因：飞书桥把 system 上下文**追加到 messages 末尾**（`startFeishuBridgeAsync`），且 vLLM Qwen3 只接受**恰好一条且在最前**的 system（末尾/两条 system 开头都 400）。修：出站消息归一化（`normalizeOutgoingMessages` 把全部 system 合并为一条置顶）+ 飞书桥上下文并入首条 system；E78 断言（真实客户端对本地假服务 400 判据）；顺带修 `sync-github.ps1` 令牌校验：只在 `-UseApi`/API 回退路径强制，默认 git push 不再被用不到的令牌文件 throw（本轮实测 git push 可用但脚本被令牌文件卡住） |
+| 思考过程铺满页面无法滚动 + 思考混入正文 | D-132 | T-1022：用户截图实证「思考过程中，页面铺满了，而且没办法滚动」——vLLM 侧 Qwen3 未开 reasoning-parser 时把思维链放在 `content` 里（带 `<think>` 包裹，历史消息里已出现 `</think>` 结尾的整段思考），而流式区 `streamRow` 在 `ColumnLayout` 中按 `streamText.implicitHeight` 无限增高（无上限、且在 `ScrollArea` 之外不可滚动），把消息区压成 0、把输入框挤出窗口。方案（用户选 A）：解析 `<think>` → 思考/正文分离（纯函数 `splitThinkOut`）；流式期间思考进限高可滚「思考中」面板、正文单独流式；回复结束后思考落 `reasoning` 折叠卡片、`content` 只留正文；历史已存脏消息渲染时同样剥离。 |
 
 ---
 
@@ -1048,3 +1049,9 @@
 > 结论：用户反馈公司自建 vLLM Qwen3（`http://192.168.69.22:8000/v1`，API Key 任意，模型名 `Qwen3`）在软件里配置后对话失败（界面显示「连接模型服务失败：{...}」），同一模型配到 WorkBuddy 正常、其他外部模型在软件里也能正常连接。排查实测：连接测试（探针仅一条 system 在最前）成功（`conn-state.json` 15:37:02 成功记录），失败发生在**对话发送路径**；根因是飞书桥命中后把一条 `role="system"` 上下文**追加在上下文末尾**（`ConversationExtension::startFeishuBridgeAsync`），而 vLLM Qwen3 只接受**恰好一条、位于最开头**的 system（末尾 → 400 `System message must be at the beginning.`；两条 system 即使都在开头也 400）。修：`integration/ConversationFormat` 新增纯函数 `normalizeOutgoingMessages`（全部 system 合并为一条置顶、空 system 丢弃），`OpenAiLlmClient::sendChat` 出站前统一归一化；`startFeishuBridgeAsync` 改为把飞书上下文并入首条 system 不再追加末尾；新增 E78 断言（B 档）+ 纯函数单测。落地见 [D-131 归档](archive/directives/D-131.md)。
 
 关联：T-1021、E78、`integration/ConversationFormat.*`、`integration/OpenAiLlmClient.cpp`、`features/conversation/ConversationExtension.cpp`、`tools/test/unit_tests.cpp`、`app/selftest.cpp`、`tools/dev/sync-github.ps1`、D-92（工具循环/OpenAI 兼容协议）
+
+### D-132 思考过程铺满页面且无法滚动（思考归位 + 限高可滚 + 结束折叠）（2026-12-24）
+
+> 结论：用户两张截图实证自建 Qwen3 输出思维链时「思考过程中，页面铺满了，而且没办法滚动」。根因两层：①vLLM 侧 Qwen3 未启用 reasoning 解析时思维链落在 `content` 里（带 `<think>`/`</think>` 包裹，历史会话已出现 `content` 以整段思考结尾仍带 `</think>` 的消息），现有解析只认 `reasoning`/`reasoning_content` 字段；②流式区 `streamRow` 位于 `ColumnLayout` 内、按 `streamText.implicitHeight` 无限增高且在 `ScrollArea` 之外，思考几千字时把消息区压成 0、把输入框挤出窗口，用户无法滚动。用户拍板方案 A：`splitThinkOut` 纯函数识别 `<think>…</think>`（含只有闭合标签的兜底）把思考与正文分离；流式期间思考进限高可滚「思考中」面板、正文单独流式显示，流式区整体限高可滚；回复结束后思考进 `reasoning` 折叠卡片、`content` 只留正文；历史脏消息渲染时同样剥离（不改文件）。落地见 [D-132 归档](archive/directives/D-132.md)。
+
+关联：T-1022、E79、`integration/ConversationFormat.*`、`features/conversation/ConversationExtension.*`、`features/conversation/MessageFacade.cpp`、`features/conversation/ToolLoopController.*`、`ui/qml/pages/ChatPage.qml`、`ui/assets/translate.json`、`tools/test/unit_tests.cpp`、`app/selftest.cpp`、D-116/D-117（流式与折叠卡片前序）、D-131（同模型 system 校验前序）
