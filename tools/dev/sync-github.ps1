@@ -265,18 +265,26 @@ if (Test-Path $probeScript) {
 # 已存在的文件、硬切会让推送当场失败。T-294 已把旧文件内容复制到新名
 # （sha256 一致）并删除旧文件，所以这里可以硬切。
 $tokenFile = Join-Path $env:USERPROFILE '.workbuddy\deskmate-gh-token'
-if (-not (Test-Path $tokenFile)) {
+# T-1021：令牌只给 API 路径用（见下面注释："git push 用 credential.helper=store 里
+# 已有的凭据，与 GH_TOKEN 无关"）。旧版在脚本开头无条件 throw，导致**默认 git push
+# 路径也被一个它根本不用的文件卡住**——用户本机没有令牌文件时，明明 git push 可用
+# 也推不了（本轮实测）。改成：文件存在就顺带读进来（给 API 回退用），缺失时只有
+# 真要走 API 的场合才报错。
+$token = $null
+if (Test-Path $tokenFile) {
+    $token = (Get-Content $tokenFile -Raw).Trim()
+    if ($token) { $env:GH_TOKEN = $token }
+}
+if (-not $token) {
     if ($DryRun) {
         # -DryRun 只演练到"列出要推什么"为止，不需要真令牌。
         Write-Host "  [DryRun] 未找到令牌文件，但演练模式不需要令牌，继续。" -ForegroundColor DarkYellow
         $env:GH_TOKEN = "dry-run-placeholder"  # secret-allow B12: 演练占位符非真实令牌，DryRun不上传
+    } elseif ($UseApi) {
+        throw "使用 -UseApi 需要令牌文件（repo 权限）：`n  $tokenFile"
     } else {
-        throw "未找到令牌文件。请把 GitHub 令牌（repo 权限）写入：`n  $tokenFile"
+        Write-Host "  ⚠ 未找到令牌文件（$tokenFile）：默认 git push 不受影响，但链路失败时无法自动回退 API。" -ForegroundColor DarkYellow
     }
-} else {
-    $token = (Get-Content $tokenFile -Raw).Trim()
-    if (-not $token) { throw "令牌文件为空：$tokenFile" }
-    $env:GH_TOKEN = $token
 }
 
 # ── T-291：推送方式 ───────────────────────────────────────────────────
@@ -309,7 +317,7 @@ if ($LASTEXITCODE -ne 0) { throw "无法读取本地 HEAD（不是 git 仓库？
 if ($UseApi) {
     # ── API 路径（增量，T-290 修好指纹判断）──
     if (-not $token) {
-        throw "使用 -UseApi 需要令牌。请写入以下任一文件后重试：`n  $($tokenCandidates -join "`n  ")"
+        throw "使用 -UseApi 需要令牌文件（repo 权限）：`n  $tokenFile"
     }
     $env:GH_TOKEN = $token
     Write-Host "── 推送方式：Git Data API（增量）─────────────────" -ForegroundColor Cyan
@@ -471,7 +479,7 @@ if ($UseApi) {
             Write-Host "  自动回退到 Git Data API（增量）：同代理下 api.github.com 实测稳定（0.47s）。" -ForegroundColor DarkYellow
             Write-Host ""
             if (-not $token) {
-                throw "回退需要令牌，但未找到。请写入：`n  $($tokenCandidates -join "`n  ")"
+                throw "回退需要令牌文件（repo 权限），但未找到：`n  $tokenFile"
             }
             $env:GH_TOKEN = $token
             $fbArgs = @((Join-Path $PSScriptRoot 'git_push_history.py'), '.', '-b', $branch)

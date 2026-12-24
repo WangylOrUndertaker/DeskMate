@@ -74,6 +74,7 @@
 | 意图交互修复+设置页去折叠 | D-127 | T-1017：用户实证短表述被误降候选+search_site 逼背域名；向前修不整体回退——search_site 缺 host 自动搜已配令牌站点（多站合并）+query 清洗+kind=host 提参；B 句首豁免只给整句式触发（泛动词/裸通用词仍走信号）；补≥2字无歧义词+动词名词组合；list_dir 默认保存目录；slash-fuzzy 带参直执行；对话式澄清；forgetContext 不清学习表；设置页左栏去折叠分类常显；E76+规则9 守便捷性不回归 |
 | 用户文件目录独立+类别分组 | D-128 | T-1018：设置页存储分类增「用户文件目录」（默认 saveRoot/用户文件，与程序数据区分，可配）；write_file 纯文件名按扩展名路由六类子文件夹（文档/表格/图片/代码/数据/其他）不平铺，带子目录相对路径尊重用户结构、绝对原样、.. 拒；list_dir 缺省列用户目录；子窗口草稿/保存语义；改目录只影响新文件不搬旧；E77 |
 | 门禁脚本共享库（工具自身单一事实源） | D-129 | T-1019：tools/dev 35 脚本里 ROOT×23/read×16/split_md_row×5/fail·ok×4/write×3 各抄一份，收口到 tools/lib（repokit/mdtable/report），26 脚本改 import、删本地重复定义；read 各调用点显式保留原编码/路径/split 口径；**行为零变化**（18 门禁退出码+输出行集合=基线、11 工具脚本=HEAD 原版）；不合并行为不一致的同名函数（git/staged_files/qml_files/strip_qml_comment）；用户明确撤销「铁律一进一出封顶」「流程任务占比冻结」（流程/铁律是用户问题驱动的解决过程，非 AI 自发膨胀，不设限）；净减 123 行，核心价值是单一事实源非行数 |
+| 修复自建 Qwen3 模型对话报「System message must be at the beginning.」 | D-131 | T-1021：用户反馈公司自建 vLLM Qwen3（`http://192.168.69.22:8000/v1`）配置后对话失败「连接模型服务失败：{400}」，同一模型配 WorkBuddy 正常、其他外部模型也正常。根因：飞书桥把 system 上下文**追加到 messages 末尾**（`startFeishuBridgeAsync`），且 vLLM Qwen3 只接受**恰好一条且在最前**的 system（末尾/两条 system 开头都 400）。修：出站消息归一化（`normalizeOutgoingMessages` 把全部 system 合并为一条置顶）+ 飞书桥上下文并入首条 system；E78 断言（真实客户端对本地假服务 400 判据）；顺带修 `sync-github.ps1` 令牌校验：只在 `-UseApi`/API 回退路径强制，默认 git push 不再被用不到的令牌文件 throw（本轮实测 git push 可用但脚本被令牌文件卡住） |
 
 ---
 
@@ -1041,3 +1042,9 @@
 > 结论：用户认可「元系统瘦身」并拍板修正版——只做共享库收口，撤销铁律封顶与流程任务限流（用户澄清：流程/铁律都是他遇到问题主动提出的解决过程，非 AI 自发膨胀，不该设限）。落地：tools/lib 三模块（repokit=ROOT/read/write、mdtable=split_md_row/parse_table_rows、report=fail/ok），26 个脚本改 import 删本地重复定义；read 各调用点显式保留原 strict/replace 编码、相对/绝对路径、split 行列表口径；不合并行为不一致的同名函数（git×5/staged_files×2/qml_files×2/strip_qml_comment×2 各有差异，合并会改门禁行为）。**行为零变化**：18 项静态门禁退出码+输出行集合=重构前基线，11 个无基线工具脚本=HEAD 原版 dry-run/只读输出。净减 123 行（11247→11124）；普查证实重复集中在小 helper，大头是各脚本互不相同的检查逻辑，3~5k 行初估不成立，核心价值是单一事实源而非行数，如实登记。
 
 关联：T-1019、`tools/lib/repokit.py`、`tools/lib/mdtable.py`、`tools/lib/report.py`、tools/dev 26 脚本、D-50（脚本化下沉前序）、铁律 17（单一事实源）
+
+### D-131 修复自建 Qwen3 模型对话报「System message must be at the beginning.」（2026-12-24）
+
+> 结论：用户反馈公司自建 vLLM Qwen3（`http://192.168.69.22:8000/v1`，API Key 任意，模型名 `Qwen3`）在软件里配置后对话失败（界面显示「连接模型服务失败：{...}」），同一模型配到 WorkBuddy 正常、其他外部模型在软件里也能正常连接。排查实测：连接测试（探针仅一条 system 在最前）成功（`conn-state.json` 15:37:02 成功记录），失败发生在**对话发送路径**；根因是飞书桥命中后把一条 `role="system"` 上下文**追加在上下文末尾**（`ConversationExtension::startFeishuBridgeAsync`），而 vLLM Qwen3 只接受**恰好一条、位于最开头**的 system（末尾 → 400 `System message must be at the beginning.`；两条 system 即使都在开头也 400）。修：`integration/ConversationFormat` 新增纯函数 `normalizeOutgoingMessages`（全部 system 合并为一条置顶、空 system 丢弃），`OpenAiLlmClient::sendChat` 出站前统一归一化；`startFeishuBridgeAsync` 改为把飞书上下文并入首条 system 不再追加末尾；新增 E78 断言（B 档）+ 纯函数单测。落地见 [D-131 归档](archive/directives/D-131.md)。
+
+关联：T-1021、E78、`integration/ConversationFormat.*`、`integration/OpenAiLlmClient.cpp`、`features/conversation/ConversationExtension.cpp`、`tools/test/unit_tests.cpp`、`app/selftest.cpp`、`tools/dev/sync-github.ps1`、D-92（工具循环/OpenAI 兼容协议）

@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E77 断言。
+// 进程内行为自检（--selftest）：E1~E78 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -47,6 +47,7 @@
 #include "integration/MarkdownRender.h"   // D-113：模型回复多格式渲染断言
 #include "integration/SiteSearchFormat.h"   // D-114：站点读搜能力增强断言
 #include "integration/LlmErrorText.h"   // T-1015：限流 Retry after 解析断言（E75）
+#include "integration/ConversationFormat.h"   // T-1021：出站消息 system 归一化断言（E78）
 #include "features/webread/WebReadExtension.h"
 #include "features/rules/RuleMatch.h"
 #include "features/rules/RulesExtension.h"
@@ -264,7 +265,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E77 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E78 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -5162,6 +5163,199 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             qWarning().noquote() << "[DeskMate][selftest] E76 失败原因：" << why76.join(QStringLiteral("；"));
         check(76, ok76, "意图交互修复：短表述直达/动词名词组合/search_site自动选站/默认目录/对话式澄清/学习表跨会话");
     } else skip(76, "意图交互修复（自动选站+短表述+默认目录+对话式澄清）");
+
+    // ---- T-1021 / D-131：出站消息 system 归一化——严格服务端（vLLM/Qwen3）不再 400（E78，B 档）----
+    if (want(78)) {
+        bool ok78 = true;
+        QStringList why78;
+        auto expect78 = [&why78](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why78 << QString::fromUtf8(what); }
+        };
+        auto waitMs78 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        auto mk78 = [](const QString &role, const QString &content) {
+            ChatMessage m; m.role = role; m.content = content; return m;
+        };
+
+        // ① 纯函数归一化：末尾 system 合并置顶、两条开头也合并、空 system 丢弃、无 system 原样
+        {
+            QList<ChatMessage> in;
+            in << mk78(QStringLiteral("system"), QStringLiteral("主系统提示"))
+               << mk78(QStringLiteral("user"), QStringLiteral("查询本月工时"))
+               << mk78(QStringLiteral("system"), QStringLiteral("飞书上下文：本月工时 168h"));
+            const QList<ChatMessage> out = normalizeOutgoingMessages(in);
+            int sysCount = 0;
+            for (const ChatMessage &m : out)
+                if (m.role == QLatin1String("system")) ++sysCount;
+            expect78(ok78, out.size() == 2 && sysCount == 1
+                          && out.first().role == QLatin1String("system")
+                          && out.first().content.contains(QStringLiteral("主系统提示"))
+                          && out.first().content.contains(QStringLiteral("飞书上下文")),
+                     "末尾 system 合并置顶（只剩一条 system 且在 index 0）");
+            QList<ChatMessage> two;
+            two << mk78(QStringLiteral("system"), QStringLiteral("A"))
+                << mk78(QStringLiteral("system"), QStringLiteral("B"))
+                << mk78(QStringLiteral("user"), QStringLiteral("hi"));
+            const QList<ChatMessage> out2 = normalizeOutgoingMessages(two);
+            expect78(ok78, out2.size() == 2 && out2.first().content == QStringLiteral("A\nB")
+                          && out2.at(1).content == QStringLiteral("hi"),
+                     "两条 system 开头也合并为一条（vLLM 两条开头同样 400）");
+            QList<ChatMessage> noSys;
+            noSys << mk78(QStringLiteral("user"), QStringLiteral("u"))
+                  << mk78(QStringLiteral("assistant"), QStringLiteral("a"));
+            const QList<ChatMessage> out3 = normalizeOutgoingMessages(noSys);
+            expect78(ok78, out3.size() == 2 && out3.at(0).role == QStringLiteral("user")
+                          && out3.at(1).role == QStringLiteral("assistant"),
+                     "无 system 时原样返回（顺序/条数不变）");
+            QList<ChatMessage> blank;
+            blank << mk78(QStringLiteral("system"), QStringLiteral("   "))
+                  << mk78(QStringLiteral("user"), QStringLiteral("hi"));
+            expect78(ok78, normalizeOutgoingMessages(blank).size() == 1,
+                     "空 system 丢弃（不造空消息）");
+        }
+
+        // ② 真实客户端走本地假服务：只认"恰好一条 system 且在开头"，否则 400
+        //    （复现 vLLM/Qwen3 行为：system 在末尾 → 400 System message must be at the beginning.）
+        {
+            QTcpServer srv78;
+            QByteArray reqRaw78;
+            bool replied78 = false;
+            bool strictOk78 = false;
+            if (srv78.listen(QHostAddress::LocalHost, 0)) {
+                QObject::connect(&srv78, &QTcpServer::newConnection, &srv78, [&]() {
+                    QTcpSocket *c = srv78.nextPendingConnection();
+                    if (!c) return;
+                    QObject::connect(c, &QTcpSocket::readyRead, &srv78, [&, c]() {
+                        reqRaw78 += c->readAll();
+                        const int sep = reqRaw78.indexOf("\r\n\r\n");
+                        if (sep < 0) return;
+                        const int bodyStart = sep + 4;
+                        int contentLen = -1;
+                        for (const QByteArray &line : reqRaw78.left(sep).split('\n')) {
+                            const QByteArray l = line.trimmed();
+                            if (l.toLower().startsWith("content-length:"))
+                                contentLen = l.mid(15).trimmed().toInt();
+                        }
+                        if (contentLen < 0 || reqRaw78.size() - bodyStart < contentLen) return;
+                        if (replied78) return;
+                        replied78 = true;
+                        const QJsonObject body = QJsonDocument::fromJson(
+                            reqRaw78.mid(bodyStart, contentLen)).object();
+                        const QJsonArray msgs = body.value(QStringLiteral("messages")).toArray();
+                        int sc = 0;
+                        int sysIdx = -1;
+                        for (int i = 0; i < msgs.size(); ++i) {
+                            const QJsonObject o = msgs.at(i).toObject();
+                            if (o.value(QStringLiteral("role")).toString() == QLatin1String("system")) {
+                                ++sc;
+                                if (sysIdx < 0) sysIdx = i;
+                            }
+                        }
+                        strictOk78 = (sc == 1 && sysIdx == 0);
+                        QByteArray resp;
+                        if (!strictOk78) {
+                            // 与 vLLM/Qwen3 同形错误体
+                            const QByteArray err = QByteArrayLiteral(
+                                "{\"error\":{\"message\":\"System message must be at the beginning.\","
+                                "\"type\":\"BadRequestError\",\"param\":null,\"code\":400}}");
+                            resp = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
+                                   "Connection: close\r\nContent-Length: " + QByteArray::number(err.size())
+                                   + "\r\n\r\n" + err;
+                        } else {
+                            const QByteArray sse =
+                                "data: {\"choices\":[{\"delta\":{\"content\":\"好\"}}]}\n\n"
+                                "data: [DONE]\n\n";
+                            resp = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                                   "Connection: close\r\nContent-Length: " + QByteArray::number(sse.size())
+                                   + "\r\n\r\n" + sse;
+                        }
+                        c->write(resp);
+                        c->flush();
+                        c->disconnectFromHost();
+                    });
+                });
+                OpenAiLlmClient real78;
+                LlmConfig cfg78;
+                cfg78.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv78.serverPort());
+                cfg78.model = QStringLiteral("Qwen3");
+                cfg78.apiKey = QStringLiteral("VLLM_API_KEY");
+                real78.setConfig(cfg78);
+                int gotId78 = 0;
+                QString gotText78;
+                QString gotFail78;
+                QObject::connect(&real78, &ILlmClient::finished, &real78,
+                                 [&](int id, const QString &text) { if (id == gotId78) gotText78 = text; });
+                QObject::connect(&real78, &ILlmClient::failed, &real78,
+                                 [&](int id, const QString &msg) { if (id == gotId78) gotFail78 = msg; });
+                // 调用方传入"末尾 system"的非法形态（飞书桥旧行为）；客户端必须归一化
+                QList<ChatMessage> ctx78;
+                ctx78 << mk78(QStringLiteral("system"), QStringLiteral("主系统提示"))
+                      << mk78(QStringLiteral("user"), QStringLiteral("查询本月工时"))
+                      << mk78(QStringLiteral("system"), QStringLiteral("飞书上下文：本月工时 168h"));
+                gotId78 = real78.chat(ctx78);
+                waitMs78(600);
+                expect78(ok78, gotId78 > 0 && replied78 && strictOk78,
+                         "真实客户端出站只有一条 system 且在开头（严格服务端 400 判据）");
+                expect78(ok78, gotText78 == QStringLiteral("好") && gotFail78.isEmpty(),
+                         "末尾 system 归一化后请求成功收到回复（不再 400）");
+            } else {
+                expect78(ok78, false, "本地 mock 服务启动失败");
+            }
+        }
+
+        // ③ 真实飞书桥链路：命中飞书桥后上下文被并入首条 system 且发送成功（不产生末尾 system）
+        {
+            QTemporaryDir tmp78;
+            const QString savedRoot78 = DataPaths::saveRoot();
+            if (tmp78.isValid()) {
+                DataPaths::setSaveRoot(tmp78.path());
+                FakeCreds creds78;
+                FakeLlmClient llm78;
+                CapabilityBus bus78;
+                ConversationExtension ext78(&llm78, &creds78, &bus78);
+                ext78.initialize();
+                ext78.setEnabled(true);
+                ext78.saveApiConfig(QStringLiteral("http://fake.local/v1"), QStringLiteral("Qwen3"),
+                                    QStringLiteral("VLLM_API_KEY"));
+                ext78.setFeishuBridge([](const QString &, QString *dataOut, QString *errorOut) -> QString {
+                    if (dataOut) *dataOut = QStringLiteral("本月工时 168 小时");
+                    if (errorOut) *errorOut = QString();
+                    return QStringLiteral("attendance");
+                });
+                const bool sent78 = ext78.sendMessage(QStringLiteral("查询本月工时"));
+                waitMs78(400);
+                expect78(ok78, sent78 && !llm78.seen.isEmpty(), "飞书桥命中后发起对话请求");
+                if (!llm78.seen.isEmpty()) {
+                    const QList<ChatMessage> ctxSeen = llm78.seen.last();
+                    int sc = 0;
+                    int sysIdx = -1;
+                    bool hasFeishuData = false;
+                    for (int i = 0; i < ctxSeen.size(); ++i) {
+                        if (ctxSeen.at(i).role == QLatin1String("system")) {
+                            ++sc;
+                            if (sysIdx < 0) sysIdx = i;
+                            if (ctxSeen.at(i).content.contains(QStringLiteral("本月工时 168 小时")))
+                                hasFeishuData = true;
+                        }
+                    }
+                    expect78(ok78, sc == 1 && sysIdx == 0,
+                             "飞书桥上下文并入首条 system（不追加末尾）");
+                    expect78(ok78, hasFeishuData, "飞书取数结果仍在上下文里（传给了模型）");
+                }
+                ext78.shutdown();
+                DataPaths::setSaveRoot(savedRoot78);
+            } else {
+                expect78(ok78, false, "临时保存根创建失败");
+            }
+        }
+
+        if (!ok78)
+            qWarning().noquote() << "[DeskMate][selftest] E78 失败原因：" << why78.join(QStringLiteral("；"));
+        check(78, ok78, "出站消息 system 归一化：末尾system合并置顶/两条开头也合并/真实客户端不再400/飞书桥并入首条system");
+    } else skip(78, "出站消息 system 归一化（严格服务端不再 400）");
 
     // ---- T-1018 / D-128：用户文件目录独立+按类别分组（E77，B 档）----
     if (want(77)) {

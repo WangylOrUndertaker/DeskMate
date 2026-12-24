@@ -1,6 +1,7 @@
 #include "integration/OpenAiLlmClient.h"
 #include "interfaces/TextCatalog.h"
 #include "integration/LlmErrorText.h"
+#include "integration/ConversationFormat.h"   // T-1021（D-131）：出站消息归一化
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -218,7 +219,11 @@ int OpenAiLlmClient::sendChat(const LlmConfig &config,
     QJsonObject body;
     body.insert(QStringLiteral("model"), config.model);
     QJsonArray msgs;
-    for (const ChatMessage &m : messages) {
+    // T-1021（D-131）：所有模型请求的唯一出口统一归一化——全部 system 合并为一条并置顶。
+    // 严格服务端（vLLM/Qwen3）只接受"恰好一条、位于最开头"的 system，否则 400
+    // 「System message must be at the beginning.」；这里兜底任何调用方的消息形态。
+    const QList<ChatMessage> outgoing = normalizeOutgoingMessages(messages);
+    for (const ChatMessage &m : outgoing) {
         QJsonObject o;
         o.insert(QStringLiteral("role"), m.role);
 

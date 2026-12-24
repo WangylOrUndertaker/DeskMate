@@ -982,6 +982,111 @@ private slots:
         QVERIFY(!isImage);
         QVERIFY(!err.isEmpty());
     }
+    // T-1021（D-131）：出站消息归一化——全部 system 合并为一条置顶（vLLM/Qwen3 只收单条且最前）
+    void convFormatNormalizeOutgoing()
+    {
+        auto sys = [](const QString &t) { ChatMessage m; m.role = QStringLiteral("system"); m.content = t; return m; };
+        auto usr = [](const QString &t) { ChatMessage m; m.role = QStringLiteral("user"); m.content = t; return m; };
+        auto asst = [](const QString &t) { ChatMessage m; m.role = QStringLiteral("assistant"); m.content = t; return m; };
+        auto toolMsg = [](const QString &t) {
+            ChatMessage m; m.role = QStringLiteral("tool"); m.content = t; m.toolCallId = QStringLiteral("c1"); return m;
+        };
+
+        // ① 末尾 system（飞书桥场景）→ 合并置顶，只剩一条 system
+        {
+            QList<ChatMessage> in;
+            in << sys(QStringLiteral("主系统提示")) << usr(QStringLiteral("查询本月工时"))
+               << sys(QStringLiteral("飞书上下文：本月工时 168h"));
+            const QList<ChatMessage> out = normalizeOutgoingMessages(in);
+            QCOMPARE(out.size(), 2);
+            QCOMPARE(out.first().role, QStringLiteral("system"));
+            QCOMPARE(out.at(1).role, QStringLiteral("user"));
+            int sysCount = 0;
+            for (const ChatMessage &m : out)
+                if (m.role == QStringLiteral("system")) ++sysCount;
+            QCOMPARE(sysCount, 1);
+            QVERIFY(out.first().content.contains(QStringLiteral("主系统提示")));
+            QVERIFY(out.first().content.contains(QStringLiteral("飞书上下文")));
+        }
+        // ② 两条 system 都在开头 → 合并成一条（vLLM 两条开头也 400）
+        {
+            QList<ChatMessage> in;
+            in << sys(QStringLiteral("A")) << sys(QStringLiteral("B")) << usr(QStringLiteral("hi"));
+            const QList<ChatMessage> out = normalizeOutgoingMessages(in);
+            QCOMPARE(out.size(), 2);
+            QCOMPARE(out.first().role, QStringLiteral("system"));
+            QCOMPARE(out.first().content, QStringLiteral("A\nB"));
+            QCOMPARE(out.at(1).content, QStringLiteral("hi"));
+        }
+        // ③ 无 system → 原样返回，user/assistant/tool 顺序与条数不变
+        {
+            QList<ChatMessage> in;
+            in << usr(QStringLiteral("u1")) << asst(QStringLiteral("a1")) << toolMsg(QStringLiteral("r1"));
+            const QList<ChatMessage> out = normalizeOutgoingMessages(in);
+            QCOMPARE(out.size(), 3);
+            QCOMPARE(out.at(0).role, QStringLiteral("user"));
+            QCOMPARE(out.at(1).role, QStringLiteral("assistant"));
+            QCOMPARE(out.at(2).role, QStringLiteral("tool"));
+            QCOMPARE(out.at(2).toolCallId, QStringLiteral("c1"));
+        }
+        // ④ 空 system 丢弃（不造空消息）；空白 system 也不算内容
+        {
+            QList<ChatMessage> in;
+            in << sys(QStringLiteral("  ")) << usr(QStringLiteral("hi"));
+            const QList<ChatMessage> out = normalizeOutgoingMessages(in);
+            QCOMPARE(out.size(), 1);
+            QCOMPARE(out.first().role, QStringLiteral("user"));
+        }
+        // ⑤ 空列表 → 空
+        QVERIFY(normalizeOutgoingMessages(QList<ChatMessage>()).isEmpty());
+        // ⑥ 多条 system 在中间/末尾混排 → 全部合并置顶，其余顺序不变
+        {
+            QList<ChatMessage> in;
+            in << usr(QStringLiteral("u1")) << sys(QStringLiteral("S1"))
+               << asst(QStringLiteral("a1")) << sys(QStringLiteral("S2"));
+            const QList<ChatMessage> out = normalizeOutgoingMessages(in);
+            QCOMPARE(out.size(), 3);
+            QCOMPARE(out.at(0).role, QStringLiteral("system"));
+            QCOMPARE(out.at(0).content, QStringLiteral("S1\nS2"));
+            QCOMPARE(out.at(1).content, QStringLiteral("u1"));
+            QCOMPARE(out.at(2).content, QStringLiteral("a1"));
+        }
+    }
+    // T-1021（D-131）：system 上下文并入——有 system 并首条，无 system 最前插一条，空文本原样
+    void convFormatAppendSystemContext()
+    {
+        auto sys = [](const QString &t) { ChatMessage m; m.role = QStringLiteral("system"); m.content = t; return m; };
+        auto usr = [](const QString &t) { ChatMessage m; m.role = QStringLiteral("user"); m.content = t; return m; };
+
+        // ① 已有 system 在最前 → 并进首条（换行连接），条数不变
+        {
+            QList<ChatMessage> in;
+            in << sys(QStringLiteral("主系统提示")) << usr(QStringLiteral("查询本月工时"));
+            const QList<ChatMessage> out = appendSystemContext(in, QStringLiteral("飞书上下文：本月工时 168h"));
+            QCOMPARE(out.size(), 2);
+            QCOMPARE(out.first().role, QStringLiteral("system"));
+            QCOMPARE(out.first().content, QStringLiteral("主系统提示\n飞书上下文：本月工时 168h"));
+            QCOMPARE(out.at(1).content, QStringLiteral("查询本月工时"));
+        }
+        // ② 无 system → 最前补一条，其余顺序不变
+        {
+            QList<ChatMessage> in;
+            in << usr(QStringLiteral("u1"));
+            const QList<ChatMessage> out = appendSystemContext(in, QStringLiteral("上下文"));
+            QCOMPARE(out.size(), 2);
+            QCOMPARE(out.at(0).role, QStringLiteral("system"));
+            QCOMPARE(out.at(0).content, QStringLiteral("上下文"));
+            QCOMPARE(out.at(1).content, QStringLiteral("u1"));
+        }
+        // ③ 空/空白文本 → 原样返回（不造空 system）
+        {
+            QList<ChatMessage> in;
+            in << usr(QStringLiteral("u1"));
+            const QList<ChatMessage> out = appendSystemContext(in, QStringLiteral("  "));
+            QCOMPARE(out.size(), 1);
+            QCOMPARE(out.at(0).role, QStringLiteral("user"));
+        }
+    }
 };
 
 QTEST_MAIN(UnitTests)
