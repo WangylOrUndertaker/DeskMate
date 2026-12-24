@@ -102,6 +102,7 @@
 | REQ-1022 | [思考过程铺满页面且无法滚动（思考归位 + 限高可滚）](../archive/requirements/REQ-1022-think-stream-panel.md) | P0 | 已交付（T-1022，D-132） |
 | REQ-1023 | [构建输出分层：产品 bin 与测试工具 bin/tools 分离](../archive/requirements/REQ-1023-build-output-layout.md) | P1 | 已交付（T-1023，D-133） |
 | REQ-1024 | [思考步骤时间线：流式与历史同一套折叠步骤](../archive/requirements/REQ-1024-think-steps-timeline.md) | P0 | 已交付（T-1024，D-134） |
+| REQ-1025 | [开发与脚本能力：像 WorkBuddy 一样开发代码、写脚本并运行](requirements/REQ-1025-code-dev-script.md) | P1 | 提出（T-1025，D-135；待评审） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）

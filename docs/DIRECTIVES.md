@@ -78,6 +78,7 @@
 | 思考过程铺满页面无法滚动 + 思考混入正文 | D-132 | T-1022：用户截图实证「思考过程中，页面铺满了，而且没办法滚动」——vLLM 侧 Qwen3 未开 reasoning-parser 时把思维链放在 `content` 里（带 `<think>` 包裹，历史消息里已出现 `</think>` 结尾的整段思考），而流式区 `streamRow` 在 `ColumnLayout` 中按 `streamText.implicitHeight` 无限增高（无上限、且在 `ScrollArea` 之外不可滚动），把消息区压成 0、把输入框挤出窗口。方案（用户选 A）：解析 `<think>` → 思考/正文分离（纯函数 `splitThinkOut`）；流式期间思考进限高可滚「思考中」面板、正文单独流式；回复结束后思考落 `reasoning` 折叠卡片、`content` 只留正文；历史已存脏消息渲染时同样剥离。 |
 | 构建输出分层：产品运行目录与测试工具目录分离 | D-133 | T-1023：用户指出测试产物与产品产物都堆在 `build-ninja\bin`，质疑是否该另起测试目录；方案一（用户拍板）：**不另起构建根**（静态库/moc 只编一遍、指纹同源、约 20 个脚本引用 bin/），只在同一构建目录内分层——`bin\` 只放产品运行所需（DeskMate.exe + Qt 运行库/插件），测试/工具 exe（deskmate-selftest、unit-tests、todo-intent-test、mock-progress）全部收进 `bin\tools\`；`build.ps1` 产物检查按目标映射并透传构建错误，`selftest.ps1` 从新路径启动并注入运行所需路径；安装包暂存目录天然不含测试程序。 |
 | 思考步骤时间线：流式与历史同一套折叠步骤 | D-134 | T-1024：用户指出思考模式「内容变多后突然变少又继续输出」是上一次思考丢了（实为工具轮次清空流式文本），并拍板：走全量（流式区与历史卡片同一套步骤时间线）、思考步骤保留用时（秒）、默认折叠可手动展开。落地：`ToolLoopController` 增有序步骤数组（think/tool，各带用时 ms），`ConversationExtension` 暴露流式步骤、收尾写入 `steps` 字段，`MessageFacade` 旧消息按 reasoning+tools 兜底；流式区与历史卡片均按步骤折叠（进行中自动展开、完成折一行、正文出现整组收起、用户手点本轮内尊重）。 |
+| 开发与脚本能力（像 WorkBuddy 一样开发代码、写脚本并运行）：需求单 | D-135 | T-1025：用户要一份「要像 WorkBuddy 一样能开发代码、自己写脚本，需要支持哪些能力」的需求单。只落需求单与登记，不开发：REQ-1025 盘点现状 13 工具与 8 项缺口（无任何进程执行、无工作区、无编辑/检索、无统一截断、无环境探测、无命令确认与危险命令模型、无路径边界、无路由配套），给出目标、用户故事、12 条可自动化验收、架构四问（新 `features/devworkspace/` + `integration/DevFormat`/`ProcessRunner`、纯 QtCore、可整体删除）、范围外与风险；待评审拍板定位是否扩展与新工具分类归入 `files` 或新增 `dev`。 |
 
 ---
 
@@ -1069,3 +1070,9 @@
 > 结论：用户反馈思考模式下模型「内容变多后突然变少、又继续输出」，怀疑上一次思考被丢；核实是 bug——`ToolLoopController::onToolCalls` 每次工具调用触发 `m_streamClear()` 清空 `m_streamingText`，上一轮思考被悄悄并入 `pendingReasoning` 不再显示，流式面板归零重新累积。用户拍板：**走全量**（流式区与历史折叠卡片共用同一套步骤时间线）、**思考步骤保留用时（秒）**、**默认折叠可手动展开**。落地：`ToolLoopController` 增有序步骤数组 `m_pendingSteps`（`{kind:"think", text, ms}` / `{kind:"tool", name, args, result, ok, ms}`），保留 `m_pendingReasoning`/`m_pendingToolSteps` 兼容；`ConversationExtension` 新增只读属性 `streamingSteps`，思考步从首个思考增量计时到封口（`</think>` 出现 / 工具调用 / 结束），工具步从发起到回调计时；回复结束/工具轮次落盘 `steps` 字段（旧消息无 `steps` 时由 `MessageFacade` 用 `reasoning`+`tools` 兜底，不改历史文件）；`ChatPage` 流式区改为步骤时间线（进行中步骤自动展开限高 120 贴底、完成即折一行、正文出现整组收起为「思考过程 · N 步」、用户手点本轮内尊重），历史 `metaCard` 复用同一时间线（默认整卡折叠、单步可展开）；新增文案 key `#000563` 起；新增单测与 E80 断言。
 
 关联：T-1024、E80、`features/conversation/ToolLoopController.*`、`features/conversation/ConversationExtension.*`、`features/conversation/MessageFacade.cpp`、`ui/qml/pages/ChatPage.qml`、`ui/assets/translate.json`、`tools/test/unit_tests.cpp`、`app/selftest.cpp`、D-132（思考归位前序）、D-117（折叠卡片前序）
+
+### D-135 开发与脚本能力（像 WorkBuddy 一样开发代码、写脚本并运行）：需求单（2026-12-24）
+
+> 结论：用户要求一份需求单——DeskMate 要像 WorkBuddy 一样能开发代码、自己写脚本，需要支持哪些能力。本轮只落需求单与登记，不开发。只读调研核实：现有 13 个工具（read_file/list_dir/write_file/match_rule/fetch_url/search_site/web_search/query_feishu/create_todo/list_todos/complete_todo/remove_todo/list_tasks），`features/ integration/ core/ platform/ interfaces/ app/` 全仓无任何进程执行（QProcess 零命中），无工作区概念（read_file/list_dir 只收绝对路径）、无编辑/检索工具、无统一输出截断、无环境探测、无命令确认与危险命令模型、无路径边界、无能力路由配套。需求单 REQ-1025：目标=用户授权的工作区目录内读写搜改代码文件 + 受控命令执行（确认/取消/超时杀进程树/输出截断可续读）并看退出码后迭代，越界默认拒绝；12 条可自动化验收；架构四问=新 `features/devworkspace/`（纯函数放 `integration/DevFormat`，进程封装 `integration/ProcessRunner`，确认复用 `ConfirmDialog`，仅 QtCore，可整体删除）；范围外=不做 IDE/调试器/第三方 agent 框架（D-51）/托管平台集成/容器远程/语义索引。待评审拍板：定位是否扩展（ROADMAP §一 现为「办公助手」）、新工具分类归入 `files` 或新增 `dev`。
+
+关联：T-1025、REQ-1025、`docs/dev/requirements/REQ-1025-code-dev-script.md`、`docs/dev/tasks/T-1025.md`、D-51（不接第三方框架）、D-110/E59（工具异步执行）、D-117/E69（工具循环 20 轮）、D-33（本机环境≠产品能力）、D-111/B14（存储收口）
