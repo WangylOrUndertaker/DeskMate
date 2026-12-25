@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E85 断言。
+// 进程内行为自检（--selftest）：E1~E86 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -383,7 +383,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E85 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E86 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -6034,8 +6034,9 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     // ---- T-1033 / D-138：对话防死循环护栏（E81，B 档）----
     // 用户实测（vLLM/Qwen3 未开函数调用）：对话里反复输出「（执行）list_dir (path: ...) ...
     // （等待）」死循环。五道护栏：①流式复读熔断；②伪工具调用识别与纠偏（只重试一次）；
-    // ③请求体护栏（max_tokens/频率惩罚/存在惩罚）+不支持时自动降级；④同签名工具调用熔断；
+    // ③请求体护栏（频率/存在惩罚）+不支持时自动降级；④同签名工具调用熔断；
     // ⑤原生函数调用探针（E82）。本断言守①②③④与误报防护。
+    // T-1036（D-141）：请求体不再带 max_tokens（截断推理型模型思考的根因），断言随之改判。
     if (want(81)) {
         bool ok81 = true;
         QStringList why81;
@@ -6333,9 +6334,10 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         }
 
         // ⑦ 请求体护栏与优雅降级（真实客户端 + 本地假服务，仿 E78）：
-        //   ① 正常模型：请求体带 max_tokens/frequency_penalty/presence_penalty（+ tools/tool_choice）
-        //   ② 不支持护栏参数的模型：首个请求 400 unsupported → 自动去掉三参数重发一次成功；
-        //      之后同一实例请求不再带三参数（等价旧行为）
+        //   ① 正常模型：请求体不带 max_tokens（T-1036 起），带 frequency_penalty/presence_penalty
+        //      （+ tools/tool_choice）
+        //   ② 不支持护栏参数的模型：首个请求 400 unsupported → 自动去掉两参数重发一次成功；
+        //      之后同一实例请求不再带两参数（等价旧行为）
         {
             // ① 正常模型
             {
@@ -6405,13 +6407,14 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                     expect81(ok81, gotId81 > 0 && replied81 && gotText81 == QStringLiteral("好")
                                   && gotFail81.isEmpty(),
                              "护栏请求：正常模型请求成功收到回复");
-                    expect81(ok81, gotBody81.value(QStringLiteral("max_tokens")).toInt()
-                                        == OpenAiLlmClient::kMaxTokens
+                    // T-1036（D-141）：请求体不再带 max_tokens（截断推理型模型思考的根因），
+                    // 频率/存在惩罚保留；T-1033 原有的「不支持自动降级」继续有效。
+                    expect81(ok81, !gotBody81.contains(QStringLiteral("max_tokens"))
                                   && qAbs(gotBody81.value(QStringLiteral("frequency_penalty")).toDouble()
                                           - OpenAiLlmClient::kFrequencyPenalty) < 1e-9
                                   && qAbs(gotBody81.value(QStringLiteral("presence_penalty")).toDouble()
                                           - OpenAiLlmClient::kPresencePenalty) < 1e-9,
-                             "护栏请求：body 带 max_tokens/frequency_penalty/presence_penalty");
+                             "护栏请求：body 不带 max_tokens、带 frequency_penalty/presence_penalty");
                     expect81(ok81, gotBody81.contains(QStringLiteral("tools"))
                                   && gotBody81.value(QStringLiteral("tool_choice")).toString() == QStringLiteral("auto"),
                              "护栏请求：tools/tool_choice 声明保持原样");
@@ -6447,8 +6450,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                             bodies81b.append(body);
                             QByteArray resp;
                             if (body.contains(QStringLiteral("frequency_penalty"))
-                                || body.contains(QStringLiteral("presence_penalty"))
-                                || body.contains(QStringLiteral("max_tokens"))) {
+                                || body.contains(QStringLiteral("presence_penalty"))) {
                                 const QByteArray err = QByteArrayLiteral(
                                     "{\"error\":{\"message\":\"Unsupported parameter: 'frequency_penalty' is not supported with this model.\",\"type\":\"invalid_request_error\"}}");
                                 resp = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
@@ -6486,16 +6488,18 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                     waitMs81(800);
                     expect81(ok81, gotId81b > 0 && gotText81b == QStringLiteral("好（降级）")
                                   && gotFail81b.isEmpty(),
-                             "护栏降级：参数不被支持时自动去掉三参数重发并成功（不报错）");
+                             "护栏降级：参数不被支持时自动去掉护栏参数重发并成功（不报错）");
                     expect81(ok81, reqCount81b == 2 && bodies81b.size() == 2,
-                             "护栏降级：只多一次请求（带三参数 400 → 不带三参数 200）");
+                             "护栏降级：只多一次请求（带两参数 400 → 不带两参数 200）");
                     if (bodies81b.size() == 2) {
-                        expect81(ok81, bodies81b.at(0).contains(QStringLiteral("frequency_penalty")), 
-                                 "护栏降级：首请求带护栏参数");
+                        expect81(ok81, bodies81b.at(0).contains(QStringLiteral("frequency_penalty"))
+                                      && bodies81b.at(0).contains(QStringLiteral("presence_penalty"))
+                                      && !bodies81b.at(0).contains(QStringLiteral("max_tokens")),
+                                 "护栏降级：首请求带两惩罚参数、不含 max_tokens");
                         expect81(ok81, !bodies81b.at(1).contains(QStringLiteral("frequency_penalty"))
                                       && !bodies81b.at(1).contains(QStringLiteral("presence_penalty"))
                                       && !bodies81b.at(1).contains(QStringLiteral("max_tokens")),
-                                 "护栏降级：重发请求不含三参数（等价旧行为）");
+                                 "护栏降级：重发请求不含 max_tokens 与惩罚参数（等价旧行为）");
                     }
                     // 同一实例再次请求：不再带三参数（已记住该模型不支持）
                     const int before81b = reqCount81b;
@@ -6506,7 +6510,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                     expect81(ok81, gotText81b == QStringLiteral("好（降级）") && gotFail81b.isEmpty()
                                   && reqCount81b == before81b + 1 && bodies81b.size() == 3
                                   && !bodies81b.at(2).contains(QStringLiteral("frequency_penalty")),
-                             "护栏降级：之后的请求直接不带三参数（只降级一次）");
+                             "护栏降级：之后的请求直接不带护栏参数（只降级一次）");
                 } else {
                     expect81(ok81, false, "本地 mock 服务启动失败（护栏降级）");
                 }
@@ -7318,6 +7322,229 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             qWarning().noquote() << "[DeskMate][selftest] E85 失败原因：" << why85.join(QStringLiteral("；"));
         check(85, ok85, "飞书云文档正文搜索：接口/only_title:false/解析剥高亮/缺词反问/权限指引/对话直回");
     } else skip(85, "飞书云文档正文搜索（docsearch）");
+
+    // ---- T-1036 / D-141：推理型模型长任务被 max_tokens 截断的修复（E86，B 档）----
+    // 根因：T-1033 请求体加 max_tokens=4096；对推理型模型（deepseek-v4.1-flash 等），
+    // 单轮上限同时限制「思考 + 正文」，长任务多轮思考撞上限 → 服务端以
+    // finish_reason=length 截断；旧客户端全仓不读 finish_reason，于是：
+    //   ① 思考有增量、正文为空 → 误报 kReasoningOnly「只返回了思考过程、请换个模型」；
+    //   ② 半截思考/正文被当完整回复落盘；
+    //   ③ 残缺的 tool_calls（arguments 半截 JSON）可能被当正常调用执行。
+    // 修：请求体不再带 max_tokens（保留两惩罚参数与不支持自动降级）；记录 finish_reason；
+    // 收尾按 length 分流：工具调用截断→failed 不执行、空正文截断→如实说单轮上限（不叫换模型）、
+    // 部分正文截断→保留原文+截断说明；正常 stop 时行为原样（含 reasoning-only 原判据）。
+    // 本断言用本地假服务固化上述全部分支。
+    if (want(86)) {
+        bool ok86 = true;
+        QStringList why86;
+        auto expect86 = [&why86](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why86 << QString::fromUtf8(what); }
+        };
+        auto waitUntil86 = [](const std::function<bool()> &pred, int timeoutMs) {
+            QElapsedTimer t;
+            t.start();
+            while (!pred() && t.elapsed() < timeoutMs) {
+                QEventLoop loop;
+                QTimer::singleShot(5, &loop, &QEventLoop::quit);
+                loop.exec();
+            }
+            return pred();
+        };
+        struct Run86 {
+            QJsonObject body;
+            QString finishedText;
+            QString failedMsg;
+            int failedId = -1;
+            int finishCount = 0;
+            int failCount = 0;
+            bool gotToolCalls = false;
+            QString toolName;
+            bool done = false;
+        };
+        // 本地假服务执行一次请求：捕获请求体、按给定 SSE 回包，收集 finished/failed/toolCalls
+        auto run86 = [&](const QByteArray &sse, bool withTools) -> Run86 {
+            Run86 r;
+            QTcpServer srv86;
+            if (!srv86.listen(QHostAddress::LocalHost, 0))
+                return r;
+            QObject::connect(&srv86, &QTcpServer::newConnection, &srv86, [&]() {
+                QTcpSocket *c = srv86.nextPendingConnection();
+                if (!c) return;
+                auto buf = std::make_shared<QByteArray>();
+                auto handled = std::make_shared<bool>(false);
+                QObject::connect(c, &QTcpSocket::readyRead, &srv86, [&, c, buf, handled]() {
+                    *buf += c->readAll();
+                    const int sep = buf->indexOf("\r\n\r\n");
+                    if (sep < 0) return;
+                    int contentLen = -1;
+                    for (const QByteArray &line : buf->left(sep).split('\n')) {
+                        const QByteArray l = line.trimmed();
+                        if (l.toLower().startsWith("content-length:"))
+                            contentLen = l.mid(15).trimmed().toInt();
+                    }
+                    if (contentLen < 0 || buf->size() - (sep + 4) < contentLen || *handled)
+                        return;
+                    *handled = true;
+                    r.body = QJsonDocument::fromJson(buf->mid(sep + 4, contentLen)).object();
+                    c->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                             "Connection: close\r\nContent-Length: "
+                             + QByteArray::number(sse.size()) + "\r\n\r\n" + sse);
+                    c->flush();
+                    c->disconnectFromHost();
+                });
+            });
+            OpenAiLlmClient real86;
+            LlmConfig cfg86;
+            cfg86.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv86.serverPort());
+            cfg86.model = QStringLiteral("deepseek-v4.1-flash");
+            cfg86.apiKey = QStringLiteral("K");
+            real86.setConfig(cfg86);
+            int gotId86 = 0;
+            QObject::connect(&real86, &ILlmClient::finished, &real86,
+                             [&](int id, const QString &text) {
+                                 if (id == gotId86 && id > 0) {
+                                     r.finishedText = text;
+                                     ++r.finishCount;
+                                     r.done = true;
+                                 }
+                             });
+            QObject::connect(&real86, &ILlmClient::failed, &real86,
+                             [&](int id, const QString &msg) {
+                                 if (id == gotId86 && id > 0) {
+                                     r.failedMsg = msg;
+                                     r.failedId = id;
+                                     ++r.failCount;
+                                     r.done = true;
+                                 }
+                             });
+            QObject::connect(&real86, &ILlmClient::toolCallsReceived, &real86,
+                             [&](int id, const QList<ToolCall> &calls) {
+                                 if (id == gotId86 && id > 0) {
+                                     r.gotToolCalls = true;
+                                     if (!calls.isEmpty())
+                                         r.toolName = calls.first().name;
+                                     r.done = true;
+                                 }
+                             });
+            QList<ChatMessage> ctx86;
+            ChatMessage u86;
+            u86.role = QStringLiteral("user");
+            u86.content = QStringLiteral("了解这个仓库内容并检查有没有 bug");
+            ctx86.append(u86);
+            QJsonArray tools86;
+            if (withTools) {
+                QJsonObject fn86, params86;
+                fn86.insert(QStringLiteral("name"), QStringLiteral("list_dir"));
+                fn86.insert(QStringLiteral("description"), QStringLiteral("d"));
+                params86.insert(QStringLiteral("type"), QStringLiteral("object"));
+                params86.insert(QStringLiteral("properties"), QJsonObject());
+                fn86.insert(QStringLiteral("parameters"), params86);
+                QJsonObject t86;
+                t86.insert(QStringLiteral("type"), QStringLiteral("function"));
+                t86.insert(QStringLiteral("function"), fn86);
+                tools86.append(t86);
+            }
+            gotId86 = real86.chat(ctx86, tools86);
+            waitUntil86([&]() { return r.done; }, 3000);
+            return r;
+        };
+
+        // ① 请求体不带 max_tokens（两惩罚参数保留）；正常正文 + stop → 原样 finished
+        {
+            const QByteArray sse86 =
+                "data: {\"choices\":[{\"delta\":{\"reasoning\":\"先想一下\"}}]}\n\n"
+                "data: {\"choices\":[{\"delta\":{\"content\":\"完整答复\"},\"finish_reason\":\"stop\"}]}\n\n"
+                "data: [DONE]\n\n";
+            const Run86 r = run86(sse86, false);
+            expect86(ok86, !r.body.contains(QStringLiteral("max_tokens"))
+                          && r.body.contains(QStringLiteral("frequency_penalty"))
+                          && r.body.contains(QStringLiteral("presence_penalty")),
+                     "① 请求体不再带 max_tokens，保留频率/存在惩罚参数");
+            expect86(ok86, r.finishedText == QStringLiteral("完整答复") && r.failedMsg.isEmpty()
+                          && r.finishCount == 1 && r.failCount == 0,
+                     "① 正常正文 + finish_reason=stop：原样 finished、不附加任何说明");
+        }
+
+        // ② 思考写到一半被 length 截断、正文还没开始 → failed 如实说「达到单轮上限」，
+        //    不再误报「只返回思考、请换个模型」（用户截图里的提示）
+        {
+            const QByteArray sse86 =
+                "data: {\"choices\":[{\"delta\":{\"reasoning\":\"我正在分析这个仓库的目录结构和代码风格\"}}]}\n\n"
+                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n"
+                "data: [DONE]\n\n";
+            const Run86 r = run86(sse86, false);
+            expect86(ok86, r.finishedText.isEmpty() && r.failCount == 1 && r.finishCount == 0
+                          && r.failedId > 0,
+                     "② 思考被 length 截断（无正文）：走 failed，不把半截思考当正常完成");
+            expect86(ok86, r.failedMsg == Text::Llm::kReasoningTruncated
+                          && r.failedMsg.contains(QStringLiteral("上限"))
+                          && !r.failedMsg.contains(QStringLiteral("换个模型")),
+                     "② 提示如实说「思考达到单轮输出上限被截断」，不叫用户换模型");
+        }
+
+        // ③ 只有思考、但正常 stop（不是截断）→ 仍按原判据报 kReasoningOnly（判断不误伤）
+        {
+            const QByteArray sse86 =
+                "data: {\"choices\":[{\"delta\":{\"reasoning\":\"只想了想，没有写正文\"}}]}\n\n"
+                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
+                "data: [DONE]\n\n";
+            const Run86 r = run86(sse86, false);
+            expect86(ok86, r.finishedText.isEmpty() && r.failedMsg == Text::Llm::kReasoningOnly
+                          && r.failCount == 1,
+                     "③ 非截断的 reasoning-only + stop：仍报原 kReasoningOnly（原有判据不误伤）");
+        }
+
+        // ④ 空内容且被 length 截断（没有思考增量）→ failed 截断文案，不说「换模型」
+        {
+            const QByteArray sse86 =
+                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n"
+                "data: [DONE]\n\n";
+            const Run86 r = run86(sse86, false);
+            expect86(ok86, r.finishedText.isEmpty() && r.failedMsg == Text::Llm::kTruncatedEmpty
+                          && !r.failedMsg.contains(QStringLiteral("换个模型")),
+                     "④ length 截断且无正文：报单轮上限截断（不报无内容/换模型）");
+        }
+
+        // ⑤ 收到部分正文后被 length 截断 → 保留已收内容 + 末尾附截断说明（不丢半截回复）
+        {
+            const QByteArray sse86 =
+                "data: {\"choices\":[{\"delta\":{\"content\":\"第一部分内容\"}}]}\n\n"
+                "data: {\"choices\":[{\"delta\":{\"content\":\"、第二部分\"},\"finish_reason\":\"length\"}]}\n\n"
+                "data: [DONE]\n\n";
+            const Run86 r = run86(sse86, false);
+            expect86(ok86, r.failedMsg.isEmpty() && r.finishCount == 1
+                          && r.finishedText.startsWith(QStringLiteral("第一部分内容、第二部分"))
+                          && r.finishedText.contains(Text::Llm::kTruncatedPartial),
+                     "⑤ 有正文 + length：保留已收正文并在末尾附截断说明");
+        }
+
+        // ⑥ 工具调用参数写到一半被 length 截断 → failed，绝不 emit 残缺 tool_calls 去执行
+        {
+            const QByteArray sse86 =
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_86\",\"type\":\"function\",\"function\":{\"name\":\"list_dir\",\"arguments\":\"{\\\"path\\\":\\\"F:/Desk\"}}]}}]}\n\n"
+                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n"
+                "data: [DONE]\n\n";
+            const Run86 r = run86(sse86, true);
+            expect86(ok86, !r.gotToolCalls && r.finishedText.isEmpty()
+                          && r.failedMsg == Text::Llm::kToolCallTruncated,
+                     "⑥ 工具调用被 length 截断：failed 且不执行残缺调用（不发 toolCallsReceived）");
+        }
+
+        // ⑦ 正常工具调用（finish_reason=tool_calls）不受影响：照常 emit toolCallsReceived
+        {
+            const QByteArray sse86 =
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_87\",\"type\":\"function\",\"function\":{\"name\":\"list_dir\",\"arguments\":\"{}\"}}]}}]}\n\n"
+                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n"
+                "data: [DONE]\n\n";
+            const Run86 r = run86(sse86, true);
+            expect86(ok86, r.gotToolCalls && r.toolName == QStringLiteral("list_dir")
+                          && r.failedMsg.isEmpty() && r.finishedText.isEmpty(),
+                     "⑦ 正常 tool_calls + finish_reason=tool_calls：照常走工具调用（不误判截断）");
+        }
+        if (!ok86)
+            qWarning().noquote() << "[DeskMate][selftest] E86 失败原因：" << why86.join(QStringLiteral("；"));
+        check(86, ok86, "推理模型截断修复：请求体去max_tokens/思考截断如实报/半截正文附说明/残缺工具调用不执行");
+    } else skip(86, "推理模型截断修复");
 
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")

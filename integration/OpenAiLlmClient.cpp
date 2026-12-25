@@ -99,12 +99,12 @@ QString saveReplyImageFromUrl(const QString &url, const QString &idHint, const Q
     return path;
 }
 
-// T-1033（D-138）：判断错误体是否为「不支持护栏参数」（仅对带了三参数的请求降级重发用）。
+// T-1033（D-138）：判断错误体是否为「不支持护栏参数」（仅对带了两参数的请求降级重发用）。
+// T-1036（D-141）：请求体不再带 max_tokens（截断推理型模型思考的根因），这里同步去掉。
 bool looksLikeUnsupportedGuardParam(const QString &rawLower)
 {
     const bool mentionsParam = rawLower.contains(QStringLiteral("frequency_penalty"))
-        || rawLower.contains(QStringLiteral("presence_penalty"))
-        || rawLower.contains(QStringLiteral("max_tokens"));
+        || rawLower.contains(QStringLiteral("presence_penalty"));
     if (!mentionsParam)
         return false;
     return rawLower.contains(QStringLiteral("unsupported"))
@@ -194,6 +194,7 @@ void OpenAiLlmClient::resetRequestState()
     m_replyImages.clear();   // T-255：每次请求重置，避免上一轮的图串到这一轮
     m_pendingToolCalls.clear();   // D-92：每轮重置工具调用累积
     m_sawToolCalls = false;
+    m_finishReason.clear();   // T-1036（D-141）：每轮重置 finish_reason
 }
 
 void OpenAiLlmClient::setEndpointOverride(const QString &url)
@@ -340,16 +341,18 @@ int OpenAiLlmClient::sendChat(const LlmConfig &config,
         body.insert(QStringLiteral("tools"), tools);
         body.insert(QStringLiteral("tool_choice"), QStringLiteral("auto"));
     }
-    // T-1033（D-138）：请求体护栏——限制单轮输出上限 + 轻度频率/存在惩罚，抑制模型复读。
-    // 对不支持这些参数的模型（如 o1/o3）自动降级：记下不带三参数的 body 供重发。
+    // T-1033（D-138）：请求体护栏——轻度频率/存在惩罚，抑制模型复读。
+    // T-1036（D-141）：**不再设 max_tokens**。对推理型模型（deepseek-v4.1-flash 等），
+    // 单轮 max_tokens 同时限制思考与正文，长任务多轮思考会被服务端截断（finish_reason=length），
+    // 正文还没开始就结束 → 空正文误报「只返回思考请换模型」。去掉上限后由模型/服务端自身决定
+    // 单轮长度；截断仍可能发生，由 onFinished 按 finish_reason 如实提示。
+    // 对不支持惩罚参数的模型（如 o1/o3）自动降级：记下不带两参数的 body 供重发。
     m_guardSent = false;
     if (m_guardParamsAllowed) {
-        body.insert(QStringLiteral("max_tokens"), kMaxTokens);
         body.insert(QStringLiteral("frequency_penalty"), kFrequencyPenalty);
         body.insert(QStringLiteral("presence_penalty"), kPresencePenalty);
         m_lastRequest = request;
         m_retryBody = body;
-        m_retryBody.remove(QStringLiteral("max_tokens"));
         m_retryBody.remove(QStringLiteral("frequency_penalty"));
         m_retryBody.remove(QStringLiteral("presence_penalty"));
         m_guardSent = true;
@@ -516,8 +519,13 @@ void OpenAiLlmClient::parseReadyRead(bool armIdle)
                 p.name = name;
             p.arguments += fn.value(QStringLiteral("arguments")).toString();
         }
-        if (choiceObj.value(QStringLiteral("finish_reason")).toString()
-                == QLatin1String("tool_calls"))
+        // T-1036（D-141）：记录 finish_reason（取最后一次非空值）。"length" 表示单轮
+        // 输出达到上限被服务端截断——思考、正文、工具参数都可能是半截，收尾时据此分流。
+        const QString finishReason =
+            choiceObj.value(QStringLiteral("finish_reason")).toString();
+        if (!finishReason.isEmpty())
+            m_finishReason = finishReason;
+        if (finishReason == QLatin1String("tool_calls"))
             m_sawToolCalls = true;
 
         // T-999（D-116）：思考过程增量（不同厂商字段名不同：reasoning / reasoning_content）。
@@ -627,13 +635,32 @@ void OpenAiLlmClient::onFinished()
         return;
     }
     m_guardSent = false;
+    // T-1036（D-141）：finish_reason=="length" = 单轮输出达到上限，被服务端截断。
+    // 推理型模型（思考 + 正文共用一个上限）最容易撞上：思考写到一半就被切、正文还没开始，
+    // 旧实现空正文时误报「只返回思考请换模型」，长任务多轮思考时反复中断。
+    // 三个去向分开处理，绝不把半截内容当完整答复、也不执行残缺的工具调用：
+    //   ① 工具调用被截断 → 如实失败（不 emit 残缺 tool_calls）；
+    //   ② 正文为空且被截断 → 如实说「达到单轮上限被截断」，不再叫用户换模型；
+    //   ③ 有部分正文 → 保留已收内容，末尾附截断说明。
+    const bool truncated = (m_finishReason == QLatin1String("length"));
     if (!m_sawDone)
         qWarning() << "[Llm] stream ended without [DONE]; fullText length =" << m_fullText.size();
+    if (truncated) {
+        qWarning() << "[Llm] finish_reason=length（单轮输出达到上限被截断）: reasoning ="
+                   << m_reasoningText.size() << "fullText =" << m_fullText.size()
+                   << "toolCalls =" << m_pendingToolCalls.size();
+    }
 
     // ---- D-92：本轮是工具调用（finish_reason=tool_calls）----
     // 正文为空是**正常形态**（模型"只调工具不说话"），不能走下面的空回复失败。
     // 有些服务端不给 finish_reason 只给 tool_calls 分片，故以"累积到调用"为准。
     if (m_sawToolCalls || !m_pendingToolCalls.isEmpty()) {
+        // T-1036（D-141）：工具调用被 length 截断时 arguments 是半截 JSON，
+        // 直接执行会用错参数（甚至把残缺调用当真调用）。如实失败，让用户拆小任务重试。
+        if (truncated) {
+            emit failed(id, Text::Llm::kToolCallTruncated);
+            return;
+        }
         QList<ToolCall> calls;
         for (auto it = m_pendingToolCalls.constBegin(); it != m_pendingToolCalls.constEnd(); ++it) {
             ToolCall tc;
@@ -658,10 +685,24 @@ void OpenAiLlmClient::onFinished()
     //   用户视角："我发了消息，对面没回复"；日志视角：一切正常，无错可查。
     //   现在改成显式失败，把真实原因说清，不制造"看起来成功了"的假象。
     if (m_fullText.trimmed().isEmpty()) {
-        const QString why = m_sawReasoningOnly
-            ? Text::Llm::kReasoningOnly
-            : Text::Llm::kNoContent;
+        // T-1036（D-141）：被 length 截断与「模型只吐思考」是两回事——前者是单轮长度
+        // 不够（模型正常、把任务拆小即可），后者才是模型/通道形态问题。文案分开，
+        // 不再把截断误报成「请换个模型」。
+        QString why;
+        if (truncated) {
+            why = m_sawReasoningOnly ? Text::Llm::kReasoningTruncated
+                                     : Text::Llm::kTruncatedEmpty;
+        } else {
+            why = m_sawReasoningOnly ? Text::Llm::kReasoningOnly
+                                     : Text::Llm::kNoContent;
+        }
         emit failed(id, why);
+        return;
+    }
+
+    // T-1036（D-141）：有正文但被截断 → 保留已收内容（不丢半截回复），末尾附截断说明。
+    if (truncated) {
+        emit finished(id, m_fullText + QStringLiteral("\n\n") + Text::Llm::kTruncatedPartial);
         return;
     }
 

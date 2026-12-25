@@ -245,6 +245,12 @@ extern const QString kUnavailable;      // "模型服务暂时不可用（%1）�
 extern const QString kConnFail;         // "连接模型服务失败：%1"
 extern const QString kReasoningOnly;    // "这条通道的模型只返回了思考过程、没有返回正文，请换个模型后重试"
 extern const QString kNoContent;        // "模型没有返回任何内容，请稍后重试或换个模型"
+// T-1036（D-141）：finish_reason=length（单轮输出达上限被服务端截断）的如实提示。
+// 不再把截断误报成「只返回思考请换模型」——截断是单轮长度不够，模型本身正常。
+extern const QString kReasoningTruncated;  // 思考到一半被截断、正文还没开始
+extern const QString kTruncatedEmpty;      // 输出被截断且没有任何正文
+extern const QString kTruncatedPartial;    // 已收到部分正文但被截断（附在回复末尾）
+extern const QString kToolCallTruncated;   // 工具调用参数被截断（不执行残缺调用）
 extern const QString kBadToolCall;      // "模型请求调用工具，但没有给出有效的工具名"
 extern const QString kConnectTimeout;   // "连接模型服务超时，请检查网络或接口地址"
 extern const QString kNetworkError;     // "网络错误"

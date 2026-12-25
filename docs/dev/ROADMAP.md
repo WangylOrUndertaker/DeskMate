@@ -113,6 +113,7 @@
 | REQ-1033 | [对话防死循环：流式复读熔断+伪工具调用识别纠偏+请求体护栏+原生tool_calls探针+同签名熔断](../archive/requirements/REQ-1033-anti-loop-guard.md) | P1 | 已交付（T-1033，D-138） |
 | REQ-1034 | [修复空闲超时误报：请求完成后残留计时器发假失败+真实卡住文案错误+探针被打断卡死](../archive/requirements/REQ-1034-stray-idle-timer.md) | P0 | 已交付（T-1034，D-139） |
 | REQ-1035 | [文档正文抽取（docx/xlsx/pptx/pdf）+ 飞书云文档/知识库正文搜索](../archive/requirements/REQ-1035-doc-extract-feishu-docsearch.md) | P1 | 已交付（T-1035，D-140） |
+| REQ-1036 | [推理型模型长任务被单轮输出上限截断修复（请求体去 max_tokens + finish_reason=length 分流 + 残缺工具调用不执行）](../archive/requirements/REQ-1036-truncated-reasoning.md) | P0 | 已交付（T-1036，D-141） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）
