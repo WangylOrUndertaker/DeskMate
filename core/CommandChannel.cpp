@@ -703,6 +703,7 @@ void CommandChannel::registerCommands()
             reply["lastOkAt"] = m_core->m_conversation->lastModelOkAt();
             reply["failReason"] = m_core->m_conversation->lastModelFailReason();
             reply["text"] = m_core->m_conversation->connCheckText();
+            reply["toolCallsSupported"] = m_core->m_conversation->toolCallsSupported();   // T-1033（D-138）
         }
         m_core->replyTo(reply, client);
         return;
@@ -1483,6 +1484,7 @@ void CommandChannel::registerCommands()
             ConversationExtension *c = m_core->m_conversation;
             reply["ok"] = true;
             reply["toolLimitReached"] = c->toolLimitReached();
+            reply["toolLimitReason"] = c->toolLimitReason();   // T-1033（D-138）：rounds/repeat
             reply["maxToolRounds"] = c->maxToolRounds();
             reply["busy"] = c->busy();
             reply["lastError"] = c->lastError();

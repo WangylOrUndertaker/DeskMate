@@ -98,6 +98,23 @@ QString saveReplyImageFromUrl(const QString &url, const QString &idHint, const Q
     f.close();
     return path;
 }
+
+// T-1033（D-138）：判断错误体是否为「不支持护栏参数」（仅对带了三参数的请求降级重发用）。
+bool looksLikeUnsupportedGuardParam(const QString &rawLower)
+{
+    const bool mentionsParam = rawLower.contains(QStringLiteral("frequency_penalty"))
+        || rawLower.contains(QStringLiteral("presence_penalty"))
+        || rawLower.contains(QStringLiteral("max_tokens"));
+    if (!mentionsParam)
+        return false;
+    return rawLower.contains(QStringLiteral("unsupported"))
+        || rawLower.contains(QStringLiteral("not support"))
+        || rawLower.contains(QStringLiteral("不支持"))
+        || rawLower.contains(QStringLiteral("unknown"))
+        || rawLower.contains(QStringLiteral("invalid"))
+        || rawLower.contains(QStringLiteral("extra"))
+        || rawLower.contains(QStringLiteral("unrecognized"));
+}
 } // namespace
 
 OpenAiLlmClient::OpenAiLlmClient(QObject *parent)
@@ -302,6 +319,20 @@ int OpenAiLlmClient::sendChat(const LlmConfig &config,
         body.insert(QStringLiteral("tools"), tools);
         body.insert(QStringLiteral("tool_choice"), QStringLiteral("auto"));
     }
+    // T-1033（D-138）：请求体护栏——限制单轮输出上限 + 轻度频率/存在惩罚，抑制模型复读。
+    // 对不支持这些参数的模型（如 o1/o3）自动降级：记下不带三参数的 body 供重发。
+    m_guardSent = false;
+    if (m_guardParamsAllowed) {
+        body.insert(QStringLiteral("max_tokens"), kMaxTokens);
+        body.insert(QStringLiteral("frequency_penalty"), kFrequencyPenalty);
+        body.insert(QStringLiteral("presence_penalty"), kPresencePenalty);
+        m_lastRequest = request;
+        m_retryBody = body;
+        m_retryBody.remove(QStringLiteral("max_tokens"));
+        m_retryBody.remove(QStringLiteral("frequency_penalty"));
+        m_retryBody.remove(QStringLiteral("presence_penalty"));
+        m_guardSent = true;
+    }
 
     ++m_requestId;
     m_activeId = m_requestId;
@@ -319,6 +350,7 @@ int OpenAiLlmClient::sendChat(const LlmConfig &config,
 
 void OpenAiLlmClient::cancel()
 {
+    m_guardSent = false;
     if (!m_reply)
         return;
     disconnect(m_reply, nullptr, this, nullptr);
@@ -508,6 +540,24 @@ void OpenAiLlmClient::onFinished()
     m_reply = nullptr;
     m_activeId = 0;
 
+    // T-1033（D-138）：护栏参数不被该模型支持（400/422 等）→ 去掉三参数用同一请求 id 重发一次，
+    // 本客户端实例之后不再带护栏参数（等价于旧行为，不引入新问题）。必须放在错误分支之前：
+    // HTTP 4xx 在 Qt 里往往同时带 err != NoError。
+    if (m_guardSent && httpCode != 200 && httpCode != 0
+        && looksLikeUnsupportedGuardParam(raw.toLower())) {
+        m_guardSent = false;
+        m_guardParamsAllowed = false;
+        resetRequestState();
+        m_activeId = id;
+        m_reply = m_nam.post(m_lastRequest,
+                             QJsonDocument(m_retryBody).toJson(QJsonDocument::Compact));
+        connect(m_reply, &QNetworkReply::readyRead, this, &OpenAiLlmClient::onReadyRead);
+        connect(m_reply, &QNetworkReply::finished, this, &OpenAiLlmClient::onFinished);
+        m_connectTimer->start();
+        m_idleTimer->setInterval(kFirstTokenMs);
+        m_idleTimer->start();
+        return;
+    }
     if (err != QNetworkReply::NoError) {
         // D-94：中途连接关闭（模型/服务端断开）与一般网络错误区分开，
         // 且**已收到部分正文时不丢弃**——把已收内容随错误一起呈现，
@@ -534,6 +584,7 @@ void OpenAiLlmClient::onFinished()
         emit failed(id, friendlyError(raw, httpCode));
         return;
     }
+    m_guardSent = false;
     if (!m_sawDone)
         qWarning() << "[Llm] stream ended without [DONE]; fullText length =" << m_fullText.size();
 

@@ -177,6 +177,7 @@ set(DESKMATE_FEATURES_SOURCES
     features/conversation/ChatScrollController.cpp
     features/conversation/LocalSkillRouter.cpp
     features/conversation/ConnProbe.cpp
+    features/conversation/ConversationLoopGuard.cpp
     features/feishu/FeishuExtension.cpp
     features/manual/FeatureManual.cpp
     features/localfiles/LocalFilesExtension.cpp

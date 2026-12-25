@@ -7,6 +7,7 @@
 #include <QList>
 #include <QPair>
 #include <QString>
+#include <QHash>
 #include <functional>
 
 #include "integration/ILlmClient.h"
@@ -19,6 +20,8 @@ class ToolLoopController : public QObject
     Q_OBJECT
 public:
     static constexpr int kMaxToolRounds = 20;
+    // T-1033（D-138）：同一工具同参数反复调用的熔断阈值（第 3 次同签名即暂停，不再执行该批）。
+    static constexpr int kMaxSameCallRepeats = 3;
 
     // T-1024（D-134）：新增 steps（有序步骤时间线：每轮思考/每次工具各一步，带用时）。
     using AppendMessageFn = std::function<void(const QString &role, const QString &content,
@@ -57,6 +60,8 @@ public:
     void reset();
 
     bool toolLimitReached() const { return m_toolLimitReached; }
+    // T-1033（D-138）：暂停原因（"rounds" / "repeat"；未暂停为空）。
+    QString toolLimitReason() const { return m_toolLimitReason; }
     void injectToolLimitForTest(bool reached);
     QString collectToolPartial() const;
 
@@ -95,6 +100,7 @@ signals:
 
 private:
     void clearToolLimit();
+    void reachToolLimit(const QString &reason);
     void setBusy(bool b);
     void setError(const QString &e);
 
@@ -102,6 +108,8 @@ private:
     QList<ChatMessage> m_toolContext;
     int m_toolRound = 0;
     bool m_toolLimitReached = false;
+    QString m_toolLimitReason;
+    QHash<QString, int> m_sigCounts;   // T-1033（D-138）：工具调用签名出现次数
     QList<QPair<QString, QString>> m_toolDoneResults;
     QList<ToolCall> m_pendingCalls;
     int m_toolBatchRequest = 0;

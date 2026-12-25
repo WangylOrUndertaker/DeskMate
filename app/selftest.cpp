@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E80 断言。
+// 进程内行为自检（--selftest）：E1~E82 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -32,6 +32,7 @@
 #include <QDir>
 #include <QFile>
 #include <algorithm>
+#include <memory>
 #include <QAtomicInt>
 #include <functional>
 #include <windows.h>
@@ -134,6 +135,7 @@ public:
         QString text;        // Final 的正文 / Fail 的错误文案
         QString callId;      // Tool 的调用 id
         QString toolName;    // Tool 的工具名
+        QString toolArgs;    // T-1033：Tool 的参数（空 → "{}"）
     };
     QList<Step> script;              // 按顺序消费；用完默认 final("ok")
     QList<QList<ChatMessage>> seen;  // 每次 chat() 收到的完整上下文
@@ -150,13 +152,32 @@ public:
         if (busyId != 0)
             emit deltaReceived(busyId, text);
     }
+    // T-1033（D-138）：慢流式（stream=true）下由测试驱动真实 finished / failed 信号。
+    void emitFinished(const QString &text)
+    {
+        if (busyId != 0) {
+            const int id = busyId;
+            busyId = 0;
+            emit finished(id, text);
+        }
+    }
+    void emitFailed(const QString &message)
+    {
+        if (busyId != 0) {
+            const int id = busyId;
+            busyId = 0;
+            emit failed(id, message);
+        }
+    }
 
     LlmConfig appliedConfig;
     int setConfigCalls = 0;
     int probeCalls = 0;
     LlmConfig lastProbeConfig;
+    QJsonArray lastProbeTools;   // T-1033：探针请求携带的 tools（函数调用探针）
     QString probeReply = QStringLiteral("ok");
     QString probeFail;
+    bool probeToolCalls = false;  // T-1033：探针请求带 tools 时是否返回原生 tool_calls
     void setConfig(const LlmConfig &c) override { appliedConfig = c; ++setConfigCalls; }
     LlmConfig config() const override
     {
@@ -170,20 +191,30 @@ public:
     }
     bool isConfigured() const override { return configured; }
     int chatWithConfig(const LlmConfig &config, const QList<ChatMessage> &,
-                       const QJsonArray & = QJsonArray()) override
+                       const QJsonArray &tools = QJsonArray()) override
     {
         ++probeCalls;
         lastProbeConfig = config;
+        lastProbeTools = tools;
         const int id = nextId++;
         busyId = id;
         if (stream)
             return id;
-        QTimer::singleShot(0, this, [this, id]() {
+        QTimer::singleShot(0, this, [this, id, tools]() {
             if (busyId != id)
                 return;
             busyId = 0;
             if (!probeFail.isEmpty()) {
                 emit failed(id, probeFail);
+                return;
+            }
+            // T-1033：函数调用探针（带 tools）且替身配置为支持 → 返回原生 tool_calls。
+            if (probeToolCalls && !tools.isEmpty()) {
+                ToolCall tc;
+                tc.id = QStringLiteral("call_probe");
+                tc.name = Text::Conv::kProbeToolName;
+                tc.arguments = QStringLiteral("{\"text\":\"好\"}");
+                emit toolCallsReceived(id, QList<ToolCall>{tc});
                 return;
             }
             emit finished(id, probeReply);
@@ -194,6 +225,8 @@ public:
     {
         seen.append(messages);
         seenTools.append(tools);
+        if (!tools.isEmpty())
+            lastProbeTools = tools;   // T-1033：函数调用探针的 tools
         const int id = nextId++;
         busyId = id;
         if (stream)
@@ -202,7 +235,7 @@ public:
         if (!script.isEmpty())
             st = script.takeFirst();
         // 异步语义：调用方拿 id 后再回（单发 0ms 定时器，不递归进调用栈）。
-        QTimer::singleShot(0, this, [this, id, st]() {
+        QTimer::singleShot(0, this, [this, id, st, tools]() {
             if (busyId != id)
                 return;   // 已被新一轮/cancel 作废
             busyId = 0;
@@ -210,10 +243,22 @@ public:
                 ToolCall tc;
                 tc.id = st.callId.isEmpty() ? QStringLiteral("call_%1").arg(id) : st.callId;
                 tc.name = st.toolName;
-                tc.arguments = QStringLiteral("{}");
+                tc.arguments = st.toolArgs.isEmpty() ? QStringLiteral("{}") : st.toolArgs;
                 emit toolCallsReceived(id, QList<ToolCall>{tc});
             } else if (st.kind == Fail) {
                 emit failed(id, st.text);
+            } else if (tools.isEmpty()) {
+                emit finished(id, st.text.isEmpty() ? QStringLiteral("ok") : st.text);
+            } else if (!probeFail.isEmpty()) {
+                // T-1033：带 tools 的探针请求模拟服务端拒绝（tools 参数不支持）
+                emit failed(id, probeFail);
+            } else if (probeToolCalls) {
+                // T-1033：函数调用探针（带 tools）且替身配置为支持 → 返回原生 tool_calls
+                ToolCall tc;
+                tc.id = QStringLiteral("call_probe");
+                tc.name = Text::Conv::kProbeToolName;
+                tc.arguments = QStringLiteral("{\"text\":\"好\"}");
+                emit toolCallsReceived(id, QList<ToolCall>{tc});
             } else {
                 emit finished(id, st.text.isEmpty() ? QStringLiteral("ok") : st.text);
             }
@@ -265,7 +310,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E80 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E82 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -2626,6 +2671,8 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                     FakeLlmClient::Step st;
                     st.kind = FakeLlmClient::Tool;
                     st.toolName = QStringLiteral("list_tasks");
+                    // T-1033（D-138）：每次参数不同——同签名熔断不介入，仍由 20 轮上限判定
+                    st.toolArgs = QStringLiteral("{\"page\":%1}").arg(i);
                     fake.script.append(st);
                 }
                 const bool accepted = conv69->sendMessage(QStringLiteral("请列出当前任务列表"));
@@ -2656,6 +2703,8 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                                 && f69(uL, "toolLimitText").toString().contains(QStringLiteral("20")),
                          "真实撞上限后界面提示条显示（20 次 / 是否继续）");
                 expect69(loopOk, conv69->maxToolRounds() == 20, "maxToolRounds 常量 20");
+                expect69(loopOk, conv69->toolLimitReason() == QStringLiteral("rounds"),
+                         "暂停原因为 rounds（轮数上限，T-1033 新增原因字段）");
             }
             // ③ 停止：已成功的工具结果直呈（附 20 条工具步骤元数据），清暂停态
             {
@@ -2693,6 +2742,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                     FakeLlmClient::Step st;
                     st.kind = FakeLlmClient::Tool;
                     st.toolName = QStringLiteral("list_tasks");
+                    st.toolArgs = QStringLiteral("{\"page\":%1}").arg(i);   // T-1033：参数不同
                     fake.script.append(st);
                 }
                 conv69->sendMessage(QStringLiteral("请列出当前任务列表"));
@@ -4696,8 +4746,9 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             const int callsBefore74 = fake74.probeCalls;
             const bool clicked74 = shell->settingsEditTestConnForTest();
             waitMs74(220);
-            expect74(ok74, clicked74 && fake74.probeCalls == callsBefore74 + 1,
-                     "测试连接按草稿发起探针请求");
+            // T-1033（D-138）：两步探针——文本连通性 + 函数调用能力各一次
+            expect74(ok74, clicked74 && fake74.probeCalls == callsBefore74 + 2,
+                     "测试连接按草稿发起探针请求（连通性+函数调用两步）");
             expect74(ok74, fake74.lastProbeConfig.baseUrl == QStringLiteral("https://draft.example/v1")
                           && fake74.lastProbeConfig.model == QStringLiteral("draft-model-x")
                           && fake74.lastProbeConfig.apiKey == QStringLiteral("draft-key-x"),
@@ -4713,7 +4764,8 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             waitMs74(60);
             const bool clicked74b = shell->settingsEditTestConnForTest();
             waitMs74(220);
-            expect74(ok74, clicked74b && fake74.probeCalls == callsBefore74 + 2
+            // 第二步失败（模型不存在）在第一步就终止 → 只多 1 次（累计 +3）
+            expect74(ok74, clicked74b && fake74.probeCalls == callsBefore74 + 3
                           && fake74.lastProbeConfig.model == QStringLiteral("draft-bogus-model"),
                      "再次测试使用改后的草稿模型名");
             expect74(ok74, conv74->connCheckText().contains(QStringLiteral("模型不存在"))
@@ -5905,6 +5957,634 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             qWarning().noquote() << "[DeskMate][selftest] E80 失败原因：" << why80.join(QStringLiteral("；"));
         check(80, ok80, "思考步骤时间线：normalizeSteps兜底/流式步骤有序带用时/落盘steps/组折叠与命令/历史卡片默认折叠");
     } else skip(80, "思考步骤时间线");
+
+    // ---- T-1033 / D-138：对话防死循环护栏（E81，B 档）----
+    // 用户实测（vLLM/Qwen3 未开函数调用）：对话里反复输出「（执行）list_dir (path: ...) ...
+    // （等待）」死循环。五道护栏：①流式复读熔断；②伪工具调用识别与纠偏（只重试一次）；
+    // ③请求体护栏（max_tokens/频率惩罚/存在惩罚）+不支持时自动降级；④同签名工具调用熔断；
+    // ⑤原生函数调用探针（E82）。本断言守①②③④与误报防护。
+    if (want(81)) {
+        bool ok81 = true;
+        QStringList why81;
+        auto expect81 = [&why81](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why81 << QString::fromUtf8(what); }
+        };
+        auto waitMs81 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        auto waitUntil81 = [](const std::function<bool()> &pred, int timeoutMs) {
+            QElapsedTimer t;
+            t.start();
+            while (!pred() && t.elapsed() < timeoutMs) {
+                QEventLoop loop;
+                QTimer::singleShot(5, &loop, &QEventLoop::quit);
+                loop.exec();
+            }
+            return pred();
+        };
+        auto mkFinal81 = [](const QString &text) {
+            FakeLlmClient::Step st;
+            st.kind = FakeLlmClient::Final;
+            st.text = text;
+            return st;
+        };
+
+        // ① 纯函数抽检：复读尾部检测 / 伪工具调用识别 / 签名归一化
+        {
+            const QString repLine = QStringLiteral("我正在读取目录并查看其中的文件列表并等待结果返回");
+            expect81(ok81, detectRepeatTail(repLine.repeated(6)).repeated, "复读检测：单行块重复 6 次命中");
+            expect81(ok81, detectRepeatTail(QStringLiteral("ab").repeated(200)).repeated, "复读检测：小周期命中");
+            expect81(ok81, !detectRepeatTail(repLine + repLine).repeated, "复读检测：仅重复 2 次不误报");
+            QString normalText;
+            for (int i = 0; i < 16; ++i)
+                normalText += QStringLiteral("第 %1 条互不相同的内容。\n").arg(i);
+            expect81(ok81, !detectRepeatTail(normalText).repeated, "复读检测：正常多行内容不误报");
+            const QStringList tnames = {QStringLiteral("list_dir"), QStringLiteral("list_tasks")};
+            expect81(ok81, looksLikePseudoToolCall(
+                         QStringLiteral("（执行）list_dir (path: \"F:/DeskMateCache/Data\")\n（等待）"), tnames),
+                     "伪调用识别：（执行）list_dir (path: ...) 命中");
+            expect81(ok81, looksLikePseudoToolCall(QStringLiteral("<tool_call>{}</tool_call>"), tnames),
+                     "伪调用识别：<tool_call> 标签命中");
+            expect81(ok81, looksLikePseudoToolCall(
+                         QStringLiteral("{\"name\":\"list_dir\",\"arguments\":{}}"), tnames),
+                     "伪调用识别：JSON 形态命中");
+            expect81(ok81, !looksLikePseudoToolCall(
+                         QStringLiteral("工具调用会生成 tool_calls 字段，每个调用包含 name 与 arguments；"
+                                        "这里的 list_dir 只是举例说明，不是真的操作。"), tnames),
+                     "伪调用识别：讲解性文字不误报");
+            expect81(ok81, !looksLikePseudoToolCall(QStringLiteral("（执行）unknown_tool (path: \"x\")"), tnames),
+                     "伪调用识别：未知工具名不误报");
+            expect81(ok81, canonicalJsonArgs(QStringLiteral("{\"b\":1, \"a\":2}"))
+                               == canonicalJsonArgs(QStringLiteral("{\"a\":2,\"b\":1}")),
+                     "签名归一化：键序/空白差异等价");
+            expect81(ok81, toolCallSignature(QStringLiteral("list_dir"), QStringLiteral("{}"))
+                               != toolCallSignature(QStringLiteral("list_dir"), QStringLiteral("{\"path\":\"x\"}")),
+                     "签名：参数不同则签名不同");
+        }
+
+        // ②~⑤ 真实扩展（临时保存根 + 假客户端，脱离网络）：
+        //   流式复读中止不落盘 / 正常回复不受影响 / 伪调用一次纠偏 / 持续伪调用终止 / 误报防护
+        {
+            QTemporaryDir tmp81;
+            const QString savedRoot81 = DataPaths::saveRoot();
+            if (tmp81.isValid()) {
+                DataPaths::setSaveRoot(tmp81.path());
+                FakeCreds creds81;
+                FakeLlmClient fake81;
+                CapabilityBus bus81;
+                CapabilityBus::ToolSpec ld;
+                ld.name = QStringLiteral("list_dir");
+                ld.title = QStringLiteral("列目录");
+                ld.description = QStringLiteral("列出目录");
+                ld.handler = [](const QJsonObject &) {
+                    QJsonObject r;
+                    r.insert(QStringLiteral("ok"), true);
+                    r.insert(QStringLiteral("result"), QStringLiteral("a.txt\nb.txt"));
+                    return r;
+                };
+                bus81.registerTool(ld);
+                ConversationExtension ext81(&fake81, &creds81, &bus81);
+                ext81.initialize();
+                ext81.setEnabled(true);
+                ext81.saveApiConfig(QStringLiteral("http://fake.local/v1"), QStringLiteral("Qwen3"),
+                                    QStringLiteral("k"));
+                ext81.clearHistory();
+                fake81.script.clear();
+                fake81.seen.clear();
+                fake81.seenTools.clear();
+
+                // ② 流式复读熔断：重复句增量 → 提前中止、报错含「重复输出」、不落盘垃圾、不卡 busy
+                fake81.stream = true;
+                const QString rep81 = QStringLiteral("（执行）list_dir (path: \"F:/DeskMateCache/Data\"）等待结果\n");
+                const bool sent81 = ext81.sendMessage(QStringLiteral("请简单介绍一下你自己"));
+                expect81(ok81, sent81 && ext81.busy(), "流式用例：消息发出且进入响应中");
+                int emitted81 = 0;
+                for (int i = 0; i < 20 && ext81.busy(); ++i) {
+                    fake81.emitDelta(rep81);
+                    ++emitted81;
+                    waitMs81(5);
+                }
+                expect81(ok81, !ext81.busy() && emitted81 < 20,
+                         "流式复读：未满 20 段即提前熔断中止（不死循环读完）");
+                expect81(ok81, ext81.lastError().contains(QStringLiteral("重复输出")),
+                         "流式复读：报错说明「检测到模型在重复输出相同内容」");
+                expect81(ok81, ext81.streamingText().isEmpty(), "流式复读：半截复读被清空（不残留在流式区）");
+                expect81(ok81, ext81.totalCount() == 1, "流式复读：不落盘（只有用户那 1 条消息）");
+                expect81(ok81, fake81.busyId == 0, "流式复读：底层请求已取消（不占连接）");
+
+                // 正常流式不受影响：不同内容增量 → 仍 busy 无错 → finished 正常落盘
+                const bool sent81b = ext81.sendMessage(QStringLiteral("请简单介绍一下你自己"));
+                waitMs81(10);
+                fake81.emitDelta(QStringLiteral("这是一个正常的流式回答，"));
+                fake81.emitDelta(QStringLiteral("内容各不相同，不会触发复读检测。"));
+                waitMs81(80);   // 等 60ms 流式刷新定时器
+                expect81(ok81, sent81b && ext81.busy() && ext81.lastError().isEmpty()
+                              && ext81.streamingText().contains(QStringLiteral("正常的流式回答")),
+                         "正常流式：增量正常显示、无报错、不误伤");
+                fake81.emitFinished(QStringLiteral("这是一个正常的流式回答，内容各不相同，不会触发复读检测。"));
+                waitMs81(80);
+                expect81(ok81, !ext81.busy() && ext81.totalCount() == 3 && ext81.lastError().isEmpty(),
+                         "正常流式：结束后正常落盘（3 条：中断轮用户消息 + 本轮用户/助手）且无残留错误");
+                fake81.stream = false;
+
+                // ③ 伪工具调用：首次纠偏重试一次（不落盘、不重复保存用户消息）→ 第二次正常答复
+                ext81.clearHistory();
+                fake81.script.clear();
+                fake81.seen.clear();
+                fake81.seenTools.clear();
+                fake81.script.append(mkFinal81(
+                    QStringLiteral("（执行）list_dir (path: \"F:/DeskMateCache/Data\")\n（等待）")));
+                fake81.script.append(mkFinal81(QStringLiteral("目录里有 a.txt 和 b.txt 两个文件。")));
+                const bool sent81c = ext81.sendMessage(QStringLiteral("请简单介绍一下你自己"));
+                expect81(ok81, sent81c, "伪调用纠偏：消息被接受");
+                const bool done81c = waitUntil81(
+                    [&ext81]() { return !ext81.busy() && ext81.totalCount() == 2; }, 5000);
+                expect81(ok81, done81c, "伪调用纠偏：重试后正常答复落盘（totalCount=2）");
+                expect81(ok81, fake81.seen.size() == 2, "伪调用纠偏：只重试一次（模型共被调用 2 次）");
+                if (fake81.seen.size() == 2) {
+                    const QList<ChatMessage> ctx2 = fake81.seen.at(1);
+                    const bool sysHint = !ctx2.isEmpty()
+                        && ctx2.first().role == QLatin1String("system")
+                        && ctx2.first().content.contains(QStringLiteral("请直接发起函数调用"));
+                    bool hasPseudoAsst = false;
+                    for (const ChatMessage &m : ctx2)
+                        if (m.role == QLatin1String("assistant")
+                            && m.content.contains(QStringLiteral("（执行）list_dir")))
+                            hasPseudoAsst = true;
+                    expect81(ok81, sysHint, "伪调用纠偏：第二次请求 system 并入纠偏提示（请直接发起函数调用）");
+                    expect81(ok81, hasPseudoAsst, "伪调用纠偏：上下文带上刚被判定为伪调用的助手原文");
+                    bool toolsDeclared = false;
+                    for (const QJsonValue &v : fake81.seenTools.at(1))
+                        if (v.toObject().value(QStringLiteral("function")).toObject()
+                                .value(QStringLiteral("name")).toString() == QStringLiteral("list_dir"))
+                            toolsDeclared = true;
+                    expect81(ok81, toolsDeclared, "伪调用纠偏：第二次请求仍带 tools 声明");
+                }
+                if (ext81.totalCount() == 2) {
+                    expect81(ok81,
+                             ext81.messages().last().toMap().value(QStringLiteral("content")).toString()
+                                 == QStringLiteral("目录里有 a.txt 和 b.txt 两个文件。"),
+                             "伪调用纠偏：最后一条为正常答复（不含伪调用文字）");
+                }
+                expect81(ok81, ext81.lastError().isEmpty(), "伪调用纠偏：全程无残留错误");
+
+                // ④ 持续伪调用：第二次仍写文字 → 终止并提示开启函数调用（绝不无限重试）
+                ext81.clearHistory();
+                fake81.script.clear();
+                fake81.seen.clear();
+                fake81.seenTools.clear();
+                fake81.script.append(mkFinal81(
+                    QStringLiteral("（执行）list_dir (path: \"F:/DeskMateCache/Data\")\n（等待）")));
+                fake81.script.append(mkFinal81(
+                    QStringLiteral("（执行）list_dir (path: \"F:/DeskMateCache/Data\")\n（等待）")));
+                const bool sent81d = ext81.sendMessage(QStringLiteral("请简单介绍一下你自己"));
+                const bool done81d = waitUntil81([&ext81]() { return !ext81.busy(); }, 5000);
+                expect81(ok81, sent81d && done81d, "持续伪调用：请求结束（不挂起）");
+                expect81(ok81, fake81.seen.size() == 2, "持续伪调用：只重试一次就终止（绝无无限循环）");
+                expect81(ok81, ext81.totalCount() == 1, "持续伪调用：不落盘伪调用垃圾（只有用户 1 条）");
+                expect81(ok81, ext81.lastError().contains(QStringLiteral("--enable-auto-tool-choice")),
+                         "持续伪调用：报错给出服务端开启函数调用的方法（vLLM 启动参数）");
+                expect81(ok81, ext81.streamingText().isEmpty(), "持续伪调用：流式区为空");
+
+                // ⑤ 误报防护：正常讲解文字提到 tool_calls/list_dir 不触发纠偏
+                ext81.clearHistory();
+                fake81.script.clear();
+                fake81.seen.clear();
+                fake81.seenTools.clear();
+                const QString explain81 = QStringLiteral(
+                    "工具调用（function calling）会生成 tool_calls 字段，每个调用包含 name 与 arguments 两个键；"
+                    "这里的 list_dir 只是举例说明，不是真的操作。");
+                fake81.script.append(mkFinal81(explain81));
+                ext81.sendMessage(QStringLiteral("请简单介绍一下你自己"));
+                const bool done81e = waitUntil81(
+                    [&ext81]() { return !ext81.busy() && ext81.totalCount() == 2; }, 5000);
+                expect81(ok81, done81e && fake81.seen.size() == 1, "误报防护：讲解文字直接落盘（不重试）");
+                expect81(ok81, ext81.lastError().isEmpty(), "误报防护：无报错");
+                if (ext81.totalCount() == 2) {
+                    expect81(ok81,
+                             ext81.messages().last().toMap().value(QStringLiteral("content")).toString()
+                                 == explain81,
+                             "误报防护：正文原样保留");
+                }
+                ext81.shutdown();
+                DataPaths::setSaveRoot(savedRoot81);
+            } else {
+                expect81(ok81, false, "临时保存根创建失败");
+            }
+        }
+
+        // ⑥ 同签名熔断（真实主窗链路，仿 E69）：同一工具同参数第 3 次 → 暂停(repeat) + 提示条文案
+        //   + 继续后计数清零；不同参数 2 轮不熔断
+        {
+            ConversationExtension *conv81 = core.conversation();
+            if (conv81) {
+                core.handleCommandForTest(QStringLiteral("open-chat"), QString());
+                waitMs81(450);
+                conv81->clearHistory();
+                waitUntil81([conv81]() { return !conv81->busy(); }, 2000);
+                ILlmClient *origLlm81 = conv81->llmClient();
+                FakeLlmClient fakeG;
+                conv81->setLlmForTest(&fakeG);
+                auto ux81 = [&core]() {
+                    return core.handleCommandForTest(QStringLiteral("chat-ux-state"), QString())
+                               .value(QStringLiteral("ux")).toObject();
+                };
+                for (int i = 0; i < 3; ++i) {
+                    FakeLlmClient::Step st;
+                    st.kind = FakeLlmClient::Tool;
+                    st.toolName = QStringLiteral("list_tasks");
+                    st.toolArgs = QStringLiteral("{}");
+                    fakeG.script.append(st);
+                }
+                const bool acc81 = conv81->sendMessage(QStringLiteral("请列出当前任务列表"));
+                const bool reached81 = waitUntil81(
+                    [conv81]() { return conv81->toolLimitReached(); }, 6000);
+                expect81(ok81, acc81 && reached81, "同签名熔断：第 3 次同工具同参数调用 → 暂停");
+                expect81(ok81, conv81->toolLimitReason() == QStringLiteral("repeat"),
+                         "同签名熔断：暂停原因为 repeat");
+                expect81(ok81, !conv81->busy() && conv81->lastError().isEmpty(),
+                         "同签名熔断：暂停后 busy=false 且不是错误");
+                expect81(ok81, fakeG.seen.size() == 3, "同签名熔断：模型共被调用 3 次（第 3 次触发熔断不执行）");
+                expect81(ok81, conv81->totalCount() == 1, "同签名熔断：不落盘（只有用户 1 条）");
+                waitMs81(180);
+                const QJsonObject u81 = ux81();
+                expect81(ok81, u81.value(QStringLiteral("toolLimitBarVisible")).toBool()
+                              && u81.value(QStringLiteral("toolLimitText")).toString()
+                                     .contains(QStringLiteral("反复调用同一个工具")),
+                         "同签名熔断：界面提示条显示「反复调用同一个工具」文案");
+                const QJsonObject ts81 = core.handleCommandForTest(QStringLiteral("conv-tool-state"), QString());
+                expect81(ok81, ts81.value(QStringLiteral("toolLimitReason")).toString() == QStringLiteral("repeat"),
+                         "conv-tool-state 返回 toolLimitReason=repeat");
+                // 继续：计数清零重新给预算 → 最终答复落盘
+                fakeG.script.append(mkFinal81(QStringLiteral("继续后的最终答复")));
+                const bool cont81 = conv81->continueToolLoop();
+                const bool done81 = waitUntil81([conv81]() { return !conv81->busy(); }, 5000);
+                expect81(ok81, cont81 && done81, "同签名熔断：继续后请求完成");
+                expect81(ok81, conv81->totalCount() == 2 && !conv81->toolLimitReached()
+                              && conv81->toolLimitReason().isEmpty(),
+                         "同签名熔断：继续后暂停态与原因清空、终答落盘");
+                if (conv81->totalCount() == 2) {
+                    expect81(ok81,
+                             conv81->messages().last().toMap().value(QStringLiteral("content")).toString()
+                                 == QStringLiteral("继续后的最终答复"),
+                             "同签名熔断：最后一条为最终答复");
+                }
+                // 不同参数 2 轮 + 终答：不触发同签名熔断（阈值 3、参数各异）
+                conv81->clearHistory();
+                waitMs81(80);
+                fakeG.script.clear();
+                fakeG.seen.clear();
+                for (int i = 0; i < 2; ++i) {
+                    FakeLlmClient::Step st;
+                    st.kind = FakeLlmClient::Tool;
+                    st.toolName = QStringLiteral("list_tasks");
+                    st.toolArgs = QStringLiteral("{\"page\":%1}").arg(i);
+                    fakeG.script.append(st);
+                }
+                fakeG.script.append(mkFinal81(QStringLiteral("两轮不同参数后的答复")));
+                conv81->sendMessage(QStringLiteral("请列出当前任务列表"));
+                const bool done81b = waitUntil81(
+                    [conv81]() { return !conv81->busy() && conv81->totalCount() == 2; }, 5000);
+                expect81(ok81, done81b && !conv81->toolLimitReached()
+                              && conv81->messages().last().toMap().value(QStringLiteral("content")).toString()
+                                     == QStringLiteral("两轮不同参数后的答复"),
+                         "不同参数的多轮调用不触发熔断（不误伤正常工具循环）");
+                conv81->setLlmForTest(origLlm81);
+                conv81->clearHistory();
+                waitMs81(120);
+            } else {
+                expect81(ok81, false, "conversation 扩展不存在");
+            }
+        }
+
+        // ⑦ 请求体护栏与优雅降级（真实客户端 + 本地假服务，仿 E78）：
+        //   ① 正常模型：请求体带 max_tokens/frequency_penalty/presence_penalty（+ tools/tool_choice）
+        //   ② 不支持护栏参数的模型：首个请求 400 unsupported → 自动去掉三参数重发一次成功；
+        //      之后同一实例请求不再带三参数（等价旧行为）
+        {
+            // ① 正常模型
+            {
+                QTcpServer srv81;
+                QByteArray reqRaw81;
+                bool replied81 = false;
+                QJsonObject gotBody81;
+                if (srv81.listen(QHostAddress::LocalHost, 0)) {
+                    QObject::connect(&srv81, &QTcpServer::newConnection, &srv81, [&]() {
+                        QTcpSocket *c = srv81.nextPendingConnection();
+                        if (!c) return;
+                        QObject::connect(c, &QTcpSocket::readyRead, &srv81, [&, c]() {
+                            reqRaw81 += c->readAll();
+                            const int sep = reqRaw81.indexOf("\r\n\r\n");
+                            if (sep < 0) return;
+                            const int bodyStart = sep + 4;
+                            int contentLen = -1;
+                            for (const QByteArray &line : reqRaw81.left(sep).split('\n')) {
+                                const QByteArray l = line.trimmed();
+                                if (l.toLower().startsWith("content-length:"))
+                                    contentLen = l.mid(15).trimmed().toInt();
+                            }
+                            if (contentLen < 0 || reqRaw81.size() - bodyStart < contentLen) return;
+                            if (replied81) return;
+                            replied81 = true;
+                            gotBody81 = QJsonDocument::fromJson(
+                                reqRaw81.mid(bodyStart, contentLen)).object();
+                            const QByteArray sse =
+                                "data: {\"choices\":[{\"delta\":{\"content\":\"好\"}}]}\n\n"
+                                "data: [DONE]\n\n";
+                            c->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                                     "Connection: close\r\nContent-Length: " + QByteArray::number(sse.size())
+                                     + "\r\n\r\n" + sse);
+                            c->flush();
+                            c->disconnectFromHost();
+                        });
+                    });
+                    OpenAiLlmClient real81;
+                    LlmConfig cfg81;
+                    cfg81.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv81.serverPort());
+                    cfg81.model = QStringLiteral("Qwen3");
+                    cfg81.apiKey = QStringLiteral("VLLM_API_KEY");
+                    real81.setConfig(cfg81);
+                    int gotId81 = 0;
+                    QString gotText81, gotFail81;
+                    QObject::connect(&real81, &ILlmClient::finished, &real81,
+                                     [&](int id, const QString &text) { if (id == gotId81) gotText81 = text; });
+                    QObject::connect(&real81, &ILlmClient::failed, &real81,
+                                     [&](int id, const QString &msg) { if (id == gotId81) gotFail81 = msg; });
+                    QList<ChatMessage> ctx81;
+                    ChatMessage u81; u81.role = QStringLiteral("user"); u81.content = QStringLiteral("你好");
+                    ChatMessage s81; s81.role = QStringLiteral("system"); s81.content = QStringLiteral("系统提示");
+                    ctx81 << s81 << u81;
+                    QJsonArray tools81;
+                    QJsonObject fn81, params81;
+                    fn81.insert(QStringLiteral("name"), QStringLiteral("list_tasks"));
+                    fn81.insert(QStringLiteral("description"), QStringLiteral("d"));
+                    params81.insert(QStringLiteral("type"), QStringLiteral("object"));
+                    params81.insert(QStringLiteral("properties"), QJsonObject());
+                    fn81.insert(QStringLiteral("parameters"), params81);
+                    QJsonObject t81;
+                    t81.insert(QStringLiteral("type"), QStringLiteral("function"));
+                    t81.insert(QStringLiteral("function"), fn81);
+                    tools81.append(t81);
+                    gotId81 = real81.chat(ctx81, tools81);
+                    waitMs81(600);
+                    expect81(ok81, gotId81 > 0 && replied81 && gotText81 == QStringLiteral("好")
+                                  && gotFail81.isEmpty(),
+                             "护栏请求：正常模型请求成功收到回复");
+                    expect81(ok81, gotBody81.value(QStringLiteral("max_tokens")).toInt()
+                                        == OpenAiLlmClient::kMaxTokens
+                                  && qAbs(gotBody81.value(QStringLiteral("frequency_penalty")).toDouble()
+                                          - OpenAiLlmClient::kFrequencyPenalty) < 1e-9
+                                  && qAbs(gotBody81.value(QStringLiteral("presence_penalty")).toDouble()
+                                          - OpenAiLlmClient::kPresencePenalty) < 1e-9,
+                             "护栏请求：body 带 max_tokens/frequency_penalty/presence_penalty");
+                    expect81(ok81, gotBody81.contains(QStringLiteral("tools"))
+                                  && gotBody81.value(QStringLiteral("tool_choice")).toString() == QStringLiteral("auto"),
+                             "护栏请求：tools/tool_choice 声明保持原样");
+                } else {
+                    expect81(ok81, false, "本地 mock 服务启动失败（护栏请求）");
+                }
+            }
+            // ② 不支持护栏参数的模型 → 自动降级重发一次成功，之后不再带三参数
+            {
+                QTcpServer srv81b;
+                int reqCount81b = 0;
+                QList<QJsonObject> bodies81b;
+                if (srv81b.listen(QHostAddress::LocalHost, 0)) {
+                    QObject::connect(&srv81b, &QTcpServer::newConnection, &srv81b, [&]() {
+                        QTcpSocket *c = srv81b.nextPendingConnection();
+                        if (!c) return;
+                        auto buf = std::make_shared<QByteArray>();
+                        QObject::connect(c, &QTcpSocket::readyRead, &srv81b, [&, c, buf]() {
+                            *buf += c->readAll();
+                            const int sep = buf->indexOf("\r\n\r\n");
+                            if (sep < 0) return;
+                            const int bodyStart = sep + 4;
+                            int contentLen = -1;
+                            for (const QByteArray &line : buf->left(sep).split('\n')) {
+                                const QByteArray l = line.trimmed();
+                                if (l.toLower().startsWith("content-length:"))
+                                    contentLen = l.mid(15).trimmed().toInt();
+                            }
+                            if (contentLen < 0 || buf->size() - bodyStart < contentLen) return;
+                            const QJsonObject body = QJsonDocument::fromJson(
+                                buf->mid(bodyStart, contentLen)).object();
+                            ++reqCount81b;
+                            bodies81b.append(body);
+                            QByteArray resp;
+                            if (body.contains(QStringLiteral("frequency_penalty"))
+                                || body.contains(QStringLiteral("presence_penalty"))
+                                || body.contains(QStringLiteral("max_tokens"))) {
+                                const QByteArray err = QByteArrayLiteral(
+                                    "{\"error\":{\"message\":\"Unsupported parameter: 'frequency_penalty' is not supported with this model.\",\"type\":\"invalid_request_error\"}}");
+                                resp = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
+                                       "Connection: close\r\nContent-Length: " + QByteArray::number(err.size())
+                                       + "\r\n\r\n" + err;
+                            } else {
+                                const QByteArray sse =
+                                    "data: {\"choices\":[{\"delta\":{\"content\":\"好（降级）\"}}]}\n\n"
+                                    "data: [DONE]\n\n";
+                                resp = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                                       "Connection: close\r\nContent-Length: " + QByteArray::number(sse.size())
+                                       + "\r\n\r\n" + sse;
+                            }
+                            c->write(resp);
+                            c->flush();
+                            c->disconnectFromHost();
+                        });
+                    });
+                    OpenAiLlmClient real81b;
+                    LlmConfig cfg81b;
+                    cfg81b.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv81b.serverPort());
+                    cfg81b.model = QStringLiteral("o1-like");
+                    cfg81b.apiKey = QStringLiteral("K");
+                    real81b.setConfig(cfg81b);
+                    int gotId81b = 0;
+                    QString gotText81b, gotFail81b;
+                    QObject::connect(&real81b, &ILlmClient::finished, &real81b,
+                                     [&](int id, const QString &text) { if (id == gotId81b) gotText81b = text; });
+                    QObject::connect(&real81b, &ILlmClient::failed, &real81b,
+                                     [&](int id, const QString &msg) { if (id == gotId81b) gotFail81b = msg; });
+                    QList<ChatMessage> ctx81b;
+                    ChatMessage u81b; u81b.role = QStringLiteral("user"); u81b.content = QStringLiteral("你好");
+                    ctx81b.append(u81b);
+                    gotId81b = real81b.chat(ctx81b);
+                    waitMs81(800);
+                    expect81(ok81, gotId81b > 0 && gotText81b == QStringLiteral("好（降级）")
+                                  && gotFail81b.isEmpty(),
+                             "护栏降级：参数不被支持时自动去掉三参数重发并成功（不报错）");
+                    expect81(ok81, reqCount81b == 2 && bodies81b.size() == 2,
+                             "护栏降级：只多一次请求（带三参数 400 → 不带三参数 200）");
+                    if (bodies81b.size() == 2) {
+                        expect81(ok81, bodies81b.at(0).contains(QStringLiteral("frequency_penalty")), 
+                                 "护栏降级：首请求带护栏参数");
+                        expect81(ok81, !bodies81b.at(1).contains(QStringLiteral("frequency_penalty"))
+                                      && !bodies81b.at(1).contains(QStringLiteral("presence_penalty"))
+                                      && !bodies81b.at(1).contains(QStringLiteral("max_tokens")),
+                                 "护栏降级：重发请求不含三参数（等价旧行为）");
+                    }
+                    // 同一实例再次请求：不再带三参数（已记住该模型不支持）
+                    const int before81b = reqCount81b;
+                    gotText81b.clear();
+                    gotFail81b.clear();
+                    gotId81b = real81b.chat(ctx81b);
+                    waitMs81(600);
+                    expect81(ok81, gotText81b == QStringLiteral("好（降级）") && gotFail81b.isEmpty()
+                                  && reqCount81b == before81b + 1 && bodies81b.size() == 3
+                                  && !bodies81b.at(2).contains(QStringLiteral("frequency_penalty")),
+                             "护栏降级：之后的请求直接不带三参数（只降级一次）");
+                } else {
+                    expect81(ok81, false, "本地 mock 服务启动失败（护栏降级）");
+                }
+            }
+        }
+        if (!ok81)
+            qWarning().noquote() << "[DeskMate][selftest] E81 失败原因：" << why81.join(QStringLiteral("；"));
+        check(81, ok81, "对话防死循环：流式复读熔断/伪工具调用识别纠偏(只重试一次)/同签名熔断/请求体护栏自动降级");
+    } else skip(81, "对话防死循环护栏");
+
+    // ---- T-1033 / D-138：原生函数调用（tool_calls）能力探针（E82，B 档）----
+    // 连通性检查升级为两步：①文本探针判连通；②带 __desk_probe__ 工具的探针判服务端是否
+    // 真返回原生 tool_calls。结果写入 conn-state.json 并在提示文案里说明（不支持时给出
+    // vLLM 开启函数调用的启动参数）。
+    if (want(82)) {
+        bool ok82 = true;
+        QStringList why82;
+        auto expect82 = [&why82](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why82 << QString::fromUtf8(what); }
+        };
+        auto waitMs82 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        auto waitUntil82 = [](const std::function<bool()> &pred, int timeoutMs) {
+            QElapsedTimer t;
+            t.start();
+            while (!pred() && t.elapsed() < timeoutMs) {
+                QEventLoop loop;
+                QTimer::singleShot(5, &loop, &QEventLoop::quit);
+                loop.exec();
+            }
+            return pred();
+        };
+        QTemporaryDir tmp82;
+        const QString savedRoot82 = DataPaths::saveRoot();
+        if (tmp82.isValid()) {
+            DataPaths::setSaveRoot(tmp82.path());
+            FakeCreds creds82;
+            FakeLlmClient llm82;
+            CapabilityBus bus82;
+            ConversationExtension ext82(&llm82, &creds82, &bus82);
+            ext82.initialize();
+            ext82.setEnabled(true);
+            ext82.saveApiConfig(QStringLiteral("http://fake.local/v1"), QStringLiteral("Qwen3"),
+                                QStringLiteral("k"));
+            auto readConnState82 = []() {
+                QFile f(DataPaths::connStateFile());
+                if (!f.open(QIODevice::ReadOnly))
+                    return QJsonObject();
+                return QJsonDocument::fromJson(f.readAll()).object();
+            };
+            auto runCheck82 = [&]() {
+                ext82.checkModelConnection();
+                return waitUntil82([&ext82]() { return !ext82.connChecking(); }, 4000);
+            };
+
+            // ① 服务端不支持原生函数调用（探针第二步只回文字）：两步探针、文案提示、持久化 false
+            llm82.probeToolCalls = false;
+            llm82.probeFail.clear();
+            llm82.seen.clear();
+            llm82.seenTools.clear();
+            expect82(ok82, runCheck82(), "探针检查完成（不支持场景）");
+            expect82(ok82, llm82.seen.size() == 2, "两步探针：先文本、后函数调用各一次请求");
+            if (llm82.seen.size() == 2) {
+                expect82(ok82, llm82.seenTools.at(0).isEmpty(), "第一步文本探针不带 tools");
+                const QJsonArray pt = llm82.seenTools.at(1);
+                bool probeDeclared = pt.size() == 1
+                    && pt.at(0).toObject().value(QStringLiteral("function")).toObject()
+                           .value(QStringLiteral("name")).toString() == Text::Conv::kProbeToolName;
+                expect82(ok82, probeDeclared, "第二步函数调用探针带 __desk_probe__ 工具声明");
+            }
+            expect82(ok82, ext82.connCheckText().contains(QStringLiteral("成功"))
+                          && ext82.connCheckText().contains(QStringLiteral("没有返回原生函数调用"))
+                          && !ext82.connCheckText().contains(QStringLiteral("已支持原生函数调用")),
+                     "不支持时：连通成功文案 + 未返回原生函数调用提示");
+            expect82(ok82, ext82.connCheckText().contains(QStringLiteral("--enable-auto-tool-choice")),
+                     "不支持时：提示给出 vLLM 开启函数调用的启动参数");
+            expect82(ok82, ext82.toolCallsSupported() == 0, "探针结果：toolCallsSupported=0（不支持）");
+            expect82(ok82, readConnState82().value(QStringLiteral("toolCallsSupported")).isBool()
+                          && readConnState82().value(QStringLiteral("toolCallsSupported")).toBool() == false,
+                     "conn-state.json 持久化 toolCallsSupported=false");
+            {
+                // 模拟重启：重新 load 后结果与文案一致（verify_conn_state.py 的跨重启一致性判据）
+                ConnProbe loaded82;
+                loaded82.load();
+                expect82(ok82, loaded82.toolCallsSupported() == 0
+                              && loaded82.connCheckText().contains(QStringLiteral("成功"))
+                              && loaded82.connCheckText().contains(QStringLiteral("没有返回原生函数调用")),
+                         "重启后从 conn-state.json 恢复探针结果与文案（跨重启一致）");
+            }
+
+            // ② 服务端支持原生函数调用：第二步返回 tool_calls → 文案追加「已支持原生函数调用」、持久化 true
+            llm82.probeToolCalls = true;
+            llm82.seen.clear();
+            llm82.seenTools.clear();
+            expect82(ok82, runCheck82(), "探针检查完成（支持场景）");
+            expect82(ok82, llm82.seen.size() == 2, "支持场景：仍为两步探针");
+            expect82(ok82, ext82.connCheckText().contains(QStringLiteral("成功"))
+                          && ext82.connCheckText().contains(QStringLiteral("已支持原生函数调用"))
+                          && !ext82.connCheckText().contains(QStringLiteral("没有返回原生函数调用")),
+                     "支持时：连通成功文案 + 已支持原生函数调用");
+            expect82(ok82, ext82.toolCallsSupported() == 1, "探针结果：toolCallsSupported=1（支持）");
+            expect82(ok82, readConnState82().value(QStringLiteral("toolCallsSupported")).isBool()
+                          && readConnState82().value(QStringLiteral("toolCallsSupported")).toBool() == true,
+                     "conn-state.json 持久化 toolCallsSupported=true");
+
+            // ③ 第二步探针失败（服务端拒绝 tools 参数）：连通仍算成功、工具支持未知(-1)、不写该键
+            llm82.probeToolCalls = false;
+            llm82.probeFail = QStringLiteral("tools 参数不被该服务支持");
+            llm82.seen.clear();
+            llm82.seenTools.clear();
+            expect82(ok82, runCheck82(), "探针检查完成（第二步失败场景）");
+            expect82(ok82, ext82.connCheckText().contains(QStringLiteral("成功"))
+                          && !ext82.connCheckText().contains(QStringLiteral("已支持原生函数调用"))
+                          && !ext82.connCheckText().contains(QStringLiteral("没有返回原生函数调用")),
+                     "第二步失败：连通仍成功、不附加工具调用说明（未知）");
+            expect82(ok82, ext82.toolCallsSupported() == -1, "探针结果：toolCallsSupported=-1（未知）");
+            expect82(ok82, !readConnState82().contains(QStringLiteral("toolCallsSupported")),
+                     "未知时不写 toolCallsSupported 键（旧文件向后兼容）");
+            llm82.probeFail.clear();
+
+            // ④ 草稿测试（未保存配置）：两步探针用草稿配置、结果回显草稿、不改已保存配置
+            llm82.probeToolCalls = true;
+            llm82.seen.clear();
+            llm82.seenTools.clear();
+            llm82.lastProbeTools = QJsonArray();
+            ext82.checkModelConnectionWithConfig(QStringLiteral("http://draft.example/v1"),
+                                                 QStringLiteral("draft-model"),
+                                                 QStringLiteral("draft-key"));
+            const bool draftDone82 = waitUntil82([&ext82]() { return !ext82.connChecking(); }, 4000);
+            expect82(ok82, draftDone82, "草稿测试：两步探针完成");
+            expect82(ok82, ext82.connCheckText().contains(QStringLiteral("成功"))
+                          && ext82.connCheckText().contains(QStringLiteral("已支持原生函数调用")),
+                     "草稿测试：结果回显（成功+已支持原生函数调用）");
+            expect82(ok82, llm82.lastProbeConfig.baseUrl == QStringLiteral("http://draft.example/v1")
+                          && llm82.lastProbeConfig.model == QStringLiteral("draft-model"),
+                     "草稿测试：探针使用草稿配置");
+            expect82(ok82, llm82.lastProbeTools.size() == 1, "草稿测试：第二步带探针工具");
+            expect82(ok82, ext82.apiBaseUrl() == QStringLiteral("http://fake.local/v1"), "草稿测试不改已保存配置");
+            ext82.shutdown();
+            waitMs82(80);
+            DataPaths::setSaveRoot(savedRoot82);
+        } else {
+            expect82(ok82, false, "临时保存根创建失败");
+        }
+        if (!ok82)
+            qWarning().noquote() << "[DeskMate][selftest] E82 失败原因：" << why82.join(QStringLiteral("；"));
+        check(82, ok82, "原生函数调用探针：两步探针(文本+工具)/不支持提示vLLM启动参数/支持与未知判定/持久化与跨重启一致");
+    } else skip(82, "原生函数调用能力探针");
 
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")

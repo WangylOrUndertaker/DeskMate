@@ -68,9 +68,12 @@ void ConversationExtension::wireUnits()
     connect(m_skills, &LocalSkillRouter::messagesChanged, this, &ConversationExtension::messagesChanged);
 
     m_probe->setConfigured([this]() { return m_llm && m_llm->isConfigured(); });
-    m_probe->setChat([this](const QList<ChatMessage> &ctx) { return m_llm ? m_llm->chat(ctx) : 0; });
-    m_probe->setChatWithConfig([this](const LlmConfig &cfg, const QList<ChatMessage> &ctx) {
-        return m_llm ? m_llm->chatWithConfig(cfg, ctx) : 0;
+    m_probe->setChat([this](const QList<ChatMessage> &ctx, const QJsonArray &tools) {
+        return m_llm ? m_llm->chat(ctx, tools) : 0;
+    });
+    m_probe->setChatWithConfig([this](const LlmConfig &cfg, const QList<ChatMessage> &ctx,
+                                      const QJsonArray &tools) {
+        return m_llm ? m_llm->chatWithConfig(cfg, ctx, tools) : 0;
     });
     m_probe->setSavedConfig([this]() { return m_llm ? m_llm->config() : LlmConfig(); });
     connect(m_probe, &ConnProbe::connCheckChanged, this, &ConversationExtension::connCheckChanged);
@@ -492,6 +495,7 @@ bool ConversationExtension::sendMessageWithAttachments(const QString &text,
             return true;
         m_suppressTools = m_skills->isNegationOrQuery(trimmed);
         m_lastUserText = trimmed;
+        m_pseudoRetry = false;   // T-1033（D-138）：新一轮对话，伪调用纠偏重试次数复位
     }
     QStringList validImages;
     if (!m_attach->validateImages(imagePaths, &validImages))
@@ -528,6 +532,7 @@ bool ConversationExtension::dispatchChat(const QList<ChatMessage> &context)
     resetToolLoop();
     m_toolLoop->setContext(context);
     clearTurnMeta();
+    m_nextRepeatCheckAt = 0;   // T-1033（D-138）：新请求从头做复读检测
     m_lastContext = context;
     m_activeRequest = m_llm->chat(context, buildToolsJson());
     if (m_activeRequest == 0) {
@@ -676,66 +681,13 @@ void ConversationExtension::cancel()
     emit streamingChanged();
 }
 
-void ConversationExtension::onDelta(int requestId, const QString &text)
-{
-    if (requestId == m_probe->requestId())
-        return;
-    if (requestId != m_activeRequest)
-        return;
-    m_streamingText += text;
-    // T-1024（D-134）：思考步计时从首个思考增量开始（<think> 标签或正文尚未出现即视为思考阶段）。
-    m_toolLoop->beginThinkIfIdle();
-    if (m_streamTimer) {
-        if (!m_streamTimer->isActive())
-            m_streamTimer->start();
-    } else {
-        emit streamingChanged();
-    }
-}
-
-void ConversationExtension::onFinished(int requestId, const QString &fullText)
-{
-    if (requestId == m_probe->requestId()) {
-        m_probe->onFinished(requestId, fullText);
-        return;
-    }
-    if (requestId != m_activeRequest)
-        return;
-    m_activeRequest = 0;
-    m_streamingText.clear();
-    setBusy(false);
-    if (fullText.trimmed().isEmpty()) {
-        m_pendingReplyImages.clear();
-        resetToolLoop();
-        clearTurnMeta();
-        setError(Text::Conv::kEmptyReply);
-        emit streamingChanged();
-        return;
-    }
-    // T-1022（D-132）：`<think>` 标签输出的服务（vLLM/Qwen3 未开 reasoning 解析）——思考进
-    // reasoning 折叠卡片，content 只写正文；无标签时原样（思考字段链路老样子）。
-    // T-1024（D-134）：最后一轮的思考封口为时间线最后一步（带用时），随 steps 落盘；
-    // 无标签时把 reasoning 链路的 live 缓冲封口。
-    m_toolLoop->sealStreamingThink(fullText, false);
-    const ThinkFinal tf = finalizeAssistantOutput(fullText, m_toolLoop->pendingReasoning());
-    appendMessageFull(QStringLiteral("assistant"), tf.content, m_pendingReplyImages,
-                      QStringLiteral("markdown"), QString(), tf.reasoning,
-                      m_toolLoop->pendingToolSteps(), QJsonArray(), m_toolLoop->pendingSteps());
-    m_pendingReplyImages.clear();
-    clearTurnMeta();
-    if (m_streamTimer)
-        m_streamTimer->stop();
-    resetToolLoop();
-    if (!m_lastError.isEmpty()) {
-        m_lastError.clear();
-        emit errorChanged();
-    }
-    save();
-    emit streamingChanged();
-}
-
 void ConversationExtension::onToolCalls(int requestId, const QList<ToolCall> &calls)
 {
+    // T-1033（D-138）：探针（函数调用能力检查）的 tool_calls 归 ConnProbe，不进对话工具循环。
+    if (requestId == m_probe->requestId()) {
+        m_probe->onToolCalls(requestId, calls);
+        return;
+    }
     // T-1022（D-132）：带 `<think>` 标签的服务在工具调用轮次里，思考也在 content/streamingText 中；
     // 工具循环会清空 streamingText，先把它并入 pendingReasoning，否则这一轮思考会丢失。
     // T-1024（D-134）：这一轮思考同时封口为时间线的一步（带用时），工具步接在它后面——
@@ -948,6 +900,7 @@ void ConversationExtension::setLlmForTest(ILlmClient *llm)
         m_lastUserText.clear();
         m_skills->resetIntentMemory();
         m_skills->loadLearned();
+        resetLoopGuard();
     }
 }
 

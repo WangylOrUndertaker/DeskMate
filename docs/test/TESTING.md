@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E80） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E82） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -73,7 +73,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 > 手动直接跑时，若出现 `module "QtQuick.Layouts" is not installed` 或找不到平台插件，
 > 先把 `build-ninja\bin` 加进 `PATH` / `QT_PLUGIN_PATH` / `QML2_IMPORT_PATH`（`selftest.ps1` 已自动注入这三项），
 > 或直接用 `.\tools\dev\selftest.ps1 -Full`（推荐）。
-> 独立 exe 链接同套静态库 + 共享 Bootstrap/selftest 实现，E1~E80 断言对象是真实组合根，
+> 独立 exe 链接同套静态库 + 共享 Bootstrap/selftest 实现，E1~E82 断言对象是真实组合根，
 > 能力与 CLI 契约（`--log`/`--only`，日志行 `E<n>+PASS`，退出码 0/非0/2）与产品内自测完全一致。
 > 构建：`.\tools\dev\build.ps1 -Target deskmate-selftest`；`selftest.ps1` 已自动调它。
 
@@ -108,9 +108,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 |---|---|---|
 | （本轮无退役） | C 档候选 E3/E16/E24 仅登记于注册表 CANDIDATES，未退役 | T-972 待确认 |
 
-**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E80：
+**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E82：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E80）：
+[DeskMate][selftest] 主窗行为断言（E1~E82）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -126,13 +126,13 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E80 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E82 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E80 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E82 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64、T-997 补 E65、T-998 补 E66、T-999 补 E67、T-916 补 E68~E69、T-914 补 E70、T-1000 补 E71、T-1009 补 E72、T-1011 补 E73、T-1013 补 E74，现 E1~E80）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64、T-997 补 E65、T-998 补 E66、T-999 补 E67、T-916 补 E68~E69、T-914 补 E70、T-1000 补 E71、T-1009 补 E72、T-1011 补 E73、T-1013 补 E74，现 E1~E82）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -207,18 +207,20 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E66 站点模板规则文档 | D-115 / T-998 | ① 纯函数（`core/SiteTemplateDoc`）：文件名固定 `站点模板规则.md`；`<!-- -->`/`//`/`#` 注释剥离、```` ```json ```` 围栏与裸写 JSON 均可解析；顶层 `sites` 包装与直接 host 映射、对象项（`apiTemplate`/`searchTemplate`/`scheme`，简写 `api`/`search`，未知键忽略、空项忽略）与字符串简写（=检索模板）；host 按 `normalizeWebHost` 同口径归一；无配置块→空映射且无 error；坏 JSON/结构不完整→空映射+error；无文件→空映射。② 设置面（临时配置+临时规则目录）：规则目录无文档→模板为空（只配令牌读不了，属预期）、诊断态 path 空/sites 0；写入文档后 `webApiTemplate`/`webSearchTemplate` 按 host 回读（带协议/大小写 host 同样命中）；站点协议 settings 没记时回落文档 `scheme`、settings 记过优先；`siteTemplateDocState` 报 `{path,error,sites}`；坏文档容错清空映射+error 非空；规则目录或文件 mtime/大小变化自动重读。③ 工具链路（隔离替身）：规则文档配读取 API 模板+检索模板+`scheme:http` → `fetch_url` 按 `http://…/api/{param:pageId}` 带 `Authorization: Bearer` 取正文、`search_site` 按文档检索模板请求并输出净化候选；删文档后 `fetch_url` 改按普通网页抓取、撞 401 错误含「读取 API 模板」与「站点模板规则.md」，`search_site` 回退内置通用默认模板 `{scheme}://{host}/search?q={query}`。④ `match_rule`：规则目录里的 `站点模板规则.md` 不参与业务规则匹配、命中结果与「现有文件」错误里都不出现。守「界面只配令牌，读取 API 模板/检索模板/站点协议只在规则目录的规则文档里配；规则目录没配模板只配令牌读不了，属预期」 |
 | E67 对话列表性能与体验 | D-116 / T-999 | ① 分页窗口：历史容量 500（FIFO 丢最旧，满 500 再追加丢最早一条）/首屏 30（`loadedStart=总-30`、`hasMoreOlder=true`、窗口=尾部最近 30 条、`messages()` 仍全量、`visibleMessages()`=窗口）/`loadOlder()` 默认 +25 且扩页后顺序严格递增、可扩到最早（`hasMoreOlder=false`、窗口=全量、`loadedStart=0`）、到最早再调返回 0；② 日期/时间：带时间消息出 `timeLabel`（`HH:mm` 5 字符带冒号）；跨天首条 `dateLabel`（昨天=`#000460`、今天=`#000442`），同日非首条 `dateLabel` 空但 `dateText` 有值；③ 思考/工具折叠数据：思考增量累积、工具步骤 `{name,args,result,ok}`（成功/失败标记）随 assistant 消息落盘，正文不含思考/工具结果，落盘后清空不跨轮残留，清空对话后历史为空；④ 渲染缓存：`renderMessageHtml` 同输入同主题结果一致（命中不改变结果）、换主题缓存失效；⑤ `ConversationMessageModel` 单测：`resetRows/appendRow/prependRows/removeFirst/clearAll` 行数与顺序、`roleNames` 暴露 `msgDateLabel`、按角色取 `content`；⑥ 真实 QML 路径（`open-chat` 注入 50 条）：`scroll-state` 的 ScrollArea 可达且可滚、`atBottom=true` 且与目标底距 ≤2px、`thumbOpacity>0`（滚动条可见，不再空闲全透明）；`conv-page-state` 初始 `loadedCount=30/total=50/hasMoreOlder=true`；⑦ 滚到顶（`scroll-to 0`）触发分页 `loadedCount>=50/loadedStart=0`；切待办页再回对话页页面重建 → 再次首屏置底（每次进入/打开对话页都触发一轮）。守「对话页打开即底部、滚动条可见、历史分页加载不卡顿、日期时间分隔、思考/工具折叠卡片、每次进入置底」 |
 | E68 对话页体验 | D-117 / T-916 | ① 更多按钮图标=more(U+E918)、菜单项图标仍 search(U+E912) 且文案「搜索」；② 更多菜单开合 + 132×78（T-914 增「会话列表」项后两项高）；③ 加载更早提示非常驻（发 120 条撑高列表，到底部不可见/opacity≈0，滚顶加载中可见且淡入，加载完收起，到最早再滚顶也不可见）；④ 页内搜索：关键词全量历史 + 大小写不敏感 + 日期筛/非法日期/起止颠倒 dateInvalid + 空条件空结果 + 摘要≤72 + 带 timeLabel；弹窗 520×460、打开清空条件、点结果关闭并定位高亮+窗口前扩+滚到目标行；`conv-search`/`conv-reveal` 命令通道同入口；⑤ keepAlive：切页往返实例恒 1 + 草稿保留。守「更多菜单入口=三点图标+搜索文案、加载提示不常驻、页内搜索定位、切页不重建不卡」 |
-| E69 工具循环 20 轮上限 | D-117 / T-916 | ① 提示条链路（模拟态）：默认隐藏→`conv-tool-limit-sim 1` 显示且文案含 20、maxToolRounds==20→sim 0 隐藏；② 真链路（FakeLlmClient 21×`list_tasks`）：第 21 次 `toolCallsReceived` 撞上限暂停（`toolLimitReached`、`busy=false`、`lastError` 空、不落盘 `totalCount=1`、`fake.seen==21`、首轮 tools 含 `list_tasks`、QML 提示条显示）；③ 停止：`stopToolLoop()` 直呈 1 条 assistant（非空正文 + 20 条工具步骤 tools）、暂停态清除、提示条隐藏、重复停止无副作用；④ 继续：`continueToolLoop()` 保留上下文续问（ctx 42 条且 20 条 role=tool）、最终答复落盘（`totalCount=2`）、只多 1 次模型请求、非暂停态继续返回 false。守「20 轮上限、达上限问是否继续、停止直呈已读结果、继续保留上下文」 |
+| E69 工具循环 20 轮上限 | D-117 / T-916；T-1033 改判 | ① 提示条链路（模拟态）：默认隐藏→`conv-tool-limit-sim 1` 显示且文案含 20、maxToolRounds==20→sim 0 隐藏；② 真链路（FakeLlmClient 21×`list_tasks`，T-1033 起改用不同参数 `{"page":i}` 避开同签名熔断）：第 21 次 `toolCallsReceived` 撞上限暂停（`toolLimitReached`、`toolLimitReason=="rounds"`、`busy=false`、`lastError` 空、不落盘 `totalCount=1`、`fake.seen==21`、首轮 tools 含 `list_tasks`、QML 提示条显示）；③ 停止：`stopToolLoop()` 直呈 1 条 assistant（非空正文 + 20 条工具步骤 tools）、暂停态清除、提示条隐藏、重复停止无副作用；④ 继续：`continueToolLoop()` 保留上下文续问（ctx 42 条且 20 条 role=tool）、最终答复落盘（`totalCount=2`）、只多 1 次模型请求、非暂停态继续返回 false。守「20 轮上限、达上限问是否继续、停止直呈已读结果、继续保留上下文」 |
 | E70 多会话管理 | D-118 / T-914 | ① 会话 CRUD 与隔离：`newSession/switchSession/renameSession/deleteSession/searchSessions/sessionList/sessionState`；新建/切换/重命名/删除后消息与上下文只认激活会话（`FakeLlmClient::seen` 上下文只含激活会话）；空标题/不存在 id 被拒；删最后一个自动建默认会话；`clearHistory` 只清激活会话；② 持久化与迁移：临时保存根 + 旧 `conversation.json`（含 messages）→ 新实例 `initialize()` 自动迁为「默认会话」（标题 `#000496`、消息完整、`.bak` 备份存在、`conversations/index.json` + `sessions/<id>.json` 落盘）；再次 load 幂等；已有 index 不被覆盖；重启读回 CRUD 结果；③ 懒加载/内存口径：`sessionState()` 的 `activeRowCount==activeMessageCount`、`activeRowsInModel<=30`（只把当前会话载入内存/模型）；切到 >30 条的会话 `loadedCount==30` 且 `hasMoreOlder`；`searchSessions` 后激活会话的 `totalCount/activeRowCount` 不变，非激活会话命中结果带 `snippet`（≤72）/`updatedLabel`/`matchCount`/`firstIndex`；④ 状态隔离：激活 A 注入工具上限/思考元数据/分页扩窗后切 B → `toolLimitReached=false`、`loadedCount==30`、`loadedStart` 重置；切回 A 消息完好；生成中切换 → `busy=false`、已得部分保留为 A 的 assistant 消息且不串到 B；⑤ 搜索：标题匹配 + 消息正文（大小写不敏感）+ 空关键词返回空 + 无匹配空结果；⑥ 真实 QML 路径（`open-chat` → `chat-more-open 1` 断言 `moreMenuHeight≈78` 且 `moreSessionItem` 存在/文案「会话列表」；`chat-sessions-open 1` 面板可见/宽 300/贴左；列表项数=会话数且当前项 `active`；`chat-session-new` 新建 → `chat-session-pick` 切换 → `chat-session-rename` 重命名 → `chat-session-delete-ask` 弹确认框（可见、带目标标题/条数）→ `chat-session-delete-do 0` 取消不删 → `chat-session-delete-do 1` 确认删；`chat-session-search` 搜索态结果/无匹配态空态/空关键词回列表；切换后 `highlightIndex=-1`、首屏置底重置）。守「多会话隔离、旧数据迁移不丢、会话列表只常驻元数据+正文懒加载、搜索不留驻内存」 |
 | E71 对话附件与时间角标 | D-119 / T-1000 | ① 时间角标与日期分隔同规则：今日 `HH:mm`、昨天 `昨天 HH:mm`、同年更早 `M月d日 HH:mm`、跨年 `yyyy年M月d日 HH:mm`（`dateLabel`/`dateText` 不变），单测注入过去时间消息四档各验；② 图片上限 4→10：`ChatPage` `maxImages==10`、粘贴 2 图待发区显示/撤销/清空后输入区高度回到 96、C++ 侧 11 张被拒带 `kImgTooMany(10)`、10 张发送成功且 `images` 落盘 10 张；③ `read_file` 分段：300KB 文件默认读 256KB 带 `kReadMoreNote`、offset 续读带 `kReadOffsetNote`、offset+limit 精确切片、`offset=-1`/`abc`/`limit=1.5`/`offset>=total` 拒、UTF-8 边界不切半个字、docx/xlsx/pptx/pdf 先报「这类格式暂不支持直接读取」、二进制拒；④ 附件拖放/粘贴：`classifyPaths` 去重分类（file:// 与本地路径归一，文本/缺失/文件夹/文档/二进制）、拖入 3 附件+缺失提示+DropArea 尺寸>0+输入区撑高、撤销、拖 11 图收 10 带 `#000066` 提示、拖 21 文件收 20 带 `#000510` 提示、发送 5 附件→上下文含总标题/文本内容/80KB 截断到 64KB 带 offset=65536 续读提示/文件夹仅路径提示 `list_dir`/docx 仅路径说明读不了/二进制如实标注；历史正文只留用户输入、`files` 落盘 5 项元数据、历史 JSON 不含附件正文、纯附件发占位文本；⑤ `ConversationMessageModel` 暴露 `msgFiles` role 且带附件行可取元数据，气泡 `bubbleFiles_0` 渲染路径引用 chip。守「消息时间角标与日期分隔行一致；图片最多 10 张；read_file 可 offset/limit 分段且 docx/xlsx/pptx/pdf 如实拒绝；本地文件/文件夹可拖放或粘贴进待发区、文本类嵌入上下文（64KB 软上限）、其余只作路径引用」 |
 | E72 SSRF 防护与网络出口策略钩子 | T-1009；T-1016 补正向 | ① 私网 IP 字面量（127.0.0.1/10.x）发送前被拦（lastError 含「安全」），**即使信任谓词放行所有域也恒拒**；② 未配令牌的域解析后私网被拦（防 DNS rebinding，QHostInfo 复核）；③ 非 http 协议经策略钩子拒绝；④ 组合根注入的 WebPolicy 钩子对每个 hop（含重定向逐跳）强制评估；⑤ **T-1016 正向：已配令牌的域解析到私网豁免拦截**（内网站点正常形态，D-109「配令牌就能读内网站」）——给 localhost 配令牌后 fetch_url 不再报「内网」安全拒绝。守「未配内网恒拒 + 已配令牌内网站可读；安全边界从约定变结构」 |
 | E73 命令通道注册表与生产鉴权 | T-1011 | ① 注册表 readonly 分类：tool-list 只读、conv-set-api/todo-remove/quit 写、auth 在表；② 真实回环链路：写命令未握手被拒、错误 token 被拒、正确 token（saveRoot/.cmd-token）握手后写命令放行。守「生产默认只读开放；写命令需握手；管道限当前用户」 |
-| E74 设置页改版（左分类+行式+子窗口+搜索） | T-1013；T-1017 去折叠 | ① 设置页根可定位、卡片栅格已移除（行式≥2行）；② 分类切换生效（当前分类不持久化，每次打开回通用）；③ 左栏分组不可折叠、features 组导航项常显（T-1017 用户拍板去掉折叠）；④ 搜索「飞书」有命中、清空恢复；⑤ 子窗口草稿不落盘/取消丢弃/保存才落盘（搜索服务地址探针）；⑥ 开关 setter 即点即存；⑦ 逐分类含关于右栏有行、左栏不塌陷。守「方案A：左分类导航+行式三型+编辑子窗口保存语义+搜索过滤；处理逻辑不变」 |
+| E74 设置页改版（左分类+行式+子窗口+搜索） | T-1013；T-1017 去折叠 | ① 设置页根可定位、卡片栅格已移除（行式≥2行）；② 分类切换生效（当前分类不持久化，每次打开回通用）；③ 左栏分组不可折叠、features 组导航项常显（T-1017 用户拍板去掉折叠）；④ 搜索「飞书」有命中、清空恢复；⑤ 子窗口草稿不落盘/取消丢弃/保存才落盘（搜索服务地址探针；T-1033 起模型「测试连接」为两步探针：先文本再带 `__desk_probe__` 工具，失败即止）；⑥ 开关 setter 即点即存；⑦ 逐分类含关于右栏有行、左栏不塌陷。守「方案A：左分类导航+行式三型+编辑子窗口保存语义+搜索过滤；处理逻辑不变」 |
 | E75 意图匹配增强（词表治理+置信度+承接+学习+语义+模糊命令） | T-1015 / D-125 | ① A 词表治理：通用词干扰句（我今天的任务好多/看看这天气/这个进度有点慢/帮我写一首诗）不直接执行，强表述（看看+路径/提醒我+时间）仍直达；② 否决收窄：「别人…」「不用谢…」不误拦，「别打开文件」「我不想读文件」仍拦；③ B 三信号置信度：句中弱锚定命中降为候选；④ E 模式化学习：学一次「看看 X」换路径新句 learned-pattern 命中且参数按新句提取，纠正降权后不再命中，patternOf 掩码路径；⑤ 学习表 v2 落盘读回（整句+模式）且旧格式兼容；⑥ F 窗口 bigram ≥ 整句 bigram（长句不稀释）；⑦ G slash-fuzzy：/读一下文件 给「你是想 /读取文件 吗」确认提示（不直接执行）；⑧ D 有 AI 承接：模型工具执行成功回记后「再查一遍」本地直达不再调模型；⑨ D 限流降级：注入限流错误后冷却窗口内新消息不发请求、给降级提示，Retry after 秒数解析=37/非限流=0。守「减少误匹配、缩短澄清轮次、有AI与无AI体验一致；后期拓展遵循 INTENT-MATCHING.md 规则」 |
 | E76 意图交互修复（自动选站+短表述+默认目录+对话式澄清） | T-1017 / D-127 | ① 短表述直达：「我有什么任务」→list_tasks、「待办」→list_todos、「搜索 夸克」→web_search 且 query 干净，干扰句仍不执行（治理不回归）；② 动词+名词组合：「查看我们本地有哪些仓库」「看看目录」→list_dir（泛动词让位名词工具）；③ search_site 自动选站：缺 host 用已配令牌站点搜出结果（FakeHttp）、显式 host 优先、query 首尾标点/语气词清洗、extractArgs 句首域名归 host 剩余归 query；④ list_dir 无路径默认列用户文件目录不报错；⑤ 澄清文案对话式（给可直接回复的话术，不推旧菜单话术）；⑥ forgetContext 只清承接不清学习表（跨会话不丢）。守「对话就能检索/查询，技能只是查看；原本交互不变保持便捷」 |
 | E77 用户文件目录固定+按类别分组 | T-1018 / D-128；D-137 / T-1032 | ① 用户文件目录固定=保存根/用户文件（DataPaths 唯一事实源，不可配置），与程序数据根区分；② write_file 纯文件名按扩展名路由类别子文件夹（报告.md→文档、清单.csv→表格、配置.json→数据、未知.bin→其他，自动创建，落固定目录）；③ 带子目录相对路径尊重用户结构不强加类别；④ 绝对路径原样；⑤ .. 逃逸拒绝；⑥ list_dir 缺省列用户文件目录（见类别文件夹）；⑦ 设置页存储分类正好 2 行（保存路径/规则目录），不再有用户文件目录行，且无该编辑场景（`userFilesDir` 场景高度=0）。测后清理自测生成的文件与空目录。守「用户文件与程序数据分开；类别分组不平铺；目录固定不可配置」 |
 | E78 出站消息 system 归一化（严格服务端不再 400） | T-1021 / D-131 | ① 纯函数 `normalizeOutgoingMessages`：末尾 system 合并置顶（只剩一条 system 且 index 0）、两条 system 开头也合并为一条（vLLM 两条开头同样 400）、空/空白 system 丢弃、无 system 原样返回（user/assistant/tool 顺序与条数不变）；② 真实 `OpenAiLlmClient` 对本地假服务（只认「恰好一条 system 且在最前」，否则回 400 `System message must be at the beginning.`）：调用方传入「末尾 system」非法形态，出站被归一化 → strictOk 成立且成功收到回复；③ 真实飞书桥链路：命中飞书桥（「查询本月工时」）后上下文只有一条 system 在 index 0、飞书取数结果仍在上下文里（并入了首条 system），不再追加末尾。守「任何 OpenAI 兼容服务端都不会因 system 位置/条数被 400 拒绝；飞书上下文仍完整传给模型」 |
 | E79 思考归位+流式区限高可滚（思考面板限高可收起/输入区可见） | T-1022 / D-132 | ① 纯函数 `splitThinkOut` 四态（闭合/只有 `</think>`/未闭合中间态/无标签）+ 标签外前后缀拼接；`finalizeAssistantOutput`（content 只留正文、思考进 reasoning 并换行合并已有 reasoning、只有思考时回退正文不落空回复、无标签原样）；② 真实落盘路径：`simulateFinishedForTest("<think>…</think>正文")` → 历史记录 content 无标签、reasoning 存思考；历史脏消息（旧版整段思考存 content）原始记录不改写、展示行剥离标签（content=正文、reasoning=思考）；③ 真实主窗 UI（模拟流式中间态：思考 6000 字 + 正文 3000 字）：流式区高度 ≤ max(140, 对话页高 45%)、内部 ScrollArea 可滚（内容高于视口）、「思考中」面板可见且限高（≤ 标题 26 + 间距 4 + 文本 120）、正文单独流式（`streamingText` 非空）、输入区仍在窗口内；点标题收起后只剩标题行（≤27）、再展开恢复限高面板；结束后流式区隐藏、回复内容只留正文思考进 reasoning、输入区仍在窗口内 |
 | E80 思考步骤时间线（流式与历史同一套折叠步骤，带用时） | T-1024 / D-134 | ① 纯函数 `normalizeSteps`：有 `steps` 清洗（未知 kind 丢弃、负用时归零、tool 缺 ok 视为成功）；旧消息无 `steps` 时由 `reasoning` 组 1 个 think 步 + 每条 `tools` 组 1 个 tool 步（ms=0）；都空返回空数组；② 真实扩展（临时保存根）：`simulateThinkStepForTest` + `simulateToolStepForTest(ms)` → `streamingSteps` 2 步有序 think→tool 带 ms；`simulateStreamingForTest` 新流式增量开始后已完成步骤不丢失（不再「变少」）、进行中思考仍走 `streamingThinking`；`simulateFinishedForTest` → 落盘 `steps` 3 步（末步为末轮思考）、`content` 只留正文、`reasoning` 含前序与末轮思考；旧消息不回写 `steps`、展示行由兜底组装 think 步；③ 真实主窗 UI：2 步已完成 + 流式中间态（进行中思考 + 正文）→ `streamStepList` 可见、2 步、正文出现整组自动收起（行存在不可见、用户未手点）、再进行中思考面板可见（E79 回归）、流式区限高不破；`chat-stream-steps 1` 整组展开置用户手点、`0` 收起；结束落盘历史卡片 `metaStepList` 1 个、3 步、默认折叠；新一轮开始折叠状态复位；`inputAreaInWindow` 全程为真 |
+| E81 对话防死循环：流式复读熔断/伪工具调用识别纠偏/同签名熔断/请求体护栏自动降级 | T-1033 / D-138 | ① 纯函数抽检：`detectRepeatTail` 正例（≥20 字行 ×6、单字 ×300、「ab」×200、60 字块 ×3、2 行块 ×4）与负例（同行 ×2、20 行不同内容、分隔线、表格、短叠词、空串）；`looksLikePseudoToolCall` 正例（`<tool_call>`、`（执行）list_dir (path: …)`、`（下一步）read_file`、`list_dir (path:…)`、JSON 形、含 `"tool_calls"`）与负例（未知工具名、讲解文字、空工具表）；`canonicalJsonArgs` 键序/嵌套/空白等价、空→`{}`、非 JSON 原样；`toolCallSignature` 区分工具名/参数。② 真实扩展（临时保存根 + FakeLlmClient + 注册 `list_dir` 的 CapabilityBus）流式复读：重复句增量 ≤20 段内提前熔断、`lastError` 含「重复输出」、`streamingText` 空、仅 1 条用户消息不落盘、底层请求已取消；随后正常流式增量照常显示、结束后正常落盘（3 条：中断轮用户消息 + 本轮用户/助手）且无残留错误。③ 伪调用一次纠偏：首轮伪调用 → 自动重试一次（`seen==2`、第二次上下文首条 system 含「请直接发起函数调用」、上下文含伪调用 assistant 原文、tools 含 `list_dir`）→ 正常答复落盘 `totalCount==2` 且无错。④ 持续伪调用：两次伪调用只重试一次即终止（`seen==2`、`totalCount==1`、`lastError` 含 `--enable-auto-tool-choice`、`streamingText` 空）。⑤ 误报防护：「工具调用（function calling）会生成 tool_calls 字段…这里的 list_dir 只是举例说明」类正文不判伪调用（`seen==1`、正常落盘、正文原样）。⑥ 同签名熔断（真实主窗）：3×`Tool(list_tasks,"{}")` → 第 3 次不执行，`toolLimitReached`、`lastError` 空、`fake.seen==3`、不落盘、`chat-ux-state.toolLimitBarVisible` 且 `toolLimitText` 含「反复调用同一个工具」、`conv-tool-state.toolLimitReason=="repeat"`；追加终答 + `continueToolLoop()` → 落盘 2 条、原因清空、终答正确；清历史后 2×不同参数 `{"page":i}` + 终答 → 不熔断、落盘 2 条。⑦ 请求体护栏（本地 QTcpServer）：正常服务端收到的 body 含 `max_tokens==OpenAiLlmClient::kMaxTokens`、两个 penalty 浮点相等、`tools` 与 `tool_choice=="auto"` 不变、回 SSE 成功；不支持服务端对含三键之一的 body 回 400「Unsupported parameter: 'frequency_penalty'…」→ 自动去三键同 id 重发一次成功（`reqCount==2`、首包含 `frequency_penalty`、降级包不含三键）、同一实例后续请求不再带三键（只降级一次）。守「复读自动熔断、伪工具调用只纠偏一次、同签名第 3 次熔断、护栏参数不支持自动降级一次、正常路径不误伤」 |
+| E82 原生函数调用探针：两步探针/不支持提示 vLLM 启动参数/支持与未知判定/持久化与跨重启一致 | T-1033 / D-138 | ① 不支持（`FakeLlmClient` 第二步回文本非 `tool_calls`）：`checkModelConnection()` 发 2 次请求（`seenTools[0]` 空、`seenTools[1]` 单个 function `__desk_probe__`），文案含「成功」+「没有返回原生函数调用」及 `--enable-auto-tool-choice`、不含「已支持原生函数调用」，`toolCallsSupported()==0`，`conn-state.json` 写 `"toolCallsSupported": false`；新建 `ConnProbe` 读回 `0` 且文案一致（跨重启）。② 支持（第二步回 `__desk_probe__` 的 `tool_calls`）：`seen==2`、文案含「成功」+「已支持原生函数调用」且不含不支持提示、`toolCallsSupported()==1`、json `true`。③ 第二步失败（`probeFail` 模拟 tools 参数被拒）：连通仍成功，文案不含两种后缀，`toolCallsSupported()==-1`，json 无 `toolCallsSupported` 键。④ 草稿配置探针：`checkModelConnectionWithConfig(草稿地址/模型/密钥)` 用草稿发两步探针、文案含「已支持原生函数调用」、保存配置的 `apiBaseUrl()` 不被草稿改写。守「测试连接如实告知模型服务是否支持原生函数调用（含 vLLM 启动参数引导），结论持久化且跨重启一致；第二步失败不误判连通失败」 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -580,7 +582,7 @@ python tools\test\verify_t970_ipc.py
 | `chat-session-rename <row>\|<title>` | `{"ok":bool}`（T-914/D-118：测试用，重命名面板列表第 row 项） |
 | `chat-session-delete-ask <row>` | `{"ok":bool}`（T-914/D-118：测试用，对面板列表第 row 项发起删除，弹确认框） |
 | `chat-session-delete-do <1\|0>` | `{"ok":bool}`（T-914/D-118：测试用，确认/取消删除确认框） |
-| `conv-tool-state` | `{"ok":true,"toolLimitReached":bool,"maxToolRounds":int,"busy":bool,"lastError":"...","messageCount":int}`（T-916/D-117：只读诊断——工具循环是否达上限暂停/上限次数/忙碌/错误） |
+| `conv-tool-state` | `{"ok":true,"toolLimitReached":bool,"toolLimitReason":"rounds"\|"repeat"\|"","maxToolRounds":int,"busy":bool,"lastError":"...","messageCount":int}`（T-916/D-117：只读诊断——工具循环是否达上限暂停/上限次数/忙碌/错误；T-1033/D-138：`toolLimitReason` 区分 20 轮上限 `rounds` 与同签名熔断 `repeat`） |
 | `conv-tool-limit-sim <1\|0>` | `{"ok":true,"toolLimitReached":bool}`（T-916/D-117：测试钩子——模拟/清除「达上限暂停」态，不依赖真实模型） |
 | `conv-tool-continue` | `{"ok":bool,"toolLimitReached":bool}`（T-916/D-117：达上限后选「继续」——保留上下文续问模型） |
 | `conv-tool-stop` | `{"ok":true,"toolLimitReached":bool,"messageCount":int}`（T-916/D-117：达上限后选「停止」——已成功工具结果直呈） |
@@ -590,7 +592,7 @@ python tools\test\verify_t970_ipc.py
 | `conv-sim-tool <name>\|<args>\|<result>\|<0/1>` | `{"ok":true}`（D-116/T-999：模拟本轮一次工具调用步骤，`0/1`=失败/成功） |
 | `conv-finish <text>` | `{"ok":true}`（D-116/T-999：走真实 onFinished 路径落一条 assistant 回复，把累积的思考/工具元数据随消息保存；T-1022/D-132：text 里的 `<think>…</think>` 拆开——思考进 `reasoning`、`content` 只留正文） |
 | `conv-page-state` | `{"ok":true,"total":int,"loadedStart":int,"loadedCount":int,"hasMoreOlder":bool,"messageCount":int,"visible":[{role,time,timeLabel,dateLabel,hasReasoning,toolCount}],"scroll":{...}}`（D-116/T-999：只读诊断——分页窗口/模型行数/窗口元数据/滚动条可见性） |
-| `conn-check-state` | 连接状态诊断 |
+| `conn-check-state` | 连接状态诊断（T-1033/D-138 增 `toolCallsSupported`：`-1` 未知 / `0` 不支持原生函数调用 / `1` 支持；`conv-set-api` 后「测试连接」两步探针写入） |
 | `feishu-status` | 飞书连接状态 / 能力表 |
 | `feishu-set-app <appId> \| <appSecret>` | 写飞书应用凭证 |
 | `feishu-clear-app` | 清飞书应用凭证 |
@@ -720,7 +722,7 @@ python tools\test\verify_t970_ipc.py
 ```
 测试人/AL：
 测试日期：
-自动化测试：编译[ ] 自检(E1~E67)[ ] 截图核对[ ] 数据链路[ ]
+自动化测试：编译[ ] 自检(E1~E82)[ ] 截图核对[ ] 数据链路[ ]
 人工测试：M1[ ] M2[ ] M3[ ] M4[ ] T5[ ] T6[ ] T6b[ ] T8[ ]
 发现问题：（描述+复现步骤）
 结论：通过 / 有条件通过（列条件）/ 不通过（列阻塞项）

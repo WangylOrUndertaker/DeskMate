@@ -54,6 +54,8 @@ class ConversationExtension : public QObject, public IFeature
     Q_PROPERTY(int totalCount READ totalCount NOTIFY pageChanged)
     Q_PROPERTY(bool hasMoreOlder READ hasMoreOlder NOTIFY pageChanged)
     Q_PROPERTY(bool toolLimitReached READ toolLimitReached NOTIFY toolLimitChanged)
+    // T-1033（D-138）：暂停原因（"rounds"=轮数上限 / "repeat"=同一工具同参数反复调用）——界面据此选文案。
+    Q_PROPERTY(QString toolLimitReason READ toolLimitReason NOTIFY toolLimitChanged)
     Q_PROPERTY(int maxToolRounds READ maxToolRounds CONSTANT)
     Q_PROPERTY(QString apiBaseUrl READ apiBaseUrl NOTIFY configChanged)
     Q_PROPERTY(QString apiModel READ apiModel NOTIFY configChanged)
@@ -150,6 +152,7 @@ public:
     int totalCount() const;
     bool hasMoreOlder() const;
     bool toolLimitReached() const;
+    QString toolLimitReason() const { return m_toolLoop->toolLimitReason(); }   // T-1033（D-138）
     int maxToolRounds() const { return ToolLoopController::kMaxToolRounds; }
     QString apiBaseUrl() const;
     QString apiModel() const;
@@ -168,6 +171,9 @@ public:
     QString lastModelFailReason() const;
     QString connCheckText() const;
     bool connChecking() const;
+    // T-1033（D-138）：原生函数调用（tool_calls）能力探针结果：-1 未知 / 0 不支持 / 1 支持（见 ConnProbe）。
+    int toolCallsSupported() const
+    { return m_probe ? m_probe->toolCallsSupported() : -1; }
 
     static QString storagePath();
     int panelRequestCount() const { return m_panelRequestCount; }
@@ -267,6 +273,9 @@ private:
                            const QJsonArray &files = QJsonArray(),
                            const QJsonArray &steps = QJsonArray());
     void clearTurnMeta() { m_toolLoop->clearTurnMeta(); }   // T-1024：内联（S10）
+    // T-1033（D-138）：对话防死循环——定义在 ConversationLoopGuard.cpp（S10 门面瘦身）。
+    void resetLoopGuard();
+    QStringList currentToolNames() const;
     void resetToolLoop();
     QJsonArray buildToolsJson() const;
     void connectLlm();
@@ -307,6 +316,10 @@ private:
     bool m_apiKeySet = false;
     QList<ChatMessage> m_lastContext;
     QTimer *m_streamTimer = nullptr;
+    // T-1033（D-138）：防死循环护栏状态——本轮是否已为「伪工具调用」重试过（只重试一次）；
+    // 下次做流式复读检测的文本长度门槛（节流，避免每段增量都全量扫描）。
+    bool m_pseudoRetry = false;
+    int m_nextRepeatCheckAt = 0;
 
     ConnProbe *m_probe = nullptr;
     static QString apiKeyCredKey() { return QStringLiteral("llm.apiKey"); }
