@@ -148,6 +148,8 @@ TRIGGERS = {
         # 原生函数调用（tool_calls）能力探针：两步探针+持久化+文案提示（T-1033/D-138）
     82: ["features/conversation/", "interfaces/TextCatalog", "core/CommandChannel",
          "app/selftest.cpp", "tools/test/unit_tests.cpp"],
+        # 空闲超时误报修复：完成静置无幽灵失败/真卡住中途停住/首字超时/id<=0 拒绝/探针被打断复位（T-1034/D-139）
+    83: ["integration/OpenAiLlmClient", "features/conversation/", "app/selftest.cpp"],
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

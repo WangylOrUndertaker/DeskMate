@@ -41,6 +41,10 @@ public:
     void onFinished(int requestId, const QString &fullText);
     void onFailed(int requestId, const QString &message);
     void onToolCalls(int requestId, const QList<ToolCall> &calls);
+    // T-1034（D-139）：探针请求被别的请求打断（用户发言会让底层客户端 cancel 当前探针，
+    // 而 cancel 不会触发 finished/failed）→ 复位探针状态：清 checking/请求号/步骤，
+    // **不写失败、不污染 conn-state.json**；草稿模式回到「未测」而不是卡在「正在检查…」。
+    void abortCheck();
 
     QString lastModelOkAt() const { return m_lastModelOkAt; }
     QString lastModelFailReason() const { return m_lastModelFailReason; }

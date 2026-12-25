@@ -22,6 +22,16 @@ QStringList ConversationExtension::currentToolNames() const
     return names;
 }
 
+// T-1034（D-139）：给对话页发一条新请求前，先复位可能正在跑的连接探针。
+// 底层客户端同一时刻只允许一个请求（sendChat 开头 cancel 旧请求，cancel 不触发
+// finished/failed），探针若正在跑会被直接掐断——不清状态就会永远 connChecking=true、
+// 请求号停在旧值，后续所有 failed(0) 类假事件都因不匹配探针号而漏进对话层。
+void ConversationExtension::abortActiveProbe()
+{
+    if (m_probe)
+        m_probe->abortCheck();
+}
+
 // 重置护栏状态（新一轮对话 / 测试替身切换）：伪调用重试标记与复读检测门槛。
 void ConversationExtension::resetLoopGuard()
 {
@@ -31,6 +41,10 @@ void ConversationExtension::resetLoopGuard()
 
 void ConversationExtension::onDelta(int requestId, const QString &text)
 {
+    // T-1034（D-139）：requestId<=0 是无效/无主事件（例如超时残留计时器发出的 id=0 假失败），
+    // 一律拒绝；探针号与 active 号默认都是 0，不先挡会让 0==0 误放行。
+    if (requestId <= 0)
+        return;
     if (requestId == m_probe->requestId())
         return;
     if (requestId != m_activeRequest)
@@ -68,6 +82,9 @@ void ConversationExtension::onDelta(int requestId, const QString &text)
 
 void ConversationExtension::onFinished(int requestId, const QString &fullText)
 {
+    // T-1034（D-139）：无效/无主事件直接拒绝（探针号与 active 号默认 0，先挡 <=0）。
+    if (requestId <= 0)
+        return;
     if (requestId == m_probe->requestId()) {
         m_probe->onFinished(requestId, fullText);
         return;

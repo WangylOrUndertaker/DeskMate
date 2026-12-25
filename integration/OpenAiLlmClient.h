@@ -58,6 +58,10 @@ public:
     // （selftest E13 用本地 QTcpServer 模拟流式响应，不访问外网）
     void setEndpointOverride(const QString &url);
 
+    // T-1034（D-139）：测试注入首字/空闲超时阈值（仅 selftest 缩短等待用；默认走
+    // kFirstTokenMs/kIdleMs，传 <=0 表示该项不变）。
+    void setIdleTimeoutsForTest(int firstTokenMs, int idleMs);
+
     // T-1033（D-138）：请求体采样/惩罚护栏（抑制模型复读）。模型服务若不支持这些参数
     // （返回 400 unsupported/invalid 之一）会自动去掉三参数重发一次并记住（本实例不再带）。
     static constexpr int kMaxTokens = 4096;
@@ -74,6 +78,9 @@ private slots:
     void onFinished();
 
 private:
+    // T-1034（D-139）：SSE 增量解析本体。armIdle=false 表示收尾解析（onFinished 里
+    // 捡最后一行），**不得**重启空闲计时器——否则请求结束后会残留一个计时器，到点发幽灵失败。
+    void parseReadyRead(bool armIdle);
     void resetRequestState();
     int sendChat(const LlmConfig &config, const QList<ChatMessage> &messages,
                  const QJsonArray &tools);
@@ -87,6 +94,9 @@ private:
     static constexpr int kConnectMs = 15000;
     static constexpr int kFirstTokenMs = 90000;
     static constexpr int kIdleMs = 30000;
+    // T-1034（D-139）：运行时阈值（默认等于上面三个常量；测试可经 setIdleTimeoutsForTest 缩短）。
+    int m_firstTokenMs = kFirstTokenMs;
+    int m_idleMs = kIdleMs;
 
     QNetworkAccessManager m_nam;
     LlmConfig m_config;

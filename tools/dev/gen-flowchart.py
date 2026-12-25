@@ -95,7 +95,7 @@ STAGES = [
         "input": "代码改动", "output": "自测+测试报告",
         "steps": ["plan-tests 推导", "selftest 分层", "unit + e2e", "外部真链路验证"],
         "gate": "必跑集全 PASS？",
-        "gate_summary": "A恒跑·B触发·E1~E82",
+        "gate_summary": "A恒跑·B触发·E1~E83",
         "gate_detail": "A核心恒跑·B触发·串行区全量·verify脚本·E59工具worker线程·E60存储收口·E61改路径迁移·E62迁移后台线程·E63文案key化·E64多格式渲染+菜单滚动·E65站点读搜增强·E66站点模板规则文档·E67对话列表性能·E68对话页体验(提示非常驻/更多搜索/页内搜索/keepAlive)·E69工具循环20轮上限·E70多会话管理·E71对话附件与时间角标（拖放粘贴/图片10张/read_file分段）",
         "exit": "退出码0+指纹一致",
         "return_to": "修复缺陷",

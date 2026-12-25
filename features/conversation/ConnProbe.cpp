@@ -333,9 +333,32 @@ void ConnProbe::restoreOnStartup()
     check();
 }
 
+void ConnProbe::abortCheck()
+{
+    // T-1034（D-139）：没有在检查（或请求号已是 0）→ 无状态可复位。
+    if (!m_connChecking && m_connCheckRequestId == 0 && m_probeStep == 0)
+        return;
+    m_connCheckRequestId = 0;
+    m_connChecking = false;
+    m_probeStep = 0;
+    m_probeOkAt.clear();
+    if (m_probeIsDraft) {
+        m_probeIsDraft = false;
+        m_discardDraft = false;
+        // 草稿测到一半被打断：回到「未测」，不显示成功也不显示失败。
+        m_draftMode = false;
+        m_draftOkAt.clear();
+        m_draftFailReason.clear();
+        m_draftConfig = LlmConfig();
+        m_draftToolCallsSupported = -1;
+    }
+    emit connCheckChanged();
+}
+
 void ConnProbe::onFinished(int requestId, const QString &fullText)
 {
-    if (requestId != m_connCheckRequestId)
+    // T-1034（D-139）：id<=0 是无效/无主事件（历史 bug 里探针默认号 0 与假失败 0==0 命中）。
+    if (requestId <= 0 || requestId != m_connCheckRequestId)
         return;
     if (m_probeStep == 1) {
         if (fullText.trimmed().isEmpty()) {
@@ -366,7 +389,7 @@ void ConnProbe::onFinished(int requestId, const QString &fullText)
 void ConnProbe::onToolCalls(int requestId, const QList<ToolCall> &calls)
 {
     Q_UNUSED(calls)
-    if (requestId != m_connCheckRequestId)
+    if (requestId <= 0 || requestId != m_connCheckRequestId)
         return;
     if (m_probeStep == 1) {
         // 意外在文本探针就回了工具调用：连通成功，继续第二步确认
@@ -380,7 +403,7 @@ void ConnProbe::onToolCalls(int requestId, const QList<ToolCall> &calls)
 
 void ConnProbe::onFailed(int requestId, const QString &message)
 {
-    if (requestId != m_connCheckRequestId)
+    if (requestId <= 0 || requestId != m_connCheckRequestId)
         return;
     if (m_probeStep == 2) {
         // 第二步失败（如服务端拒绝 tools 参数）：第一步已确认连通成功，工具支持未知(-1)
