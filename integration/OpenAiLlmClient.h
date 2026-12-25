@@ -7,8 +7,10 @@
 #include <QNetworkReply>
 #include <QTimer>
 #include <QJsonValue>
+#include <QJsonObject>
 #include <QStringList>
 #include <QMap>
+#include <QNetworkRequest>
 #include <functional>
 
 #include "integration/ILlmClient.h"
@@ -56,6 +58,12 @@ public:
     // （selftest E13 用本地 QTcpServer 模拟流式响应，不访问外网）
     void setEndpointOverride(const QString &url);
 
+    // T-1033（D-138）：请求体采样/惩罚护栏（抑制模型复读）。模型服务若不支持这些参数
+    // （返回 400 unsupported/invalid 之一）会自动去掉三参数重发一次并记住（本实例不再带）。
+    static constexpr int kMaxTokens = 4096;
+    static constexpr double kFrequencyPenalty = 0.3;
+    static constexpr double kPresencePenalty = 0.2;
+
     // D-111：回复图落盘目录由组合根注入（DataPaths::imagesDir）。
     // integration 层不得依赖 platform（分层门禁）；未注入 → 不落图、只回文字，
     // 绝不回退系统 temp（用户铁律：运行时缓存永远在配置的保存路径下）。
@@ -93,6 +101,13 @@ private:
     QString m_fullText;          // 本次请求已收到的增量文本之和（finished 时一次性给出）
     QString m_reasoningText;     // T-999：本次请求已收到的思考过程增量之和（诊断/日志用）
     bool m_sawDone = false;      // 是否收到 data: [DONE]
+    // T-1033（D-138）：请求体护栏降级状态——本次请求是否带了三参数（m_guardSent）、
+    // 该客户端实例是否还允许带（m_guardParamsAllowed，遇到不支持后置 false）、
+    // 重发用的原始请求与去掉三参数的 body。
+    bool m_guardSent = false;
+    bool m_guardParamsAllowed = true;
+    QNetworkRequest m_lastRequest;
+    QJsonObject m_retryBody;
 
     // T-924：记录本次流是否出现过 **只给 reasoning、不给 content** 的增量。
     //   背景（实测 2026-12-15，内置免费通道）：部分推理型模型的流式增量长这样

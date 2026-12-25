@@ -9,20 +9,28 @@
 #include <QSaveFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QDateTime>
 
 namespace DeskMate {
 
 namespace {
-QString formatCheckText(const QString &okAt, const QString &failReason)
+// T-1033（D-138）：toolSupported -1 未知 / 0 不支持 / 1 支持。
+QString formatCheckText(const QString &okAt, const QString &failReason, int toolSupported)
 {
     if (!failReason.isEmpty()) {
         if (!okAt.isEmpty())
             return Text::Conv::kLastFailWithOk.arg(failReason, prettyTime(okAt));
         return Text::Conv::kLastFail.arg(failReason);
     }
-    if (!okAt.isEmpty())
-        return Text::Conv::kLastOk.arg(prettyTime(okAt));
+    if (!okAt.isEmpty()) {
+        QString base = Text::Conv::kLastOk.arg(prettyTime(okAt));
+        if (toolSupported == 1)
+            base += Text::Conv::kToolCallOkSuffix;
+        else if (toolSupported == 0)
+            base += Text::Conv::kToolCallUnsupported;
+        return base;
+    }
     return Text::Conv::kNeverChecked;
 }
 
@@ -52,6 +60,9 @@ void ConnProbe::load()
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
     m_lastModelOkAt = o.value(QStringLiteral("lastModelOkAt")).toString();
     m_lastModelFailReason = o.value(QStringLiteral("lastModelFailReason")).toString();
+    // T-1033（D-138）：旧文件无此键 → -1（未知），不显示任何工具调用提示。
+    m_lastToolCallsSupported = o.contains(QStringLiteral("toolCallsSupported"))
+        ? (o.value(QStringLiteral("toolCallsSupported")).toBool() ? 1 : 0) : -1;
 }
 
 void ConnProbe::save()
@@ -59,6 +70,8 @@ void ConnProbe::save()
     QJsonObject o;
     o.insert(QStringLiteral("lastModelOkAt"), m_lastModelOkAt);
     o.insert(QStringLiteral("lastModelFailReason"), m_lastModelFailReason);
+    if (m_lastToolCallsSupported >= 0)
+        o.insert(QStringLiteral("toolCallsSupported"), m_lastToolCallsSupported == 1);
     QDir().mkpath(QFileInfo(connStatePath()).absolutePath());
     QSaveFile out(connStatePath());
     if (!out.open(QIODevice::WriteOnly))
@@ -72,8 +85,8 @@ QString ConnProbe::connCheckText() const
     if (m_connChecking)
         return Text::Conv::kChecking;
     if (m_draftMode)
-        return formatCheckText(m_draftOkAt, m_draftFailReason);
-    return formatCheckText(m_lastModelOkAt, m_lastModelFailReason);
+        return formatCheckText(m_draftOkAt, m_draftFailReason, m_draftToolCallsSupported);
+    return formatCheckText(m_lastModelOkAt, m_lastModelFailReason, m_lastToolCallsSupported);
 }
 
 void ConnProbe::failIncomplete(bool draft)
@@ -84,15 +97,24 @@ void ConnProbe::failIncomplete(bool draft)
         m_draftMode = true;
         m_draftOkAt.clear();
         m_draftFailReason = reason;
+        m_draftToolCallsSupported = -1;
         emit connCheckChanged();
         return;
     }
     m_lastModelFailReason = reason;
+    m_lastToolCallsSupported = -1;
     emit connCheckChanged();
     save();
 }
 
-int ConnProbe::sendProbe(const std::function<int(const QList<ChatMessage> &)> &send)
+int ConnProbe::sendStep(const QList<ChatMessage> &probe, const QJsonArray &tools)
+{
+    if (m_probeIsDraft)
+        return m_chatWithConfig ? m_chatWithConfig(m_draftConfig, probe, tools) : 0;
+    return m_chat ? m_chat(probe, tools) : 0;
+}
+
+void ConnProbe::startStep1()
 {
     m_connChecking = true;
     emit connCheckChanged();
@@ -105,18 +127,78 @@ int ConnProbe::sendProbe(const std::function<int(const QList<ChatMessage> &)> &s
     user.role = QStringLiteral("user");
     user.content = Text::Conv::kProbeUser;
     probe.append(user);
-    m_connCheckRequestId = send(probe);
+    m_probeStep = 1;
+    m_probeOkAt.clear();
+    m_connCheckRequestId = sendStep(probe, QJsonArray());
     if (m_connCheckRequestId == 0) {
         m_connChecking = false;
+        m_probeStep = 0;
         if (m_probeIsDraft) {
             finishDraft(QString(), Text::Conv::kProbeNotSent);
         } else {
             m_lastModelFailReason = Text::Conv::kProbeNotSent;
+            m_lastToolCallsSupported = -1;
             emit connCheckChanged();
             save();
         }
     }
-    return m_connCheckRequestId;
+}
+
+void ConnProbe::startStep2()
+{
+    QList<ChatMessage> probe;
+    ChatMessage sys;
+    sys.role = QStringLiteral("system");
+    sys.content = Text::Conv::kProbeToolSys;
+    probe.append(sys);
+    ChatMessage user;
+    user.role = QStringLiteral("user");
+    user.content = Text::Conv::kProbeToolUser;
+    probe.append(user);
+
+    QJsonObject props;
+    QJsonObject textProp;
+    textProp.insert(QStringLiteral("type"), QStringLiteral("string"));
+    props.insert(QStringLiteral("text"), textProp);
+    QJsonObject params;
+    params.insert(QStringLiteral("type"), QStringLiteral("object"));
+    params.insert(QStringLiteral("properties"), props);
+    QJsonObject fn;
+    fn.insert(QStringLiteral("name"), Text::Conv::kProbeToolName);
+    fn.insert(QStringLiteral("description"),
+              QStringLiteral("连通性检查用的探针工具，只回显参数 text。"));
+    fn.insert(QStringLiteral("parameters"), params);
+    QJsonObject tool;
+    tool.insert(QStringLiteral("type"), QStringLiteral("function"));
+    tool.insert(QStringLiteral("function"), fn);
+    QJsonArray tools;
+    tools.append(tool);
+
+    m_probeStep = 2;
+    m_connCheckRequestId = sendStep(probe, tools);
+    if (m_connCheckRequestId == 0) {
+        // 第二步发不出去：连通性已确认成功，工具支持未知（-1）
+        finishStep2(-1);
+    }
+}
+
+void ConnProbe::finishStep2(int toolSupported)
+{
+    m_connCheckRequestId = 0;
+    m_connChecking = false;
+    m_probeStep = 0;
+    const QString okAt = m_probeOkAt;
+    m_probeOkAt.clear();
+    if (m_probeIsDraft) {
+        m_draftToolCallsSupported = toolSupported;
+        finishDraft(okAt, QString());
+        return;
+    }
+    m_lastToolCallsSupported = toolSupported;
+    m_lastModelOkAt = okAt;
+    m_lastModelFailReason.clear();
+    save();
+    emit connCheckChanged();
 }
 
 void ConnProbe::check()
@@ -127,15 +209,15 @@ void ConnProbe::check()
     m_draftOkAt.clear();
     m_draftFailReason.clear();
     m_draftConfig = LlmConfig();
+    m_draftToolCallsSupported = -1;
     if (!m_configured || !m_configured()) {
+        m_lastToolCallsSupported = -1;
         failIncomplete(false);
         return;
     }
     m_probeIsDraft = false;
     m_discardDraft = false;
-    sendProbe([this](const QList<ChatMessage> &probe) {
-        return m_chat ? m_chat(probe) : 0;
-    });
+    startStep1();
 }
 
 void ConnProbe::checkWithConfig(const LlmConfig &config)
@@ -147,14 +229,13 @@ void ConnProbe::checkWithConfig(const LlmConfig &config)
     m_draftOkAt.clear();
     m_draftFailReason.clear();
     m_draftConfig = config;
+    m_draftToolCallsSupported = -1;
     if (!config.isComplete()) {
         failIncomplete(true);
         return;
     }
     m_probeIsDraft = true;
-    sendProbe([this, config](const QList<ChatMessage> &probe) {
-        return m_chatWithConfig ? m_chatWithConfig(config, probe) : 0;
-    });
+    startStep1();
 }
 
 void ConnProbe::clearDraftResult()
@@ -170,6 +251,7 @@ void ConnProbe::clearDraftResult()
     m_draftOkAt.clear();
     m_draftFailReason.clear();
     m_draftConfig = LlmConfig();
+    m_draftToolCallsSupported = -1;
     emit connCheckChanged();
 }
 
@@ -181,10 +263,12 @@ void ConnProbe::syncDraftToSaved(const LlmConfig &config)
     const bool wasOk = !m_draftOkAt.isEmpty();
     const QString draftOkAt = m_draftOkAt;
     const QString draftFail = m_draftFailReason;
+    const int draftTool = m_draftToolCallsSupported;
     m_draftMode = false;
     m_draftOkAt.clear();
     m_draftFailReason.clear();
     m_draftConfig = LlmConfig();
+    m_draftToolCallsSupported = -1;
     if (!matches) {
         emit connCheckChanged();
         return;
@@ -192,8 +276,10 @@ void ConnProbe::syncDraftToSaved(const LlmConfig &config)
     if (wasOk) {
         m_lastModelOkAt = draftOkAt;
         m_lastModelFailReason = draftFail;
+        m_lastToolCallsSupported = draftTool;
     } else {
         m_lastModelFailReason = draftFail;
+        m_lastToolCallsSupported = -1;
     }
     save();
     emit connCheckChanged();
@@ -208,6 +294,7 @@ void ConnProbe::finishDraft(const QString &okAt, const QString &failReason)
         m_draftOkAt.clear();
         m_draftFailReason.clear();
         m_draftConfig = LlmConfig();
+        m_draftToolCallsSupported = -1;
         emit connCheckChanged();
         return;
     }
@@ -215,13 +302,16 @@ void ConnProbe::finishDraft(const QString &okAt, const QString &failReason)
         if (!okAt.isEmpty()) {
             m_lastModelOkAt = okAt;
             m_lastModelFailReason = failReason;
+            m_lastToolCallsSupported = m_draftToolCallsSupported;
         } else {
             m_lastModelFailReason = failReason;
+            m_lastToolCallsSupported = -1;
         }
         m_draftMode = false;
         m_draftOkAt.clear();
         m_draftFailReason.clear();
         m_draftConfig = LlmConfig();
+        m_draftToolCallsSupported = -1;
         save();
         emit connCheckChanged();
         return;
@@ -231,6 +321,7 @@ void ConnProbe::finishDraft(const QString &okAt, const QString &failReason)
         m_draftFailReason.clear();
     } else {
         m_draftFailReason = failReason;
+        m_draftToolCallsSupported = -1;
     }
     emit connCheckChanged();
 }
@@ -246,35 +337,65 @@ void ConnProbe::onFinished(int requestId, const QString &fullText)
 {
     if (requestId != m_connCheckRequestId)
         return;
-    m_connCheckRequestId = 0;
-    m_connChecking = false;
-    if (m_probeIsDraft) {
-        if (fullText.trimmed().isEmpty())
-            finishDraft(QString(), Text::Conv::kConnEmptyReply);
-        else
-            finishDraft(QDateTime::currentDateTime().toString(Qt::ISODate), QString());
+    if (m_probeStep == 1) {
+        if (fullText.trimmed().isEmpty()) {
+            m_connCheckRequestId = 0;
+            m_probeStep = 0;
+            m_connChecking = false;
+            if (m_probeIsDraft) {
+                finishDraft(QString(), Text::Conv::kConnEmptyReply);
+            } else {
+                m_lastToolCallsSupported = -1;
+                m_lastModelFailReason = Text::Conv::kConnEmptyReply;
+                save();
+                emit connCheckChanged();
+            }
+            return;
+        }
+        // 第一步连通成功 → 记下成功时间，立刻做第二步函数调用探针
+        m_probeOkAt = QDateTime::currentDateTime().toString(Qt::ISODate);
+        startStep2();
         return;
     }
-    if (fullText.trimmed().isEmpty()) {
-        m_lastModelFailReason = Text::Conv::kConnEmptyReply;
-    } else {
-        m_lastModelOkAt = QDateTime::currentDateTime().toString(Qt::ISODate);
-        m_lastModelFailReason.clear();
+    if (m_probeStep == 2) {
+        // 第二步返回了文字而不是 tool_calls → 不支持原生函数调用（连通仍算成功）
+        finishStep2(0);
     }
-    save();
-    emit connCheckChanged();
+}
+
+void ConnProbe::onToolCalls(int requestId, const QList<ToolCall> &calls)
+{
+    Q_UNUSED(calls)
+    if (requestId != m_connCheckRequestId)
+        return;
+    if (m_probeStep == 1) {
+        // 意外在文本探针就回了工具调用：连通成功，继续第二步确认
+        m_probeOkAt = QDateTime::currentDateTime().toString(Qt::ISODate);
+        startStep2();
+        return;
+    }
+    if (m_probeStep == 2)
+        finishStep2(1);
 }
 
 void ConnProbe::onFailed(int requestId, const QString &message)
 {
     if (requestId != m_connCheckRequestId)
         return;
+    if (m_probeStep == 2) {
+        // 第二步失败（如服务端拒绝 tools 参数）：第一步已确认连通成功，工具支持未知(-1)
+        finishStep2(-1);
+        return;
+    }
     m_connCheckRequestId = 0;
     m_connChecking = false;
+    m_probeStep = 0;
+    m_probeOkAt.clear();
     if (m_probeIsDraft) {
         finishDraft(QString(), message);
         return;
     }
+    m_lastToolCallsSupported = -1;
     m_lastModelFailReason = message;
     save();
     emit connCheckChanged();

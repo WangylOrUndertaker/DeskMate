@@ -54,6 +54,26 @@ const QString kConnEmptyReply = QStringLiteral("接口能连通，但模型没�
 const QString kEmptyReply = QStringLiteral("模型这次没返回内容。稍后重试，或在设置页换个模型。");
 // D-117 / T-916：kToolLoopLimit 已删除（撞上限改为暂停询问是否继续，提示文案走 translate.json）。
 const QString kToolRelayFail = QStringLiteral("工具结果没能回传给模型。请检查接口配置后重试。");
+// ---- T-1033（D-138）：对话防死循环护栏 ----
+const QString kRepeatAborted = QStringLiteral(
+    "检测到模型在重复输出相同内容，已自动中断本次回复。可重新发送或换一个模型试试。");
+const QString kPseudoToolCallUnsupported = QStringLiteral(
+    "当前接口没有返回原生工具调用（tool_calls），模型把工具调用写成了文字，已停止。"
+    "请确认模型服务已开启函数调用：vLLM 需加启动参数 --enable-auto-tool-choice "
+    "--tool-call-parser hermes（或对应模型的解析器）。");
+const QString kPseudoRetryHint = QStringLiteral(
+    "你刚才把工具调用写成了普通文字，但没有真正发起函数调用。"
+    "请直接发起函数调用（tool_calls），不要输出「（执行）…」这类文字。");
+const QString kToolCallOkSuffix = QStringLiteral("；已支持原生函数调用");
+const QString kToolCallUnsupported = QStringLiteral(
+    "\n但模型没有返回原生函数调用（tool_calls），对话中的工具可能无法执行。"
+    "请确认模型服务已开启函数调用：vLLM 需加启动参数 --enable-auto-tool-choice "
+    "--tool-call-parser hermes（或对应模型的解析器）。");
+const QString kProbeToolName = QStringLiteral("__desk_probe__");
+const QString kProbeToolSys = QStringLiteral(
+    "这是一次函数调用能力检查，请调用提供的工具，不要只回复文字。");
+const QString kProbeToolUser = QStringLiteral(
+    "请调用 __desk_probe__ 工具，参数 text 填「好」。");
 const QString kNotConfigured = QStringLiteral(
     "尚未配置 AI 接口：请在设置页填写接口地址、模型名与密钥。"
     "没配置时输入 / 可使用本地技能（读取文件、设提醒等）。");

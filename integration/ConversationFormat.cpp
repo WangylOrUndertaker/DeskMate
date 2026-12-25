@@ -7,6 +7,9 @@
 #include <QFileInfo>
 #include <QUrl>
 #include <QRegularExpression>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
 
 namespace DeskMate {
 
@@ -440,6 +443,216 @@ QJsonArray normalizeSteps(const QJsonArray &rawSteps, const QString &reasoning,
         out.append(o);
     }
     return out;
+}
+
+// ---- T-1033（D-138）：对话防死循环护栏纯函数（规则见头文件）----
+namespace {
+int substantiveCharCount(const QString &s)
+{
+    int n = 0;
+    for (const QChar &c : s) {
+        if (c.isLetterOrNumber())
+            ++n;
+    }
+    return n;
+}
+
+QString repeatSample(const QString &block)
+{
+    if (block.size() <= 120)
+        return block;
+    return block.left(120) + QStringLiteral("…");
+}
+} // namespace
+
+RepeatTail detectRepeatTail(const QString &text, int minBlock, int maxBlock)
+{
+    RepeatTail r;
+    const int n = text.size();
+    if (n < 60)
+        return r;
+    const int smallMax = qMin(minBlock - 1, n / 2);
+    const int largeMax = qMin(maxBlock, n / 3);
+    const int maxP = qMax(smallMax, largeMax);
+    for (int p = 1; p <= maxP; ++p) {
+        if (n - 1 - p < 0 || text.at(n - 1 - p) != text.at(n - 1))
+            continue;
+        int count = 1;
+        while (n - (count + 1) * p >= 0) {
+            const int base = n - (count + 1) * p;
+            const int last = n - p;
+            bool equal = true;
+            for (int i = 0; i < p; ++i) {
+                if (text.at(base + i) != text.at(last + i)) {
+                    equal = false;
+                    break;
+                }
+            }
+            if (!equal)
+                break;
+            ++count;
+        }
+        if (count < 2)
+            continue;
+        const QString block = text.mid(n - p, p);
+        const int span = count * p;
+        if (p < minBlock) {
+            // ① 小周期：跨度够大，且块里得有实义字符（防空白/标点周期误报）
+            if (span < qMax(200, p * 10))
+                continue;
+            const int sub = substantiveCharCount(block);
+            if (p <= 4 && sub < 1)
+                continue;
+            if (p > 4 && sub < 2)
+                continue;
+            r.repeated = true;
+            r.blockLen = p;
+            r.repeatCount = count;
+            r.sample = repeatSample(block);
+            return r;
+        }
+        // ② 大周期：至少 3 个相同块、跨度≥120、块内含≥4 个实义字符（防分隔线误报）
+        if (count < 3 || span < 120 || substantiveCharCount(block) < 4)
+            continue;
+        r.repeated = true;
+        r.blockLen = p;
+        r.repeatCount = count;
+        r.sample = repeatSample(block);
+        return r;
+    }
+    // ③ 行级块：连续多行组成的块重复≥3 次（覆盖块长 >maxBlock 的多行复读）
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    int end = lines.size();
+    while (end > 0 && lines.at(end - 1).trimmed().isEmpty())
+        --end;
+    for (int L = 1; L <= 10 && L * 3 <= end; ++L) {
+        QStringList blockLines;
+        int blockLen = 0;
+        for (int i = end - L; i < end; ++i) {
+            blockLines << lines.at(i);
+            blockLen += lines.at(i).size() + 1;
+        }
+        if (blockLen < 60)
+            continue;
+        const QString block = blockLines.join(QLatin1Char('\n'));
+        if (substantiveCharCount(block) < 8)
+            continue;
+        int count = 1;
+        int pos = end - L - 1;
+        while (pos - L + 1 >= 0) {
+            bool equal = true;
+            for (int k = 0; k < L; ++k) {
+                if (lines.at(pos - L + 1 + k) != lines.at(end - L + k)) {
+                    equal = false;
+                    break;
+                }
+            }
+            if (!equal)
+                break;
+            ++count;
+            pos -= L;
+        }
+        if (count < 3 || count * blockLen < 120)
+            continue;
+        r.repeated = true;
+        r.blockLen = blockLen;
+        r.repeatCount = count;
+        r.sample = repeatSample(block);
+        return r;
+    }
+    return r;
+}
+
+bool looksLikePseudoToolCall(const QString &text, const QStringList &toolNames)
+{
+    if (text.contains(QLatin1String("<tool_call>")) || text.contains(QLatin1String("</tool_call>")))
+        return true;
+    if (text.contains(QStringLiteral("\"tool_calls\"")))
+        return true;
+    // ④ JSON 形态：{"name":"<已知工具名>", "arguments": ...}
+    if (text.contains(QLatin1Char('{')) && text.contains(QStringLiteral("\"name\""))) {
+        static const QRegularExpression nameRe(
+            QStringLiteral("\"name\"\\s*:\\s*\"([A-Za-z_]\\w*)\""));
+        const bool hasArgsKey = text.contains(QStringLiteral("\"arguments\""))
+            || text.contains(QStringLiteral("\"parameters\""));
+        if (hasArgsKey) {
+            auto it = nameRe.globalMatch(text);
+            while (it.hasNext()) {
+                const auto m = it.next();
+                if (toolNames.contains(m.captured(1)))
+                    return true;
+            }
+        }
+    }
+    if (toolNames.isEmpty())
+        return false;
+    QString escaped;
+    for (const QString &name : toolNames) {
+        if (name.isEmpty())
+            continue;
+        if (!escaped.isEmpty())
+            escaped += QLatin1Char('|');
+        escaped += QRegularExpression::escape(name);
+    }
+    if (escaped.isEmpty())
+        return false;
+    // ② 括号标记 + 已知工具名：（执行）list_dir / （下一步）read_file
+    static const QString markerFmt = QStringLiteral(
+        "[（(]\\s*(?:执行|等待|调用|下一步)\\s*[）)]\\s*(?:%1)(?![A-Za-z0-9_])");
+    const QRegularExpression markerRe(markerFmt.arg(escaped));
+    if (markerRe.match(text).hasMatch())
+        return true;
+    // ③ 已知工具名 + 括号参数：list_dir (path: "...")
+    static const QString argsFmt = QStringLiteral(
+        "(?:%1)\\s*[（(]\\s*[A-Za-z_]\\w*\\s*[:：]");
+    const QRegularExpression argsRe(argsFmt.arg(escaped));
+    if (argsRe.match(text).hasMatch())
+        return true;
+    return false;
+}
+
+namespace {
+QJsonValue canonicalJsonValue(const QJsonValue &v)
+{
+    if (v.isObject()) {
+        const QJsonObject o = v.toObject();
+        QStringList keys = o.keys();
+        keys.sort();
+        QJsonObject out;
+        for (const QString &k : keys)
+            out.insert(k, canonicalJsonValue(o.value(k)));
+        return out;
+    }
+    if (v.isArray()) {
+        QJsonArray out;
+        for (const QJsonValue &x : v.toArray())
+            out.append(canonicalJsonValue(x));
+        return out;
+    }
+    return v;
+}
+} // namespace
+
+QString canonicalJsonArgs(const QString &rawArgs)
+{
+    const QString t = rawArgs.trimmed();
+    if (t.isEmpty())
+        return QStringLiteral("{}");
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(t.toUtf8(), &err);
+    if (err.error != QJsonParseError::NoError || (!doc.isObject() && !doc.isArray()))
+        return t;
+    QJsonDocument out;
+    if (doc.isObject())
+        out = QJsonDocument(canonicalJsonValue(doc.object()).toObject());
+    else
+        out = QJsonDocument(canonicalJsonValue(doc.array()).toArray());
+    return QString::fromUtf8(out.toJson(QJsonDocument::Compact));
+}
+
+QString toolCallSignature(const QString &name, const QString &rawArgs)
+{
+    return name + QLatin1Char('\n') + canonicalJsonArgs(rawArgs);
 }
 
 } // namespace DeskMate

@@ -40,10 +40,24 @@ void ToolLoopController::setError(const QString &e)
 
 void ToolLoopController::clearToolLimit()
 {
+    // T-1033（D-138）：签名计数与暂停原因无论是否处于暂停态都清（reset/继续=重新给一整轮预算）。
+    m_sigCounts.clear();
+    m_toolLimitReason.clear();
     if (!m_toolLimitReached)
         return;
     m_toolLimitReached = false;
     emit toolLimitChanged();
+}
+
+// T-1033（D-138）：命中防死循环熔断（轮数上限 rounds / 同签名反复调用 repeat）。
+void ToolLoopController::reachToolLimit(const QString &reason)
+{
+    setBusy(false);
+    m_toolLimitReason = reason;
+    if (!m_toolLimitReached) {
+        m_toolLimitReached = true;
+        emit toolLimitChanged();
+    }
 }
 
 void ToolLoopController::reset()
@@ -166,12 +180,19 @@ void ToolLoopController::onToolCalls(int requestId, const QList<ToolCall> &calls
     emit streamingChanged();
 
     if (m_toolRound >= kMaxToolRounds) {
-        setBusy(false);
-        if (!m_toolLimitReached) {
-            m_toolLimitReached = true;
-            emit toolLimitChanged();
-        }
+        reachToolLimit(QStringLiteral("rounds"));
         return;
+    }
+    // T-1033（D-138）：同一工具同参数反复调用（模型陷入死循环）→ 第 kMaxSameCallRepeats 次熔断，
+    // 不执行该批、不追加 context、不加轮数；用户点「继续」后计数清零重新给预算。
+    for (const ToolCall &tc : calls) {
+        const QString sig = toolCallSignature(tc.name, tc.arguments);
+        const int hit = m_sigCounts.value(sig) + 1;
+        m_sigCounts.insert(sig, hit);
+        if (hit >= kMaxSameCallRepeats) {
+            reachToolLimit(QStringLiteral("repeat"));
+            return;
+        }
     }
     ++m_toolRound;
 
@@ -344,6 +365,7 @@ QString ToolLoopController::collectToolPartial() const
 
 void ToolLoopController::injectToolLimitForTest(bool reached)
 {
+    m_toolLimitReason = reached ? QStringLiteral("rounds") : QString();
     if (m_toolLimitReached == reached)
         return;
     m_toolLimitReached = reached;

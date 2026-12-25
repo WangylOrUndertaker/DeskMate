@@ -76,6 +76,15 @@ extern const QString kEmptyReply;       // "模型没有返回内容，请稍后
 // D-117 / T-916：kToolLoopLimit 已删除——撞工具上限不再报错终止，改为暂停并问用户是否继续；
 // 提示文案走界面文案表（QML tr.id("#000482") 等），见 ui/assets/translate.json。
 extern const QString kToolRelayFail;    // "工具结果回传失败，请检查接口配置"
+// ---- T-1033（D-138）：对话防死循环护栏 ----
+extern const QString kRepeatAborted;          // 流式复读熔断提示
+extern const QString kPseudoToolCallUnsupported; // 伪工具调用重试后仍不改的终止提示
+extern const QString kPseudoRetryHint;        // 伪工具调用纠偏（并入 system 的提醒）
+extern const QString kToolCallOkSuffix;       // 连通成功且探针支持原生函数调用的后缀
+extern const QString kToolCallUnsupported;    // 连通成功但探针未返回原生函数调用的提示
+extern const QString kProbeToolName;          // 函数调用探针工具名 "__desk_probe__"
+extern const QString kProbeToolSys;           // 函数调用探针 system
+extern const QString kProbeToolUser;          // 函数调用探针 user
 extern const QString kNotConfigured;    // 未配置引导（含 / 技能提示）
 extern const QString kLeftoverHint;     // "（%1）需配置 AI 后才能进一步分析。"
 extern const QString kLocalGuide;       // 无AI不命中引导：换说法示例 + / 仅查看

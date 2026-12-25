@@ -2,6 +2,7 @@
 // 覆盖：SettingsStore 版本迁移（旧格式可读）、TodoIntent 解析五类路径。
 // 跑法：cmake --build build-ninja --target unit-tests && build-ninja\bin\tools\unit-tests.exe
 #include <QtTest>
+#include <QAtomicInt>
 #include <QTemporaryDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -1299,6 +1300,194 @@ private slots:
         QVERIFY(loop.pendingSteps().isEmpty());
         QVERIFY(loop.pendingToolSteps().isEmpty());
         QVERIFY(loop.pendingReasoning().isEmpty());
+    }
+
+    // ---- T-1033（D-138）：流式复读尾部检测——正例命中 / 负例不误报 ----
+    void convFormatRepeatTail()
+    {
+        // 正例①：≥20 字单行块连续 6 次
+        const QString line = QStringLiteral("我正在读取目录并查看其中的文件列表并等待结果返回");
+        QVERIFY(line.size() >= 20);
+        RepeatTail r = detectRepeatTail(line.repeated(6));
+        QVERIFY(r.repeated);
+        QVERIFY(r.repeatCount >= 3);
+        QVERIFY(r.blockLen > 0);
+        // 正例②：小周期（单字/双字）——需跨度足够大
+        QVERIFY(detectRepeatTail(QString(QStringLiteral("哈")).repeated(300)).repeated);
+        QVERIFY(detectRepeatTail(QStringLiteral("ab").repeated(200)).repeated);
+        // 正例③：较大块（约 60 字）连续 3 次
+        QString big;
+        for (int i = 0; i < 6; ++i)
+            big += QStringLiteral("这一段是用来凑长度的说明文字第%1句，").arg(i);
+        QVERIFY(big.size() >= 60);
+        QVERIFY(detectRepeatTail(big + big + big).repeated);
+        // 正例④：多行块（2 行一块）连续 ≥3 次
+        const QString ml = QStringLiteral("第一行：读取文件 A 的内容如下说明\n第二行：继续查看目录里其余的文件");
+        QVERIFY(detectRepeatTail((ml + QLatin1Char('\n')).repeated(4)).repeated);
+        // 负例①：只重复 2 次（未达阈值）
+        QVERIFY(!detectRepeatTail(line + line).repeated);
+        // 负例②：正常多行不同内容
+        QString normal;
+        for (int i = 0; i < 20; ++i)
+            normal += QStringLiteral("第 %1 条不同内容，各不相同。\n").arg(i);
+        QVERIFY(!detectRepeatTail(normal).repeated);
+        // 负例③：分隔线 / 表格短行重复不误报
+        QVERIFY(!detectRepeatTail(QStringLiteral("结果如下：\n") + QStringLiteral("------\n").repeated(20)).repeated);
+        QVERIFY(!detectRepeatTail(QStringLiteral("| 名称 | 值 |\n") + QStringLiteral("| a | b |\n").repeated(5)).repeated);
+        // 负例④：短文本不够阈值
+        QVERIFY(!detectRepeatTail(QStringLiteral("好的好的")).repeated);
+        QVERIFY(!detectRepeatTail(QString()).repeated);
+    }
+
+    // ---- T-1033（D-138）：伪工具调用识别——各形态命中 / 讲解文字与未知工具不误报 ----
+    void convFormatPseudoToolCall()
+    {
+        const QStringList tools = {QStringLiteral("list_dir"), QStringLiteral("read_file"),
+                                   QStringLiteral("list_tasks")};
+        // ① <tool_call> 标签
+        QVERIFY(looksLikePseudoToolCall(
+            QStringLiteral("<tool_call>{\"name\":\"list_dir\",\"arguments\":{}}</tool_call>"), tools));
+        // ② 括号标记 + 已知工具名
+        QVERIFY(looksLikePseudoToolCall(
+            QStringLiteral("（执行）list_dir (path: \"F:/DeskMateCache/Data\")\n（等待）"), tools));
+        QVERIFY(looksLikePseudoToolCall(QStringLiteral("（下一步）read_file"), tools));
+        // ③ 已知工具名 + 括号参数
+        QVERIFY(looksLikePseudoToolCall(QStringLiteral("list_dir (path: \"C:/tmp\")"), tools));
+        // ④ JSON 形态
+        QVERIFY(looksLikePseudoToolCall(
+            QStringLiteral("{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}"), tools));
+        QVERIFY(looksLikePseudoToolCall(
+            QStringLiteral("好的，{\"tool_calls\":[{\"name\":\"list_tasks\"}]}"), tools));
+        // 负例①：未知工具名 + 括号标记不触发
+        QVERIFY(!looksLikePseudoToolCall(QStringLiteral("（执行）unknown_tool (path: \"x\")"), tools));
+        QVERIFY(!looksLikePseudoToolCall(QStringLiteral("{\"name\":\"not_a_tool\",\"arguments\":{}}"), tools));
+        // 负例②：普通讲解性文字不触发
+        QVERIFY(!looksLikePseudoToolCall(
+            QStringLiteral("工具调用（function calling）会生成 tool_calls 字段，"
+                           "每个调用包含 name 与 arguments 两个键；这里的 list_dir 只是举例说明，不是真的操作。"),
+            tools));
+        // 负例③：已知工具名但没成调用形态
+        QVERIFY(!looksLikePseudoToolCall(QStringLiteral("list_dir 是列出目录的工具，用来查看文件。"), tools));
+        // 负例④：无工具名列表时普通文字不触发
+        QVERIFY(!looksLikePseudoToolCall(QStringLiteral("（执行）list_dir (path: \"x\")"), QStringList()));
+        QVERIFY(!looksLikePseudoToolCall(QStringLiteral("普通正常回答，没有任何工具调用。"), tools));
+    }
+
+    // ---- T-1033（D-138）：工具调用签名归一化——键序/空白差异等价、工具名与参数区分 ----
+    void convFormatToolSignature()
+    {
+        QCOMPARE(canonicalJsonArgs(QStringLiteral("{\"b\":1, \"a\":2}")),
+                 canonicalJsonArgs(QStringLiteral("{\"a\": 2, \"b\": 1}")));
+        QCOMPARE(canonicalJsonArgs(QStringLiteral("  {\"x\":{\"d\":1,\"c\":[2,1]}}  ")),
+                 canonicalJsonArgs(QStringLiteral("{\"x\":{\"c\":[2,1],\"d\":1}}")));
+        QCOMPARE(canonicalJsonArgs(QString()), QStringLiteral("{}"));
+        QCOMPARE(canonicalJsonArgs(QStringLiteral("  not json ")), QStringLiteral("not json"));
+        QVERIFY(canonicalJsonArgs(QStringLiteral("{\"a\":1}")) != canonicalJsonArgs(QStringLiteral("{\"a\":2}")));
+        QCOMPARE(toolCallSignature(QStringLiteral("list_dir"), QStringLiteral("{\"b\":1,\"a\":2}")),
+                 toolCallSignature(QStringLiteral("list_dir"), QStringLiteral("{\"a\":2,\"b\":1}")));
+        QVERIFY(toolCallSignature(QStringLiteral("list_dir"), QStringLiteral("{}"))
+                != toolCallSignature(QStringLiteral("read_file"), QStringLiteral("{}")));
+        QVERIFY(toolCallSignature(QStringLiteral("list_dir"), QStringLiteral("{}"))
+                != toolCallSignature(QStringLiteral("list_dir"), QStringLiteral("{\"path\":\"x\"}")));
+    }
+
+    // ---- T-1033（D-138）：同签名熔断（阈值 3）与继续后预算重置 / 轮数上限仍为 20 ----
+    void toolLoopRepeatFuse()
+    {
+        CapabilityBus bus;
+        QAtomicInt handlerCalls(0);
+        CapabilityBus::ToolSpec spec;
+        spec.name = QStringLiteral("list_tasks");
+        spec.title = QStringLiteral("查任务");
+        spec.description = QStringLiteral("d");
+        spec.handler = [&handlerCalls](const QJsonObject &) {
+            handlerCalls.fetchAndAddOrdered(1);
+            QJsonObject r;
+            r.insert(QStringLiteral("ok"), true);
+            r.insert(QStringLiteral("result"), QStringLiteral("任务列表"));
+            return r;
+        };
+        bus.registerTool(spec);
+
+        ToolLoopController loop(&bus);
+        int nextChatId = 100;
+        int activeReq = 1;
+        QList<int> chatIds;
+        loop.setBusy([](bool) {});
+        loop.setError([](const QString &) {});
+        loop.setToolsJson([]() { return QJsonArray(); });
+        loop.setStreamingClear([]() {});
+        loop.setContext(QList<ChatMessage>{ChatMessage{QStringLiteral("user"), QStringLiteral("查任务"), {}, {}, {}}});
+        loop.setChat([&](const QList<ChatMessage> &, const QJsonArray &) {
+            const int id = ++nextChatId;
+            chatIds.append(id);
+            return id;
+        });
+        QObject::connect(&loop, &ToolLoopController::activeRequestChanged, &loop,
+                         [&activeReq](int id) { activeReq = id; });
+        auto toolCall = [](const QString &args) {
+            ToolCall tc;
+            tc.id = QStringLiteral("c");
+            tc.name = QStringLiteral("list_tasks");
+            tc.arguments = args;
+            return tc;
+        };
+        auto feed = [&](const QString &args) {
+            loop.onToolCalls(activeReq, QList<ToolCall>{toolCall(args)}, activeReq);
+            QTRY_VERIFY_WITH_TIMEOUT(activeReq != 0 || loop.toolLimitReached(), 2000);
+        };
+        // 第 1 次：执行；第 2 次（同签名）：执行；第 3 次（同签名）：熔断、不执行该批
+        feed(QStringLiteral("{}"));
+        QTRY_VERIFY_WITH_TIMEOUT(handlerCalls.loadAcquire() == 1, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(activeReq != 0, 2000);
+        feed(QStringLiteral("{}"));
+        QTRY_VERIFY_WITH_TIMEOUT(handlerCalls.loadAcquire() == 2, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(activeReq != 0, 2000);
+        loop.onToolCalls(activeReq, QList<ToolCall>{toolCall(QStringLiteral("{}"))}, activeReq);
+        QVERIFY(loop.toolLimitReached());
+        QCOMPARE(loop.toolLimitReason(), QStringLiteral("repeat"));
+        QTest::qWait(80);
+        QCOMPARE(handlerCalls.loadAcquire(), 2);   // 熔断的那批不执行
+        // 继续：计数清零、重新给预算（原行为保留）
+        QVERIFY(loop.continueToolLoop());
+        QVERIFY(!loop.toolLimitReached());
+        QVERIFY(loop.toolLimitReason().isEmpty());
+        activeReq = chatIds.isEmpty() ? 0 : chatIds.last();
+        QVERIFY(activeReq != 0);
+        // 继续后：同签名再调 2 次不熔断（阈值 3 重新计数），第 3 次才熔断
+        loop.onToolCalls(activeReq, QList<ToolCall>{toolCall(QStringLiteral("{}"))}, activeReq);
+        QTRY_VERIFY_WITH_TIMEOUT(handlerCalls.loadAcquire() == 3, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(activeReq != 0, 2000);
+        loop.onToolCalls(activeReq, QList<ToolCall>{toolCall(QStringLiteral("{}"))}, activeReq);
+        QTRY_VERIFY_WITH_TIMEOUT(handlerCalls.loadAcquire() == 4, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(activeReq != 0, 2000);
+        QVERIFY(!loop.toolLimitReached());
+        loop.onToolCalls(activeReq, QList<ToolCall>{toolCall(QStringLiteral("{}"))}, activeReq);
+        QVERIFY(loop.toolLimitReached());
+        QCOMPARE(loop.toolLimitReason(), QStringLiteral("repeat"));
+        // 轮数上限仍为 20：不同参数（签名各异）连喂 20 轮，第 21 次触发 rounds
+        loop.cancel();
+        activeReq = 1;
+        handlerCalls.storeRelease(0);
+        for (int i = 0; i < 20; ++i) {
+            loop.onToolCalls(activeReq,
+                             QList<ToolCall>{toolCall(QStringLiteral("{\"page\":%1}").arg(i))},
+                             activeReq);
+            QTRY_VERIFY_WITH_TIMEOUT(activeReq != 0, 2000);
+        }
+        QCOMPARE(handlerCalls.loadAcquire(), 20);
+        QVERIFY(!loop.toolLimitReached());
+        loop.onToolCalls(activeReq, QList<ToolCall>{toolCall(QStringLiteral("{\"page\":99}"))},
+                         activeReq);
+        QVERIFY(loop.toolLimitReached());
+        QCOMPARE(loop.toolLimitReason(), QStringLiteral("rounds"));
+        // 模拟注入：reached=true → rounds；false → 原因清空
+        loop.injectToolLimitForTest(false);
+        QVERIFY(!loop.toolLimitReached());
+        QVERIFY(loop.toolLimitReason().isEmpty());
+        loop.injectToolLimitForTest(true);
+        QVERIFY(loop.toolLimitReached());
+        QCOMPARE(loop.toolLimitReason(), QStringLiteral("rounds"));
     }
 };
 

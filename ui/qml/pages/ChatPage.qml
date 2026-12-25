@@ -1403,7 +1403,9 @@ Item {
                     id: toolLimitTitle
                     objectName: "toolLimitText"
                     width: parent.width
-                    text: tr.id("#000482").arg(conversation ? conversation.maxToolRounds : 0)
+                    text: conversation && conversation.toolLimitReason === "repeat"
+                          ? tr.id("#000570")
+                          : tr.id("#000482").arg(conversation ? conversation.maxToolRounds : 0)
                     font.pixelSize: theme.fontHint
                     color: theme.hintWarnText
                     wrapMode: Text.Wrap

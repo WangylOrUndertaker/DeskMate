@@ -103,7 +103,7 @@
 | `<保存根>/settings.json` | 设置（开关/AI 配置/保存路径/站点令牌域等） | schemaVersion=5 + 前向迁移（v1 补版本号/v2 去白名单限额/v3 站点键规范化/v4 站点模板迁入规则文档/v5 清除废的 `userFilesDir` 键，D-137） | unit-tests settingsLoadLegacyFile（旧文件可读、save 后写 v5）+ settingsUserFilesDir（v4 旧键迁 v5 被清） |
 | `<保存根>/todos.json` | 待办列表 | 无版本号（字段稳定） | E10~E14（待办往返）+ I5（跨进程持久） |
 | `<保存根>/intent-learn.json` | 意图学习表（确认过的说法；D-125 v2：version+entries+patterns，旧扁平格式兼容） | v2（version 字段；旧格式无版本号可读） | E35~E40+E75（意图匹配） |
-| `<保存根>/conn-state.json` | 模型连通性自检结论 | 无版本号 | verify_conn_state.py（跨重启保留） |
+| `<保存根>/conn-state.json` | 模型连通性自检结论（含 T-1033/D-138 新增 `toolCallsSupported`：布尔，仅两步探针第二步给出已知结论时写入，`true`=支持原生函数调用 / `false`=返回文本未发起 `tool_calls`；旧文件无该键读为未知 `-1`，对外 `-1/0/1` 三态） | 无版本号（新增可选键向后兼容） | verify_conn_state.py（跨重启保留）+ E82（支持/不支持/未知/持久化跨重启一致） |
 | `<保存根>/feishu-session.json` | 飞书连接状态快照 | 无版本号 | verify_auth_snapshot.py |
 | `<保存根>/logs/DeskMate.log` | 默认滚动日志（T-948） | 2MB 上限滚一代（.1），会话头带版本 | E26 + crash_probe.py |
 | `<保存根>/crash/DeskMate-<版本>-<时间>.dmp` | 崩溃 minidump（T-948） | 文件名带版本+时间 | crash_probe.py |

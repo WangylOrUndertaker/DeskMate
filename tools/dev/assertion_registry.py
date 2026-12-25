@@ -141,6 +141,13 @@ TRIGGERS = {
          "ui/assets/translate.json", "core/AppShell", "core/CommandChannel",
          "tools/test/unit_tests.cpp", "app/selftest.cpp"],
         # 思考步骤时间线：流式与历史同一套折叠步骤 + 用时（T-1024/D-134）
+        # 对话防死循环：流式复读熔断+伪工具调用识别纠偏+同签名熔断+请求体护栏自动降级（T-1033/D-138）
+    81: ["features/conversation/", "integration/ConversationFormat", "integration/OpenAiLlmClient",
+         "interfaces/TextCatalog", "ui/qml/pages/ChatPage.qml", "ui/assets/translate.json",
+         "core/CommandChannel", "tools/test/unit_tests.cpp", "app/selftest.cpp"],
+        # 原生函数调用（tool_calls）能力探针：两步探针+持久化+文案提示（T-1033/D-138）
+    82: ["features/conversation/", "interfaces/TextCatalog", "core/CommandChannel",
+         "app/selftest.cpp", "tools/test/unit_tests.cpp"],
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

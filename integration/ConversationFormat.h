@@ -94,6 +94,39 @@ ThinkFinal finalizeAssistantOutput(const QString &raw, const QString &existingRe
 QJsonArray normalizeSteps(const QJsonArray &rawSteps, const QString &reasoning,
                           const QJsonArray &tools);
 
+// ---- T-1033（D-138）：对话防死循环护栏的纯函数层（可无头单测）----
+// 流式复读尾部检测：模型陷入「重复输出同一段内容」时，尾部会呈现周期块连续重复。
+// 规则：
+//   ① 字符级小周期（p < minBlock）：尾部跨度 span≥max(200, p*10)，p≤4 需 count≥20；
+//      p≤2 时单字符块不能是空白/标点（防「……」「aaaa」之外的分隔符误报）；
+//   ② 字符级大周期（minBlock ≤ p ≤ maxBlock）：尾部 ≥3 个相同块、span≥120，
+//      块内须含 ≥4 个实义字符（防 `----`/`====` 分隔线误报）；
+//   ③ 行级块（2~10 行组成的块连续重复 ≥3 次）：块总长≥60、span≥120（覆盖块 >maxBlock 的多行重复）。
+// 命中返回首组（repeated=true、blockLen、repeatCount、sample=截断样本）；不命中 repeated=false。
+struct RepeatTail {
+    bool repeated = false;
+    int blockLen = 0;
+    int repeatCount = 0;
+    QString sample;
+};
+RepeatTail detectRepeatTail(const QString &text, int minBlock = 20, int maxBlock = 600);
+
+// 伪工具调用识别：模型没发原生 tool_calls，而是把「（执行）list_dir (path: "...")」这类
+// 工具调用写进了正文（vLLM/Qwen3 未开 tool-call-parser 时的典型症状，会无限循环）。
+// 规则（toolNames 为当前声明的真实工具名）：
+//   ① 含 <tool_call> / </tool_call> 标签 → true；
+//   ② 括号标记 + 已知工具名：`（执行）list_dir`（标记为 执行/等待/调用/下一步）；
+//   ③ 已知工具名 + 括号参数：`list_dir (path: "...")`；
+//   ④ JSON 形态：`{"name":"<已知工具名>", ...}` 或含带引号的 `"tool_calls"` 键。
+// 防误报：未知工具名 + 普通括号标记不触发；讲解性文字（出现 tool_calls / name / arguments /
+// 工具名但不成上述形态）不触发。
+bool looksLikePseudoToolCall(const QString &text, const QStringList &toolNames);
+
+// 工具调用签名的参数归一化：把 JSON 参数按键排序重序列化（compact），数组保序递归归一；
+// 非 JSON 原样（去首尾空白）返回。用于判断「同一工具同一参数」的重复调用。
+QString canonicalJsonArgs(const QString &rawArgs);
+QString toolCallSignature(const QString &name, const QString &rawArgs);
+
 } // namespace DeskMate
 
 #endif // CONVERSATIONFORMAT_H
