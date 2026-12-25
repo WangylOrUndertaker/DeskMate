@@ -561,7 +561,8 @@ void ConversationExtension::startFeishuBridgeAsync(const QString &trimmed,
                 return;
             QList<ChatMessage> ctx = context;
             if (!cap.isEmpty()) {
-                if (feishuErr == feishuDateClarification()) {
+                if (feishuErr == feishuDateClarification()
+                    || feishuErr == Text::Conv::kFeishuDocSearchClarify) {
                     appendMessage(QStringLiteral("assistant"), feishuErr, QStringList(), QStringLiteral("plain"));
                     save();
                     emit streamingChanged();

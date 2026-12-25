@@ -128,6 +128,8 @@ set(DESKMATE_INTEGRATION_SOURCES
     integration/FeishuErrorText.cpp
     integration/FeishuOAuthBackend.cpp
     integration/FeishuConnector.cpp
+    integration/DocumentText.cpp
+    integration/FeishuDocSearch.cpp
     integration/WebPolicy.cpp
     integration/HtmlToText.cpp
     integration/MarkdownRender.cpp
@@ -161,6 +163,8 @@ set(DESKMATE_INTEGRATION_HEADERS
     integration/TodoIntent.h
     integration/TodoIntentParser.h
     integration/FeishuConnector.h
+    integration/DocumentText.h
+    integration/FeishuDocSearch.h
 )
 set(DESKMATE_FEATURES_SOURCES
     features/workbuddy/WorkBuddyLinkExtension.cpp
@@ -449,6 +453,10 @@ add_executable(unit-tests
     integration/FeishuErrorText.h
     integration/FeishuCapabilities.cpp
     integration/FeishuCapabilities.h
+    integration/DocumentText.cpp
+    integration/DocumentText.h
+    integration/FeishuDocSearch.cpp
+    integration/FeishuDocSearch.h
     integration/LlmErrorText.cpp
     integration/LlmErrorText.h
     integration/FeishuErrorText.cpp

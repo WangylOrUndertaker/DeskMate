@@ -1,5 +1,6 @@
 #include "integration/FeishuCapabilities.h"
 #include "interfaces/TextBridge.h"
+#include "interfaces/TextCatalog.h"
 
 namespace DeskMate {
 
@@ -47,6 +48,19 @@ const QVector<FeishuCapability> &feishuCapabilities()
             // `安排` 是通用词（"这个安排挺好"），已删。
             // `会议`/`日程`/`日历` 都在"查日程"语境，保留。
             {QStringLiteral("日历"), QStringLiteral("日程"), QStringLiteral("会议")},
+            false,
+            true,
+        },
+        {
+            QStringLiteral("docsearch"),
+            TextBridge::t("#000571"),
+            Text::Conv::kFeishuDocSearchToolDesc,
+            // 搜索云文档：接口 POST /open-apis/search/v2/doc_wiki/search（T-1035 调研确认）
+            // only_title=false 即按正文全文检索，同时覆盖云文档与知识库（见 FeishuDocSearch）。
+            {QStringLiteral("search:docs:read")},
+            // D-56 准入：`文档`/`资料` 是通用词（"文档怎么写"），不能单独触发；
+            // 保留的 `云文档`/`知识库`/`飞书文档` 指向明确。
+            {QStringLiteral("云文档"), QStringLiteral("知识库"), QStringLiteral("飞书文档")},
             false,
             true,
         },

@@ -22,12 +22,94 @@
 #include "integration/MarkdownRender.h"
 #include "integration/SiteSearchFormat.h"
 #include "integration/ConversationFormat.h"
+#include "integration/DocumentText.h"
+#include "integration/FeishuDocSearch.h"
+#include "interfaces/TextCatalog.h"
 #include "features/conversation/ToolLoopController.h"
 #include <QTemporaryDir>
 #include <QFile>
 #include <QJsonDocument>
 
 using namespace DeskMate;
+
+// ---- T-1035 / D-140：文档抽取与飞书云文档搜索的单测辅助 ----
+namespace {
+
+void appendLE16(QByteArray *b, int v)
+{
+    b->append(char(v & 0xff));
+    b->append(char((v >> 8) & 0xff));
+}
+
+void appendLE32(QByteArray *b, int v)
+{
+    b->append(char(v & 0xff));
+    b->append(char((v >> 8) & 0xff));
+    b->append(char((v >> 16) & 0xff));
+    b->append(char((v >> 24) & 0xff));
+}
+
+// 拼一个最小 ZIP（CRC 不校验，method 0=stored / 8=deflate 用 qCompress 去 zlib 包装）
+QByteArray makeZip(const QVector<QPair<QString, QByteArray>> &files, int method = 0)
+{
+    QByteArray out;
+    QByteArray central;
+    for (const auto &f : files) {
+        const QByteArray name = f.first.toUtf8();
+        QByteArray payload = f.second;
+        if (method == 8) {
+            const QByteArray z = qCompress(f.second, 9);
+            payload = z.mid(6, z.size() - 10);   // 去 4 字节长度 + 2 字节 zlib 头 + 4 字节 adler
+        }
+        const int localOff = out.size();
+        out.append("\x50\x4b\x03\x04", 4);
+        appendLE16(&out, 20); appendLE16(&out, 0); appendLE16(&out, method);
+        appendLE16(&out, 0); appendLE16(&out, 0);
+        appendLE32(&out, 0);
+        appendLE32(&out, payload.size());
+        appendLE32(&out, f.second.size());
+        appendLE16(&out, name.size()); appendLE16(&out, 0);
+        out.append(name);
+        out.append(payload);
+
+        central.append("\x50\x4b\x01\x02", 4);
+        appendLE16(&central, 20); appendLE16(&central, 20);
+        appendLE16(&central, 0); appendLE16(&central, method);
+        appendLE16(&central, 0); appendLE16(&central, 0);
+        appendLE32(&central, 0);
+        appendLE32(&central, payload.size());
+        appendLE32(&central, f.second.size());
+        appendLE16(&central, name.size());
+        appendLE16(&central, 0); appendLE16(&central, 0);
+        appendLE16(&central, 0); appendLE16(&central, 0);
+        appendLE32(&central, 0);
+        appendLE32(&central, localOff);
+        central.append(name);
+    }
+    const int cdOff = out.size();
+    out.append(central);
+    out.append("\x50\x4b\x05\x06", 4);
+    appendLE16(&out, 0); appendLE16(&out, 0);
+    appendLE16(&out, files.size()); appendLE16(&out, files.size());
+    appendLE32(&out, central.size());
+    appendLE32(&out, cdOff);
+    appendLE16(&out, 0);
+    return out;
+}
+
+// qCompress 输出（4 字节长度 + zlib 流）→ 裸 deflate
+QByteArray rawDeflate(const QByteArray &data)
+{
+    const QByteArray z = qCompress(data, 9);
+    return z.mid(6, z.size() - 10);
+}
+
+QByteArray makeDocx(const QByteArray &docXml, int method = 0)
+{
+    return makeZip({{QStringLiteral("word/document.xml"), docXml}}, method);
+}
+
+} // namespace
 
 class UnitTests : public QObject
 {
@@ -201,6 +283,321 @@ private slots:
         QCOMPARE(matchFeishuIntent(QStringLiteral("我今天的任务好多")), QString());
         QCOMPARE(matchFeishuIntent(QStringLiteral("这个安排挺好")), QString());
     }
+
+    // T-1035：云文档/知识库搜索能力的关键词覆盖（门禁要求每个 keyword 有用例）
+    void feishuKeywordDocSearch()
+    {
+        QCOMPARE(matchFeishuIntent(QStringLiteral("搜一下云文档 季度总结")), QStringLiteral("docsearch"));
+        QCOMPARE(matchFeishuIntent(QStringLiteral("在知识库找报销制度")), QStringLiteral("docsearch"));
+        QCOMPARE(matchFeishuIntent(QStringLiteral("查飞书文档 出差规范")), QStringLiteral("docsearch"));
+        // D-56：通用词「文档」不能单独触发
+        QCOMPARE(matchFeishuIntent(QStringLiteral("这个文档怎么写")), QString());
+        // 能力表里有 docsearch，且权限码正确
+        const FeishuCapability *cap = findFeishuCapability(QStringLiteral("docsearch"));
+        QVERIFY(cap != nullptr);
+        QCOMPARE(cap->scopes, QStringList{QStringLiteral("search:docs:read")});
+        QVERIFY(cap->keywords.contains(QStringLiteral("云文档")));
+        QVERIFY(cap->keywords.contains(QStringLiteral("知识库")));
+        QVERIFY(cap->keywords.contains(QStringLiteral("飞书文档")));
+    }
+
+    // ---- T-1035 / D-140：文档正文抽取（docx/xlsx/pptx/pdf）----
+    void docInflateRaw()
+    {
+        // python: zlib.compressobj(9, DEFLATED, -15) 对 48 字节文本生成的裸 deflate 样本
+        const QByteArray packed = QByteArray::fromHex("f348cdc9c957c8cc4bcb492c495528cf2fca49d151c8c029a80800");
+        QByteArray out;
+        QVERIFY(inflateRawForTest(packed, &out));
+        QCOMPARE(out, QByteArray("Hello inflate world, hello inflate world, hello!"));
+        // qCompress 的裸流（动态 Huffman，大文本）也要能解
+        const QByteArray big = QByteArray("DeskMate 文档抽取 ") + QByteArray(2000, 'A');
+        const QByteArray raw = rawDeflate(big);
+        QByteArray out2;
+        QVERIFY(inflateRawForTest(raw, &out2));
+        QCOMPARE(out2, big);
+        // 截断/损坏输入不崩溃，返回 false
+        QByteArray bad;
+        QVERIFY(!inflateRawForTest(QByteArray("not a deflate stream"), &bad));
+    }
+
+    void docExtractDocx()
+    {
+        const QByteArray xml = QStringLiteral(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
+            "<w:body>"
+            "<w:p><w:r><w:t>第一段 </w:t></w:r><w:r><w:t>重叠 &amp; 实体</w:t></w:r></w:p>"
+            "<w:p><w:r><w:t>第二段</w:t><w:tab/><w:t>制表后</w:t></w:r></w:p>"
+            "</w:body></w:document>").toUtf8();
+        for (int method : {0, 8}) {
+            const QByteArray zip = makeDocx(xml, method);
+            const DocumentTextResult r = extractDocumentBytes(zip, QStringLiteral("docx"));
+            QVERIFY2(r.ok, qPrintable(r.error));
+            QVERIFY(r.text.contains(QStringLiteral("第一段 重叠 & 实体")));
+            QVERIFY(r.text.contains(QStringLiteral("第二段\t制表后")));
+            QVERIFY(!r.truncated);
+        }
+    }
+
+    void docExtractXlsx()
+    {
+        const QByteArray shared = QStringLiteral(
+            "<sst><si><t>姓名</t></si><si><t>张三</t></si></sst>").toUtf8();
+        const QByteArray wb = QStringLiteral(
+            "<workbook><sheets><sheet name=\"名单\" sheetId=\"1\" r:id=\"rId7\"/></sheets></workbook>").toUtf8();
+        const QByteArray rels = QStringLiteral(
+            "<Relationships><Relationship Id=\"rId7\" Type=\"worksheet\" "
+            "Target=\"worksheets/sheet3.xml\"/></Relationships>").toUtf8();
+        const QByteArray sheet = QStringLiteral(
+            "<worksheet><sheetData>"
+            "<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"s\"><v>1</v></c></row>"
+            "<row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>2026-12-25</t></is></c>"
+            "<c r=\"B2\"><v>42.5</v></c><c r=\"C2\" t=\"b\"><v>1</v></c></row>"
+            "</sheetData></worksheet>").toUtf8();
+        const QByteArray zip = makeZip({
+            {QStringLiteral("xl/sharedStrings.xml"), shared},
+            {QStringLiteral("xl/workbook.xml"), wb},
+            {QStringLiteral("xl/_rels/workbook.xml.rels"), rels},
+            {QStringLiteral("xl/worksheets/sheet3.xml"), sheet},
+        }, 8);
+        const DocumentTextResult r = extractDocumentBytes(zip, QStringLiteral("xlsx"));
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QVERIFY(r.text.contains(Text::Local::kDocSheetHeader.arg(QStringLiteral("名单"))));
+        QVERIFY(r.text.contains(QStringLiteral("姓名\t张三")));
+        QVERIFY(r.text.contains(QStringLiteral("2026-12-25\t42.5\tTRUE")));
+    }
+
+    void docExtractPptx()
+    {
+        const QByteArray s2 = QStringLiteral(
+            "<p:sld><p:cSld><p:spTree>"
+            "<p:sp><p:txBody><a:p><a:r><a:t>第二页标题</a:t></a:r></a:p>"
+            "<a:p><a:r><a:t>要点A</a:t></a:r><a:br/><a:r><a:t>要点B</a:t></a:r></a:p>"
+            "</p:txBody></p:sp></p:spTree></p:cSld></p:sld>").toUtf8();
+        const QByteArray s10 = QStringLiteral(
+            "<p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>第十页</a:t></a:r></a:p>"
+            "</p:txBody></p:sp></p:spTree></p:cSld></p:sld>").toUtf8();
+        const QByteArray zip = makeZip({
+            {QStringLiteral("ppt/slides/slide2.xml"), s2},
+            {QStringLiteral("ppt/slides/slide10.xml"), s10},
+        }, 8);
+        const DocumentTextResult r = extractDocumentBytes(zip, QStringLiteral("pptx"));
+        QVERIFY2(r.ok, qPrintable(r.error));
+        // 页码按数字排序：slide2 在 slide10 之前，页码前缀从 1 连续编号
+        const int p1 = r.text.indexOf(Text::Local::kDocSlideHeader.arg(1));
+        const int p2 = r.text.indexOf(Text::Local::kDocSlideHeader.arg(2));
+        QVERIFY(p1 >= 0 && p2 > p1);
+        QVERIFY(r.text.contains(QStringLiteral("第二页标题")));
+        QVERIFY(r.text.contains(QStringLiteral("要点A\n要点B")));
+        QVERIFY(r.text.mid(p1).indexOf(QStringLiteral("第二页标题"))
+                < r.text.mid(p1).indexOf(QStringLiteral("第十页")));
+    }
+
+    void docExtractPdf()
+    {
+        // 最小未压缩 PDF：BT /F1 12 Tf 72 720 Td (Hello DeskMate) Tj ET
+        const QByteArray pdf =
+            "%PDF-1.4\n"
+            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+            "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+            "3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R "
+            "/Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n"
+            "4 0 obj\n<< /Length 44 >>\nstream\n"
+            "BT /F1 12 Tf 72 720 Td (Hello DeskMate) Tj ET\n"
+            "endstream\nendobj\n"
+            "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
+        const DocumentTextResult r = extractDocumentBytes(pdf, QStringLiteral("pdf"));
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QVERIFY(r.text.contains(QStringLiteral("Hello DeskMate")));
+
+        // FlateDecode 压缩的内容流 + 第二行（TJ 数组带负 kerning 补空格）
+        const QByteArray content("BT /F1 12 Tf 72 720 Td (First line) Tj 0 -20 Td "
+                                 "[(Second) -250 (line)] TJ ET");
+        // qCompress 输出 = 4 字节长度 + zlib 流；PDF 的 FlateDecode 流是 zlib 流本身
+        const QByteArray z = qCompress(content, 9).mid(4);
+        QByteArray pdf2 =
+            "%PDF-1.4\n"
+            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+            "4 0 obj\n<< /Length " + QByteArray::number(z.size()) + " /Filter /FlateDecode >>\nstream\n"
+            + z + "\nendstream\nendobj\n"
+            "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
+        const DocumentTextResult r2 = extractDocumentBytes(pdf2, QStringLiteral("pdf"));
+        QVERIFY2(r2.ok, qPrintable(r2.error));
+        QVERIFY(r2.text.contains(QStringLiteral("First line")));
+        QVERIFY(r2.text.contains(QStringLiteral("Second line")));
+    }
+
+    void docExtractPdfToUnicode()
+    {
+        // 两字节 CID 字体 + ToUnicode CMap（bfchar 与 bfrange 都要认）
+        const QByteArray cmap =
+            "/CIDInit /ProcSet findresource begin\n"
+            "2 beginbfchar\n<0001> <4F60>\n<0002> <597D>\nendbfchar\n"
+            "1 beginbfrange\n<0003> <0004> <0041>\nendbfrange\n";   // 0041=A, 0042=B（末字符递增）
+        // 内容：<0001000200030004> Tj → 你好AB
+        const QByteArray content("BT /F1 12 Tf 72 720 Td <0001000200030004> Tj ET");
+        QByteArray pdf =
+            "%PDF-1.4\n"
+            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+            "3 0 obj\n<< /Type /Page /Resources << /Font << /F1 6 0 R >> >> >>\nendobj\n"
+            "5 0 obj\n<< /Length " + QByteArray::number(cmap.size()) + " >>\nstream\n" + cmap
+            + "\nendstream\nendobj\n"
+            "6 0 obj\n<< /Type /Font /Subtype /Type0 /ToUnicode 5 0 R >>\nendobj\n"
+            "7 0 obj\n<< /Length " + QByteArray::number(content.size()) + " >>\nstream\n" + content
+            + "\nendstream\nendobj\n"
+            "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
+        const DocumentTextResult r = extractDocumentBytes(pdf, QStringLiteral("pdf"));
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QVERIFY2(r.text.contains(QStringLiteral("你好AB")), qPrintable(r.text));
+    }
+
+    void docExtractErrors()
+    {
+        // 旧版二进制格式：如实不支持
+        const DocumentTextResult legacy = extractDocumentBytes("xx", QStringLiteral("doc"));
+        QVERIFY(!legacy.ok);
+        QCOMPARE(legacy.error, Text::Local::kDocLegacyUnsupported.arg(
+                     QStringLiteral("Word 文档"), QStringLiteral("doc")));
+        // 损坏的 docx（不是 ZIP）
+        const DocumentTextResult notZip = extractDocumentBytes("not a zip", QStringLiteral("docx"));
+        QVERIFY(!notZip.ok);
+        QCOMPARE(notZip.error, Text::Local::kDocNotZip);
+        // 加密 OOXML（OLE 复合文档头）
+        const QByteArray ole = QByteArray::fromHex("d0cf11e0a1b11ae1") + QByteArray(64, '\0');
+        const DocumentTextResult enc = extractDocumentBytes(ole, QStringLiteral("docx"));
+        QVERIFY(!enc.ok);
+        QVERIFY(enc.encrypted);
+        QCOMPARE(enc.error, Text::Local::kDocEncrypted);
+        // 加密 PDF（/Encrypt）
+        const DocumentTextResult encPdf = extractDocumentBytes(
+            "%PDF-1.4\n1 0 obj\n<< /Encrypt 2 0 R >>\nendobj\n%%EOF", QStringLiteral("pdf"));
+        QVERIFY(!encPdf.ok);
+        QVERIFY(encPdf.encrypted);
+        QCOMPARE(encPdf.error, Text::Local::kDocEncrypted);
+        // 非 PDF 内容
+        const DocumentTextResult notPdf = extractDocumentBytes("hello", QStringLiteral("pdf"));
+        QVERIFY(!notPdf.ok);
+        QCOMPARE(notPdf.error, Text::Local::kDocCorrupt);
+        // 扫描件 PDF（无文本层）
+        const DocumentTextResult noText = extractDocumentBytes(
+            "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF",
+            QStringLiteral("pdf"));
+        QVERIFY(!noText.ok);
+        QVERIFY(noText.noText);
+        QCOMPARE(noText.error, Text::Local::kDocPdfNoText);
+        // 空 docx（ZIP 里没有 word/document.xml）
+        const DocumentTextResult emptyDocx = extractDocumentBytes(
+            makeZip({{QStringLiteral("a.txt"), QByteArray("x")}}), QStringLiteral("docx"));
+        QVERIFY(!emptyDocx.ok);
+        QCOMPARE(emptyDocx.error, Text::Local::kDocCorrupt);
+        // ZIP 条目压缩方式不支持（method 99）：改中央目录里的 method 字段
+        QByteArray badComp = makeZip({{QStringLiteral("word/document.xml"),
+                                       QByteArray("<w:t>x</w:t>")}});
+        const int eocd = badComp.lastIndexOf(QByteArray("PK\x05\x06"));
+        QVERIFY(eocd > 0);
+        const int cdOff = int(quint8(badComp.at(eocd + 16))) | (int(quint8(badComp.at(eocd + 17))) << 8)
+                          | (int(quint8(badComp.at(eocd + 18))) << 16) | (int(quint8(badComp.at(eocd + 19))) << 24);
+        QVERIFY(cdOff + 12 <= badComp.size());
+        badComp[cdOff + 10] = 99;
+        badComp[cdOff + 11] = 0;
+        const DocumentTextResult comp = extractDocumentBytes(badComp, QStringLiteral("docx"));
+        QVERIFY(!comp.ok);
+        QCOMPARE(comp.error, Text::Local::kDocUnsupportedCompression);
+    }
+
+    void docExtractTruncateAndHeaders()
+    {
+        // 文本按 UTF-8 字节截断，不能截出半个汉字
+        const QByteArray xml = QStringLiteral(
+            "<w:document><w:body><w:p><w:r><w:t>一二三四五六七八九十</w:t></w:r></w:p></w:body></w:document>").toUtf8();
+        const DocumentTextResult r = extractDocumentBytes(makeDocx(xml), QStringLiteral("docx"), 10);
+        QVERIFY(r.ok);
+        QVERIFY(r.truncated);
+        QCOMPARE(r.text.size(), 3);   // 每个汉字 3 字节，10 字节只能取 3 个
+        QCOMPARE(r.text, QStringLiteral("一二三"));
+        // 不截断
+        const DocumentTextResult r2 = extractDocumentBytes(makeDocx(xml), QStringLiteral("docx"), 1000);
+        QVERIFY(r2.ok);
+        QVERIFY(!r2.truncated);
+        QCOMPARE(r2.text, QStringLiteral("一二三四五六七八九十"));
+    }
+
+    // ---- T-1035 / D-140：飞书云文档/知识库搜索纯函数 ----
+    void feishuDocSearchQuery()
+    {
+        QCOMPARE(extractFeishuDocSearchQuery(QStringLiteral("搜一下云文档 季度总结")),
+                 QStringLiteral("季度总结"));
+        QCOMPARE(extractFeishuDocSearchQuery(QStringLiteral("在飞书知识库找「报销制度」")),
+                 QStringLiteral("报销制度"));
+        QCOMPARE(extractFeishuDocSearchQuery(QStringLiteral("帮我查一下飞书文档的出差规范")),
+                 QStringLiteral("出差规范"));
+        QCOMPARE(extractFeishuDocSearchQuery(QStringLiteral("搜云文档")), QString());
+        QCOMPARE(extractFeishuDocSearchQuery(QStringLiteral("")), QString());
+    }
+
+    void feishuDocSearchBody()
+    {
+        QVERIFY(buildFeishuDocSearchBody(QString()).isEmpty());
+        const QByteArray raw = buildFeishuDocSearchBody(QStringLiteral("季度总结"), 50);
+        const QJsonObject o = QJsonDocument::fromJson(raw).object();
+        QCOMPARE(o.value("query").toString(), QStringLiteral("季度总结"));
+        QCOMPARE(o.value("doc_filter").toObject().value("only_title").toBool(true), false);
+        QCOMPARE(o.value("wiki_filter").toObject().value("only_title").toBool(true), false);
+        QCOMPARE(o.value("page_size").toInt(), 20);   // 上限 20
+        QVERIFY(raw.contains("\"only_title\":false"));
+    }
+
+    void feishuDocSearchFormat()
+    {
+        const QByteArray body = QStringLiteral(
+            "{\"code\":0,\"data\":{\"total\":3,\"res_units\":["
+            "{\"title_highlighted\":\"Q4 <h>季度总结</h>\","
+            "\"summary_highlighted\":\"本页记录 Q4 <hb>季度总结</hb> &amp; 复盘&nbsp;要点\","
+            "\"entity_type\":\"DOC\","
+            "\"result_meta\":{\"doc_types\":\"docx\",\"url\":\"https://example.feishu.cn/docx/abc\"}},"
+            "{\"title_highlighted\":\"团队知识库\","
+            "\"summary_highlighted\":\"<h>报销</h>流程\","
+            "\"entity_type\":\"WIKI\","
+            "\"result_meta\":{\"doc_types\":\"docx\",\"url\":\"https://example.feishu.cn/wiki/xyz\"}}"
+            "]}}").toUtf8();
+        QString text;
+        QString err;
+        QVERIFY(formatFeishuDocSearchResult(body, QStringLiteral("季度总结"), &text, &err));
+        QVERIFY(text.contains(QStringLiteral("共 3 条")));
+        QVERIFY(text.contains(QStringLiteral("Q4 季度总结")));
+        QVERIFY(!text.contains(QLatin1Char('<')));
+        QVERIFY(text.contains(QStringLiteral("& 复盘 要点")));
+        QVERIFY(text.contains(QStringLiteral("https://example.feishu.cn/docx/abc")));
+        QVERIFY(text.contains(QStringLiteral("知识库·docx")));
+        QVERIFY(text.contains(QStringLiteral("还有更多结果")));
+
+        // 无结果
+        QString emptyText;
+        QVERIFY(formatFeishuDocSearchResult(
+            "{\"code\":0,\"data\":{\"total\":0,\"res_units\":[]}}", QStringLiteral("无对应"),
+            &emptyText, &err));
+        QCOMPARE(emptyText, Text::Conv::kFeishuDocSearchEmpty.arg(QStringLiteral("无对应")));
+        // 错误码
+        QString e2;
+        QVERIFY(!formatFeishuDocSearchResult(
+            "{\"code\":99991672,\"msg\":\"scope missing\"}", QStringLiteral("x"), &text, &e2));
+        QVERIFY(!e2.isEmpty());
+        // 非 JSON
+        QString e3;
+        QVERIFY(!formatFeishuDocSearchResult("oops", QStringLiteral("x"), &text, &e3));
+        QVERIFY(!e3.isEmpty());
+    }
+
+    void feishuCleanHighlight()
+    {
+        QCOMPARE(cleanFeishuHighlight(QStringLiteral("Q4 <h>季度总结</h> &amp; <hb>复盘</hb>&nbsp;完成")),
+                 QStringLiteral("Q4 季度总结 & 复盘 完成"));
+        QCOMPARE(cleanFeishuHighlight(QStringLiteral("<p>第一行</p><p>第二行</p>")),
+                 QStringLiteral("第一行 第二行"));
+        QCOMPARE(cleanFeishuHighlight(QStringLiteral("&#20320;&#22909;")),
+                 QStringLiteral("你好"));
+    }
+
 
     // ---- B9：旧设置文件迁移真断言（T-950，不碰用户真实配置）----
     void settingsMigrateLegacyJson()

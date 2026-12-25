@@ -215,6 +215,15 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 - **测试钩子（`AppShell`）**：`chatDropForTest(QStringList urlsOrPaths)`、`chatPasteImageForTest()`、`chatRemovePendingImageForTest(int index)`、`chatRemovePendingFileForTest(int index)`、`chatSendForTest()`。
 - **视觉树查找**：`Repeater` delegate 上的 `objectName` 只能沿 `QQuickItem::childItems()` 找；`findVisualByObjectName` 为本契约专用递归（见 §二 `bubbleFiles_<index>`）。
 
+## 五点十、文档正文抽取与飞书云文档搜索契约（T-1035 / D-140）
+
+- **`DocumentText`（`integration/DocumentText.h`）**：`DocumentTextResult{ok,encrypted,noText,truncated,text,error}`；`isDocumentSuffix/isLegacyDocSuffix/documentKindName`；`extractDocumentBytes(bytes,suffixLower,maxBytes)`、`extractDocumentText(path,suffixLower,maxBytes)`、`inflateRawForTest(in,out,maxOut)`。扩展名口径：docx/xlsx/pptx/pdf 可抽取，doc/xls/ppt 仅报旧版不支持；`read_file` 文档分支 `maxBytes` 上限 256KB（`kMaxReadBytes`），`offset/limit` 按**字符**切分（文本仍按字节）。
+- **`FeishuDocSearch`（`integration/FeishuDocSearch.h`）**：`extractFeishuDocSearchQuery(text)`（空串=反问）、`buildFeishuDocSearchBody(query,pageSize=15)`（`doc_filter`/`wiki_filter` 均 `only_title:false`）、`formatFeishuDocSearchResult(body,query,&text,&error)`、`cleanFeishuHighlight(raw)`。接口常量：`POST https://open.feishu.cn/open-apis/search/v2/doc_wiki/search`，scope `search:docs:read`。
+- **飞书能力 `docsearch`**：`findFeishuCapability("docsearch")`（scope `search:docs:read`、readOnly、requiresRange=false、keywords 云文档/知识库/飞书文档）；`FeishuExtension::queryCapability(capability,fromDate,toDate,query)` 第 4 参数为关键词（空→反问 `kFeishuDocSearchClarify`，权限失败附 `hint`）；`runIntent("docsearch",userText,&data,&err)` 抽词失败返回 false 且 error 为反问文案。
+- **命令通道**：`feishu-query <capability> | <from> | <to> | <query>`（第 4 段为关键词，docsearch 必填；回复 `data` 为格式化文本、`hint` 为权限指引）。
+- **对话层**：`ConversationExtension::startFeishuBridgeAsync` 遇反问文案（`feishuDateClarification()` 或 `kFeishuDocSearchClarify`）直接以助手消息回复、不调模型；其余结果并入首条 system 上下文。
+- **文案常量**：`Text::Conv::kFeishuDocSearchToolDesc/Clarify/Empty/Head/Item/More`、`Text::Local::kDocNotZip/Zip64/Corrupt/UnsupportedCompression/Encrypted/NoText/PdfNoText/LegacyUnsupported/SheetHeader/SlideHeader/TruncatedNote/ReadOffsetNote/ReadMoreNote/OffsetBeyond`；`translate.json` `#000571`=「搜索云文档」。
+
 ## 六、维护规则
 
 1. 新增隐式契约（上下文属性/objectName/命令/信号/持久化文件）→ 登记到对应节。

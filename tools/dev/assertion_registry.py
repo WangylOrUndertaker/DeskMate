@@ -150,6 +150,14 @@ TRIGGERS = {
          "app/selftest.cpp", "tools/test/unit_tests.cpp"],
         # 空闲超时误报修复：完成静置无幽灵失败/真卡住中途停住/首字超时/id<=0 拒绝/探针被打断复位（T-1034/D-139）
     83: ["integration/OpenAiLlmClient", "features/conversation/", "app/selftest.cpp"],
+        # 文档正文抽取：docx/xlsx/pptx/pdf 真读正文 + 按字符分段 + 错误如实报（T-1035/D-140）
+    84: ["integration/DocumentText", "features/localfiles/", "interfaces/TextCatalog",
+         "tools/test/unit_tests.cpp", "app/selftest.cpp"],
+        # 飞书云文档/知识库正文搜索：接口/only_title:false/解析/反问/权限指引（T-1035/D-140）
+    85: ["integration/FeishuDocSearch", "integration/FeishuCapabilities",
+         "integration/FeishuOAuthBackend", "features/feishu/",
+         "features/conversation/", "core/AppCore", "core/CommandChannel",
+         "interfaces/TextCatalog", "tools/test/unit_tests.cpp", "app/selftest.cpp"],
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

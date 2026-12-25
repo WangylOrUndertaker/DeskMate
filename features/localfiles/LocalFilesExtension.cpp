@@ -3,6 +3,7 @@
 #include "interfaces/TextBridge.h"
 #include "core/CapabilityBus.h"
 #include "platform/DataPaths.h"
+#include "integration/DocumentText.h"
 
 #include <QDir>
 #include <QFile>
@@ -29,21 +30,6 @@ constexpr qint64 kMaxWriteBytes = 256 * 1024;
 bool looksBinary(const QByteArray &raw)
 {
     return raw.contains('\0');
-}
-
-// 按扩展名识别暂不支持直接读取的文档格式（D-119）。
-// 返回展示名（空串 = 不在不支持清单里）；命中后 read_file 如实拒绝并指向路径引用。
-QString unsupportedDocKind(const QString &suffixLower)
-{
-    if (suffixLower == QLatin1String("docx") || suffixLower == QLatin1String("doc"))
-        return QStringLiteral("Word 文档");
-    if (suffixLower == QLatin1String("xlsx") || suffixLower == QLatin1String("xls"))
-        return QStringLiteral("Excel 表格");
-    if (suffixLower == QLatin1String("pptx") || suffixLower == QLatin1String("ppt"))
-        return QStringLiteral("PowerPoint 演示");
-    if (suffixLower == QLatin1String("pdf"))
-        return QStringLiteral("PDF 文档");
-    return QString();
 }
 
 // 解析可选的非负整数参数（offset / limit）。
@@ -256,9 +242,9 @@ void LocalFilesExtension::registerTools()
 readFile.category = QStringLiteral("files");
     readFile.title = TextBridge::t("#000431");
     readFile.description = QStringLiteral(
-        "读取本地文本文件内容（默认每次 256KB，可用 offset/limit 分段续读，limit 上限 1024KB）。"
-        "path 为绝对路径；docx/xlsx/pptx/pdf 等格式不支持直接读取，会如实报错并只能作为路径引用；"
-        "不存在/二进制如实报错。");
+        "读取本地文件内容（默认每次 256KB，可用 offset/limit 分段续读，limit 上限 1024KB）。"
+        "path 为绝对路径；docx/xlsx/pptx/pdf 支持抽取正文（按字符分段，加密文档/扫描件/损坏文件如实报错），"
+        "旧版 .doc/.xls/.ppt 不支持；不存在/二进制如实报错。");
     readFile.aliases = QStringList{QStringLiteral("读文件"), QStringLiteral("打开文件"), QStringLiteral("看文件")};
     readFile.synonyms = QStringList{QStringLiteral("打开"), QStringLiteral("查看"),
                                     QStringLiteral("读一下"), QStringLiteral("看看"),
@@ -280,12 +266,12 @@ readFile.category = QStringLiteral("files");
     QJsonObject offsetProp;
     offsetProp.insert(QStringLiteral("type"), QStringLiteral("integer"));
     offsetProp.insert(QStringLiteral("description"),
-                      QStringLiteral("可选：起始字节偏移（非负整数，默认 0）"));
+                      QStringLiteral("可选：起始偏移（非负整数，默认 0；文本文件按字节，docx/xlsx/pptx/pdf 抽取正文按字符）"));
     props.insert(QStringLiteral("offset"), offsetProp);
     QJsonObject limitProp;
     limitProp.insert(QStringLiteral("type"), QStringLiteral("integer"));
     limitProp.insert(QStringLiteral("description"),
-                     QStringLiteral("可选：本次最多读取的字节数（默认 262144，上限 1048576）"));
+                     QStringLiteral("可选：本次最多读取的量（默认 262144，上限 1048576；文本按字节，文档正文按字符）"));
     props.insert(QStringLiteral("limit"), limitProp);
     params.insert(QStringLiteral("properties"), props);
     params.insert(QStringLiteral("required"), QJsonArray{QStringLiteral("path")});
@@ -308,11 +294,7 @@ readFile.category = QStringLiteral("files");
             return fail(Text::Local::kNeedAbsolute.arg(path));
         if (!fi.exists() || !fi.isFile())
             return fail(Text::Local::kFileMissing.arg(path));
-        // 不支持格式先于大小检查：让模型明确知道「这类格式读不了」，而不是先被大小卡住。
         const QString suffix = fi.suffix().toLower();
-        const QString docKind = unsupportedDocKind(suffix);
-        if (!docKind.isEmpty())
-            return fail(Text::Local::kFormatUnsupported.arg(docKind, suffix));
         bool offsetOk = true;
         bool limitOk = true;
         const qint64 offset = parseNonNegInt(args, QStringLiteral("offset"), 0, &offsetOk);
@@ -321,6 +303,30 @@ readFile.category = QStringLiteral("files");
             return fail(Text::Local::kReadBadRange
                             .arg(rawArgText(args, QStringLiteral("offset")),
                                  rawArgText(args, QStringLiteral("limit"))));
+        }
+        // T-1035 / D-140：docx/xlsx/pptx/pdf 先抽取正文，再按字符分段（offset/limit 语义为字符）。
+        if (isDocumentSuffix(suffix)) {
+            const qint64 charLimit = qMin(limit <= 0 ? kMaxReadBytes : limit, kMaxReadChunkBytes);
+            const DocumentTextResult doc = extractDocumentText(path, suffix, kMaxReadBytes);
+            if (!doc.ok)
+                return fail(doc.error);
+            const qint64 totalChars = doc.text.size();
+            if (offset >= totalChars)
+                return fail(Text::Local::kDocOffsetBeyond.arg(totalChars).arg(offset));
+            const qint64 want = qMin(charLimit, kMaxReadChunkBytes);
+            const QString body = doc.text.mid(int(offset), int(qMin<qint64>(want, totalChars - offset)));
+            const qint64 end = offset + body.size();
+            QString result;
+            if (offset > 0)
+                result += Text::Local::kDocReadOffsetNote.arg(offset);
+            result += body;
+            if (end < totalChars)
+                result += Text::Local::kDocReadMoreNote.arg(totalChars).arg(end).arg(end);
+            if (doc.truncated)
+                result += Text::Local::kDocTruncatedNote;
+            out.insert(QStringLiteral("ok"), true);
+            out.insert(QStringLiteral("result"), result);
+            return out;
         }
         const qint64 total = fi.size();
         if (offset >= total)

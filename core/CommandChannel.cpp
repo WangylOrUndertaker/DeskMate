@@ -1003,7 +1003,8 @@ void CommandChannel::registerCommands()
             const QStringList parts = arg.split(QStringLiteral("|"));
             const QVariantMap r = m_core->m_feishu->queryCapability(parts.value(0).trimmed(),
                                                             parts.value(1).trimmed(),
-                                                            parts.value(2).trimmed());
+                                                            parts.value(2).trimmed(),
+                                                            parts.value(3).trimmed());
             reply["ok"] = r.value(QStringLiteral("ok")).toBool();
             reply["error"] = r.value(QStringLiteral("error")).toString();
             reply["hint"] = r.value(QStringLiteral("hint")).toString();
