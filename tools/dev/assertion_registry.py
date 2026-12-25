@@ -158,6 +158,9 @@ TRIGGERS = {
          "integration/FeishuOAuthBackend", "features/feishu/",
          "features/conversation/", "core/AppCore", "core/CommandChannel",
          "interfaces/TextCatalog", "tools/test/unit_tests.cpp", "app/selftest.cpp"],
+    # 推理模型截断修复：请求体去 max_tokens/finish_reason=length 分流/残缺工具调用不执行（T-1036/D-141）
+    86: ["integration/OpenAiLlmClient", "integration/ConversationFormat",
+         "interfaces/TextCatalog", "app/selftest.cpp"],
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

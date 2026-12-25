@@ -224,6 +224,20 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 - **对话层**：`ConversationExtension::startFeishuBridgeAsync` 遇反问文案（`feishuDateClarification()` 或 `kFeishuDocSearchClarify`）直接以助手消息回复、不调模型；其余结果并入首条 system 上下文。
 - **文案常量**：`Text::Conv::kFeishuDocSearchToolDesc/Clarify/Empty/Head/Item/More`、`Text::Local::kDocNotZip/Zip64/Corrupt/UnsupportedCompression/Encrypted/NoText/PdfNoText/LegacyUnsupported/SheetHeader/SlideHeader/TruncatedNote/ReadOffsetNote/ReadMoreNote/OffsetBeyond`；`translate.json` `#000571`=「搜索云文档」。
 
+## 五点十一、模型请求体护栏与 finish_reason 截断契约（T-1036 / D-141）
+
+- **请求体护栏（`OpenAiLlmClient::sendChat`）**：`frequency_penalty=0.3`、`presence_penalty=0.2` 两键（`kFrequencyPenalty`/`kPresencePenalty`）；**不再带 `max_tokens`**（T-1036/D-141 移除：对推理型模型该上限同时限制思考+正文，长任务会被截断成「只有思考没有正文」）。服务端 400 明确不支持两惩罚键之一 → `looksLikeUnsupportedGuardParam` 只认两键、去两参数同 id 重发一次并记 `m_guardParamsAllowed=false`（之后不再带）。E81 ⑦、E86 ① 守。
+- **`finish_reason` 记录**：`m_finishReason` 每轮 `resetRequestState` 清空，`parseReadyRead` 取 `choice.finish_reason` 最后一次非空值；`"length"` = 单轮输出到上限被服务端截断（思考/正文/工具参数都可能是半截）。
+- **`onFinished` 截断分流（`truncated = m_finishReason == "length"`）**：
+  - 工具调用轮且截断 → `failed(id, Text::Llm::kToolCallTruncated)`，**不** emit `toolCallsReceived`（残缺参数不执行）；
+  - 空正文且截断 → `failed(id, m_sawReasoningOnly ? Text::Llm::kReasoningTruncated : Text::Llm::kTruncatedEmpty)`（不再报「换个模型」）；
+  - 有正文且截断 → `finished(id, m_fullText + "\n\n" + Text::Llm::kTruncatedPartial)`；
+  - 非截断空正文维持原 `kReasoningOnly`（有思考）/ `kNoContent`；正常 `stop` 原样 `finished(id, m_fullText)`；截断时打 `qWarning`（reasoning/fullText/toolCalls 字数）。
+- **文案常量（`Text::Llm`）**：`kReasoningTruncated`、`kTruncatedEmpty`、`kTruncatedPartial`、`kToolCallTruncated`；原 `kReasoningOnly`/`kNoContent`/`kBadToolCall` 保留。
+- **守护断言**：E81 ⑦（请求体不含 `max_tokens` + 两惩罚 + 降级包不含两者）、E86（7 场景覆盖上述四类分流 + 正常 stop / 正常 tool_calls 不误伤）。
+
+---
+
 ## 六、维护规则
 
 1. 新增隐式契约（上下文属性/objectName/命令/信号/持久化文件）→ 登记到对应节。

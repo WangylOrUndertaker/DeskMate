@@ -62,9 +62,13 @@ public:
     // kFirstTokenMs/kIdleMs，传 <=0 表示该项不变）。
     void setIdleTimeoutsForTest(int firstTokenMs, int idleMs);
 
-    // T-1033（D-138）：请求体采样/惩罚护栏（抑制模型复读）。模型服务若不支持这些参数
-    // （返回 400 unsupported/invalid 之一）会自动去掉三参数重发一次并记住（本实例不再带）。
-    static constexpr int kMaxTokens = 4096;
+    // T-1033（D-138）：请求体惩罚护栏（抑制模型复读）。模型服务若不支持这些参数
+    // （返回 400 unsupported/invalid 之一）会自动去掉两参数重发一次并记住（本实例不再带）。
+    //
+    // T-1036（D-141）：**移除 max_tokens=4096**。根因：对推理型模型（deepseek-v4.1-flash 等），
+    // 单轮 max_tokens 同时限制「思考 + 正文」；思考稍长就被服务端按上限截断，正文还没开始
+    // 就 finish_reason=length，客户端当时不认 length，空正文时误报「只返回思考请换模型」，
+    // 长任务多轮思考时反复中断。惩罚项保留（不限长，只抑复读）。
     static constexpr double kFrequencyPenalty = 0.3;
     static constexpr double kPresencePenalty = 0.2;
 
@@ -118,6 +122,12 @@ private:
     bool m_guardParamsAllowed = true;
     QNetworkRequest m_lastRequest;
     QJsonObject m_retryBody;
+
+    // T-1036（D-141）：本轮服务端给的 finish_reason（取最后一次非空值）。
+    // 关键值 "length" = 单轮输出到上限被服务端截断（思考/正文/工具参数都可能是半截）。
+    // 此前全仓不读它，于是被截断时仍按「正常结束」处理：空正文误报成
+    // 「只返回思考请换模型」，有半截正文则把截断内容当完整回复落盘。
+    QString m_finishReason;
 
     // T-924：记录本次流是否出现过 **只给 reasoning、不给 content** 的增量。
     //   背景（实测 2026-12-15，内置免费通道）：部分推理型模型的流式增量长这样

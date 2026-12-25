@@ -340,6 +340,16 @@ const QString kUnavailable = QStringLiteral("模型服务暂时不可用（%1）
 const QString kConnFail = QStringLiteral("连接模型服务失败：%1");
 const QString kReasoningOnly = QStringLiteral("这条通道的模型只返回了思考过程、没有返回正文，请换个模型后重试");
 const QString kNoContent = QStringLiteral("模型没有返回任何内容，请稍后重试或换个模型");
+const QString kReasoningTruncated = QStringLiteral(
+    "模型思考到一半达到了单轮输出上限，正文还没开始写就被截断了。"
+    "请把任务拆小一些再试，或稍后重新发送。");
+const QString kTruncatedEmpty = QStringLiteral(
+    "模型本轮输出达到了单轮上限被截断，没有生成正文。请把任务拆小一些再试。");
+const QString kTruncatedPartial = QStringLiteral(
+    "（本轮输出达到单轮上限，以上回复可能不完整。可发送「继续」或把任务拆小一些再试。）");
+const QString kToolCallTruncated = QStringLiteral(
+    "模型发起工具调用时达到了单轮输出上限，调用参数不完整，已取消这次工具调用。"
+    "请把任务拆小一些再试。");
 const QString kBadToolCall = QStringLiteral("模型请求调用工具，但没有给出有效的工具名");
 const QString kConnectTimeout = QStringLiteral("连接模型服务超时，请检查网络或接口地址");
 const QString kNetworkError = QStringLiteral("网络错误");
