@@ -79,6 +79,8 @@
 | 构建输出分层：产品运行目录与测试工具目录分离 | D-133 | T-1023：用户指出测试产物与产品产物都堆在 `build-ninja\bin`，质疑是否该另起测试目录；方案一（用户拍板）：**不另起构建根**（静态库/moc 只编一遍、指纹同源、约 20 个脚本引用 bin/），只在同一构建目录内分层——`bin\` 只放产品运行所需（DeskMate.exe + Qt 运行库/插件），测试/工具 exe（deskmate-selftest、unit-tests、todo-intent-test、mock-progress）全部收进 `bin\tools\`；`build.ps1` 产物检查按目标映射并透传构建错误，`selftest.ps1` 从新路径启动并注入运行所需路径；安装包暂存目录天然不含测试程序。 |
 | 思考步骤时间线：流式与历史同一套折叠步骤 | D-134 | T-1024：用户指出思考模式「内容变多后突然变少又继续输出」是上一次思考丢了（实为工具轮次清空流式文本），并拍板：走全量（流式区与历史卡片同一套步骤时间线）、思考步骤保留用时（秒）、默认折叠可手动展开。落地：`ToolLoopController` 增有序步骤数组（think/tool，各带用时 ms），`ConversationExtension` 暴露流式步骤、收尾写入 `steps` 字段，`MessageFacade` 旧消息按 reasoning+tools 兜底；流式区与历史卡片均按步骤折叠（进行中自动展开、完成折一行、正文出现整组收起、用户手点本轮内尊重）。 |
 | 开发与脚本能力（像 WorkBuddy 一样开发代码、写脚本并运行）：需求单 | D-135 | T-1025：用户要一份「要像 WorkBuddy 一样能开发代码、自己写脚本，需要支持哪些能力」的需求单。只落需求单与登记，不开发：REQ-1025 盘点现状 13 工具与 8 项缺口（无任何进程执行、无工作区、无编辑/检索、无统一截断、无环境探测、无命令确认与危险命令模型、无路径边界、无路由配套），给出目标、用户故事、12 条可自动化验收、架构四问（新 `features/devworkspace/` + `integration/DevFormat`/`ProcessRunner`、纯 QtCore、可整体删除）、范围外与风险；待评审拍板定位是否扩展与新工具分类归入 `files` 或新增 `dev`。 |
+| 开发与脚本能力：六项能力逐项拆成独立需求单（工作区／文件编辑与检索／受控命令执行／运行环境探测／输出上限／门禁配套） | D-136 | T-1026~T-1031：用户认为 REQ-1025 里列的 6 项能力每一项都值得单独一份需求单，要求按项拆成 6 份独立子需求单，只落仓库本地（不提交）：REQ-1026 工作区（设置页授权目录+路径边界，越界一律拒、未配置不注册或拒绝并引导）、REQ-1027 文件编辑与检索（写/按文本或行区间替换/删/移/建目录/内容搜索 grep 返回文件+行号/按文件名 glob）、REQ-1028 受控命令执行（真实子进程+退出码与 stdout/stderr+超时取消杀进程树+危险命令黑名单+确认三态+输出截断续读与完整落盘日志）、REQ-1029 运行环境探测（pwsh/python/node/git 如实报，缺失给引导，D-33）、REQ-1030 输出上限（防构建/测试几万行撑爆上下文，统一预算+续读）、REQ-1031 门禁配套（路由表、提示词、工具分类、同义词与示例、新断言登记）；每份 9 节模板+可自动化验收+母单回链，任务号 T-1026~T-1031（提出）；母单 REQ-1025 保留为总纲并加拆分索引。 |
+| 用户文件目录固定为保存根/用户文件（取消可配置项） | D-137 | T-1032：用户要求去掉「用户文件目录」配置项，统一固定为 `保存根/用户文件`（DataPaths::defaultUserFilesDir() 唯一事实源），设置页存储分类只留保存路径/规则目录两行，schema 升 v5 迁移清旧 userFilesDir 键；E53/E77 改判、记 E65/E74 调整，工作区默认方案（REQ-1026）不动。 |
 
 ---
 
@@ -1076,3 +1078,15 @@
 > 结论：用户要求一份需求单——DeskMate 要像 WorkBuddy 一样能开发代码、自己写脚本，需要支持哪些能力。本轮只落需求单与登记，不开发。只读调研核实：现有 13 个工具（read_file/list_dir/write_file/match_rule/fetch_url/search_site/web_search/query_feishu/create_todo/list_todos/complete_todo/remove_todo/list_tasks），`features/ integration/ core/ platform/ interfaces/ app/` 全仓无任何进程执行（QProcess 零命中），无工作区概念（read_file/list_dir 只收绝对路径）、无编辑/检索工具、无统一输出截断、无环境探测、无命令确认与危险命令模型、无路径边界、无能力路由配套。需求单 REQ-1025：目标=用户授权的工作区目录内读写搜改代码文件 + 受控命令执行（确认/取消/超时杀进程树/输出截断可续读）并看退出码后迭代，越界默认拒绝；12 条可自动化验收；架构四问=新 `features/devworkspace/`（纯函数放 `integration/DevFormat`，进程封装 `integration/ProcessRunner`，确认复用 `ConfirmDialog`，仅 QtCore，可整体删除）；范围外=不做 IDE/调试器/第三方 agent 框架（D-51）/托管平台集成/容器远程/语义索引。待评审拍板：定位是否扩展（ROADMAP §一 现为「办公助手」）、新工具分类归入 `files` 或新增 `dev`。
 
 关联：T-1025、REQ-1025、`docs/dev/requirements/REQ-1025-code-dev-script.md`、`docs/dev/tasks/T-1025.md`、D-51（不接第三方框架）、D-110/E59（工具异步执行）、D-117/E69（工具循环 20 轮）、D-33（本机环境≠产品能力）、D-111/B14（存储收口）
+
+### D-136 开发与脚本能力：六项能力逐项拆成独立需求单（2026-12-24）
+
+> 结论：用户认为 REQ-1025 里列的 6 项能力**每一项都值得单独一份需求单**，要求按项拆开、写完放仓库本地（不提交）。拆为 6 份独立子需求单（均 9 节模板、可自动化验收、回链母单 REQ-1025，任务号 T-1026~T-1031，状态提出待评审）：REQ-1026 工作区（设置页指定授权目录；未配置时开发类工具不注册或拒绝并引导；越界 `..`/绝对路径越界/符号链接逃逸一律拒）；REQ-1027 文件编辑与检索（工作区内写入、按文本或行区间替换、删除、移动、建目录、按内容搜索返回文件+行号、按文件名 glob）；REQ-1028 受控命令执行（真实子进程+退出码与 stdout/stderr 非 0 如实报、超时或停止杀进程树可取消、危险命令黑名单直接拒、确认三态「本次允许/本轮总是允许/拒绝」、输出统一截断可续读+完整输出落保存根日志）；REQ-1029 运行环境探测（pwsh/python/node/git 可用性如实报、缺了给引导，依 D-33「本机环境≠产品能力」）；REQ-1030 输出上限（防构建/测试几万行输出撑爆上下文、统一预算+续读）；REQ-1031 门禁配套（路由表、提示词、工具分类、同义词与示例、新断言登记）。母单 REQ-1025 保留为总纲并加拆分索引；台账同步登记（ROADMAP 6 行、TASKS 6 行、GUIDE 计数、HTML 重生成）均只写本地不提交。子单间的依赖：REQ-1027/1028/1029/1030 依赖 REQ-1026 的路径边界；REQ-1026~1030 需 REQ-1031 的配套才能进路由与门禁。
+
+关联：T-1026~T-1031、REQ-1026~REQ-1031、`docs/dev/requirements/REQ-1026-dev-workspace.md`~`REQ-1031-gate-support.md`、REQ-1025（母单）、D-135（母指令）、D-51、D-33、D-110/E59、D-117/E69、D-111/B14
+
+### D-137 用户文件目录固定为保存根/用户文件（取消可配置项）（2026-12-24）
+
+> 结论：用户要求去掉「用户文件目录」配置项，统一固定为 `保存根/用户文件`（用户另表示「工作区是否默认保存根/工作区」还要再想想，本轮不动 REQ-1026 的工作区默认方案）。落地：`DataPaths::defaultUserFilesDir()` 保留为唯一事实源（= saveRoot() + "/用户文件"，不可配置）；`SettingsStore` 删 userFilesDir Q_PROPERTY/getter/setter/defaultUserFilesDir 与对应 Q_PROPERTY 暴露，schema 升 v5，迁移 `if (ver < 5)` 删除旧 `userFilesDir` 键（不再被任何代码读取；不搬已落盘文件，新文件走固定目录）；`LocalFilesExtension` 解除对 SettingsStore 依赖，write_file/list_dir 缺省路径用 `DataPaths::defaultUserFilesDir()`，能力上下文（AppCore）改「用户文件目录：固定位于保存目录下，不是可配置项；write_file 纯文件名落此并按类别分子文件夹：文档/表格/图片/代码/数据/其他」；QML 存储分类删「用户文件目录」第三行（rowCount 由 3 改 2）与 `SettingsEditDialog` 的 userFilesDir 场景、草稿/保存分支、translate.json 删 #000559~#000561；类别子文件夹（文档/表格/图片/代码/数据/其他）、子目录相对路径尊重结构、绝对路径原样、`..` 逃逸拒绝、list_dir 缺省列该目录等行为不变。测试改判：E53/E77 走固定目录并清理自测探针；E65 断言 v2→v5 删 userFilesDir；E74 场景列表去 userFilesDir；unit_tests settingsUserFilesDir 改为「固定目录唯一事实源 + 无 Q_PROPERTY + v5 迁移清键」。
+
+关联：T-1032、REQ-1032、E53/E65/E74/E77、`core/SettingsStore.*`、`platform/DataPaths.*`、`features/localfiles/LocalFilesExtension.*`、`core/AppCore.cpp`、`ui/qml/settings/SectionStorage.qml`、`ui/qml/SettingsEditDialog.qml`、`ui/assets/translate.json`、`tools/test/unit_tests.cpp`、`app/selftest.cpp`、D-128（用户文件独立目录前序）、D-103/D-108（写入与落盘口径）

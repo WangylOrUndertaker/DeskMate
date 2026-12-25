@@ -13,7 +13,7 @@ namespace DeskMate {
 
 // T-950 / B9：迁移逻辑抽成纯函数，可无头单测（不碰用户真实配置）。
 // 老 JSON（无 schemaVersion）→ 补版本号，原字段保留；只升不降。
-// 返回迁移后的 JSON；kSchemaVersion 当前=4（v1 补版本号 / v2 去白名单限额 / v3 站点键规范化 / v4 站点模板迁入规则文档）。
+// 返回迁移后的 JSON；kSchemaVersion 当前=5（v1 补版本号 / v2 去白名单限额 / v3 站点键规范化 / v4 站点模板迁入规则文档 / v5 清已废除的 userFilesDir 键）。
 QJsonObject migrateSettingsJson(const QJsonObject &root);
 
 // T-997 / D-114：站点键规范化纯函数（站点元数据/凭据键/检索 host 共用同一口径）。
@@ -42,8 +42,8 @@ class SettingsStore : public QObject
     // D-103：本地路径（设置页「本地路径」卡片绑定显示）
     Q_PROPERTY(QString saveDir READ saveDir NOTIFY settingsChanged)
     Q_PROPERTY(QString ruleDir READ ruleDir NOTIFY settingsChanged)
-    // T-1018：用户文件目录（write_file 相对名落盘根，按类别分子文件夹；与程序数据区分）
-    Q_PROPERTY(QString userFilesDir READ userFilesDir NOTIFY settingsChanged)
+    // D-137：用户文件目录固定为保存根下「用户文件」（DataPaths::defaultUserFilesDir()），
+    // 不设配置项、不暴露 Q_PROPERTY。
     // D-109：全网开关（对话页联网按钮绑定显示，点一下开/关，默认关）
     Q_PROPERTY(bool webOpenNet READ webOpenNet NOTIFY settingsChanged)
     // D-109：搜索服务地址（设置页「搜索服务」卡片绑定显示；Key 只进凭据管理器）
@@ -156,11 +156,8 @@ public:
     Q_INVOKABLE void setSaveDirAsync(const QString &path);
     QString ruleDir() const;
     Q_INVOKABLE void setRuleDir(const QString &path);   // 空=恢复默认
-    QString userFilesDir() const;
-    Q_INVOKABLE void setUserFilesDir(const QString &path);   // 空=恢复默认
     Q_INVOKABLE static QString defaultSaveDir();    // %LOCALAPPDATA%/DeskMate（纯函数供单测/QML占位）
     Q_INVOKABLE static QString defaultRuleDir();    // %LOCALAPPDATA%/DeskMateRule
-    Q_INVOKABLE static QString defaultUserFilesDir();    // saveRoot/用户文件
 
     // ---- 状态项 ----
     QPointF petPosition() const;        // 宠物窗口位置
@@ -191,7 +188,7 @@ private:
     void touchAndSave();
     void migrate();   // T-938：前向迁移（读旧写新）
 
-    static constexpr int kSchemaVersion = 4;
+    static constexpr int kSchemaVersion = 5;
     QString m_configPathOverride;   // T-950：测试注入路径（空=用默认）
     QJsonObject m_root;
     bool m_loaded = false;

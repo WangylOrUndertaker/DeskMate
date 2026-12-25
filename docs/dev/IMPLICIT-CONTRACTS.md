@@ -100,7 +100,7 @@
 
 | 文件 | 内容 | 版本策略 | 守护 |
 |---|---|---|---|
-| `<保存根>/settings.json` | 设置（开关/AI 配置/保存路径/站点令牌域等） | schemaVersion=4 + 前向迁移（v1 补版本号/v2 去白名单限额/v3 站点键规范化/v4 站点模板迁入规则文档） | unit-tests settingsLoadLegacyFile（旧文件可读、save 后写 v4） |
+| `<保存根>/settings.json` | 设置（开关/AI 配置/保存路径/站点令牌域等） | schemaVersion=5 + 前向迁移（v1 补版本号/v2 去白名单限额/v3 站点键规范化/v4 站点模板迁入规则文档/v5 清除废的 `userFilesDir` 键，D-137） | unit-tests settingsLoadLegacyFile（旧文件可读、save 后写 v5）+ settingsUserFilesDir（v4 旧键迁 v5 被清） |
 | `<保存根>/todos.json` | 待办列表 | 无版本号（字段稳定） | E10~E14（待办往返）+ I5（跨进程持久） |
 | `<保存根>/intent-learn.json` | 意图学习表（确认过的说法；D-125 v2：version+entries+patterns，旧扁平格式兼容） | v2（version 字段；旧格式无版本号可读） | E35~E40+E75（意图匹配） |
 | `<保存根>/conn-state.json` | 模型连通性自检结论 | 无版本号 | verify_conn_state.py（跨重启保留） |
@@ -167,7 +167,7 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 | 考勤可查上界（D-97） | 飞书 attendance 接口只收 [2019-07-01, 昨天]；越界整单拒（1220001）。clampAttendanceRange 钳制并**把缺失区间写进 note 随数据交模型**，绝不静默少算 | FeishuExtension | E42 |
 | 结果流向（D-98 B8） | **取数类**（read_file/list_dir/list_tasks/list_todos/query_feishu/fetch_url）directResult=false，结果是给 AI 的原料，禁原样吐给用户；**动作回执类**（create/complete/remove_todo）=true 直呈防编造。tool 消息只传业务正文，不得序列化 {ok,result} 信封（模型会照念） | 全工具 | check-capability-sync B8 + E44 |
 | 业务规则外置（D-103） | 工时口径等业务规则不硬编码，从规则目录加载；match_rule 只按目录列表+文件名匹配（不读内容），命中给完整路径供 read_file 解析；未匹配/目录不存在如实报+引导，绝不猜规则。规则目录默认 %LOCALAPPDATA%/DeskMateRule 可配 | features/rules + SettingsStore | E52/E54 + RuleMatch单测 |
-| 本地文件写入（D-103） | write_file 相对名落保存目录（默认 %LOCALAPPDATA%/DeskMate 可配），目录不存在自动创建；QSaveFile 原子写；..逃逸/空内容/超256KB拒绝；动作回执直呈。保存路径设置页可改可恢复默认 | features/localfiles + SettingsStore | E51/E53 |
+| 本地文件写入（D-103） | write_file 相对名落固定用户文件目录（`保存根/用户文件`，DataPaths 唯一事实源、不可配置；D-137），纯文件名按扩展名分子文件夹、带子目录相对路径尊重结构；目录不存在自动创建；QSaveFile 原子写；..逃逸/空内容/超256KB拒绝；动作回执直呈。保存路径设置页可改可恢复默认（用户文件目录随之固定在保存根下，不单独配置） | features/localfiles + DataPaths + SettingsStore | E51/E53/E77 |
 | 路径选择对话框（D-105） | 保存路径/规则目录「选择」按钮走 platform/NativeFolderDialog（纯 Win32 IFileOpenDialog，门禁禁 QtQuick.Dialogs）；经 Bootstrap 注入 systemDialog 上下文；取消/失败返回空串，调用方不改配置（绝不把空串当路径写入） | platform/NativeFolderDialog + SettingsEditDialog（saveDir/ruleDir 子窗口） | 截图核对 |
 | 网络出口闸门（D-101 B10；D-109 重构） | features/ 下用 HttpClient 的模块必须经 WebPolicy；豁免须行内 capability-allow B10 ≥6字。**D-109 去白名单/每日限额，保留全网开关（默认关）**：开关关→仅已配令牌host放行（在配置的地方查），开关开→任意公网放行；http/https 协议校验+私有网段 IP 拒绝恒在（防 SSRF） | features/webread + integration/WebPolicy | E46/E48 + B10 |
 | 站点令牌（D-101） | 令牌本体只存凭据管理器（键 web.token.<host>，R7）；元数据 host→scheme 存 SettingsStore；站点个人令牌 只对 REST API 生效（HTML 仍跳登录墙），配令牌的 配置了 API 模板的域走 REST 取正文 | WebReadExtension | 实测 Software Team 页 |

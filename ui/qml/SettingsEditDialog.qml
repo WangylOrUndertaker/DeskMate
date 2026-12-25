@@ -25,7 +25,6 @@ Popup {
     property string dTokenValue: ""
     property string dSaveDir: ""
     property string dRuleDir: ""
-    property string dUserFilesDir: ""
 
     readonly property bool valid: {
         if (kind === "ai") return dUrl.trim().length > 0 && dModel.trim().length > 0
@@ -34,7 +33,6 @@ Popup {
         if (kind === "token") return dTokenHost.trim().length > 0 && dTokenValue.length > 0
         if (kind === "saveDir") return dSaveDir.trim().length > 0
         if (kind === "ruleDir") return dRuleDir.trim().length > 0
-        if (kind === "userFilesDir") return dUserFilesDir.trim().length > 0
         return false
     }
 
@@ -90,9 +88,6 @@ Popup {
         } else if (k === "ruleDir") {
             title = tr.id("#000534")
             dRuleDir = petSettings ? petSettings.ruleDir : ""
-        } else if (k === "userFilesDir") {
-            title = tr.id("#000561")
-            dUserFilesDir = petSettings ? petSettings.userFilesDir : ""
         }
         open()
     }
@@ -109,7 +104,6 @@ Popup {
         else if (field === "tokenValue") dTokenValue = value
         else if (field === "saveDir") dSaveDir = value
         else if (field === "ruleDir") dRuleDir = value
-        else if (field === "userFilesDir") dUserFilesDir = value
         else return false
         draftDirty = true
         return true
@@ -150,8 +144,6 @@ Popup {
             if (petSettings) petSettings.setSaveDirAsync(dSaveDir)
         } else if (kind === "ruleDir") {
             if (petSettings) petSettings.setRuleDir(dRuleDir)
-        } else if (kind === "userFilesDir") {
-            if (petSettings) petSettings.setUserFilesDir(dUserFilesDir)
         }
         draftDirty = false
         close()
@@ -505,47 +497,12 @@ Popup {
         }
     }
 
-    component UserFilesDirScene: ColumnLayout {
-        spacing: theme.spaceSm
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: theme.spaceSm
-            FormField {
-                objectName: "setUserFilesDir"
-                Layout.fillWidth: true
-                text: dlg.dUserFilesDir
-                placeholderText: tr.id("#000027").arg(petSettings ? petSettings.defaultUserFilesDir() : "")
-                onTextChanged: { dlg.dUserFilesDir = text; dlg.draftDirty = true }
-            }
-            SecondaryButton {
-                objectName: "userFilesDirPick"
-                text: tr.id("#000028")
-                onClicked: {
-                    if (typeof systemDialog === "undefined" || systemDialog === null) return
-                    var p = systemDialog.pickFolder(dlg.dUserFilesDir)
-                    if (p && p.length > 0) {
-                        dlg.dUserFilesDir = p
-                        dlg.draftDirty = true
-                    }
-                }
-            }
-        }
-        Text {
-            Layout.fillWidth: true
-            text: tr.id("#000560")
-            font.pixelSize: theme.fontHint
-            color: theme.inkTertiary
-            wrapMode: Text.Wrap
-        }
-    }
-
     Component { id: aiScene; AiScene {} }
     Component { id: feishuScene; FeishuScene {} }
     Component { id: searchScene; SearchScene {} }
     Component { id: tokenScene; TokenScene {} }
     Component { id: saveDirScene; SaveDirScene {} }
     Component { id: ruleDirScene; RuleDirScene {} }
-    Component { id: userFilesDirScene; UserFilesDirScene {} }
 
     function sceneFor(k) {
         if (k === "ai") return aiScene
@@ -554,7 +511,6 @@ Popup {
         if (k === "token") return tokenScene
         if (k === "saveDir") return saveDirScene
         if (k === "ruleDir") return ruleDirScene
-        if (k === "userFilesDir") return userFilesDirScene
         return null
     }
 

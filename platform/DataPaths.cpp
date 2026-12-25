@@ -215,6 +215,7 @@ QString DataPaths::defaultRuleDir()
 
 QString DataPaths::defaultUserFilesDir()
 {
+    // D-137：用户文件目录固定为保存根下「用户文件」，不随任何配置变化（唯一事实源）。
     return saveRoot() + QStringLiteral("/用户文件");
 }
 

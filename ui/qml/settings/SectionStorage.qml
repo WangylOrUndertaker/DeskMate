@@ -20,12 +20,11 @@ Column {
         if ((query === undefined ? searchText : query).length === 0) return 0
         var n = 0
         if (matches(tr.id("#000026"), tr.id("#000545"), query)) ++n
-        if (matches(tr.id("#000559"), tr.id("#000560"), query)) ++n
         if (matches(tr.id("#000030"), tr.id("#000546"), query)) ++n
         return n
     }
 
-    function rowCount() { return 3 }
+    function rowCount() { return 2 }
     spacing: 0
 
     Rectangle {
@@ -54,17 +53,6 @@ Column {
                 actionText: tr.id("#000521")
                 showDivider: true
                 onActionClicked: sec.editRequested("saveDir")
-            }
-            SettingsRow {
-                Layout.fillWidth: true
-                visible: sec.matches(tr.id("#000559"), tr.id("#000560"))
-                highlighted: sec.searchText.length > 0 && visible
-                title: tr.id("#000559")
-                desc: tr.id("#000560")
-                valueText: petSettings ? petSettings.userFilesDir : ""
-                actionText: tr.id("#000521")
-                showDivider: true
-                onActionClicked: sec.editRequested("userFilesDir")
             }
             SettingsRow {
                 Layout.fillWidth: true

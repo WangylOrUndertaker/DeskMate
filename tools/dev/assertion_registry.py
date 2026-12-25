@@ -129,7 +129,7 @@ TRIGGERS = {
     77: ["core/SettingsStore", "platform/DataPaths", "features/localfiles/", "core/AppCore",
          "ui/qml/settings/SectionStorage.qml", "ui/qml/SettingsEditDialog.qml",
          "ui/assets/translate.json"],
-        # 用户文件目录独立配置+按类别分组落盘（T-1018/D-128）
+        # 用户文件目录固定为保存根/用户文件（不可配置）+按类别分组落盘（T-1018/D-128；T-1032/D-137 去可配置项）
     78: ["integration/ConversationFormat", "integration/OpenAiLlmClient",
          "features/conversation/", "app/selftest.cpp"],
         # 出站消息 system 归一化：严格服务端（vLLM/Qwen3）只收单条置顶 system（T-1021/D-131）

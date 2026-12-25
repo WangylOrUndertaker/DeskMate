@@ -9,6 +9,7 @@
 #include <QDateTime>
 
 #include "core/SettingsStore.h"
+#include "platform/DataPaths.h"
 #include "core/SiteTemplateDoc.h"
 #include "core/IntentResolver.h"
 #include "integration/TodoIntent.h"
@@ -38,14 +39,16 @@ private slots:
         legacy["autoStart"] = false;
         legacy["webApiTemplates"] = QJsonObject{{"https://Ex.COM/", "tpl"}};
         legacy["webSearchTemplates"] = QJsonObject{{"Ex.COM", "s"}};
+        legacy["userFilesDir"] = QStringLiteral("D:/old_user_files");
         const QJsonObject m = migrateSettingsJson(legacy);
-        QCOMPARE(m.value("schemaVersion").toInt(), 4);
+        QCOMPARE(m.value("schemaVersion").toInt(), 5);
         QCOMPARE(m.value("taskNotification").toBool(), true);
         QCOMPARE(m.value("autoStart").toBool(), false);
         QVERIFY(!m.contains("webApiTemplates"));
         QVERIFY(!m.contains("webSearchTemplates"));
+        QVERIFY(!m.contains("userFilesDir"));   // v5 清废除的可配置用户文件目录键
         const QJsonObject again = migrateSettingsJson(m);
-        QCOMPARE(again.value("schemaVersion").toInt(), 4);
+        QCOMPARE(again.value("schemaVersion").toInt(), 5);
         QCOMPARE(again.value("taskNotification").toBool(), true);
     }
 
@@ -207,7 +210,7 @@ private slots:
         legacy["autoStart"] = false;
         legacy["llmModel"] = QStringLiteral("glm-5.3-flash");
         const QJsonObject migrated = migrateSettingsJson(legacy);
-        QCOMPARE(migrated.value("schemaVersion").toInt(), 4);   // D-115 起当前版本=4
+        QCOMPARE(migrated.value("schemaVersion").toInt(), 5);   // D-137 起当前版本=5
         QCOMPARE(migrated.value("taskNotification").toBool(), true);
         QCOMPARE(migrated.value("autoStart").toBool(), false);
         QCOMPARE(migrated.value("llmModel").toString(), QStringLiteral("glm-5.3-flash"));
@@ -215,13 +218,18 @@ private slots:
 
     void settingsMigrateIdempotent()
     {
-        // 已是当前版本的文件再迁移不变（只升不降）
+        // 已是当前版本的文件再迁移不变（只升不降）；v4 旧文件升到 v5 时清掉 userFilesDir 键
         QJsonObject v4;
         v4["schemaVersion"] = 4;
         v4["taskNotification"] = false;
+        v4["userFilesDir"] = QStringLiteral("D:/old_user_files");
         const QJsonObject again = migrateSettingsJson(v4);
-        QCOMPARE(again.value("schemaVersion").toInt(), 4);
+        QCOMPARE(again.value("schemaVersion").toInt(), 5);
         QCOMPARE(again.value("taskNotification").toBool(), false);
+        QVERIFY(!again.contains("userFilesDir"));
+        const QJsonObject again2 = migrateSettingsJson(again);
+        QCOMPARE(again2.value("schemaVersion").toInt(), 5);
+        QVERIFY(!again2.contains("userFilesDir"));
     }
 
     void settingsLoadLegacyFile()
@@ -241,7 +249,7 @@ private slots:
         QFile r(path);
         QVERIFY(r.open(QIODevice::ReadOnly));
         const QJsonObject saved = QJsonDocument::fromJson(r.readAll()).object();
-        QCOMPARE(saved.value("schemaVersion").toInt(), 4);   // save() 写 kSchemaVersion（=4）
+        QCOMPARE(saved.value("schemaVersion").toInt(), 5);   // save() 写 kSchemaVersion（=5）
     }
 
     // ---- D2：LLM 错误文案纯函数（T-950）----
@@ -325,18 +333,30 @@ private slots:
         QCOMPARE(c.value(QStringLiteral("query")).toString(), QStringLiteral("部署"));
     }
 
-    // ---- T-1018（D-128）：用户文件目录可配可回读、空恢复默认、与保存根区分 ----
+    // ---- T-1032（D-137）：用户文件目录固定为 保存根/用户文件、不可配置；v5 迁移清旧 userFilesDir 键 ----
     void settingsUserFilesDir()
     {
+        // 唯一事实源在 DataPaths：固定 saveRoot()/用户文件，且与保存根自身区分
+        const QString userDir = DataPaths::defaultUserFilesDir();
+        QCOMPARE(userDir, DataPaths::saveRoot() + QStringLiteral("/用户文件"));
+        QVERIFY(userDir != DataPaths::saveRoot());
+        // SettingsStore 不再暴露用户文件目录可配置项（无 Q_PROPERTY / 无 setter）
         QTemporaryDir tmp;
         SettingsStore st(tmp.filePath(QStringLiteral("settings.json")));
-        const QString def = st.userFilesDir();
-        QVERIFY(def.contains(QStringLiteral("用户文件")));
-        QVERIFY(def != st.saveDir());
-        st.setUserFilesDir(tmp.filePath(QStringLiteral("myfiles")));
-        QCOMPARE(st.userFilesDir(), QDir::fromNativeSeparators(tmp.filePath(QStringLiteral("myfiles"))));
-        st.setUserFilesDir(QString());
-        QCOMPARE(st.userFilesDir(), def);
+        QCOMPARE(st.metaObject()->indexOfProperty("userFilesDir"), -1);
+        st.save();
+        QFile sf(tmp.filePath(QStringLiteral("settings.json")));
+        QVERIFY(sf.open(QIODevice::ReadOnly));
+        const QJsonObject saved = QJsonDocument::fromJson(sf.readAll()).object();
+        QCOMPARE(saved.value("schemaVersion").toInt(), 5);
+        QVERIFY(!saved.contains("userFilesDir"));
+        // v4 旧文件里的 userFilesDir 键迁移到 v5 时清掉（不再被任何代码读取）
+        QJsonObject v4;
+        v4["schemaVersion"] = 4;
+        v4["userFilesDir"] = tmp.filePath(QStringLiteral("myfiles"));
+        const QJsonObject migrated = migrateSettingsJson(v4);
+        QCOMPARE(migrated.value("schemaVersion").toInt(), 5);
+        QVERIFY(!migrated.contains("userFilesDir"));
     }
 
     // ---- T-1017（D-127）：forgetContext 只清承接、不清学习表 ----
@@ -629,25 +649,27 @@ private slots:
         QJsonObject search;
         search["http://wiki.example.com/"] = QStringLiteral("{scheme}://{host}/s?q={query}");
         v2["webSearchTemplates"] = search;
+        v2["userFilesDir"] = QStringLiteral("D:/old_user_files");   // v5 清掉的旧可配置键
         const QJsonObject m = migrateSettingsJson(v2);
-        QCOMPARE(m.value("schemaVersion").toInt(), 4);
+        QCOMPARE(m.value("schemaVersion").toInt(), 5);
         const QJsonObject mh = m.value("webTokenHosts").toObject();
         QCOMPARE(mh.value("wiki.example.com").toString(), QStringLiteral("bearer"));
         QVERIFY(!mh.contains("http://Wiki.Example.com/"));
         QCOMPARE(m.value("webTokenAccess").toObject().value("wiki.example.com").toString(),
                  QStringLiteral("read"));
-        // v4：settings 里的旧模板键被移除（模板只在规则目录的规则文档里配）
+        // v4：settings 里的旧模板键被移除（模板只在规则目录的规则文档里配）；v5 清旧 userFilesDir 键
         QVERIFY(!m.contains("webApiTemplates"));
         QVERIFY(!m.contains("webSearchTemplates"));
+        QVERIFY(!m.contains("userFilesDir"));
         QCOMPARE(m.value("webSiteSchemes").toObject().value("wiki.example.com").toString(),
                  QStringLiteral("http"));
         // 旧键 → 规范键的凭据迁移备忘（供 WebReadExtension 搬凭据键）
         const QJsonObject legacy = m.value("webLegacyCredentialHosts").toObject();
         QCOMPARE(legacy.value("webTokenHosts\nhttp://Wiki.Example.com/").toString(),
                  QStringLiteral("wiki.example.com"));
-        // 幂等：v4 再迁移不变，且不重复生成备忘
+        // 幂等：当前版本再迁移不变，且不重复生成备忘
         const QJsonObject again = migrateSettingsJson(m);
-        QCOMPARE(again.value("schemaVersion").toInt(), 4);
+        QCOMPARE(again.value("schemaVersion").toInt(), 5);
         QCOMPARE(again.value("webTokenHosts").toObject().value("wiki.example.com").toString(),
                  QStringLiteral("bearer"));
         QCOMPARE(again.value("webLegacyCredentialHosts").toObject().size(), legacy.size());

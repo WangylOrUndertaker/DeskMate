@@ -116,9 +116,9 @@ void AppCore::setupExtensions()
 
     // 本地文件插件（D-92 / T-975）：首个参考插件。
     // 新插件接入样板=本行 + 目录 + CMake 源清单 + 测试，核心逻辑零改动。
-    // D-103：注入 settings —— write_file 的保存路径来自设置页（默认 %LOCALAPPDATA%/DeskMate）。
+    // D-137：用户文件目录固定为 保存根/用户文件，不再注入 settings（路径唯一来源 DataPaths）。
     m_extensions->registerExtension(
-        std::make_unique<LocalFilesExtension>(m_bus, m_settings));
+        std::make_unique<LocalFilesExtension>(m_bus));
 
     // 外部规则插件（D-103 / T-986）：业务规则（工时口径等）从规则目录加载，
     // 不硬编码。match_rule 只按文件名匹配，读内容解析复用 read_file。
@@ -248,9 +248,9 @@ void AppCore::setupExtensions()
             lines << (f && f->isConnected()
                 ? QStringLiteral("- 飞书：已连接（已授权能力可 query_feishu 直查：考勤/待办/日历等表内能力）")
                 : QStringLiteral("- 飞书：未连接（相关查询须先引导用户到设置页授权）"));
-            // ⑤ 保存目录（落盘口径 D-108②；T-1018 用户文件与程序数据分开）
+            // ⑤ 保存目录（落盘口径 D-108②；T-1018 用户文件与程序数据分开；D-137 固定为 保存根/用户文件）
             lines << QStringLiteral("- 保存目录：%1（程序数据根：会话/设置/日志）").arg(st->saveDir());
-            lines << QStringLiteral("- 用户文件目录：%1（write_file 纯文件名落此并按类别分子文件夹：文档/表格/图片/代码/数据/其他）").arg(st->userFilesDir());
+            lines << QStringLiteral("- 用户文件目录：%1（固定位于保存目录下，不是可配置项；write_file 纯文件名落此并按类别分子文件夹：文档/表格/图片/代码/数据/其他）").arg(DataPaths::defaultUserFilesDir());
             // ⑥ 网页访问口径（D-109：开关开任意公网；开关关仅已配令牌站点；内网IP恒拒绝）
             lines << QStringLiteral("- 网页：http/https；全网开关开→任意公网可读，关→仅已配令牌站点；内网/本机 IP 出于安全恒拒绝");
             return lines.join(QLatin1Char('\n'));

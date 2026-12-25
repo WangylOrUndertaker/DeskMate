@@ -171,6 +171,14 @@ QJsonObject migrateSettingsJson(const QJsonObject &root)
         // 规则文档里的 scheme 优先于它（webSiteScheme 先读元数据再回退规则文档）。
         out[QStringLiteral("schemaVersion")] = 4;
     }
+    if (ver < 5) {
+        // v4 → v5（D-137 / T-1032）：用户文件目录取消可配置项，固定为 saveRoot()/用户文件
+        // （DataPaths::defaultUserFilesDir() 唯一事实源）。设置里的旧 userFilesDir 键不再被
+        // 任何代码读取，迁移时清掉避免留下死配置（与 v2 去白名单限额、v4 去旧模板键同口径）。
+        // 不搬旧文件：已落盘的文件保持原处，之后的新文件走固定目录。
+        out.remove(QStringLiteral("userFilesDir"));
+        out[QStringLiteral("schemaVersion")] = 5;
+    }
     return out;
 }
 
@@ -728,32 +736,7 @@ void SettingsStore::setRuleDir(const QString &path)
     touchAndSave();
 }
 
-// ---- T-1018：用户文件目录（与程序运行时数据区分；write_file 相对名落此+类别子文件夹）----
-
-QString SettingsStore::userFilesDir() const
-{
-    QMutexLocker lk(&m_mutex);
-    const QString v = m_root.value("userFilesDir").toString().trimmed();
-    return v.isEmpty() ? defaultUserFilesDir() : QDir::fromNativeSeparators(v);
-}
-
-void SettingsStore::setUserFilesDir(const QString &path)
-{
-    QMutexLocker lk(&m_mutex);
-    const QString v = path.trimmed();
-    if (m_root.value("userFilesDir").toString() == v)
-        return;
-    if (v.isEmpty())
-        m_root.remove("userFilesDir");
-    else
-        m_root["userFilesDir"] = v;
-    touchAndSave();
-}
-
-QString SettingsStore::defaultUserFilesDir()
-{
-    return DataPaths::defaultUserFilesDir();
-}
+// D-137：用户文件目录不再经本类配置（固定 saveRoot()/用户文件，见 DataPaths::defaultUserFilesDir()）。
 
 // ---- 状态项 ----
 

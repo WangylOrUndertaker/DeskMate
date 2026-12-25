@@ -103,6 +103,13 @@
 | REQ-1023 | [构建输出分层：产品 bin 与测试工具 bin/tools 分离](../archive/requirements/REQ-1023-build-output-layout.md) | P1 | 已交付（T-1023，D-133） |
 | REQ-1024 | [思考步骤时间线：流式与历史同一套折叠步骤](../archive/requirements/REQ-1024-think-steps-timeline.md) | P0 | 已交付（T-1024，D-134） |
 | REQ-1025 | [开发与脚本能力：像 WorkBuddy 一样开发代码、写脚本并运行](requirements/REQ-1025-code-dev-script.md) | P1 | 提出（T-1025，D-135；待评审） |
+| REQ-1026 | [工作区：设置页授权目录 + 路径边界（越界一律拒绝）](requirements/REQ-1026-dev-workspace.md) | P1 | 提出（T-1026，D-136；待评审） |
+| REQ-1027 | [文件编辑与检索：工作区内写/替换/删除/移动/建目录/内容搜索/文件名匹配](requirements/REQ-1027-file-edit-search.md) | P1 | 提出（T-1027，D-136；待评审） |
+| REQ-1028 | [受控命令执行：真实子进程 + 退出码/输出 + 三态确认 + 危险命令拒绝 + 杀进程树](requirements/REQ-1028-command-exec.md) | P1 | 提出（T-1028，D-136；待评审） |
+| REQ-1029 | [运行环境探测：pwsh/python/node/git 是否可用如实报，缺失给引导](requirements/REQ-1029-runtime-probe.md) | P1 | 提出（T-1029，D-136；待评审） |
+| REQ-1030 | [输出上限：防止构建/测试几万行输出撑爆上下文](requirements/REQ-1030-output-cap.md) | P1 | 提出（T-1030，D-136；待评审） |
+| REQ-1031 | [门禁配套：路由表、提示词、工具分类、同义词与示例、新断言登记](requirements/REQ-1031-gate-support.md) | P1 | 提出（T-1031，D-136；待评审） |
+| REQ-1032 | [用户文件目录固定为保存根/用户文件（取消可配置项）](../archive/requirements/REQ-1032-fixed-user-files-dir.md) | P1 | 已交付（T-1032，D-137） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）

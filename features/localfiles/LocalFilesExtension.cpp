@@ -2,7 +2,7 @@
 #include "interfaces/TextCatalog.h"
 #include "interfaces/TextBridge.h"
 #include "core/CapabilityBus.h"
-#include "core/SettingsStore.h"
+#include "platform/DataPaths.h"
 
 #include <QDir>
 #include <QFile>
@@ -122,8 +122,8 @@ QString rawArgText(const QJsonObject &args, const QString &key)
 
 // 写入路径解析（D-103 纯函数，供单测）：
 //   · 绝对路径 → 原样用（用户明确指定位置）；
-//   · 相对文件名 → 落到保存根目录（settings 可配，默认 %LOCALAPPDATA%/DeskMate）；
-//   · 含 .. 的相对路径 → 拒绝（防相对路径逃逸到保存目录之外）。
+//   · 相对路径 → 落到给定根目录（write_file 传入固定的用户文件目录 DataPaths::defaultUserFilesDir()）；
+//   · 含 .. 的相对路径 → 拒绝（防相对路径逃逸到给定根目录之外）。
 // 返回空串 = 非法输入。outEscaped 标记是否含 ..（调用方给专属报错）。
 QString resolveWritePath(const QString &raw, const QString &saveRoot, bool *outEscaped)
 {
@@ -189,11 +189,9 @@ QString userFileTarget(const QString &raw, const QString &userRoot, bool *outEsc
 }
 } // namespace
 
-LocalFilesExtension::LocalFilesExtension(CapabilityBus *bus, SettingsStore *settings,
-                                         QObject *parent)
+LocalFilesExtension::LocalFilesExtension(CapabilityBus *bus, QObject *parent)
     : QObject(parent)
     , m_bus(bus)
-    , m_settings(settings)
 {
 }
 
@@ -236,7 +234,6 @@ void LocalFilesExtension::shutdown()
 {
     unregisterTools();
     m_bus = nullptr;   // 解除对内核对象引用（铁律 12）
-    m_settings = nullptr;
 }
 
 void LocalFilesExtension::unregisterTools()
@@ -394,12 +391,12 @@ listDir.category = QStringLiteral("files");
     listDir.localCallable = true;
     listDir.slashUsage = QStringLiteral("/列出目录");
     listDir.directResult = false;
-    SettingsStore *dirSettings = m_settings;
-    listDir.handler = [dirSettings](const QJsonObject &args) -> QJsonObject {
+    listDir.handler = [](const QJsonObject &args) -> QJsonObject {
         QJsonObject out;
         QString path = args.value(QStringLiteral("path")).toString().trimmed();
         if (path.isEmpty()) {
-            path = dirSettings ? dirSettings->userFilesDir() : SettingsStore::defaultUserFilesDir();
+            // D-137：用户文件目录固定为 保存根/用户文件（DataPaths 唯一事实源，不可配置）。
+            path = DataPaths::defaultUserFilesDir();
             QDir().mkpath(path);   // 与 write_file 同口径：没有就建
         }
         QFileInfo fi(path);
@@ -435,15 +432,15 @@ listDir.category = QStringLiteral("files");
     m_bus->registerTool(listDir);
 
     // ---- write_file：写入本地文本文件（D-103 / T-986）----
-    // 用户拍板：「支持本地文件写入，写入路径在设置页配置……默认保存路径在
-    // %LOCALAPPDATA%/DeskMate，没有目录就创建，有目录就直接写入，但这个目录需要支持修改。」
+    // 写入根为用户文件目录（D-137 起固定为 保存根/用户文件，不是可配置项）；纯文件名按类别
+    // 分子文件夹，带子目录相对路径尊重结构，绝对路径原样。没有目录就创建，有就直接写。
     // 动作回执类（B8）：写没写成是确定事实，directResult=true 直呈防模型编造。
     CapabilityBus::ToolSpec writeFile;
     writeFile.name = QStringLiteral("write_file");
     writeFile.category = QStringLiteral("files");
     writeFile.title = TextBridge::t("#000433");
     writeFile.description = QStringLiteral(
-        "把文本写入文件：纯文件名落到用户文件目录（设置页可配，与程序数据分开）并按类别自动分子文件夹"
+        "把文本写入文件：纯文件名落到用户文件目录（固定位于保存目录下的「用户文件」，与程序数据分开）并按类别自动分子文件夹"
         "（文档/表格/图片/代码/数据/其他）；带子目录的相对路径尊重用户结构；绝对路径原样。写没写成直接回执。");
     writeFile.aliases = QStringList{QStringLiteral("写文件"), QStringLiteral("保存文件"),
                                     QStringLiteral("存文件"), QStringLiteral("导出文件")};
@@ -478,8 +475,7 @@ listDir.category = QStringLiteral("files");
     writeFile.localCallable = true;
     writeFile.slashUsage = QStringLiteral("/写入文件");
     writeFile.directResult = true;   // 动作回执类：写没写成直呈防编造（B8）
-    SettingsStore *settings = m_settings;
-    writeFile.handler = [settings](const QJsonObject &args) -> QJsonObject {
+    writeFile.handler = [](const QJsonObject &args) -> QJsonObject {
         QJsonObject out;
         auto fail = [&out](const QString &err) {
             out.insert(QStringLiteral("ok"), false);
@@ -497,8 +493,8 @@ listDir.category = QStringLiteral("files");
             return fail(Text::Local::kWriteTooLarge
                             .arg(bytes.size() / 1024).arg(kMaxWriteBytes / 1024));
 
-        const QString userRoot = settings ? settings->userFilesDir()
-                                          : SettingsStore::defaultUserFilesDir();
+        // D-137：用户文件目录固定为 保存根/用户文件（DataPaths 唯一事实源，不可配置）。
+        const QString userRoot = DataPaths::defaultUserFilesDir();
         bool escaped = false;
         const QString target = userFileTarget(rawPath, userRoot, &escaped);
         if (target.isEmpty()) {
