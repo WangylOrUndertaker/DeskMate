@@ -147,7 +147,7 @@ const QString kCapabilityCtx = QStringLiteral(
 const QString kTimeCtx = QStringLiteral(
     "当前本地时间：%1（%2）。涉及「今天/明天/本月/上周」等相对时间时以此为准。");
 const QString kFeishuPrompt = QStringLiteral(
-    "你已接入飞书（可查用户已授权的能力：考勤/待办/日历等表内能力），"
+    "你已接入飞书（可查用户已授权的能力：考勤/待办/日历/云文档搜索等表内能力），"
     "相关数据或状态会作为上下文提供给你。"
     "不要声称自己不能接入飞书或让用户去别的 App 操作。");
 const QString kFeishuStatusCtx = QStringLiteral(
@@ -166,6 +166,15 @@ const QString kFeishuErrCtx = QStringLiteral(
     "用户想查询飞书数据（能力：%1），但取数失败，原因如下：\n%2\n"
     "请如实告诉用户这个原因，并给出其中的修复方式（连接或授权），"
     "不要编造数据，也不要说\"没有数据\"。");
+const QString kFeishuDocSearchToolDesc = QStringLiteral(
+    "按关键词搜索我的飞书云文档和知识库（按正文全文检索，不只是标题），返回标题、摘要、链接与类型");
+const QString kFeishuDocSearchClarify = QStringLiteral(
+    "想搜什么内容？可以这样说：「搜一下飞书云文档 季度总结」「在飞书知识库找报销制度」。");
+const QString kFeishuDocSearchEmpty = QStringLiteral("没有搜到与「%1」相关的云文档或知识库文档。");
+const QString kFeishuDocSearchHead = QStringLiteral("【飞书云文档/知识库搜索结果｜关键词：%1｜共 %2 条】\n");
+const QString kFeishuDocSearchItem = QStringLiteral(
+    "%1. %2\n   类型：%3\n   链接：%4\n   摘要：%5");
+const QString kFeishuDocSearchMore = QStringLiteral("\n…（还有更多结果，共 %1 条，可换更具体的关键词再搜）");
 const QString kJustNow = QStringLiteral("刚刚");
 const QString kMinutesAgo = QStringLiteral("%1 分钟前");
 const QString kHoursAgo = QStringLiteral("%1 小时前");
@@ -185,7 +194,7 @@ const QString kAttachTextMissing = QStringLiteral(
 const QString kAttachFolder = QStringLiteral(
     "--- 文件夹：%1\n路径：%2\n（只给了路径，没有自动读取；要看里面第一层有什么，请调用 list_dir）");
 const QString kAttachDoc = QStringLiteral(
-    "--- 文件：%1\n路径：%2\n（这类格式无法直接读取，read_file 也会如实返回不支持；不要编造内容）");
+    "--- 文件：%1\n路径：%2\n（正文未自动嵌入；需要内容请调用 read_file 读取该文件抽取正文，不要编造内容）");
 }
 
 namespace Local {
@@ -198,6 +207,26 @@ const QString kFileOpenFail = QStringLiteral("无法打开文件：%1");
 const QString kFileBinary = QStringLiteral("这是二进制文件，暂不支持读取：%1");
 const QString kFormatUnsupported = QStringLiteral(
     "这类格式暂不支持直接读取（%1，.%2），只能作为路径引用，无法读取内容。");
+const QString kDocNotZip = QStringLiteral(
+    "文件损坏或不是有效的 Office 文档（不是 ZIP 容器），无法抽取正文。");
+const QString kDocZip64 = QStringLiteral("暂不支持 ZIP64 格式的超大文档，无法抽取正文。");
+const QString kDocCorrupt = QStringLiteral("文档内容损坏或结构不完整，无法抽取正文。");
+const QString kDocUnsupportedCompression = QStringLiteral("文档使用了不支持的压缩方式，无法抽取正文。");
+const QString kDocEncrypted = QStringLiteral(
+    "文档已加密（设置了打开密码），暂不支持抽取正文。请先在原程序中取消密码再读。");
+const QString kDocNoText = QStringLiteral("文档里没有可抽取的文字内容。");
+const QString kDocPdfNoText = QStringLiteral(
+    "这段 PDF 没有可抽取的文字层（可能是扫描件或纯图片），暂不支持 OCR 识别。");
+const QString kDocLegacyUnsupported = QStringLiteral(
+    "旧版二进制格式（%1，.%2）暂不支持读取正文，请先另存为 .docx/.xlsx/.pptx 后再读。");
+const QString kDocSheetHeader = QStringLiteral("【工作表：%1】");
+const QString kDocSlideHeader = QStringLiteral("【第 %1 页幻灯片】");
+const QString kDocTruncatedNote = QStringLiteral("\n…（文档正文超过 256KB，只抽取了前 256KB 以内的内容，其余部分未包含）");
+const QString kDocReadOffsetNote = QStringLiteral("…（从正文第 %1 个字符开始，前面内容已省略）\n");
+const QString kDocReadMoreNote = QStringLiteral(
+    "\n…（文档正文共 %1 个字符，已读到第 %2 个字符；用 read_file 的 offset=%3 继续读）");
+const QString kDocOffsetBeyond = QStringLiteral(
+    "offset 超出文档正文长度（正文共 %1 个字符，收到 offset=%2）");
 const QString kReadBadRange = QStringLiteral(
     "offset/limit 需要是非负整数，收到：offset=%1，limit=%2");
 const QString kOffsetBeyond = QStringLiteral(
@@ -270,8 +299,8 @@ const QString kStateConnecting = QStringLiteral("连接中…");
 const QString kStateConnected = QStringLiteral("已连接");
 const QString kStateError = QStringLiteral("连接失败");
 const QString kConnTime = QStringLiteral("（连接时间 %1）");
-const QString kConnectedDesc = QStringLiteral("飞书已连接，可以正常查询已授权的能力（考勤/待办/日历等）%1。");
-const QString kConnectedWho = QStringLiteral("飞书已连接，当前授权用户是 %1%2，可以直接问我飞书已授权的数据（考勤/待办/日历等）。");
+const QString kConnectedDesc = QStringLiteral("飞书已连接，可以正常查询已授权的能力（考勤/待办/日历/云文档搜索等）%1。");
+const QString kConnectedWho = QStringLiteral("飞书已连接，当前授权用户是 %1%2，可以直接问我飞书已授权的数据（考勤/待办/日历/云文档搜索等）。");
 const QString kConnFailDesc = QStringLiteral("飞书现在连不上：%1\n请到设置页「飞书连接」重新连接。");
 const QString kTokenStale = QStringLiteral(
     "飞书授权信息在，但现在连不上（可能是网络或授权已失效）。"

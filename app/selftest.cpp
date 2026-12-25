@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E83 断言。
+// 进程内行为自检（--selftest）：E1~E85 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -49,6 +49,12 @@
 #include "integration/SiteSearchFormat.h"   // D-114：站点读搜能力增强断言
 #include "integration/LlmErrorText.h"   // T-1015：限流 Retry after 解析断言（E75）
 #include "integration/ConversationFormat.h"   // T-1021：出站消息 system 归一化断言（E78）
+#include "integration/DocumentText.h"   // T-1035：文档正文抽取断言（E84）
+#include "integration/FeishuDocSearch.h"   // T-1035：飞书云文档正文搜索断言（E85）
+#include "integration/FeishuCapabilities.h"   // T-1035：docsearch 能力表/意图断言（E85）
+#include "integration/FeishuOAuthBackend.h"   // T-1035：云文档搜索后端 POST 断言（E85）
+#include "integration/FeishuConnector.h"
+#include "features/feishu/FeishuExtension.h"
 #include "features/webread/WebReadExtension.h"
 #include "features/rules/RuleMatch.h"
 #include "features/rules/RulesExtension.h"
@@ -101,6 +107,11 @@ public:
     QMap<QString, QString> lastHeaders;
     QByteArray nextBody;
     QString nextErr;   // 非空：模拟 HTTP 错误状态（4xx 带响应体时仍返回 body）
+    // T-1035：POST 支持（飞书云文档搜索走 POST /search/v2/doc_wiki/search）
+    QString lastPostUrl;
+    QByteArray lastPostBody;
+    QMap<QString, QString> lastPostHeaders;
+    std::optional<QByteArray> postResponse;   // 有值才返回，保持旧行为（默认 nullopt）
     QString lastError() const override { return nextErr; }
     std::optional<QByteArray> get(const QString &url,
                                   const QMap<QString, QString> &headers = {},
@@ -113,10 +124,18 @@ public:
             return std::nullopt;
         return nextBody;
     }
-    std::optional<QByteArray> post(const QString &, const QByteArray &,
-                                   const QMap<QString, QString> & = {},
-                                   int = 10000) override
-    { return std::nullopt; }
+    std::optional<QByteArray> post(const QString &url, const QByteArray &body,
+                                   const QMap<QString, QString> &headers = {},
+                                   int timeoutMs = 10000) override
+    {
+        Q_UNUSED(timeoutMs);
+        lastPostUrl = url;
+        lastPostBody = body;
+        lastPostHeaders = headers;
+        if (postResponse.has_value())
+            return postResponse;
+        return std::nullopt;
+    }
 };
 
 // T-916（D-117）：E68/E69 用 LLM 替身（脱离网络驱动工具循环 20 轮 / 继续 / 停止 / 续问）。
@@ -274,6 +293,60 @@ public:
     }
     bool isBusy() const override { return busyId != 0; }
 };
+
+// T-1035：E84 构造最小 OOXML 文档（ZIP stored；CRC 不校验，DocumentText 也不校验）
+void zipAppend16(QByteArray *b, int v)
+{
+    b->append(char(v & 0xff));
+    b->append(char((v >> 8) & 0xff));
+}
+void zipAppend32(QByteArray *b, int v)
+{
+    b->append(char(v & 0xff));
+    b->append(char((v >> 8) & 0xff));
+    b->append(char((v >> 16) & 0xff));
+    b->append(char((v >> 24) & 0xff));
+}
+QByteArray makeStoredZip(const QVector<QPair<QString, QByteArray>> &files)
+{
+    QByteArray out;
+    QByteArray central;
+    for (const auto &f : files) {
+        const QByteArray name = f.first.toUtf8();
+        const int localOff = out.size();
+        out.append("\x50\x4b\x03\x04", 4);
+        zipAppend16(&out, 20); zipAppend16(&out, 0); zipAppend16(&out, 0);
+        zipAppend16(&out, 0); zipAppend16(&out, 0);
+        zipAppend32(&out, 0);
+        zipAppend32(&out, f.second.size());
+        zipAppend32(&out, f.second.size());
+        zipAppend16(&out, name.size()); zipAppend16(&out, 0);
+        out.append(name);
+        out.append(f.second);
+        central.append("\x50\x4b\x01\x02", 4);
+        zipAppend16(&central, 20); zipAppend16(&central, 20);
+        zipAppend16(&central, 0); zipAppend16(&central, 0);
+        zipAppend16(&central, 0); zipAppend16(&central, 0);
+        zipAppend32(&central, 0);
+        zipAppend32(&central, f.second.size());
+        zipAppend32(&central, f.second.size());
+        zipAppend16(&central, name.size());
+        zipAppend16(&central, 0); zipAppend16(&central, 0);
+        zipAppend16(&central, 0); zipAppend16(&central, 0);
+        zipAppend32(&central, 0);
+        zipAppend32(&central, localOff);
+        central.append(name);
+    }
+    const int cdOff = out.size();
+    out.append(central);
+    out.append("\x50\x4b\x05\x06", 4);
+    zipAppend16(&out, 0); zipAppend16(&out, 0);
+    zipAppend16(&out, files.size()); zipAppend16(&out, files.size());
+    zipAppend32(&out, central.size());
+    zipAppend32(&out, cdOff);
+    zipAppend16(&out, 0);
+    return out;
+}
 } // namespace
 
 // A 档核心契约（18 条）——与 assertion_registry.py CORE 一致（check-doc-sync [1] 对账）。
@@ -310,7 +383,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E83 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E85 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -4150,28 +4223,28 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                     expect71(readOk, rh2.value(QStringLiteral("result")).toString()
                                     == Text::Local::kReadOffsetNote.arg(3) + QStringLiteral("汉汉"),
                              "续读跨汉字分段不出现乱码");
-                    struct DocCase { const char *file; const char *kind; const char *ext; };
+                    // T-1035 / D-140：文档格式改为真抽取正文——损坏/非容器文件按实际错误如实拒绝
+                    // （docx/xlsx/pptx 非 ZIP 报「不是有效 ZIP」，pdf 非 %PDF 报「内容损坏」）；
+                    // 旧版 .doc/.xls/.ppt 仍如实不支持。
+                    struct DocCase { const char *file; const QString *expectErr; };
                     const DocCase docCases[] = {
-                        {"a_e71.docx", "Word 文档", "docx"},
-                        {"b_e71.xlsx", "Excel 表格", "xlsx"},
-                        {"c_e71.pptx", "PowerPoint 演示", "pptx"},
-                        {"d_e71.pdf", "PDF 文档", "pdf"},
+                        {"a_e71.docx", &Text::Local::kDocNotZip},
+                        {"b_e71.xlsx", &Text::Local::kDocNotZip},
+                        {"c_e71.pptx", &Text::Local::kDocNotZip},
+                        {"d_e71.pdf", &Text::Local::kDocCorrupt},
                     };
                     for (const DocCase &dc : docCases) {
                         const QString p = tmp.path() + QLatin1Char('/') + QString::fromLatin1(dc.file);
                         QFile f(p);
                         if (f.open(QIODevice::WriteOnly)) {
-                            f.write(QByteArray(300 * 1024, 'x'));   // 超 256KB 也先报格式不支持
+                            f.write(QByteArray(300 * 1024, 'x'));   // 超 256KB 的假内容：先报格式错误
                             f.close();
                         }
                         const QJsonObject rd = toolRun71(QStringLiteral("read_file"),
                                                          QJsonObject{{QStringLiteral("path"), p}});
-                        const QByteArray msg = QByteArray("不支持格式如实拒绝（先于大小检查）：") + dc.ext;
+                        const QByteArray msg = QByteArray("损坏/格式不符的文档如实拒绝：") + dc.file;
                         expect71(readOk, !rd.value(QStringLiteral("ok")).toBool()
-                                        && rd.value(QStringLiteral("error")).toString()
-                                               == Text::Local::kFormatUnsupported
-                                                      .arg(QString::fromUtf8(dc.kind))
-                                                      .arg(QString::fromLatin1(dc.ext)),
+                                        && rd.value(QStringLiteral("error")).toString() == *dc.expectErr,
                                  msg.constData());
                     }
                     const QString binPath = tmp.path() + QStringLiteral("/bin_e71.dat");
@@ -4395,7 +4468,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
                              "文件夹：只给路径并提示用 list_dir 看第一层（不自动递归）");
                     expect71(ctxOk, ctxUser.contains(Text::Conv::kAttachDoc.arg(
                                                    QStringLiteral("c_e71.docx"), clean71(docPath))),
-                             "docx：只给路径引用并说明 read_file 也不支持（不编造内容）");
+                             "docx：附件只给路径引用并提示用 read_file 抽取正文（不编造内容）");
                     expect71(ctxOk, ctxUser.contains(Text::Conv::kAttachTextBinary.arg(
                                                    QStringLiteral("d_e71.bin"), clean71(binPath))),
                              "二进制附件：如实标注无法作为文本嵌入");
@@ -6871,6 +6944,380 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             qWarning().noquote() << "[DeskMate][selftest] E83 失败原因：" << why83.join(QStringLiteral("；"));
         check(83, ok83, "空闲超时误报修复：完成静置无幽灵失败/真卡住报中途停住(N字)/首字超时报首字/id<=0事件拒绝/探针被打断复位");
     } else skip(83, "空闲超时误报修复");
+
+    // ---- T-1035 / D-140：文档正文抽取（read_file 读 docx/xlsx/pptx/pdf 正文）（E84，B 档）----
+    // 用户诉求：这些格式不再只能当路径引用，read_file 要能读出正文。
+    // 验：最小样本真抽取（OOXML 三种 + PDF 未压缩/FlateDecode）、按字符分段续读、
+    // 旧版/加密/扫描件/损坏如实报错（不假成功、不编内容）。
+    if (want(84)) {
+        bool ok84 = true;
+        QStringList why84;
+        auto expect84 = [&why84](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why84 << QString::fromUtf8(what); }
+        };
+        auto toolRun84 = [&core](const QString &tool, const QJsonObject &args) {
+            const QString argStr = tool + QLatin1Char('|')
+                + QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact));
+            return core.handleCommandForTest(QStringLiteral("tool-run"), argStr);
+        };
+        auto writeFile84 = [](const QString &path, const QByteArray &bytes) {
+            QFile f(path);
+            if (!f.open(QIODevice::WriteOnly))
+                return false;
+            const bool ok = (f.write(bytes) == bytes.size());
+            f.close();
+            return ok;
+        };
+        QTemporaryDir tmp84;
+        expect84(ok84, tmp84.isValid(), "临时目录可用");
+        if (tmp84.isValid()) {
+            // ① docx：段落/制表/实体解码
+            const QByteArray docxXml = QStringLiteral(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
+                "<w:body>"
+                "<w:p><w:r><w:t>季度总结 &amp; 复盘</w:t></w:r></w:p>"
+                "<w:p><w:r><w:t>第一项</w:t><w:tab/><w:t>完成</w:t></w:r></w:p>"
+                "</w:body></w:document>").toUtf8();
+            const QString docxPath = tmp84.path() + QStringLiteral("/report84.docx");
+            expect84(ok84, writeFile84(docxPath, makeStoredZip({
+                         {QStringLiteral("word/document.xml"), docxXml}})),
+                     "写入测试 docx");
+            const QJsonObject rDocx = toolRun84(QStringLiteral("read_file"),
+                                                QJsonObject{{QStringLiteral("path"), docxPath}});
+            const QString docxText = rDocx.value(QStringLiteral("result")).toString();
+            expect84(ok84, rDocx.value(QStringLiteral("ok")).toBool()
+                          && docxText.contains(QStringLiteral("季度总结 & 复盘"))
+                          && docxText.contains(QStringLiteral("第一项\t完成")),
+                     "docx 抽取正文（实体解码 + 制表）");
+            // ② xlsx：共享字符串 + 工作表名 + 行/列分隔
+            const QByteArray shared = QStringLiteral(
+                "<sst><si><t>姓名</t></si><si><t>李四</t></si></sst>").toUtf8();
+            const QByteArray wb = QStringLiteral(
+                "<workbook><sheets><sheet name=\"名单\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>").toUtf8();
+            const QByteArray rels = QStringLiteral(
+                "<Relationships><Relationship Id=\"rId1\" Type=\"worksheet\" "
+                "Target=\"worksheets/sheet1.xml\"/></Relationships>").toUtf8();
+            const QByteArray sheet = QStringLiteral(
+                "<worksheet><sheetData>"
+                "<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"s\"><v>1</v></c></row>"
+                "<row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>2026-12-25</t></is></c>"
+                "<c r=\"B2\" t=\"b\"><v>1</v></c></row>"
+                "</sheetData></worksheet>").toUtf8();
+            const QString xlsxPath = tmp84.path() + QStringLiteral("/sheet84.xlsx");
+            expect84(ok84, writeFile84(xlsxPath, makeStoredZip({
+                         {QStringLiteral("xl/sharedStrings.xml"), shared},
+                         {QStringLiteral("xl/workbook.xml"), wb},
+                         {QStringLiteral("xl/_rels/workbook.xml.rels"), rels},
+                         {QStringLiteral("xl/worksheets/sheet1.xml"), sheet}})),
+                     "写入测试 xlsx");
+            const QJsonObject rXlsx = toolRun84(QStringLiteral("read_file"),
+                                                QJsonObject{{QStringLiteral("path"), xlsxPath}});
+            const QString xlsxText = rXlsx.value(QStringLiteral("result")).toString();
+            expect84(ok84, rXlsx.value(QStringLiteral("ok")).toBool()
+                          && xlsxText.contains(Text::Local::kDocSheetHeader.arg(QStringLiteral("名单")))
+                          && xlsxText.contains(QStringLiteral("姓名\t李四"))
+                          && xlsxText.contains(QStringLiteral("2026-12-25\tTRUE")),
+                     "xlsx 抽取正文（表名 + 共享字符串 + 布尔）");
+            // ③ pptx：按 slide 数字排序 + 页码前缀
+            const QByteArray s2 = QStringLiteral(
+                "<p:sld><p:cSld><p:spTree><p:sp><p:txBody>"
+                "<a:p><a:r><a:t>第二页</a:t></a:r></a:p>"
+                "<a:p><a:r><a:t>要点A</a:t></a:r><a:br/><a:r><a:t>要点B</a:t></a:r></a:p>"
+                "</p:txBody></p:sp></p:spTree></p:cSld></p:sld>").toUtf8();
+            const QByteArray s10 = QStringLiteral(
+                "<p:sld><p:cSld><p:spTree><p:sp><p:txBody>"
+                "<a:p><a:r><a:t>第十页</a:t></a:r></a:p>"
+                "</p:txBody></p:sp></p:spTree></p:cSld></p:sld>").toUtf8();
+            const QString pptxPath = tmp84.path() + QStringLiteral("/deck84.pptx");
+            expect84(ok84, writeFile84(pptxPath, makeStoredZip({
+                         {QStringLiteral("ppt/slides/slide2.xml"), s2},
+                         {QStringLiteral("ppt/slides/slide10.xml"), s10}})),
+                     "写入测试 pptx");
+            const QJsonObject rPptx = toolRun84(QStringLiteral("read_file"),
+                                                QJsonObject{{QStringLiteral("path"), pptxPath}});
+            const QString pptxText = rPptx.value(QStringLiteral("result")).toString();
+            expect84(ok84, rPptx.value(QStringLiteral("ok")).toBool()
+                          && pptxText.contains(Text::Local::kDocSlideHeader.arg(1))
+                          && pptxText.contains(QStringLiteral("第二页"))
+                          && pptxText.contains(QStringLiteral("要点A\n要点B"))
+                          && pptxText.indexOf(QStringLiteral("第二页"))
+                                 < pptxText.indexOf(QStringLiteral("第十页")),
+                     "pptx 抽取正文（按页码数字排序 + 页码前缀）");
+            // ④ PDF：未压缩内容流
+            const QByteArray pdf =
+                "%PDF-1.4\n"
+                "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+                "3 0 obj\n<< /Type /Page /Contents 4 0 R "
+                "/Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n"
+                "4 0 obj\n<< /Length 44 >>\nstream\n"
+                "BT /F1 12 Tf 72 720 Td (Hello E84 PDF) Tj ET\n"
+                "endstream\nendobj\n"
+                "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
+            const QString pdfPath = tmp84.path() + QStringLiteral("/doc84.pdf");
+            expect84(ok84, writeFile84(pdfPath, pdf), "写入测试 pdf");
+            const QJsonObject rPdf = toolRun84(QStringLiteral("read_file"),
+                                               QJsonObject{{QStringLiteral("path"), pdfPath}});
+            const QString pdfText = rPdf.value(QStringLiteral("result")).toString();
+            expect84(ok84, rPdf.value(QStringLiteral("ok")).toBool()
+                          && pdfText.contains(QStringLiteral("Hello E84 PDF")),
+                     "pdf 抽取正文（未压缩内容流）");
+            // ⑤ 按字符分段：offset/limit 语义为字符，提示文案专用（非字节口径）
+            const QString docxTen = tmp84.path() + QStringLiteral("/ten84.docx");
+            expect84(ok84, writeFile84(docxTen, makeStoredZip({
+                         {QStringLiteral("word/document.xml"),
+                          QStringLiteral("<w:document><w:body><w:p><w:r>"
+                                         "<w:t>一二三四五六七八九十</w:t>"
+                                         "</w:r></w:p></w:body></w:document>").toUtf8()}})),
+                     "写入分段测试 docx");
+            const QJsonObject seg1 = toolRun84(QStringLiteral("read_file"),
+                QJsonObject{{QStringLiteral("path"), docxTen},
+                            {QStringLiteral("offset"), 2}, {QStringLiteral("limit"), 3}});
+            const QString seg1Text = seg1.value(QStringLiteral("result")).toString();
+            const QString seg1Expect = Text::Local::kDocReadOffsetNote.arg(2)
+                + QStringLiteral("三四五")
+                + Text::Local::kDocReadMoreNote.arg(10).arg(5).arg(5);
+            expect84(ok84, seg1.value(QStringLiteral("ok")).toBool() && seg1Text == seg1Expect,
+                     "文档按字符分段：offset/limit 为字符 + 专用续读提示");
+            const QJsonObject segBeyond = toolRun84(QStringLiteral("read_file"),
+                QJsonObject{{QStringLiteral("path"), docxTen},
+                            {QStringLiteral("offset"), 10}});
+            expect84(ok84, !segBeyond.value(QStringLiteral("ok")).toBool()
+                          && segBeyond.value(QStringLiteral("error")).toString()
+                                 == Text::Local::kDocOffsetBeyond.arg(10).arg(10),
+                     "文档 offset 超出正文长度如实拒绝（字符口径）");
+            // ⑥ 旧版二进制格式：如实不支持（提示另存为新格式）
+            const QString docLegacy = tmp84.path() + QStringLiteral("/legacy84.doc");
+            expect84(ok84, writeFile84(docLegacy, QByteArray("legacy doc bytes", 16)),
+                     "写入旧版 doc 样本");
+            const QJsonObject rLegacy = toolRun84(QStringLiteral("read_file"),
+                                                  QJsonObject{{QStringLiteral("path"), docLegacy}});
+            expect84(ok84, !rLegacy.value(QStringLiteral("ok")).toBool()
+                          && rLegacy.value(QStringLiteral("error")).toString()
+                                 == Text::Local::kDocLegacyUnsupported.arg(
+                                        QStringLiteral("Word 文档"), QStringLiteral("doc")),
+                     "旧版 .doc 如实不支持（提示另存为 .docx）");
+            // ⑦ 加密文档 / 扫描件 PDF：如实报原因，不假成功
+            const QByteArray ole = QByteArray::fromHex("d0cf11e0a1b11ae1") + QByteArray(64, '\0');
+            const QString encDocx = tmp84.path() + QStringLiteral("/enc84.docx");
+            expect84(ok84, writeFile84(encDocx, ole), "写入加密 docx 样本");
+            const QJsonObject rEnc = toolRun84(QStringLiteral("read_file"),
+                                               QJsonObject{{QStringLiteral("path"), encDocx}});
+            expect84(ok84, !rEnc.value(QStringLiteral("ok")).toBool()
+                          && rEnc.value(QStringLiteral("error")).toString() == Text::Local::kDocEncrypted,
+                     "加密文档如实拒绝（不假成功）");
+            const QString scanPdf = tmp84.path() + QStringLiteral("/scan84.pdf");
+            expect84(ok84, writeFile84(scanPdf, QByteArray(
+                         "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
+                         "trailer\n<< /Root 1 0 R >>\n%%EOF")),
+                     "写入无文字层 PDF 样本");
+            const QJsonObject rScan = toolRun84(QStringLiteral("read_file"),
+                                                QJsonObject{{QStringLiteral("path"), scanPdf}});
+            expect84(ok84, !rScan.value(QStringLiteral("ok")).toBool()
+                          && rScan.value(QStringLiteral("error")).toString() == Text::Local::kDocPdfNoText,
+                     "扫描件 PDF（无文字层）如实拒绝并说明不支持 OCR");
+        }
+        if (!ok84)
+            qWarning().noquote() << "[DeskMate][selftest] E84 失败原因：" << why84.join(QStringLiteral("；"));
+        check(84, ok84, "文档正文抽取：docx/xlsx/pptx/pdf 真读正文 + 按字符分段 + 加密/扫描件/旧版如实报错");
+    } else skip(84, "文档正文抽取（docx/xlsx/pptx/pdf）");
+
+    // ---- T-1035 / D-140：飞书云文档/知识库正文搜索（E85，B 档）----
+    // 用户诉求：云文档/知识库搜索走飞书接口，按正文匹配（不只标题）。
+    // 验：能力表/意图（关键词覆盖）→ 请求构造（POST search/v2/doc_wiki/search、
+    // only_title:false、Bearer 头）→ 结果格式化（剥高亮/实体）→ 缺词反问 →
+    // 权限缺失附重新授权指引 → 对话层缺词直接反问不调模型。
+    if (want(85)) {
+        bool ok85 = true;
+        QStringList why85;
+        auto expect85 = [&why85](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why85 << QString::fromUtf8(what); }
+        };
+        auto waitMs85 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        // ① 能力表 + 本地意图（与单测同口径，运行时再守一次）
+        const FeishuCapability *cap85 = findFeishuCapability(QStringLiteral("docsearch"));
+        expect85(ok85, cap85 != nullptr
+                       && cap85->scopes == QStringList{QStringLiteral("search:docs:read")}
+                       && cap85->readOnly
+                       && cap85->keywords.contains(QStringLiteral("云文档"))
+                       && cap85->keywords.contains(QStringLiteral("知识库"))
+                       && cap85->keywords.contains(QStringLiteral("飞书文档")),
+                 "能力表含 docsearch（scope search:docs:read + 三个关键词）");
+        expect85(ok85, matchFeishuIntent(QStringLiteral("搜一下云文档 季度总结"))
+                       == QStringLiteral("docsearch")
+                       && matchFeishuIntent(QStringLiteral("在知识库找报销制度"))
+                       == QStringLiteral("docsearch")
+                       && matchFeishuIntent(QStringLiteral("查飞书文档 出差规范"))
+                       == QStringLiteral("docsearch"),
+                 "意图匹配：云文档/知识库/飞书文档 命中 docsearch");
+        expect85(ok85, matchFeishuIntent(QStringLiteral("这个文档怎么写")).isEmpty(),
+                 "通用词「文档」不单独误触发");
+        // ② 后端真链路（FakeCreds + FakeHttp，不联网）：URL/body/Header/格式化
+        {
+            QTemporaryDir tmp85;
+            const QString savedRoot85 = DataPaths::saveRoot();
+            if (tmp85.isValid()) {
+                DataPaths::setSaveRoot(tmp85.path());
+                FakeCreds creds85;
+                creds85.map.insert(QStringLiteral("feishu.appId"), QStringLiteral("cli_fake85"));
+                creds85.map.insert(QStringLiteral("feishu.appSecret"), QStringLiteral("sec_fake85"));
+                creds85.map.insert(QStringLiteral("feishu.accessToken"), QStringLiteral("t-fake85"));
+                creds85.map.insert(QStringLiteral("feishu.accessExpireAt"),
+                                   QString::number(QDateTime::currentSecsSinceEpoch() + 3600));
+                FakeHttp http85;
+                http85.postResponse = QByteArray(
+                    "{\"code\":0,\"msg\":\"success\",\"data\":{\"total\":2,\"res_units\":[{"
+                    "\"title_highlighted\":\"<h>季度总结</h>汇报\","
+                    "\"summary_highlighted\":\"本季<hb>季度总结</hb>：营收增长 &amp; 客户复盘\","
+                    "\"entity_type\":\"WIKI\","
+                    "\"result_meta\":{\"doc_types\":\"docx\",\"url\":\"https://feishu.cn/docx/abc\"}},{"
+                    "\"title_highlighted\":\"出差规范\","
+                    "\"summary_highlighted\":\"<p>第一行</p><p>第二行</p>\","
+                    "\"entity_type\":\"DOC\","
+                    "\"result_meta\":{\"doc_types\":\"pdf\",\"url\":\"https://feishu.cn/file/def\"}}]}}");
+                FeishuConnector conn85(std::unique_ptr<IFeishuBackend>(
+                    new FeishuOAuthBackend(&creds85, &http85)));
+                conn85.forceStateForTest(ConnectorState::Connected);
+                FeishuExtension fe85(&conn85, &creds85);
+                fe85.initialize();
+                QString data85, err85;
+                const bool ran85 = fe85.runIntent(QStringLiteral("docsearch"),
+                                                  QStringLiteral("搜一下云文档 季度总结"),
+                                                  &data85, &err85);
+                expect85(ok85, ran85 && err85.isEmpty(), "runIntent(docsearch) 成功（不联网、走替身）");
+                expect85(ok85, http85.lastPostUrl
+                                   == QStringLiteral("https://open.feishu.cn/open-apis/search/v2/doc_wiki/search")
+                               || http85.lastPostUrl.contains(QStringLiteral("/search/v2/doc_wiki/search")),
+                         "调用接口 POST /open-apis/search/v2/doc_wiki/search");
+                const QJsonObject postBody85 = QJsonDocument::fromJson(http85.lastPostBody).object();
+                expect85(ok85, postBody85.value(QStringLiteral("query")).toString()
+                                   == QStringLiteral("季度总结"),
+                         "请求体 query 为抽取后的关键词");
+                expect85(ok85, postBody85.value(QStringLiteral("doc_filter")).toObject()
+                                       .value(QStringLiteral("only_title")).isBool()
+                               && !postBody85.value(QStringLiteral("doc_filter")).toObject()
+                                       .value(QStringLiteral("only_title")).toBool()
+                               && !postBody85.value(QStringLiteral("wiki_filter")).toObject()
+                                       .value(QStringLiteral("only_title")).toBool(),
+                         "doc_filter/wiki_filter 均 only_title:false（按正文全文检索）");
+                expect85(ok85, postBody85.value(QStringLiteral("page_size")).toInt() > 0
+                               && postBody85.value(QStringLiteral("page_size")).toInt() <= 20,
+                         "请求体 page_size 在接口上限内");
+                expect85(ok85, http85.lastPostHeaders.value(QStringLiteral("Authorization"))
+                                   == QStringLiteral("Bearer t-fake85")
+                               && http85.lastPostHeaders.value(QStringLiteral("Content-Type"))
+                                   == QStringLiteral("application/json"),
+                         "鉴权头为 Authorization: Bearer <token> + JSON Content-Type");
+                expect85(ok85, data85.contains(QStringLiteral("季度总结汇报"))
+                               && data85.contains(QStringLiteral("营收增长 & 客户复盘"))
+                               && !data85.contains(QStringLiteral("<h>"))
+                               && !data85.contains(QStringLiteral("<hb>"))
+                               && !data85.contains(QStringLiteral("&amp;")),
+                         "结果格式化：剥高亮标签 + 解码实体 + 摘要正文");
+                expect85(ok85, data85.contains(QStringLiteral("知识库·docx"))
+                               && data85.contains(QStringLiteral("https://feishu.cn/docx/abc"))
+                               && data85.contains(QStringLiteral("第一行 第二行")),
+                         "结果格式化：知识库类型/链接/块级标签分隔");
+                // 缺搜索词 → 反问（不发请求）
+                http85.lastPostUrl.clear();
+                QString data85b, err85b;
+                const bool ran85b = fe85.runIntent(QStringLiteral("docsearch"),
+                                                   QStringLiteral("搜云文档"), &data85b, &err85b);
+                expect85(ok85, !ran85b && err85b == Text::Conv::kFeishuDocSearchClarify
+                               && http85.lastPostUrl.isEmpty(),
+                         "缺搜索词反问（不请求飞书、不编结果）");
+                const QVariantMap qc85 = fe85.queryCapability(QStringLiteral("docsearch"));
+                expect85(ok85, !qc85.value(QStringLiteral("ok")).toBool()
+                               && qc85.value(QStringLiteral("error")).toString()
+                                      == Text::Conv::kFeishuDocSearchClarify,
+                         "queryCapability 空关键词同样反问");
+                // 权限缺失（99991672）：如实报原因 + 附开通权限/重新授权指引
+                http85.postResponse = QByteArray(
+                    "{\"code\":99991672,\"msg\":\"scope missing: search:docs:read\"}");
+                QString data85c, err85c;
+                const bool ran85c = fe85.runIntent(QStringLiteral("docsearch"),
+                                                   QStringLiteral("搜一下云文档 季度总结"),
+                                                   &data85c, &err85c);
+                expect85(ok85, !ran85c
+                               && err85c.contains(QStringLiteral("权限"))
+                               && err85c.contains(QStringLiteral("search:docs:read"))
+                               && err85c.contains(QStringLiteral("连接飞书")),
+                         "权限缺失：报缺少权限 + 指引开通 search:docs:read 并重新授权");
+                // ③ 对话层：缺词反问直接回复（不调模型）
+                FakeLlmClient llm85;
+                CapabilityBus bus85;
+                ConversationExtension conv85(&llm85, &creds85, &bus85);
+                conv85.initialize();
+                conv85.setEnabled(true);
+                conv85.saveApiConfig(QStringLiteral("http://fake.local/v1"), QStringLiteral("Qwen3"),
+                                     QStringLiteral("VLLM_API_KEY"));
+                conv85.clearHistory();
+                // 用真实 FeishuExtension 作桥（与 AppCore 同一接法）
+                conv85.setFeishuBridge([&fe85](const QString &text, QString *dataOut,
+                                               QString *errorOut) -> QString {
+                    const QString cap = FeishuExtension::matchIntent(text);
+                    if (cap.isEmpty())
+                        return QString();
+                    if (!fe85.runIntent(cap, text, dataOut, errorOut))
+                        return cap;
+                    return cap;
+                });
+                const bool sent85 = conv85.sendMessage(QStringLiteral("搜云文档"));
+                waitMs85(350);
+                const QVariantList msgs85 = conv85.messages();
+                bool hasClarify85 = false;
+                for (const QVariant &v : msgs85) {
+                    const QVariantMap m = v.toMap();
+                    if (m.value(QStringLiteral("role")).toString() == QLatin1String("assistant")
+                        && m.value(QStringLiteral("content")).toString()
+                               == Text::Conv::kFeishuDocSearchClarify)
+                        hasClarify85 = true;
+                }
+                expect85(ok85, sent85 && hasClarify85 && llm85.seen.isEmpty(),
+                         "对话层缺搜索词：程序直接反问（不交给模型、不编造）");
+                // 命中后结果进上下文（交模型转述）
+                http85.postResponse = QByteArray(
+                    "{\"code\":0,\"msg\":\"success\",\"data\":{\"total\":1,\"res_units\":[{"
+                    "\"title_highlighted\":\"报销制度\",\"summary_highlighted\":\"差旅报销标准\","
+                    "\"entity_type\":\"WIKI\",\"result_meta\":{\"doc_types\":\"docx\","
+                    "\"url\":\"https://feishu.cn/docx/zzz\"}}]}}");
+                conv85.clearHistory();
+                conv85.setFeishuBridge([&fe85](const QString &text, QString *dataOut,
+                                               QString *errorOut) -> QString {
+                    const QString cap = FeishuExtension::matchIntent(text);
+                    if (cap.isEmpty())
+                        return QString();
+                    if (!fe85.runIntent(cap, text, dataOut, errorOut))
+                        return cap;
+                    return cap;
+                });
+                const bool sent85b = conv85.sendMessage(QStringLiteral("在知识库找报销制度"));
+                waitMs85(500);
+                bool ctxHas85 = false;
+                for (const QList<ChatMessage> &ctx : llm85.seen) {
+                    for (const ChatMessage &cm : ctx) {
+                        if (cm.content.contains(QStringLiteral("报销制度"))
+                            && cm.content.contains(QStringLiteral("https://feishu.cn/docx/zzz")))
+                            ctxHas85 = true;
+                    }
+                }
+                expect85(ok85, sent85b && ctxHas85,
+                         "对话层命中搜索：真实结果并入上下文交模型转述");
+                conv85.shutdown();
+                fe85.shutdown();
+                DataPaths::setSaveRoot(savedRoot85);
+            } else {
+                expect85(ok85, false, "临时保存根创建失败");
+            }
+        }
+        if (!ok85)
+            qWarning().noquote() << "[DeskMate][selftest] E85 失败原因：" << why85.join(QStringLiteral("；"));
+        check(85, ok85, "飞书云文档正文搜索：接口/only_title:false/解析剥高亮/缺词反问/权限指引/对话直回");
+    } else skip(85, "飞书云文档正文搜索（docsearch）");
 
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")

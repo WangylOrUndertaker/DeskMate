@@ -101,6 +101,13 @@ extern const QString kFeishuPrompt;     // 飞书能力补充提示
 extern const QString kFeishuStatusCtx;  // 飞书连接状态上下文（%1=状态）
 extern const QString kFeishuDataCtx;    // 飞书真实数据上下文（%1=能力,%2=数据）
 extern const QString kFeishuErrCtx;     // 飞书取数失败上下文（%1=能力,%2=原因）
+// 飞书云文档搜索（T-1035 / D-140）
+extern const QString kFeishuDocSearchToolDesc; // 能力表描述
+extern const QString kFeishuDocSearchClarify;  // 缺搜索词反问
+extern const QString kFeishuDocSearchEmpty;    // 未搜到结果
+extern const QString kFeishuDocSearchHead;     // 结果头（%1=关键词）
+extern const QString kFeishuDocSearchItem;     // 结果行（%1=序号 %2=标题 %3=类型 %4=链接 %5=摘要）
+extern const QString kFeishuDocSearchMore;     // 还有更多（%1=总数）
 // 相对时间
 extern const QString kJustNow;          // "刚刚"
 extern const QString kMinutesAgo;       // "%1 分钟前"
@@ -117,7 +124,7 @@ extern const QString kAttachTextTruncated; // 超 64KB 截断提示（%1=文件�
 extern const QString kAttachTextBinary; // 文本类附件实际是二进制
 extern const QString kAttachTextMissing; // 发送时文件不存在
 extern const QString kAttachFolder;     // 文件夹只给路径（提示 list_dir 看第一层）
-extern const QString kAttachDoc;        // docx/xlsx/pptx/pdf 等只给路径（read_file 也不支持）
+extern const QString kAttachDoc;        // docx/xlsx/pptx/pdf 只给路径（正文用 read_file 抽取）
 }
 
 // ---- 本地文件插件（LocalFilesExtension）----
@@ -131,6 +138,21 @@ extern const QString kFileOpenFail;     // "无法打开文件：%1"
 extern const QString kFileBinary;       // "这是二进制文件，暂不支持读取：%1"
 // ---- 分段读取与不支持格式（T-1000 / D-119）----
 extern const QString kFormatUnsupported; // "这类格式暂不支持直接读取（%1，.%2）……"
+// ---- 文档正文抽取（T-1035 / D-140）----
+extern const QString kDocNotZip;        // 不是有效 ZIP（损坏/格式不符）
+extern const QString kDocZip64;         // ZIP64 暂不支持
+extern const QString kDocCorrupt;       // 文档损坏/结构不完整
+extern const QString kDocUnsupportedCompression; // 不支持的压缩方式
+extern const QString kDocEncrypted;     // 加密文档
+extern const QString kDocNoText;        // 没有文字内容
+extern const QString kDocPdfNoText;     // PDF 无文字层（扫描件）
+extern const QString kDocLegacyUnsupported; // 旧版 .doc/.xls/.ppt
+extern const QString kDocSheetHeader;   // "【工作表：%1】"
+extern const QString kDocSlideHeader;   // "【第 %1 页幻灯片】"
+extern const QString kDocTruncatedNote; // 抽取正文超上限被截断的说明
+extern const QString kDocReadOffsetNote; // 文档正文分段：已省略前文（%1=起始字符）
+extern const QString kDocReadMoreNote;   // 文档正文分段：继续读（%1=总字符 %2=已读 %3=下一 offset）
+extern const QString kDocOffsetBeyond;   // 文档正文 offset 超出长度（%1=总字符 %2=offset）
 extern const QString kReadBadRange;      // "offset/limit 需要是非负整数，收到：offset=%1，limit=%2"
 extern const QString kOffsetBeyond;      // "offset 超出文件大小（文件共 %1 字节，收到 offset=%2）"
 extern const QString kReadOffsetNote;    // "…（从第 %1 字节开始，前面内容已省略）\n"

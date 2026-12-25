@@ -246,7 +246,7 @@ void AppCore::setupExtensions()
                          .arg(st->ruleDir());
             // ④ 飞书连接态
             lines << (f && f->isConnected()
-                ? QStringLiteral("- 飞书：已连接（已授权能力可 query_feishu 直查：考勤/待办/日历等表内能力）")
+                ? QStringLiteral("- 飞书：已连接（已授权能力可 query_feishu 直查：考勤/待办/日历/云文档搜索等表内能力）")
                 : QStringLiteral("- 飞书：未连接（相关查询须先引导用户到设置页授权）"));
             // ⑤ 保存目录（落盘口径 D-108②；T-1018 用户文件与程序数据分开；D-137 固定为 保存根/用户文件）
             lines << QStringLiteral("- 保存目录：%1（程序数据根：会话/设置/日志）").arg(st->saveDir());
@@ -562,7 +562,8 @@ removeTodo.category = QStringLiteral("todo");
 queryFeishu.category = QStringLiteral("feishu");
         queryFeishu.title = TextBridge::t("#000430");
         queryFeishu.description = QStringLiteral(
-            "查询飞书真实数据：用户已授权的能力（考勤打卡/待办/日历等表内能力，工时需自行按规则计算）。"
+            "查询飞书真实数据：用户已授权的能力（考勤打卡/待办/日历/云文档与知识库搜索等表内能力，"
+            "工时需自行按规则计算；云文档搜索按正文全文检索，text 里带关键词）。"
             "必须先在设置页完成飞书授权；未授权时如实返回引导，不得编造数据。");
         // D-98：飞书是**取数类**工具，结果交 AI 加工，不直呈原始数据。
         // 用户原话：「读取文件，或者获取飞书消息，不需要原样吐出来，只是需要传给 AI，
@@ -574,11 +575,14 @@ queryFeishu.category = QStringLiteral("feishu");
         queryFeishu.localCallable = true;
         queryFeishu.slashUsage = QStringLiteral("/查飞书");
         queryFeishu.aliases = QStringList{QStringLiteral("飞书"), QStringLiteral("查考勤"),
-                                          QStringLiteral("查打卡")};
+                                          QStringLiteral("查打卡"), QStringLiteral("查云文档"),
+                                          QStringLiteral("搜云文档")};
         queryFeishu.synonyms = QStringList{QStringLiteral("考勤"), QStringLiteral("打卡"),
                                            QStringLiteral("工时"), QStringLiteral("上下班"),
                                            QStringLiteral("出勤"), QStringLiteral("加班"),
-                                           QStringLiteral("飞书待办"), QStringLiteral("日程")};
+                                           QStringLiteral("飞书待办"), QStringLiteral("日程"),
+                                           QStringLiteral("云文档"), QStringLiteral("知识库"),
+                                           QStringLiteral("飞书文档")};
         queryFeishu.examples = QStringList{QStringLiteral("/查飞书 本月考勤"),
                                            QStringLiteral("查一下我这个月的打卡")};
         QJsonObject fparam;
@@ -610,8 +614,8 @@ queryFeishu.category = QStringLiteral("feishu");
                 if (cap.isEmpty()) {
                     out.insert(QStringLiteral("ok"), false);
                     out.insert(QStringLiteral("error"),
-                               QStringLiteral("没说清查哪一类。可以查飞书已授权能力（考勤打卡 / 待办 / 日历等），"
-                                              "带上日期说法（如「本月考勤」）。"));
+                               QStringLiteral("没说清查哪一类。可以查飞书已授权能力（考勤打卡 / 待办 / 日历 / 云文档搜索等），"
+                                              "带上日期或关键词（如「本月考勤」「搜云文档 季度总结」）。"));
                     return out;
                 }
                 f->runIntent(cap, text, &dataText, &err);

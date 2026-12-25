@@ -23,7 +23,7 @@ const QVector<FeatureManual::Category> &buildCategories()
         {QStringLiteral("files"), QStringLiteral("本地文件"),
          QStringLiteral("读文件、列目录，本地完成，无需配置 AI")},
         {QStringLiteral("feishu"), TextBridge::t("#000422"),
-         QStringLiteral("查飞书已授权的能力（考勤/待办/日历等），需要先在设置页开通")},
+         QStringLiteral("查飞书已授权的能力（考勤/待办/日历/云文档搜索等），需要先在设置页开通")},
         {QStringLiteral("task"), TextBridge::t("#000423"),
          QStringLiteral("看当前正在跟踪的任务与进度")},
         // D-101：联网直读（用户给 URL 抓正文）。分类随能力落地而启用，
@@ -92,7 +92,7 @@ QVector<FeatureManual::Entry> FeatureManual::toolEntries(const QString &category
 // 加一条能力手册自动多一行。
 //
 // 为什么 query_feishu 工具不单独成条：它是飞书已授权能力的统一入口，粒度比
-// 能力表粗；能力表已经逐条列出表内能力（考勤/待办/日历等），再列一条「查飞书」
+// 能力表粗；能力表已经逐条列出表内能力（考勤/待办/日历/云文档搜索等），再列一条「查飞书」
 // 就是同义重复（D-100 去重规则）。
 QVector<FeatureManual::Entry> FeatureManual::feishuEntries() const
 {

@@ -77,7 +77,8 @@ public:
 
     Q_INVOKABLE QVariantMap queryCapability(const QString &capability,
                                             const QString &fromDate = QString(),
-                                            const QString &toDate = QString());
+                                            const QString &toDate = QString(),
+                                            const QString &query = QString());
 
     // ---- 跨重启保持连接（T-243）----
     // 用户诉求原话："上一次连接成功模型，或者是飞书，下一次打开软件还是需要保持连接"。

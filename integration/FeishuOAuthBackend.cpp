@@ -2,8 +2,10 @@
 #include "integration/FeishuErrorText.h"
 
 #include "integration/FeishuCapabilities.h"
+#include "integration/FeishuDocSearch.h"
 #include "integration/ICredentialStore.h"
 #include "integration/IHttpClient.h"
+#include "interfaces/TextCatalog.h"
 
 #include <QDateTime>
 #include <QDesktopServices>
@@ -697,6 +699,21 @@ bool FeishuOAuthBackend::call(const QString &capability,
     } else if (capability == QLatin1String("calendar")) {
         const QString url = QStringLiteral("%1/calendar/v4/calendars?page_size=50").arg(QString::fromLatin1(kApiBase));
         resp = m_http->get(url, auth, 25000);
+    } else if (capability == QLatin1String("docsearch")) {
+        // T-1035 / D-140：云文档/知识库全文搜索（按正文匹配，不只标题）。
+        // 接口 POST /open-apis/search/v2/doc_wiki/search，scope search:docs:read；
+        // doc_filter 与 wiki_filter 至少传一个，同时传=覆盖云文档+知识库；
+        // only_title=false（默认）即全文检索；page_size ≤ 20。
+        const QString query = params.value(QStringLiteral("query")).toString().trimmed();
+        const QByteArray body = buildFeishuDocSearchBody(query, 15);
+        if (body.isEmpty()) {
+            if (errorOut)
+                *errorOut = Text::Conv::kFeishuDocSearchClarify;
+            return false;
+        }
+        const QString url = QStringLiteral("%1/search/v2/doc_wiki/search")
+                .arg(QString::fromLatin1(kApiBase));
+        resp = m_http->post(url, body, auth, 25000);
     } else {
         if (errorOut) *errorOut = QStringLiteral("能力「%1」还没有实现").arg(cap->displayName);
         return false;
@@ -711,8 +728,23 @@ bool FeishuOAuthBackend::call(const QString &capability,
         if (errorOut) *errorOut = describeApiError(*resp);
         return false;
     }
-    if (result)
-        *result = o.value(QStringLiteral("data"));
+    if (result) {
+        if (capability == QLatin1String("docsearch")) {
+            // 搜索结果直接格式化为模型易读的编号文本（纯函数，清洗高亮/实体），
+            // 保留原始 data 里的 total 供上层判断"还有更多"。
+            QString text;
+            QString fmtErr;
+            if (!formatFeishuDocSearchResult(*resp, params.value(QStringLiteral("query")).toString(),
+                                             &text, &fmtErr)) {
+                if (errorOut)
+                    *errorOut = fmtErr.isEmpty() ? Text::FeishuErr::kUnrecognized : fmtErr;
+                return false;
+            }
+            *result = QJsonValue(text);
+        } else {
+            *result = o.value(QStringLiteral("data"));
+        }
+    }
     return true;
 }
 
@@ -721,7 +753,7 @@ QString FeishuOAuthBackend::authHint(const QStringList &missingScopes)
     if (!hasAppCredentials())
         return QStringLiteral("请在设置页填写飞书应用的 App ID 与 App Secret");
     if (!missingScopes.isEmpty())
-        return QStringLiteral("需要应用管理员在飞书开放平台开通权限：%1")
+        return QStringLiteral("需要应用管理员在飞书开放平台开通权限：%1（开通并发布版本后，请在设置页点「连接飞书」重新授权一次）")
                 .arg(missingScopes.join(QStringLiteral("、")));
     return QStringLiteral("请在设置页点「连接飞书」完成授权");
 }

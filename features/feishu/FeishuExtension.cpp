@@ -4,6 +4,7 @@
 #include "integration/FeishuConnector.h"
 #include "integration/FeishuCapabilities.h"
 #include "integration/FeishuDateRange.h"
+#include "integration/FeishuDocSearch.h"
 #include "integration/FeishuOAuthBackend.h"
 #include "integration/ICredentialStore.h"
 
@@ -382,7 +383,8 @@ QVariantList FeishuExtension::capabilityList() const
 
 QVariantMap FeishuExtension::queryCapability(const QString &capability,
                                              const QString &fromDate,
-                                             const QString &toDate)
+                                             const QString &toDate,
+                                             const QString &query)
 {
     QVariantMap out;
     if (!m_connector) {
@@ -396,6 +398,13 @@ QVariantMap FeishuExtension::queryCapability(const QString &capability,
         params.insert(QStringLiteral("from"), fromDate.trimmed());
     if (!toDate.trimmed().isEmpty())
         params.insert(QStringLiteral("to"), toDate.trimmed());
+    if (!query.trimmed().isEmpty())
+        params.insert(QStringLiteral("query"), query.trimmed());
+    if (capability == QLatin1String("docsearch") && query.trimmed().isEmpty()) {
+        out.insert(QStringLiteral("ok"), false);
+        out.insert(QStringLiteral("error"), Text::Conv::kFeishuDocSearchClarify);
+        return out;
+    }
 
     QJsonValue data;
     QString err;
@@ -505,6 +514,35 @@ bool FeishuExtension::runIntent(const QString &capabilityId,
     }
 
     QJsonObject params;
+    // T-1035 / D-140：云文档/知识库搜索——关键词是必需参数（不是日期区间）。
+    // 从用户原话抽关键词；抽不到就反问（与考勤缺日期同口径，程序直接回复）。
+    if (capabilityId == QLatin1String("docsearch")) {
+        const QString q = extractFeishuDocSearchQuery(userText);
+        if (q.isEmpty()) {
+            if (errorOut)
+                *errorOut = Text::Conv::kFeishuDocSearchClarify;
+            return false;
+        }
+        params.insert(QStringLiteral("query"), q);
+        QJsonValue data;
+        QString err;
+        if (!m_connector->query(capabilityId, params, &data, &err)) {
+            if (errorOut) {
+                *errorOut = err;
+                const FeishuCapability *c = findFeishuCapability(capabilityId);
+                if (c && err.contains(QStringLiteral("权限"))) {
+                    const QString hint = m_connector->authHint(c->scopes);
+                    if (!hint.isEmpty())
+                        *errorOut = err + QStringLiteral("\n") + hint;
+                }
+            }
+            return false;
+        }
+        if (dataTextOut)
+            *dataTextOut = data.toVariant().toString();
+        return true;
+    }
+
     QString from, to;
     if (parseDateRange(userText, &from, &to)) {
         params.insert(QStringLiteral("from"), from);
