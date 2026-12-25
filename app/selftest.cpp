@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E82 断言。
+// 进程内行为自检（--selftest）：E1~E83 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -310,7 +310,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E82 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E83 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -6585,6 +6585,292 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             qWarning().noquote() << "[DeskMate][selftest] E82 失败原因：" << why82.join(QStringLiteral("；"));
         check(82, ok82, "原生函数调用探针：两步探针(文本+工具)/不支持提示vLLM启动参数/支持与未知判定/持久化与跨重启一致");
     } else skip(82, "原生函数调用能力探针");
+
+    // ---- T-1034 / D-139：空闲超时误报修复（E83，B 档）----
+    // 用户截图实证：一条已完成的回复静置 30 秒后，对话页顶部凭空出现粉色错误条
+    // 「模型回答中途停住了（已输出 462 字后 30 秒无新内容）。请重试。」——462 是上一条
+    // 已完成回复的残留字数（不是正在跑的回复）。四因叠加：
+    //   ① onFinished 收尾调 onReadyRead() 重启空闲计时器（每个正常结束都留一个 30s 定时炸弹）；
+    //   ② 超时 lambda 先 cancel() 再判 m_fullText（cancel 清空后真实卡住也错报成 90 秒首字文案）；
+    //   ③ cancel() 在 m_reply 为空时不停表也不清状态；
+    //   ④ 请求号 0 与探针/active 默认号 0 重合 → 假事件漏进对话页/污染 conn-state.json；
+    //      探针被新对话（sendChat→cancel）掐断后 m_connChecking 永远为 true。
+    // 本断言守：① 正常回复结束静置超时窗口不再发幽灵失败、后续请求照常；② 真实中途卡住报
+    // 「中途停住（已输出 N 字）」且 N 正确（不是首字文案）；③ 首字不来报「迟迟没有开始回答」；
+    // ④ id<=0 事件被对话层/探针拒绝、不写 lastError、不污染 conn-state.json；
+    // ⑤ 探针进行中被新对话打断→探针复位不卡「正在检查…」，之后「测试连接」能继续。
+    if (want(83)) {
+        bool ok83 = true;
+        QStringList why83;
+        auto expect83 = [&why83](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why83 << QString::fromUtf8(what); }
+        };
+        auto waitMs83 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        auto waitUntil83 = [](const std::function<bool()> &pred, int timeoutMs) {
+            QElapsedTimer t;
+            t.start();
+            while (!pred() && t.elapsed() < timeoutMs) {
+                QEventLoop loop;
+                QTimer::singleShot(5, &loop, &QEventLoop::quit);
+                loop.exec();
+            }
+            return pred();
+        };
+        auto takeBody83 = [](QTcpSocket *c, const std::shared_ptr<QByteArray> &buf,
+                             bool &gotReq) -> QByteArray {
+            *buf += c->readAll();
+            const int sep = buf->indexOf("\r\n\r\n");
+            if (sep < 0) return QByteArray();
+            int contentLen = -1;
+            for (const QByteArray &line : buf->left(sep).split('\n')) {
+                const QByteArray l = line.trimmed();
+                if (l.toLower().startsWith("content-length:"))
+                    contentLen = l.mid(15).trimmed().toInt();
+            }
+            if (contentLen < 0 || buf->size() - (sep + 4) < contentLen) return QByteArray();
+            if (gotReq) return QByteArray();
+            gotReq = true;
+            return buf->mid(sep + 4, contentLen);
+        };
+
+        // ① 正常回复完成 → 静置超过空闲超时窗口：不再有幽灵失败；随后新请求照常成功
+        {
+            QTcpServer srv83;
+            if (srv83.listen(QHostAddress::LocalHost, 0)) {
+                QObject::connect(&srv83, &QTcpServer::newConnection, &srv83, [&]() {
+                    QTcpSocket *c = srv83.nextPendingConnection();
+                    if (!c) return;
+                    auto buf = std::make_shared<QByteArray>();
+                    auto gotReq = std::make_shared<bool>(false);
+                    QObject::connect(c, &QTcpSocket::readyRead, &srv83, [&, c, buf, gotReq]() {
+                        if (takeBody83(c, buf, *gotReq).isNull()) return;
+                        const QByteArray sse =
+                            "data: {\"choices\":[{\"delta\":{\"content\":\"正常答复\"}}]}\n\n"
+                            "data: [DONE]\n\n";
+                        c->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                                 "Connection: close\r\nContent-Length: " + QByteArray::number(sse.size())
+                                 + "\r\n\r\n" + sse);
+                        c->flush();
+                        c->disconnectFromHost();
+                    });
+                });
+                OpenAiLlmClient real83;
+                real83.setIdleTimeoutsForTest(400, 400);
+                LlmConfig cfg83;
+                cfg83.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv83.serverPort());
+                cfg83.model = QStringLiteral("Qwen3");
+                cfg83.apiKey = QStringLiteral("K");
+                real83.setConfig(cfg83);
+                int gotId83 = 0, failCount83 = 0;
+                QString gotText83, failMsg83;
+                QObject::connect(&real83, &ILlmClient::finished, &real83,
+                                 [&](int id, const QString &text) {
+                                     if (id == gotId83) gotText83 = text;
+                                 });
+                QObject::connect(&real83, &ILlmClient::failed, &real83,
+                                 [&](int, const QString &msg) { ++failCount83; failMsg83 = msg; });
+                QList<ChatMessage> ctx83;
+                ChatMessage u83;
+                u83.role = QStringLiteral("user");
+                u83.content = QStringLiteral("你好");
+                ctx83.append(u83);
+                gotId83 = real83.chat(ctx83);
+                const bool done83 = waitUntil83([&]() { return !gotText83.isEmpty(); }, 2000);
+                expect83(ok83, done83 && gotText83 == QStringLiteral("正常答复") && failCount83 == 0,
+                         "① 正常回复完成：收到回复、无失败事件");
+                waitMs83(900);   // 静置 > 2× 空闲超时窗口（原实现会在此发出幽灵失败）
+                expect83(ok83, failCount83 == 0 && failMsg83.isEmpty() && !real83.isBusy(),
+                         "① 完成静置超时窗口：无幽灵失败事件、不占忙状态（残留计时器已消除）");
+                gotText83.clear();
+                gotId83 = real83.chat(ctx83);
+                const bool done83b = waitUntil83([&]() { return !gotText83.isEmpty(); }, 2000);
+                expect83(ok83, done83b && gotText83 == QStringLiteral("正常答复")
+                              && failCount83 == 0,
+                         "① 静置后新请求照常成功（状态未被残留计时器破坏）");
+            } else {
+                expect83(ok83, false, "本地 mock 服务启动失败（正常完成场景）");
+            }
+        }
+
+        // ② 真实中途卡住：服务端发一段增量后保持连接不发 [DONE] → 空闲超时报
+        //    「中途停住（已输出 N 字）」，N 为真实已输出字数（不是 90 秒首字文案）
+        {
+            QTcpServer srv83b;
+            if (srv83b.listen(QHostAddress::LocalHost, 0)) {
+                QObject::connect(&srv83b, &QTcpServer::newConnection, &srv83b, [&]() {
+                    QTcpSocket *c = srv83b.nextPendingConnection();
+                    if (!c) return;
+                    auto buf = std::make_shared<QByteArray>();
+                    auto gotReq = std::make_shared<bool>(false);
+                    QObject::connect(c, &QTcpSocket::readyRead, &srv83b, [&, c, buf, gotReq]() {
+                        if (takeBody83(c, buf, *gotReq).isNull()) return;
+                        const QByteArray chunk =
+                            "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\n";
+                        c->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                                 "Connection: keep-alive\r\n\r\n" + chunk);
+                        c->flush();
+                        // 故意不关闭、不发 [DONE]：模拟流中途卡住
+                    });
+                });
+                OpenAiLlmClient real83b;
+                real83b.setIdleTimeoutsForTest(400, 400);
+                LlmConfig cfg83b;
+                cfg83b.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv83b.serverPort());
+                cfg83b.model = QStringLiteral("Qwen3");
+                cfg83b.apiKey = QStringLiteral("K");
+                real83b.setConfig(cfg83b);
+                int gotId83b = 0, failId83b = -1, failCount83b = 0;
+                QString gotText83b, gotFail83b;
+                QObject::connect(&real83b, &ILlmClient::finished, &real83b,
+                                 [&](int, const QString &text) { gotText83b = text; });
+                QObject::connect(&real83b, &ILlmClient::failed, &real83b,
+                                 [&](int id, const QString &msg) {
+                                     gotFail83b = msg;
+                                     failId83b = id;
+                                     ++failCount83b;
+                                 });
+                QList<ChatMessage> ctx83b;
+                ChatMessage u83b;
+                u83b.role = QStringLiteral("user");
+                u83b.content = QStringLiteral("你好");
+                ctx83b.append(u83b);
+                gotId83b = real83b.chat(ctx83b);
+                const bool stalled = waitUntil83([&]() { return !gotFail83b.isEmpty(); }, 3000);
+                expect83(ok83, stalled && gotText83b.isEmpty(),
+                         "② 流中途卡住：空闲超时触发失败事件（不当作正常完成）");
+                expect83(ok83, gotFail83b.contains(QStringLiteral("中途停住"))
+                              && gotFail83b.contains(QStringLiteral("已输出 2 字"))
+                              && !gotFail83b.contains(QStringLiteral("迟迟没有开始回答")),
+                         "② 中途卡住报「中途停住（已输出 2 字）」（字数真实、不成 90 秒首字文案）");
+                expect83(ok83, failId83b == gotId83b && gotId83b > 0,
+                         "② 失败事件带正确请求号（非 0）");
+                waitMs83(300);
+                expect83(ok83, failCount83b == 1, "② 中途超时只报一次，不重复发");
+            } else {
+                expect83(ok83, false, "本地 mock 服务启动失败（中途卡住场景）");
+            }
+        }
+
+        // ③ 首字不来：服务端接受连接但不回任何字节 → 首字超时报「迟迟没有开始回答」
+        {
+            QTcpServer srv83c;
+            if (srv83c.listen(QHostAddress::LocalHost, 0)) {
+                QObject::connect(&srv83c, &QTcpServer::newConnection, &srv83c, [&]() {
+                    srv83c.nextPendingConnection();   // 保持连接、不回任何数据
+                });
+                OpenAiLlmClient real83c;
+                real83c.setIdleTimeoutsForTest(300, 300);
+                LlmConfig cfg83c;
+                cfg83c.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv83c.serverPort());
+                cfg83c.model = QStringLiteral("Qwen3");
+                cfg83c.apiKey = QStringLiteral("K");
+                real83c.setConfig(cfg83c);
+                int gotId83c = 0, failId83c = -1, failCount83c = 0;
+                QString gotFail83c;
+                QObject::connect(&real83c, &ILlmClient::failed, &real83c,
+                                 [&](int id, const QString &msg) {
+                                     gotFail83c = msg;
+                                     failId83c = id;
+                                     ++failCount83c;
+                                 });
+                QList<ChatMessage> ctx83c;
+                ChatMessage u83c;
+                u83c.role = QStringLiteral("user");
+                u83c.content = QStringLiteral("你好");
+                ctx83c.append(u83c);
+                gotId83c = real83c.chat(ctx83c);
+                const bool timedOut = waitUntil83([&]() { return !gotFail83c.isEmpty(); }, 3000);
+                expect83(ok83, timedOut && gotFail83c.contains(QStringLiteral("迟迟没有开始回答"))
+                              && !gotFail83c.contains(QStringLiteral("中途停住")),
+                         "③ 首字不来报「迟迟没有开始回答」（不与中途卡住混淆）");
+                expect83(ok83, failId83c == gotId83c && gotId83c > 0,
+                         "③ 首字超时失败带正确请求号");
+                waitMs83(250);
+                expect83(ok83, failCount83c == 1, "③ 首字超时只报一次，不重复发");
+            } else {
+                expect83(ok83, false, "本地 mock 服务启动失败（首字超时场景）");
+            }
+        }
+
+        // ④⑤ 对话层/探针守卫（临时保存根 + FakeLlmClient 慢流式模拟探针在跑）
+        {
+            QTemporaryDir tmp83;
+            const QString savedRoot83 = DataPaths::saveRoot();
+            if (tmp83.isValid()) {
+                DataPaths::setSaveRoot(tmp83.path());
+                FakeCreds creds83;
+                FakeLlmClient fake83;
+                CapabilityBus bus83;
+                ConversationExtension ext83(&fake83, &creds83, &bus83);
+                ext83.initialize();
+                ext83.setEnabled(true);
+                ext83.saveApiConfig(QStringLiteral("http://fake.local/v1"), QStringLiteral("Qwen3"),
+                                    QStringLiteral("k"));
+                ext83.clearHistory();
+                auto readConnState83 = []() {
+                    QFile f(DataPaths::connStateFile());
+                    if (!f.open(QIODevice::ReadOnly))
+                        return QJsonObject();
+                    return QJsonDocument::fromJson(f.readAll()).object();
+                };
+
+                // ④ id<=0 的失败事件（原残留计时器发出的假失败）：对话层拒绝——
+                //    不写 lastError（不显示粉色错误条）、不污染 conn-state.json
+                ext83.injectFailedEventForTest(0, QStringLiteral(
+                    "模型回答中途停住了（已输出 462 字后 30 秒无新内容）。请重试。"));
+                expect83(ok83, ext83.lastError().isEmpty(),
+                         "④ id=0 失败事件被对话层拒绝（不显示顶部错误条）");
+                expect83(ok83, !readConnState83().contains(QStringLiteral("lastModelFailReason")),
+                         "④ id=0 失败事件不污染 conn-state.json");
+
+                // ⑤ 探针进行中被新对话打断：探针复位不卡「正在检查…」、不写失败
+                fake83.stream = true;   // 探针请求挂着不返回（模拟正在检查）
+                ext83.checkModelConnection();
+                expect83(ok83, ext83.connChecking()
+                              && ext83.connCheckText() == Text::Conv::kChecking,
+                         "⑤ 探针进入「正在检查…」（前置）");
+                ext83.injectFailedEventForTest(0, QStringLiteral("幽灵失败"));
+                expect83(ok83, ext83.lastError().isEmpty() && ext83.connChecking(),
+                         "⑤ 探针在跑时 id=0 失败事件仍被拒绝（不写 lastError、不打断检查）");
+                const bool sent83 = ext83.sendMessage(QStringLiteral("你好"));
+                expect83(ok83, sent83 && ext83.busy(), "⑤ 探针在跑时仍可发新消息（对话请求发出）");
+                expect83(ok83, !ext83.connChecking()
+                              && ext83.connCheckText() != Text::Conv::kChecking,
+                         "⑤ 新对话打断探针后：探针状态复位（不卡「正在检查…」）");
+                expect83(ok83, !readConnState83().contains(QStringLiteral("lastModelFailReason")),
+                         "⑤ 探针被打断不写失败、不污染 conn-state.json");
+                ext83.injectFailedEventForTest(9999999, QStringLiteral("旧请求失败"));
+                expect83(ok83, ext83.busy() && ext83.lastError().isEmpty(),
+                         "⑤ 非当前请求号（>0）的失败事件被忽略（本轮不受影响）");
+                fake83.emitFinished(QStringLiteral("这是正常回复"));
+                const bool done83e = waitUntil83(
+                    [&ext83]() { return !ext83.busy() && ext83.totalCount() == 2; }, 3000);
+                expect83(ok83, done83e && ext83.lastError().isEmpty(),
+                         "⑤ 对话正常完成落盘（2 条）且无残留错误");
+                // 打断后探针可继续使用：再来一次「测试连接」能正常走完
+                fake83.stream = false;
+                fake83.probeReply = QStringLiteral("好");
+                ext83.checkModelConnection();
+                const bool probeDone83 = waitUntil83(
+                    [&ext83]() { return !ext83.connChecking(); }, 3000);
+                expect83(ok83, probeDone83
+                              && ext83.connCheckText().contains(QStringLiteral("成功")),
+                         "⑤ 打断后再次「测试连接」正常完成（探针未卡死）");
+                ext83.shutdown();
+                waitMs83(80);
+                DataPaths::setSaveRoot(savedRoot83);
+            } else {
+                expect83(ok83, false, "临时保存根创建失败");
+            }
+        }
+        if (!ok83)
+            qWarning().noquote() << "[DeskMate][selftest] E83 失败原因：" << why83.join(QStringLiteral("；"));
+        check(83, ok83, "空闲超时误报修复：完成静置无幽灵失败/真卡住报中途停住(N字)/首字超时报首字/id<=0事件拒绝/探针被打断复位");
+    } else skip(83, "空闲超时误报修复");
 
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")

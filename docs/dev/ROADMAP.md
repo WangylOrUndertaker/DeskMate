@@ -111,6 +111,7 @@
 | REQ-1031 | [门禁配套：路由表、提示词、工具分类、同义词与示例、新断言登记](requirements/REQ-1031-gate-support.md) | P1 | 提出（T-1031，D-136；待评审） |
 | REQ-1032 | [用户文件目录固定为保存根/用户文件（取消可配置项）](../archive/requirements/REQ-1032-fixed-user-files-dir.md) | P1 | 已交付（T-1032，D-137） |
 | REQ-1033 | [对话防死循环：流式复读熔断+伪工具调用识别纠偏+请求体护栏+原生tool_calls探针+同签名熔断](../archive/requirements/REQ-1033-anti-loop-guard.md) | P1 | 已交付（T-1033，D-138） |
+| REQ-1034 | [修复空闲超时误报：请求完成后残留计时器发假失败+真实卡住文案错误+探针被打断卡死](../archive/requirements/REQ-1034-stray-idle-timer.md) | P0 | 已交付（T-1034，D-139） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
 ### 4.1 已交付功能登记（需求单已回收，功能仍在）

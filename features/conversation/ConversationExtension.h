@@ -209,6 +209,10 @@ public:
     Q_INVOKABLE void injectToolLimitForTest(bool reached);
     void setLlmForTest(ILlmClient *llm);
     ILlmClient *llmClient() const { return m_llm; }
+    // T-1034（D-139）：测试用——直接给对话层注入一条 id<=0 的失败事件，验证守卫拒绝
+    // （不写 lastError、不污染 conn-state.json、不影响探针状态）。
+    void injectFailedEventForTest(int requestId, const QString &message)
+    { onFailed(requestId, message); }
 
     // ---- T-1014：滚动时序控制器对外（QML 绑定/调用，行为不变）----
     // T-1022（D-132）：一行转发定义内联在头文件（S10 门面 ≤1000 行）。
@@ -275,6 +279,8 @@ private:
     void clearTurnMeta() { m_toolLoop->clearTurnMeta(); }   // T-1024：内联（S10）
     // T-1033（D-138）：对话防死循环——定义在 ConversationLoopGuard.cpp（S10 门面瘦身）。
     void resetLoopGuard();
+    // T-1034（D-139）：新对话前复位可能正在跑的连接探针（定义在 ConversationLoopGuard.cpp）。
+    void abortActiveProbe();
     QStringList currentToolNames() const;
     void resetToolLoop();
     QJsonArray buildToolsJson() const;

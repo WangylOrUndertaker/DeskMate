@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E82） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E83） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -73,7 +73,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 > 手动直接跑时，若出现 `module "QtQuick.Layouts" is not installed` 或找不到平台插件，
 > 先把 `build-ninja\bin` 加进 `PATH` / `QT_PLUGIN_PATH` / `QML2_IMPORT_PATH`（`selftest.ps1` 已自动注入这三项），
 > 或直接用 `.\tools\dev\selftest.ps1 -Full`（推荐）。
-> 独立 exe 链接同套静态库 + 共享 Bootstrap/selftest 实现，E1~E82 断言对象是真实组合根，
+> 独立 exe 链接同套静态库 + 共享 Bootstrap/selftest 实现，E1~E83 断言对象是真实组合根，
 > 能力与 CLI 契约（`--log`/`--only`，日志行 `E<n>+PASS`，退出码 0/非0/2）与产品内自测完全一致。
 > 构建：`.\tools\dev\build.ps1 -Target deskmate-selftest`；`selftest.ps1` 已自动调它。
 
@@ -108,9 +108,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 |---|---|---|
 | （本轮无退役） | C 档候选 E3/E16/E24 仅登记于注册表 CANDIDATES，未退役 | T-972 待确认 |
 
-**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E82：
+**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E83：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E82）：
+[DeskMate][selftest] 主窗行为断言（E1~E83）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -126,13 +126,13 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E82 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E83 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E82 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E83 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64、T-997 补 E65、T-998 补 E66、T-999 补 E67、T-916 补 E68~E69、T-914 补 E70、T-1000 补 E71、T-1009 补 E72、T-1011 补 E73、T-1013 补 E74，现 E1~E82）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64、T-997 补 E65、T-998 补 E66、T-999 补 E67、T-916 补 E68~E69、T-914 补 E70、T-1000 补 E71、T-1009 补 E72、T-1011 补 E73、T-1013 补 E74，现 E1~E83）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -221,6 +221,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E80 思考步骤时间线（流式与历史同一套折叠步骤，带用时） | T-1024 / D-134 | ① 纯函数 `normalizeSteps`：有 `steps` 清洗（未知 kind 丢弃、负用时归零、tool 缺 ok 视为成功）；旧消息无 `steps` 时由 `reasoning` 组 1 个 think 步 + 每条 `tools` 组 1 个 tool 步（ms=0）；都空返回空数组；② 真实扩展（临时保存根）：`simulateThinkStepForTest` + `simulateToolStepForTest(ms)` → `streamingSteps` 2 步有序 think→tool 带 ms；`simulateStreamingForTest` 新流式增量开始后已完成步骤不丢失（不再「变少」）、进行中思考仍走 `streamingThinking`；`simulateFinishedForTest` → 落盘 `steps` 3 步（末步为末轮思考）、`content` 只留正文、`reasoning` 含前序与末轮思考；旧消息不回写 `steps`、展示行由兜底组装 think 步；③ 真实主窗 UI：2 步已完成 + 流式中间态（进行中思考 + 正文）→ `streamStepList` 可见、2 步、正文出现整组自动收起（行存在不可见、用户未手点）、再进行中思考面板可见（E79 回归）、流式区限高不破；`chat-stream-steps 1` 整组展开置用户手点、`0` 收起；结束落盘历史卡片 `metaStepList` 1 个、3 步、默认折叠；新一轮开始折叠状态复位；`inputAreaInWindow` 全程为真 |
 | E81 对话防死循环：流式复读熔断/伪工具调用识别纠偏/同签名熔断/请求体护栏自动降级 | T-1033 / D-138 | ① 纯函数抽检：`detectRepeatTail` 正例（≥20 字行 ×6、单字 ×300、「ab」×200、60 字块 ×3、2 行块 ×4）与负例（同行 ×2、20 行不同内容、分隔线、表格、短叠词、空串）；`looksLikePseudoToolCall` 正例（`<tool_call>`、`（执行）list_dir (path: …)`、`（下一步）read_file`、`list_dir (path:…)`、JSON 形、含 `"tool_calls"`）与负例（未知工具名、讲解文字、空工具表）；`canonicalJsonArgs` 键序/嵌套/空白等价、空→`{}`、非 JSON 原样；`toolCallSignature` 区分工具名/参数。② 真实扩展（临时保存根 + FakeLlmClient + 注册 `list_dir` 的 CapabilityBus）流式复读：重复句增量 ≤20 段内提前熔断、`lastError` 含「重复输出」、`streamingText` 空、仅 1 条用户消息不落盘、底层请求已取消；随后正常流式增量照常显示、结束后正常落盘（3 条：中断轮用户消息 + 本轮用户/助手）且无残留错误。③ 伪调用一次纠偏：首轮伪调用 → 自动重试一次（`seen==2`、第二次上下文首条 system 含「请直接发起函数调用」、上下文含伪调用 assistant 原文、tools 含 `list_dir`）→ 正常答复落盘 `totalCount==2` 且无错。④ 持续伪调用：两次伪调用只重试一次即终止（`seen==2`、`totalCount==1`、`lastError` 含 `--enable-auto-tool-choice`、`streamingText` 空）。⑤ 误报防护：「工具调用（function calling）会生成 tool_calls 字段…这里的 list_dir 只是举例说明」类正文不判伪调用（`seen==1`、正常落盘、正文原样）。⑥ 同签名熔断（真实主窗）：3×`Tool(list_tasks,"{}")` → 第 3 次不执行，`toolLimitReached`、`lastError` 空、`fake.seen==3`、不落盘、`chat-ux-state.toolLimitBarVisible` 且 `toolLimitText` 含「反复调用同一个工具」、`conv-tool-state.toolLimitReason=="repeat"`；追加终答 + `continueToolLoop()` → 落盘 2 条、原因清空、终答正确；清历史后 2×不同参数 `{"page":i}` + 终答 → 不熔断、落盘 2 条。⑦ 请求体护栏（本地 QTcpServer）：正常服务端收到的 body 含 `max_tokens==OpenAiLlmClient::kMaxTokens`、两个 penalty 浮点相等、`tools` 与 `tool_choice=="auto"` 不变、回 SSE 成功；不支持服务端对含三键之一的 body 回 400「Unsupported parameter: 'frequency_penalty'…」→ 自动去三键同 id 重发一次成功（`reqCount==2`、首包含 `frequency_penalty`、降级包不含三键）、同一实例后续请求不再带三键（只降级一次）。守「复读自动熔断、伪工具调用只纠偏一次、同签名第 3 次熔断、护栏参数不支持自动降级一次、正常路径不误伤」 |
 | E82 原生函数调用探针：两步探针/不支持提示 vLLM 启动参数/支持与未知判定/持久化与跨重启一致 | T-1033 / D-138 | ① 不支持（`FakeLlmClient` 第二步回文本非 `tool_calls`）：`checkModelConnection()` 发 2 次请求（`seenTools[0]` 空、`seenTools[1]` 单个 function `__desk_probe__`），文案含「成功」+「没有返回原生函数调用」及 `--enable-auto-tool-choice`、不含「已支持原生函数调用」，`toolCallsSupported()==0`，`conn-state.json` 写 `"toolCallsSupported": false`；新建 `ConnProbe` 读回 `0` 且文案一致（跨重启）。② 支持（第二步回 `__desk_probe__` 的 `tool_calls`）：`seen==2`、文案含「成功」+「已支持原生函数调用」且不含不支持提示、`toolCallsSupported()==1`、json `true`。③ 第二步失败（`probeFail` 模拟 tools 参数被拒）：连通仍成功，文案不含两种后缀，`toolCallsSupported()==-1`，json 无 `toolCallsSupported` 键。④ 草稿配置探针：`checkModelConnectionWithConfig(草稿地址/模型/密钥)` 用草稿发两步探针、文案含「已支持原生函数调用」、保存配置的 `apiBaseUrl()` 不被草稿改写。守「测试连接如实告知模型服务是否支持原生函数调用（含 vLLM 启动参数引导），结论持久化且跨重启一致；第二步失败不误判连通失败」 |
+| E83 空闲超时误报修复：完成静置无幽灵失败/中途卡住报真实字数/首字超时/id<=0 事件拒绝/探针被打断复位 | T-1034 / D-139 | ① 正常完成静置超时窗口（本地 QTcpServer + `setIdleTimeoutsForTest(400,400)`）：回复完成后静置 900ms（>2× 空闲窗口）无任何 `failed` 事件、`isBusy()==false`；随后同实例新请求照常成功。② 真实中途卡住（服务端发一段 SSE 增量后保持连接不发 `[DONE]`）：空闲超时发 `failed`，文案含「中途停住」+「已输出 2 字」、不含「迟迟没有开始回答」，请求号 == 本次 id 且 >0，静置后只报一次。③ 首字不来（接受连接不回字节）：报「迟迟没有开始回答」、不含「中途停住」、请求号正确、只报一次。④ 对话层注入 `failed(0, msg)`（原残留计时器假失败）：`lastError()` 为空（不显示顶部错误条）、`conn-state.json` 无 `lastModelFailReason`。⑤ 探针进行中（`FakeLlmClient.stream=true` 挂起）→ `connChecking()==true` 文案「正在检查…」→ 此时注入 `failed(0)` 仍被拒绝且不打断检查 → `sendMessage` 可发出并打断探针：`!connChecking()`、文案不再是「正在检查…」、不写 `conn-state.json`；非当前请求号（>0）的 `failed` 也被忽略；`emitFinished` 后正常落盘 2 条无错误；打断后再次 `checkModelConnection()` 能正常完成并显示「成功」。守「完成静置不再凭空弹错误条、真实中途卡住字数准确、id<=0 假事件既不显示也不污染 conn-state、探针被打断能复位」 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -722,7 +723,7 @@ python tools\test\verify_t970_ipc.py
 ```
 测试人/AL：
 测试日期：
-自动化测试：编译[ ] 自检(E1~E82)[ ] 截图核对[ ] 数据链路[ ]
+自动化测试：编译[ ] 自检(E1~E83)[ ] 截图核对[ ] 数据链路[ ]
 人工测试：M1[ ] M2[ ] M3[ ] M4[ ] T5[ ] T6[ ] T6b[ ] T8[ ]
 发现问题：（描述+复现步骤）
 结论：通过 / 有条件通过（列条件）/ 不通过（列阻塞项）

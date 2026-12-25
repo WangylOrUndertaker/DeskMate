@@ -526,6 +526,10 @@ bool ConversationExtension::sendMessageWithAttachments(const QString &text,
 
 bool ConversationExtension::dispatchChat(const QList<ChatMessage> &context)
 {
+    // T-1034（D-139）：底层客户端同一时刻只允许一个请求（sendChat 开头 cancel 旧请求，
+    // cancel 不触发 finished/failed）。探针若正在跑会被这一发直接掐断，先复位探针状态
+    // （不写失败、不污染 conn-state.json），避免卡在「正在检查…」与请求号失配。
+    abortActiveProbe();
     m_streamingText.clear();
     setBusy(true);
     emit streamingChanged();
@@ -683,6 +687,9 @@ void ConversationExtension::cancel()
 
 void ConversationExtension::onToolCalls(int requestId, const QList<ToolCall> &calls)
 {
+    // T-1034（D-139）：无效/无主事件（id<=0）一律拒绝，先于探针/active 比较。
+    if (requestId <= 0)
+        return;
     // T-1033（D-138）：探针（函数调用能力检查）的 tool_calls 归 ConnProbe，不进对话工具循环。
     if (requestId == m_probe->requestId()) {
         m_probe->onToolCalls(requestId, calls);
@@ -701,6 +708,9 @@ void ConversationExtension::onToolCalls(int requestId, const QList<ToolCall> &ca
 
 void ConversationExtension::onReasoning(int requestId, const QString &text)
 {
+    // T-1034（D-139）：无效/无主事件（id<=0）一律拒绝。
+    if (requestId <= 0)
+        return;
     if (requestId == m_probe->requestId())
         return;
     if (requestId != m_activeRequest)
@@ -710,6 +720,12 @@ void ConversationExtension::onReasoning(int requestId, const QString &text)
 
 void ConversationExtension::onFailed(int requestId, const QString &message)
 {
+    // T-1034（D-139）：id<=0 的失败事件（历史 bug：请求结束后残留空闲计时器到点
+    // 发出的 id=0「中途停住」）在探针默认号 0 / active 默认号 0 时会同时命中两者：
+    // 探针号非 0 时漏进对话层显示在对话页顶部（用户截图），探针号 0 时污染 conn-state.json。
+    // 这里先挡 <=0，之后才做探针/active 归属判断。
+    if (requestId <= 0)
+        return;
     if (requestId == m_probe->requestId()) {
         m_probe->onFailed(requestId, message);
         return;

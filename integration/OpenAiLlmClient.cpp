@@ -123,7 +123,7 @@ OpenAiLlmClient::OpenAiLlmClient(QObject *parent)
     , m_connectTimer(new QTimer(this))
 {
     m_idleTimer->setSingleShot(true);
-    m_idleTimer->setInterval(kIdleMs);
+    m_idleTimer->setInterval(m_idleMs);
     m_connectTimer->setSingleShot(true);
     m_connectTimer->setInterval(kConnectMs);
     connect(m_idleTimer, &QTimer::timeout, this, [this]() {
@@ -134,22 +134,33 @@ OpenAiLlmClient::OpenAiLlmClient(QObject *parent)
         // 且这段时间一个字节都不发。所以：
         //   · 一个字都还没收到 → 是"首个字迟迟不来"，用较长阈值（kFirstTokenMs）
         //   · 已经收到内容     → 是"流中途卡住"，用较短阈值（kIdleMs）
+        //
+        // T-1034（D-139）：原实现先 cancel() 再用 m_fullText 判分支——cancel() 在
+        // m_reply 非空时会 resetRequestState() 清空 m_fullText，于是真实卡住永远落进
+        // "迟迟没有开始回答（90 秒）"分支，"中途停住（已输出 N 字）"只在残留状态里
+        // 偶然出现（N 还是上一条回复的字数）。现改为先快照 id 与已输出字数，再 cancel。
         const int id = m_activeId;
+        if (id <= 0)
+            return;   // 没有进行中的请求：过期/残留计时器一律忽略，绝不发事件
+        const int produced = m_fullText.size();
+        const int waitedSec = qMax(1, (produced > 0 ? m_idleMs : m_firstTokenMs) / 1000);
         cancel();
-        if (m_fullText.isEmpty()) {
+        if (produced == 0) {
             emit failed(id, QStringLiteral(
                 "模型迟迟没有开始回答（等待 %1 秒无响应）。"
                 "如果这个模型本身较慢，可以稍后重试；反复出现请检查接口地址或换模型。")
-                .arg(kFirstTokenMs / 1000));
+                .arg(waitedSec));
         } else {
             emit failed(id, QStringLiteral(
                 "模型回答中途停住了（已输出 %1 字后 %2 秒无新内容）。请重试。")
-                .arg(m_fullText.size())
-                .arg(kIdleMs / 1000));
+                .arg(produced)
+                .arg(waitedSec));
         }
     });
     connect(m_connectTimer, &QTimer::timeout, this, [this]() {
         const int id = m_activeId;
+        if (id <= 0)
+            return;
         cancel();
         emit failed(id, Text::Llm::kConnectTimeout);
     });
@@ -188,6 +199,16 @@ void OpenAiLlmClient::resetRequestState()
 void OpenAiLlmClient::setEndpointOverride(const QString &url)
 {
     m_endpointOverride = url;
+}
+
+void OpenAiLlmClient::setIdleTimeoutsForTest(int firstTokenMs, int idleMs)
+{
+    if (firstTokenMs > 0)
+        m_firstTokenMs = firstTokenMs;
+    if (idleMs > 0)
+        m_idleMs = idleMs;
+    if (m_idleTimer && !m_idleTimer->isActive())
+        m_idleTimer->setInterval(m_idleMs);
 }
 
 QString OpenAiLlmClient::endpointFor(const LlmConfig &config) const
@@ -343,7 +364,7 @@ int OpenAiLlmClient::sendChat(const LlmConfig &config,
 
     m_connectTimer->start();
     // 先按"首字超时"给一个宽阈值；收到第一段增量后 onReadyRead 会切换成空闲阈值。
-    m_idleTimer->setInterval(kFirstTokenMs);
+    m_idleTimer->setInterval(m_firstTokenMs);
     m_idleTimer->start();
     return m_requestId;
 }
@@ -351,16 +372,19 @@ int OpenAiLlmClient::sendChat(const LlmConfig &config,
 void OpenAiLlmClient::cancel()
 {
     m_guardSent = false;
-    if (!m_reply)
-        return;
-    disconnect(m_reply, nullptr, this, nullptr);
-    m_reply->abort();
-    m_reply->deleteLater();
-    m_reply = nullptr;
-    resetRequestState();
-    m_activeId = 0;
+    // T-1034（D-139）：无论有没有 reply，两个计时器都必须停、残留状态都必须清。
+    // 原实现 m_reply 为空时直接 return——上一轮收尾时被重启的空闲计时器不会被停掉，
+    // 到点后在"无请求"状态里凭空发一条 failed（用户截图里的粉色「中途停住」就是它）。
     m_connectTimer->stop();
     m_idleTimer->stop();
+    if (m_reply) {
+        disconnect(m_reply, nullptr, this, nullptr);
+        m_reply->abort();
+        m_reply->deleteLater();
+        m_reply = nullptr;
+    }
+    resetRequestState();
+    m_activeId = 0;
 }
 
 QString OpenAiLlmClient::consumeContent(const QJsonValue &content, int requestId)
@@ -432,6 +456,13 @@ void OpenAiLlmClient::noteReplyImage(int requestId, const QString &path)
 
 void OpenAiLlmClient::onReadyRead()
 {
+    parseReadyRead(true);
+}
+
+// T-1034（D-139）：SSE 解析本体。armIdle=false 用于 onFinished 收尾捡残留行：
+// 那次解析可能再 emit deltaReceived（上层可能同步 cancel），且**绝不能重启空闲计时器**。
+void OpenAiLlmClient::parseReadyRead(bool armIdle)
+{
     if (!m_reply)
         return;
     m_buffer += m_reply->readAll();
@@ -442,10 +473,12 @@ void OpenAiLlmClient::onReadyRead()
     // 的请求会在连接计时器到点时被误杀成"连接模型服务超时"。用户说的
     // "有时候正常还是会报错"就是这一条：它报的不是真超时，是计时器没归位。
     m_connectTimer->stop();
-    // 一旦开始有内容，超时语义就从"等首字"改成"流别断"，阈值同步收紧到 kIdleMs。
-    if (m_idleTimer->interval() != kIdleMs)
-        m_idleTimer->setInterval(kIdleMs);
-    m_idleTimer->start();   // 有新数据到达：刷新空闲超时
+    if (armIdle) {
+        // 一旦开始有内容，超时语义就从"等首字"改成"流别断"，阈值同步收紧到 m_idleMs。
+        if (m_idleTimer->interval() != m_idleMs)
+            m_idleTimer->setInterval(m_idleMs);
+        m_idleTimer->start();   // 有新数据到达：刷新空闲超时
+    }
 
     int idx;
     while ((idx = m_buffer.indexOf('\n')) >= 0) {
@@ -521,8 +554,17 @@ void OpenAiLlmClient::onFinished()
     m_connectTimer->stop();
     m_idleTimer->stop();
 
-    // 先把 socket 里可能残留的最后一行（无换行结尾）也解析掉
-    onReadyRead();
+    // 先把 socket 里可能残留的最后一行（无换行结尾）也解析掉。
+    // T-1034（D-139）：这里必须用 armIdle=false——原实现直接调 onReadyRead()，
+    // 它会 m_idleTimer->setInterval(m_idleMs); m_idleTimer->start();，于是**每个
+    // 正常结束的请求都会留下一个 30s 空闲计时器**；到点后 m_activeId 已是 0、
+    // m_reply 已是 nullptr，cancel() 直接 return 不停表也不清 m_fullText（上一条
+    // 回复的残留），随后的分支用残留字数发出一条幽灵 failed —— 就是用户截图里
+    // 「模型回答中途停住了（已输出 462 字后 30 秒无新内容）」。
+    parseReadyRead(false);
+    // 上游（onDelta 的复读熔断等）可能在解析过程中同步 cancel() 把 m_reply 置空。
+    if (!m_reply)
+        return;
 
     const QNetworkReply::NetworkError err = m_reply->error();
     const int httpCode = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -554,7 +596,7 @@ void OpenAiLlmClient::onFinished()
         connect(m_reply, &QNetworkReply::readyRead, this, &OpenAiLlmClient::onReadyRead);
         connect(m_reply, &QNetworkReply::finished, this, &OpenAiLlmClient::onFinished);
         m_connectTimer->start();
-        m_idleTimer->setInterval(kFirstTokenMs);
+        m_idleTimer->setInterval(m_firstTokenMs);
         m_idleTimer->start();
         return;
     }
