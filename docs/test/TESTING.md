@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E86） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E87） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -73,7 +73,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 > 手动直接跑时，若出现 `module "QtQuick.Layouts" is not installed` 或找不到平台插件，
 > 先把 `build-ninja\bin` 加进 `PATH` / `QT_PLUGIN_PATH` / `QML2_IMPORT_PATH`（`selftest.ps1` 已自动注入这三项），
 > 或直接用 `.\tools\dev\selftest.ps1 -Full`（推荐）。
-> 独立 exe 链接同套静态库 + 共享 Bootstrap/selftest 实现，E1~E86 断言对象是真实组合根，
+> 独立 exe 链接同套静态库 + 共享 Bootstrap/selftest 实现，E1~E87 断言对象是真实组合根，
 > 能力与 CLI 契约（`--log`/`--only`，日志行 `E<n>+PASS`，退出码 0/非0/2）与产品内自测完全一致。
 > 构建：`.\tools\dev\build.ps1 -Target deskmate-selftest`；`selftest.ps1` 已自动调它。
 
@@ -108,9 +108,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 |---|---|---|
 | （本轮无退役） | C 档候选 E3/E16/E24 仅登记于注册表 CANDIDATES，未退役 | T-972 待确认 |
 
-**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E86：
+**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E87：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E86）：
+[DeskMate][selftest] 主窗行为断言（E1~E87）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -126,13 +126,13 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E86 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E87 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E86 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E87 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64、T-997 补 E65、T-998 补 E66、T-999 补 E67、T-916 补 E68~E69、T-914 补 E70、T-1000 补 E71、T-1009 补 E72、T-1011 补 E73、T-1013 补 E74，现 E1~E86）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64、T-997 补 E65、T-998 补 E66、T-999 补 E67、T-916 补 E68~E69、T-914 补 E70、T-1000 补 E71、T-1009 补 E72、T-1011 补 E73、T-1013 补 E74、T-1037 补 E87，现 E1~E87）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -225,6 +225,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E84 文档正文抽取：docx/xlsx/pptx/pdf 真读正文 + 按字符分段 + 旧版/加密/扫描件/损坏如实报错 | T-1035 / D-140 | ① docx（stored ZIP 含 `word/document.xml`）：`季度总结 &amp; 复盘` 解码为 `季度总结 & 复盘`、`第一项<w:tab/>完成` 播出制表符；② xlsx（`sharedStrings` 姓名/李四 + `workbook.xml` 名单 rId1 + rels + `sheet1.xml`）：带 `【工作表：名单】` 表头、`姓名\t李四`、`2026-12-25\tTRUE`；③ pptx（`slide2.xml`/`slide10.xml`）：按页码数字序输出（第二页在第十页前）、带 `【第 1 页幻灯片】` 等页码头、`要点A\n要点B`；④ 未压缩 PDF 抽 `Hello E84 PDF`；⑤ 中文 docx 按**字符**分段：`offset=2,limit=3` → 前文省略提示 + `三四五` + 续读提示（共 10 字符、下一 offset=5），`offset=10` 报 `offset 超出文档正文长度`；⑥ `.doc` 旧格式报 `旧版二进制格式（Word 文档，.doc）暂不支持…另存为 .docx`；⑦ OLE 头（加密 Office 容器）报加密、无文字层 PDF 报「没有可抽取的文字层（扫描件/纯图片），暂不支持 OCR」。守「docx/xlsx/pptx/pdf 真读正文、文档按字符续读、旧版/加密/扫描件/损坏如实报不编造」 |
 | E85 飞书云文档/知识库正文搜索（docsearch） | T-1035 / D-140 | ① 能力表 `findFeishuCapability("docsearch")` 存在、scopes 含 `search:docs:read`、`readOnly==true`、关键词含云文档/知识库/飞书文档；`matchFeishuIntent`「搜一下飞书云文档 季度总结」「在知识库找报销制度」「帮我搜飞书文档 出差规范」→ `docsearch`，普通句「这个文档怎么写」不误触发；② 假凭据 + `FakeHttp` 走真实 `FeishuExtension::runIntent("docsearch", …)`：请求 URL == `https://open.feishu.cn/open-apis/search/v2/doc_wiki/search`、请求体 `query=="季度总结"` 且 `doc_filter.only_title===false`、`wiki_filter.only_title===false`、`page_size` 在 1~20、头 `Authorization: Bearer <accessToken>` 与 `Content-Type: application/json`；返回文本含标题/摘要（`<h>/<hb>` 已剥、`&amp;` 已解码）/`知识库·docx`/链接/`<p>` 块换空格、不含任何 `<h>`/`&amp;`；「搜云文档」（无关键词）→ 失败且错误 == 反问文案、未发任何请求；`queryCapability("docsearch")` 空 query 同为反问；后端返回 `99991672` → 失败且错误含「权限」、`search:docs:read`、「连接飞书」重新授权指引；③ 对话层（`ConversationExtension` + 注入飞书桥 + `FakeLlmClient`）：「搜云文档」→ 助手直接回复反问文案且模型未被调用（`seen` 为空）；「在知识库找报销制度」→ 搜索结果（标题 + 链接）出现在发给模型的系统上下文里。守「按正文全文检索（only_title:false）、剥高亮、缺词反问不进模型、缺权限给指引、结果交模型加工」 |
 | E86 推理模型截断修复：请求体去 max_tokens/思考被截断如实报/半截正文附说明/残缺工具调用不执行 | T-1036 / D-141 | ① 请求体不再带 `max_tokens`、保留 `frequency_penalty`/`presence_penalty`；正常正文 + `finish_reason=stop` → 原样 `finished` 不附说明；② 思考增量 + `finish_reason=length` 无正文 → `failed` 且文案含「单轮输出上限」、不含「换个模型」（不再把截断误报成只返回思考）；③ 只有思考 + `stop` → 仍报原 `kReasoningOnly`（原有判据不误伤）；④ 空内容 + `length` → 报单轮上限截断（非无内容/换模型）；⑤ 收到部分正文 + `length` → 保留已收正文并在末尾附截断说明；⑥ `tool_calls` 参数半截 + `length` → `failed` 且**不** emit `toolCallsReceived`（不执行残缺调用）；⑦ 正常 `tool_calls` + `finish_reason=tool_calls` → 照常走工具调用。守「推理型模型长任务不再因 max_tokens 截断反复报「请换个模型」；截断如实提示；不把半截思考/正文/工具调用当完整结果」 |
+| E87 本地命令与文件读取缺陷修复：待办提参 id/write_file 裸文件名/空文件读取/大文档续读/suppress 重算 | T-1037 / D-142 | ① 待办命令：`complete_todo`/`remove_todo` 的本地提参声明 `name=="id"`（不再误写 `nl`）、`extractArgs(spec,"3")` 得 `id="3"` 且无 `nl` 键；`runSlashCommand("/完成待办 <id>")` → 消息「待办 <id> 已标记完成。」且待办已移除；`/删待办 <id>` → 消息「待办 <id> 已删除。」且待办已移除；② `write_file`：`params[0]` 的 `name=="path"` 且 `kind=="file"`、`localToolList()` 的 `paramHint` 含「文件名」；`extractArgs` 得 `报告.txt 你好`→path=`报告.txt`/content=`你好`、`proj/notes.txt 内容`→path=`proj/notes.txt`、`把这段总结 报告.txt`→path=`报告.txt`/content=`把这段总结`、`把这段总结 1.2 倍`→path 空（小数不误当文件名）；`read_file`（`kind=path`）对 `"报告.txt"` 仍 path 空（不吞裸名）；`runSlashCommand("/写入文件 e87_probe.txt 你好")` → 消息「已写入」且 `用户文件/文档/e87_probe.txt` 内容为 `你好`；③ 空文件：0 字节 `read_file` `offset=0` → `ok=true` 且 `result==""`，`offset=1` → `!ok` 且 `error==kOffsetBeyond.arg(0).arg(1)`；④ 大文档续读：300014 字符 docx 默认读 → 262144 字符 + `kDocReadMoreNote`（共 300014、下一 offset=262144）；`offset=262144` → `kDocReadOffsetNote` + 尾段含 `E87_TAIL_MARKER`、不再带「继续读」提示；`offset==总长` → `error==kDocOffsetBeyond`；⑤ `m_suppressTools` 不跨消息残留（隔离实例）：询问句「这个是什么意思」→ 发给模型的 tools 为空；随后带附件「帮我看看这个文件」/纯附件（空文本）/普通文本「列一下目录」→ tools 均含 `list_dir`。守「本地 /完成待办、/删待办、/写入文件（裸文件名/相对路径）命令可用；空文件读取不报错；超过 256KB 的文档真能按字符分段续读；工具压制不跨消息残留」 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -726,7 +727,7 @@ python tools\test\verify_t970_ipc.py
 ```
 测试人/AL：
 测试日期：
-自动化测试：编译[ ] 自检(E1~E86)[ ] 截图核对[ ] 数据链路[ ]
+自动化测试：编译[ ] 自检(E1~E87)[ ] 截图核对[ ] 数据链路[ ]
 人工测试：M1[ ] M2[ ] M3[ ] M4[ ] T5[ ] T6[ ] T6b[ ] T8[ ]
 发现问题：（描述+复现步骤）
 结论：通过 / 有条件通过（列条件）/ 不通过（列阻塞项）

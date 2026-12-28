@@ -217,7 +217,7 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 
 ## 五点十、文档正文抽取与飞书云文档搜索契约（T-1035 / D-140）
 
-- **`DocumentText`（`integration/DocumentText.h`）**：`DocumentTextResult{ok,encrypted,noText,truncated,text,error}`；`isDocumentSuffix/isLegacyDocSuffix/documentKindName`；`extractDocumentBytes(bytes,suffixLower,maxBytes)`、`extractDocumentText(path,suffixLower,maxBytes)`、`inflateRawForTest(in,out,maxOut)`。扩展名口径：docx/xlsx/pptx/pdf 可抽取，doc/xls/ppt 仅报旧版不支持；`read_file` 文档分支 `maxBytes` 上限 256KB（`kMaxReadBytes`），`offset/limit` 按**字符**切分（文本仍按字节）。
+- **`DocumentText`（`integration/DocumentText.h`）**：`DocumentTextResult{ok,encrypted,noText,truncated,text,error}`；`isDocumentSuffix/isLegacyDocSuffix/documentKindName`；`extractDocumentBytes(bytes,suffixLower,maxBytes)`、`extractDocumentText(path,suffixLower,maxBytes)`、`inflateRawForTest(in,out,maxOut)`。扩展名口径：docx/xlsx/pptx/pdf 可抽取，doc/xls/ppt 仅报旧版不支持；`read_file` 文档分支抽取传 `maxBytes=0`（不截断，T-1037/D-142 起；此前传 `kMaxReadBytes`=256KB 会让 `totalChars` 变成截断后长度、大文档续读永远越界），`totalChars` 为完整字符数，`offset/limit` 按**字符**切分（默认首段 262144 字符、`kMaxReadChunkBytes`=1M 封顶；文本仍按字节）。0 字节文本文件 `offset=0` 返回 `ok=true` 且空内容（`offset>0` 仍 `kOffsetBeyond`）。
 - **`FeishuDocSearch`（`integration/FeishuDocSearch.h`）**：`extractFeishuDocSearchQuery(text)`（空串=反问）、`buildFeishuDocSearchBody(query,pageSize=15)`（`doc_filter`/`wiki_filter` 均 `only_title:false`）、`formatFeishuDocSearchResult(body,query,&text,&error)`、`cleanFeishuHighlight(raw)`。接口常量：`POST https://open.feishu.cn/open-apis/search/v2/doc_wiki/search`，scope `search:docs:read`。
 - **飞书能力 `docsearch`**：`findFeishuCapability("docsearch")`（scope `search:docs:read`、readOnly、requiresRange=false、keywords 云文档/知识库/飞书文档）；`FeishuExtension::queryCapability(capability,fromDate,toDate,query)` 第 4 参数为关键词（空→反问 `kFeishuDocSearchClarify`，权限失败附 `hint`）；`runIntent("docsearch",userText,&data,&err)` 抽词失败返回 false 且 error 为反问文案。
 - **命令通道**：`feishu-query <capability> | <from> | <to> | <query>`（第 4 段为关键词，docsearch 必填；回复 `data` 为格式化文本、`hint` 为权限指引）。
@@ -237,6 +237,21 @@ C++ `app/selftest.cpp` 的 `kCore` 是其执行副本，`check-doc-sync [1]` 对
 - **守护断言**：E81 ⑦（请求体不含 `max_tokens` + 两惩罚 + 降级包不含两者）、E86（7 场景覆盖上述四类分流 + 正常 stop / 正常 tool_calls 不误伤）。
 
 ---
+
+## 五点十二、本地工具提参与文件读取契约（T-1037 / D-142）
+
+- **待办本地提参（`core/AppCore.cpp`）**：`complete_todo`、`remove_todo` 的 `params` 为 `[{name:"id", kind:"nl"}]`（`name` 必须与 handler 读取的 `args["id"]` 一致；T-1037 前误写 `"nl"` 导致 `/完成待办`、`/删待办` 本地命令必失败）。`paramsJson` 仍声明 `id` 给模型，两路同键。
+- **`CapabilityBus::extractArgs` 的 `kind` 口径**：
+  - `kind="path"`：只认盘符 `X:/…`、UNC `\\…`、引号包裹路径（`pathRe`），用于 `read_file`/`list_dir` 等只接受绝对路径的能力；
+  - `kind="file"`：同 `path` 优先；未命中时按空白分隔 token 扫**第一个**「含 `/` 或 `\`」或「`主名.扩展名`（扩展名首字符字母、总长 ≤12 位，`fileTokenRe`）」的 token（去引号），只摘掉该 token，前后剩余文本原样留给后续 `nl`（`content`）；`1.2` 这类小数不误当文件名；找不到则插空串由 handler 如实报错。用于 `write_file`（纯文件名/相对路径由 `userFileTarget` 落 `保存根/用户文件/<类别>/`）；
+  - `kind="host"`：句首域名；`kind="nl"`：取剩余全部文本。
+  - `localToolList()` 的 `paramHint` 按 `kind` 生成：`path`→「粘贴或输入文件/目录路径」、`file`→「输入文件名或路径，如 报告.txt」、`nl`→「输入内容，如「明天九点 交周报」」。
+- **本地命令链路**：`LocalSkillRouter::runSlashCommand` → `extractArgs(*spec, argStr)` → `invokeToolAsync`（与 `IntentResolver` 共用同一提参）；`/完成待办 <id>`、`/删待办 <id>`、`/写入文件 <文件> <内容>` 均走此链路。守：E87 ① ②、单测 `extractArgsFileKind`/`extractArgsTodoIdKind`。
+- **`ConversationExtension` 工具压制**：`m_suppressTools = trimmed.isEmpty() ? false : m_skills->isNegationOrQuery(trimmed)`、`m_lastUserText = trimmed`、`m_pseudoRetry = false` 在 `sendMessageWithAttachments` 公共路径（校验图片/附件与 AI 配置之后、所有消息形态）按本轮文本重算，不再只在「纯文本+无图无附件」分支赋值；空文本（纯图片/附件）固定不压制。守：E87 ⑤。
+- **`DocumentText` 抽取上限**：`extractDocumentBytes/extractDocumentText(bytes/path, suffixLower, maxBytes)` 中 `maxBytes=0` 表示不截断；`read_file` 文档分支传 0，`doc.truncated` 恒 false（`Text::Local::kDocTruncatedNote` 常量保留为死代码）。
+
+---
+
 
 ## 六、维护规则
 

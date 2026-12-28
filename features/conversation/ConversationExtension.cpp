@@ -493,9 +493,6 @@ bool ConversationExtension::sendMessageWithAttachments(const QString &text,
         // T-1015（D）：有 AI 也先走本地承接/学习直达（再/换、学过的表述省一次模型调用）。
         if (m_skills->tryAiAssist(trimmed))
             return true;
-        m_suppressTools = m_skills->isNegationOrQuery(trimmed);
-        m_lastUserText = trimmed;
-        m_pseudoRetry = false;   // T-1033（D-138）：新一轮对话，伪调用纠偏重试次数复位
     }
     QStringList validImages;
     if (!m_attach->validateImages(imagePaths, &validImages))
@@ -508,6 +505,14 @@ bool ConversationExtension::sendMessageWithAttachments(const QString &text,
         return false;
     }
     setError(QString());
+    // T-1037（D-142）：m_suppressTools / m_lastUserText / m_pseudoRetry 必须在**所有**
+    // 消息形态（纯文本、带图片/附件、纯附件）发出请求前按本轮文本重算。旧实现只在
+    // 「纯文本+无图无附件」分支赋值，上一条若是询问句（suppress=true），下一条带图/附件
+    // 的消息沿用旧值 → 这一轮给模型的 tools 为空、工具全部不可用。空文本（纯图片/附件）
+    // 重算结果为 false，不压制工具。
+    m_suppressTools = trimmed.isEmpty() ? false : m_skills->isNegationOrQuery(trimmed);
+    m_lastUserText = trimmed;
+    m_pseudoRetry = false;   // T-1033（D-138）：新一轮对话，伪调用纠偏重试次数复位
     QString userText = trimmed;
     if (userText.isEmpty()) {
         userText = !validImages.isEmpty() ? Text::Conv::kImgPlaceholder

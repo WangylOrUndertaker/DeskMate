@@ -46,8 +46,10 @@ public:
         // ---- D-95：意图匹配语料（IntentResolver 消费，新插件声明即获匹配）----
         QStringList synonyms;  // 同义/近义表述（读/打开/查看/瞧/看…），离线匹配用
         QStringList examples;  // 真实可执行示例话术（菜单/功能页/兜底候选同源派生）
-        // params：每项 {name, kind, description}。kind=path（正则提取路径 token）
-        // 或 nl（取剩余自然语言）。本地参数提取按 kind 抓取，**不整串吞**。
+        // params：每项 {name, kind, description}。kind=path（正则提取绝对路径 token：
+        // 盘符/UNC/引号）、kind=file（T-1037：先同上，未命中再找文本里第一个裸文件名/相对路径 token）、
+        // kind=host（句首域名）、kind=nl（取剩余自然语言）。本地参数提取按 kind 抓取，**不整串吞**。
+        // name 必须与 handler 读取的 args 键一致（T-1037：曾误写 "nl" 致 /完成待办 取不到 id）。
         QJsonArray params;
         bool localCallable = true;  // 是否允许无 AI 时经 /菜单本地执行
         QString slashUsage;    // /菜单选中后填入输入框的命令（D-93 起纯命令如 "/读取文件"，不填占位符）
@@ -114,8 +116,10 @@ public:
     // 返回匹配的工具 name；无匹配返回空串。
     QString resolveCommand(const QString &word) const;
     // 参数提取：按 spec.params 的 kind 从混合文本 argStr 抓取，**不整串吞**。
-    //   kind=path：正则提取首个路径 token（盘符/UNC/引号包裹，支持含空格）；
-    //   kind=nl ：取去掉已提取路径后的剩余自然语言。
+    //   kind=path：正则提取首个绝对路径 token（盘符/UNC/引号包裹，支持含空格）；
+    //   kind=file：同 path 优先；未命中时找文本里第一个裸文件名/相对路径 token（须含分隔符或
+    //              「主名.字母开头扩展名」）并只摘掉该 token，其余文本留给后续 nl 参数；
+    //   kind=host：句首域名；kind=nl：取去掉已提取参数后的剩余自然语言。
     // 返回 {args: {name:value}, leftover: 剩余问句文本}。
     QJsonObject extractArgs(const ToolSpec &spec, const QString &argStr) const;
 

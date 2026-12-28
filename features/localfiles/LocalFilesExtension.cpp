@@ -305,9 +305,13 @@ readFile.category = QStringLiteral("files");
                                  rawArgText(args, QStringLiteral("limit"))));
         }
         // T-1035 / D-140：docx/xlsx/pptx/pdf 先抽取正文，再按字符分段（offset/limit 语义为字符）。
+        // T-1037（D-142）：抽取上限传 0（不截断）——抽取内部本来就会先构建完整正文再按
+        // maxBytes 裁剪，写死 256KB 只会让 totalChars 变成截断后的长度，超过 256KB 的
+        // 文档用 offset 续读时永远撞「offset 超出文档正文长度」。完整正文 + 按字符切片
+        // 才能让大文档真正分段续读（内存仍由 DocumentText 的内部上限约束）。
         if (isDocumentSuffix(suffix)) {
             const qint64 charLimit = qMin(limit <= 0 ? kMaxReadBytes : limit, kMaxReadChunkBytes);
-            const DocumentTextResult doc = extractDocumentText(path, suffix, kMaxReadBytes);
+            const DocumentTextResult doc = extractDocumentText(path, suffix, 0);
             if (!doc.ok)
                 return fail(doc.error);
             const qint64 totalChars = doc.text.size();
@@ -329,6 +333,14 @@ readFile.category = QStringLiteral("files");
             return out;
         }
         const qint64 total = fi.size();
+        // T-1037（D-142）：0 字节空文件读取 offset=0 应返回空内容——旧判断 `offset >= total`
+        // 对空文件恒成立（0>=0）而误报「offset 超出文件大小（文件共 0 字节）」。非空文件
+        // offset==total 仍按越界拒绝（E71 既有断言不变）。
+        if (total == 0 && offset == 0) {
+            out.insert(QStringLiteral("ok"), true);
+            out.insert(QStringLiteral("result"), QString());
+            return out;
+        }
         if (offset >= total)
             return fail(Text::Local::kOffsetBeyond.arg(total).arg(offset));
         QFile f(path);
@@ -458,7 +470,9 @@ listDir.category = QStringLiteral("files");
                                      QStringLiteral("把这段总结保存到 报告.txt")};
     QJsonObject wpPath, wpContent;
     wpPath.insert(QStringLiteral("name"), QStringLiteral("path"));
-    wpPath.insert(QStringLiteral("kind"), QStringLiteral("path"));
+    // T-1037（D-142）：write_file 支持纯文件名/相对路径，用 kind=file（path 优先，未命中
+    // 再取首个裸文件名/相对路径 token）；kind=path 只认绝对路径，与写文件能力不匹配。
+    wpPath.insert(QStringLiteral("kind"), QStringLiteral("file"));
     wpContent.insert(QStringLiteral("name"), QStringLiteral("content"));
     wpContent.insert(QStringLiteral("kind"), QStringLiteral("nl"));
     writeFile.params = QJsonArray{wpPath, wpContent};

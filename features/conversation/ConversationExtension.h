@@ -295,6 +295,7 @@ private:
     ICredentialStore *m_creds = nullptr;
     CapabilityBus *m_bus = nullptr;
     LocalSkillRouter *m_skills = nullptr;
+    // T-1037（D-142）：每轮发请求前按本轮文本重算（含带图片/附件消息），不跨消息残留。
     bool m_suppressTools = false;
     FeishuBridge m_feishuBridge;
     CapabilityContextProvider m_capCtx;
