@@ -258,6 +258,8 @@ QVariantList CapabilityBus::localToolList() const
             const QString kind = p.value(QStringLiteral("kind")).toString();
             if (kind == QLatin1String("path"))
                 hint = QStringLiteral("粘贴或输入文件/目录路径");
+            else if (kind == QLatin1String("file"))
+                hint = QStringLiteral("输入文件名或路径，如 报告.txt");
             else if (kind == QLatin1String("nl"))
                 hint = QStringLiteral("输入内容，如「明天九点 交周报」");
             if (!hint.isEmpty())
@@ -295,9 +297,16 @@ QString CapabilityBus::resolveCommand(const QString &word) const
 QJsonObject CapabilityBus::extractArgs(const ToolSpec &spec, const QString &argStr) const
 {
     // 路径 token 正则：盘符路径 / UNC / 引号包裹（支持含空格）。
-    // 仅对 kind=path 的参数生效；nl 文本里的盘符串不会被误当参数（kind 区分）。
+    // 仅对 kind=path / kind=file 的参数生效；nl 文本里的盘符串不会被误当参数（kind 区分）。
     static const QRegularExpression pathRe(
         QStringLiteral("\"[^\"]+\"|'[^\']+'|(?:[A-Za-z]:[\\\\/]|\\\\\\\\)[^\\s\"<>|]+"));
+    // kind=file（T-1037 / D-142）：write_file 等文件能力接受「纯文件名 / 相对路径 / 绝对路径」，
+    // 与只认绝对路径的 kind=path（read_file/list_dir）区分。盘符/UNC/引号未命中时，在剩余文本里
+    // 找**第一个**像文件名/相对路径的 token（含 / 或 \ 的路径，或「主名.扩展名」且扩展名以字母开头
+    // ——排除 1.2 这类小数被误当文件名），把它摘掉作 path，前后剩余文本原样留给 content。
+    // 找不到→path 空，handler 如实报错；普通词（「把这段总结」）不满足条件，不会被误当文件名。
+    static const QRegularExpression fileTokenRe(
+        QStringLiteral("^[^/\\\\\\s:*?\"<>|]+\\.[A-Za-z][A-Za-z0-9]{0,11}$"));
 
     QJsonObject args;
     QString remaining = argStr.trimmed();
@@ -322,7 +331,7 @@ QJsonObject CapabilityBus::extractArgs(const ToolSpec &spec, const QString &argS
             } else {
                 args.insert(name, QString());
             }
-        } else if (kind == QLatin1String("path")) {
+        } else if (kind == QLatin1String("path") || kind == QLatin1String("file")) {
             const QRegularExpressionMatch m = pathRe.match(remaining);
             if (m.hasMatch()) {
                 QString path = m.captured(0);
@@ -334,6 +343,45 @@ QJsonObject CapabilityBus::extractArgs(const ToolSpec &spec, const QString &argS
                 // 从剩余文本里移除已提取的路径，剩下的是问句
                 remaining.remove(m.capturedStart(0), m.capturedLength(0));
                 remaining = remaining.trimmed();
+            } else if (kind == QLatin1String("file")) {
+                // T-1037（D-142）：裸文件名 / 相对路径（write_file 支持，kind=path 的
+                // read_file/list_dir 仍只认绝对路径）。任意位置找第一个像文件名的 token：
+                // 扫空白分隔的 token（首 token 可能是「把这段总结」这类句子），命中条件：
+                // 含路径分隔符，或主名.扩展名（扩展名以字母开头）。摘掉该 token，剩余文本
+                // 原样保留给后续 nl 参数（content），前后顺序不变。
+                QString picked;
+                int pickedStart = -1;
+                int pickedLen = 0;
+                int pos = 0;
+                while (pos <= remaining.size()) {
+                    while (pos < remaining.size() && remaining.at(pos).isSpace())
+                        ++pos;
+                    if (pos >= remaining.size())
+                        break;
+                    int end = pos;
+                    while (end < remaining.size() && !remaining.at(end).isSpace())
+                        ++end;
+                    QString tok = remaining.mid(pos, end - pos);
+                    if ((tok.startsWith('"') && tok.endsWith('"') && tok.size() >= 2)
+                        || (tok.startsWith('\'') && tok.endsWith('\'') && tok.size() >= 2))
+                        tok = tok.mid(1, tok.size() - 2);
+                    if (!tok.isEmpty()
+                        && (tok.contains(QLatin1Char('/')) || tok.contains(QLatin1Char('\\'))
+                            || fileTokenRe.match(tok).hasMatch())) {
+                        picked = tok;
+                        pickedStart = pos;
+                        pickedLen = end - pos;
+                        break;
+                    }
+                    pos = end;
+                }
+                if (pickedStart >= 0) {
+                    args.insert(name, picked);
+                    remaining.remove(pickedStart, pickedLen);
+                    remaining = remaining.trimmed();
+                } else {
+                    args.insert(name, QString());   // 没提取到→空，handler 如实报错
+                }
             } else {
                 args.insert(name, QString());   // 没提取到→空，handler 如实报错
             }

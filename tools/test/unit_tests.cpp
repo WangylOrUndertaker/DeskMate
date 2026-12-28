@@ -520,6 +520,17 @@ private slots:
         QVERIFY(r2.ok);
         QVERIFY(!r2.truncated);
         QCOMPARE(r2.text, QStringLiteral("一二三四五六七八九十"));
+        // T-1037（D-142）：maxBytes=0 表示不截断（read_file 文档分支改传 0，让 totalChars 是全文长度，
+        // 大文档才能按字符 offset 续读；旧实现写死 256KB 时 256KB 之后的正文永远读不到）。
+        QString big(300000, QLatin1Char('a'));
+        big += QStringLiteral("尾巴标记TAIL");
+        const QByteArray bigXml = (QStringLiteral("<w:document><w:body><w:p><w:r><w:t>") + big
+                                   + QStringLiteral("</w:t></w:r></w:p></w:body></w:document>")).toUtf8();
+        const DocumentTextResult r3 = extractDocumentBytes(makeDocx(bigXml), QStringLiteral("docx"), 0);
+        QVERIFY(r3.ok);
+        QVERIFY(!r3.truncated);
+        QCOMPARE(r3.text.size(), big.size());
+        QVERIFY(r3.text.endsWith(QStringLiteral("尾巴标记TAIL")));
     }
 
     // ---- T-1035 / D-140：飞书云文档/知识库搜索纯函数 ----
@@ -729,6 +740,84 @@ private slots:
                                   .value(QStringLiteral("args")).toObject();
         QCOMPARE(c.value(QStringLiteral("host")).toString(), QStringLiteral("http://Wiki.Example.com:8080/"));
         QCOMPARE(c.value(QStringLiteral("query")).toString(), QStringLiteral("部署"));
+    }
+
+    // ---- T-1037（D-142）：kind=file 提参（write_file 支持裸文件名/相对路径；kind=path 仍只认绝对路径）----
+    void extractArgsFileKind()
+    {
+        CapabilityBus bus;
+        CapabilityBus::ToolSpec spec;
+        spec.name = QStringLiteral("write_file");
+        QJsonObject pp, pc;
+        pp.insert(QStringLiteral("name"), QStringLiteral("path"));
+        pp.insert(QStringLiteral("kind"), QStringLiteral("file"));
+        pc.insert(QStringLiteral("name"), QStringLiteral("content"));
+        pc.insert(QStringLiteral("kind"), QStringLiteral("nl"));
+        spec.params = QJsonArray{pp, pc};
+        auto ex = [&](const QString &s) {
+            return bus.extractArgs(spec, s).value(QStringLiteral("args")).toObject();
+        };
+        // 裸文件名：path 取走，后面整段是 content（本地 /写入文件 报告.txt 你好）
+        QJsonObject a = ex(QStringLiteral("报告.txt 你好"));
+        QCOMPARE(a.value(QStringLiteral("path")).toString(), QStringLiteral("报告.txt"));
+        QCOMPARE(a.value(QStringLiteral("content")).toString(), QStringLiteral("你好"));
+        // 裸文件名后面内容含空格：原文保留
+        QJsonObject a2 = ex(QStringLiteral("报告.txt 第一行 第二行"));
+        QCOMPARE(a2.value(QStringLiteral("path")).toString(), QStringLiteral("报告.txt"));
+        QCOMPARE(a2.value(QStringLiteral("content")).toString(), QStringLiteral("第一行 第二行"));
+        // 引号包裹带空格的文件名（引号分支由 path 正则先命中）
+        QJsonObject b = ex(QStringLiteral("\"带 空格.txt\" 内容"));
+        QCOMPARE(b.value(QStringLiteral("path")).toString(), QStringLiteral("带 空格.txt"));
+        QCOMPARE(b.value(QStringLiteral("content")).toString(), QStringLiteral("内容"));
+        // 带子目录的相对路径
+        QJsonObject c = ex(QStringLiteral("proj/notes.txt 内容"));
+        QCOMPARE(c.value(QStringLiteral("path")).toString(), QStringLiteral("proj/notes.txt"));
+        QCOMPARE(c.value(QStringLiteral("content")).toString(), QStringLiteral("内容"));
+        // 绝对路径仍优先走 path 正则
+        QJsonObject d = ex(QStringLiteral("D:/work/out.txt 内容"));
+        QCOMPARE(d.value(QStringLiteral("path")).toString(), QStringLiteral("D:/work/out.txt"));
+        QCOMPARE(d.value(QStringLiteral("content")).toString(), QStringLiteral("内容"));
+        // 自然语言：文件名在句中（stripHitWord 后「把这段总结 报告.txt」）→ 摘掉文件名，其余原序作 content
+        QJsonObject e = ex(QStringLiteral("把这段总结 报告.txt"));
+        QCOMPARE(e.value(QStringLiteral("path")).toString(), QStringLiteral("报告.txt"));
+        QCOMPARE(e.value(QStringLiteral("content")).toString(), QStringLiteral("把这段总结"));
+        // 小数/普通词不像文件名 → path 空，整句留给 content（handler 报缺文件名）
+        QJsonObject f = ex(QStringLiteral("把这段总结 1.2 倍"));
+        QVERIFY(f.value(QStringLiteral("path")).toString().isEmpty());
+        QCOMPARE(f.value(QStringLiteral("content")).toString(), QStringLiteral("把这段总结 1.2 倍"));
+        QJsonObject g = ex(QStringLiteral("把这段总结"));
+        QVERIFY(g.value(QStringLiteral("path")).toString().isEmpty());
+        QCOMPARE(g.value(QStringLiteral("content")).toString(), QStringLiteral("把这段总结"));
+        // 只有文件名无内容：path 取走，content 空（handler 报缺内容）
+        QJsonObject h = ex(QStringLiteral("报告.txt"));
+        QCOMPARE(h.value(QStringLiteral("path")).toString(), QStringLiteral("报告.txt"));
+        QVERIFY(h.value(QStringLiteral("content")).toString().isEmpty());
+        // kind=path（read_file/list_dir）不吃裸文件名：仍只认盘符/UNC/引号
+        CapabilityBus::ToolSpec pathSpec = spec;
+        pp.insert(QStringLiteral("kind"), QStringLiteral("path"));
+        pathSpec.params = QJsonArray{pp, pc};
+        const QJsonObject p = bus.extractArgs(pathSpec, QStringLiteral("报告.txt 内容"))
+                                  .value(QStringLiteral("args")).toObject();
+        QVERIFY(p.value(QStringLiteral("path")).toString().isEmpty());
+        QCOMPARE(p.value(QStringLiteral("content")).toString(), QStringLiteral("报告.txt 内容"));
+    }
+
+    // ---- T-1037（D-142）：本地提参 name 必须与 handler 读取键一致（曾误写 "nl" 致 /完成待办 取不到 id）----
+    void extractArgsTodoIdKind()
+    {
+        CapabilityBus bus;
+        CapabilityBus::ToolSpec spec;
+        spec.name = QStringLiteral("complete_todo");
+        QJsonObject p;
+        p.insert(QStringLiteral("name"), QStringLiteral("id"));
+        p.insert(QStringLiteral("kind"), QStringLiteral("nl"));
+        spec.params = QJsonArray{p};
+        const QJsonObject a = bus.extractArgs(spec, QStringLiteral("3")).value(QStringLiteral("args")).toObject();
+        QCOMPARE(a.value(QStringLiteral("id")).toString(), QStringLiteral("3"));
+        QVERIFY(!a.contains(QStringLiteral("nl")));
+        // 多个待办 id 取剩余全部（handler 自己按分隔符解析），不丢内容
+        const QJsonObject b = bus.extractArgs(spec, QStringLiteral("3,5")).value(QStringLiteral("args")).toObject();
+        QCOMPARE(b.value(QStringLiteral("id")).toString(), QStringLiteral("3,5"));
     }
 
     // ---- T-1032（D-137）：用户文件目录固定为 保存根/用户文件、不可配置；v5 迁移清旧 userFilesDir 键 ----

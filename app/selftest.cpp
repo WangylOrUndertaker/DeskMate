@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E86 断言。
+// 进程内行为自检（--selftest）：E1~E87 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -63,6 +63,7 @@
 #include "interfaces/TextCatalog.h"
 #include "interfaces/TextBridge.h"   // D-112：界面文案 key 化断言
 #include "features/conversation/ConversationExtension.h"
+#include "features/todo/TodoExtension.h"   // T-1037：E87 待办本地命令真链路断言
 #include "features/conversation/ConversationMessageModel.h"   // T-999：对话增量模型断言
 #include "features/manual/FeatureManual.h"
 #include "integration/ICredentialStore.h"
@@ -383,7 +384,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E86 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E87 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -7546,6 +7547,326 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
         check(86, ok86, "推理模型截断修复：请求体去max_tokens/思考截断如实报/半截正文附说明/残缺工具调用不执行");
     } else skip(86, "推理模型截断修复");
 
+
+    // ---- T-1037 / D-142：本地命令与文件读取五处缺陷修复（E87，B 档）----
+    // ① /完成待办、/删待办 本地提参 name 与 handler 读取键一致（曾误写 "nl" 取不到 id）
+    // ② write_file 的 path 用 kind=file：裸文件名/相对路径可提参（/写入文件 报告.txt 你好）
+    // ③ 0 字节空文件 offset=0 返回空内容（旧判断 offset>=total 对空文件恒成立）
+    // ④ 文档抽取不截断（maxBytes=0）：>256KB 正文 totalChars 为全文长度，可按字符 offset 续读
+    // ⑤ m_suppressTools 每轮按本轮文本重算：带图片/附件消息不继承上一条询问句的压制
+    if (want(87)) {
+        bool ok87 = true;
+        QStringList why87;
+        auto expect87 = [&why87](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why87 << QString::fromUtf8(what); }
+        };
+        auto waitMs87 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        auto waitUntil87 = [&waitMs87](const std::function<bool()> &pred, int timeoutMs) {
+            QElapsedTimer t;
+            t.start();
+            while (!pred() && t.elapsed() < timeoutMs) waitMs87(20);
+            return pred();
+        };
+        auto toolRun87 = [&core](const QString &tool, const QJsonObject &args) {
+            const QString argStr = tool + QLatin1Char('|')
+                + QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact));
+            return core.handleCommandForTest(QStringLiteral("tool-run"), argStr);
+        };
+        auto assistantHas87 = [](ConversationExtension *c, const QString &needle) {
+            if (!c) return false;
+            const QVariantList msgs = c->messages();
+            for (int i = msgs.size() - 1; i >= 0; --i) {
+                const QVariantMap m = msgs.at(i).toMap();
+                if (m.value(QStringLiteral("role")).toString() == QLatin1String("assistant")
+                    && m.value(QStringLiteral("content")).toString().contains(needle))
+                    return true;
+            }
+            return false;
+        };
+        auto hasTool87 = [](const QJsonArray &tools, const QString &name) {
+            for (const QJsonValue &v : tools) {
+                if (v.toObject().value(QStringLiteral("function")).toObject()
+                        .value(QStringLiteral("name")).toString() == name)
+                    return true;
+            }
+            return false;
+        };
+        auto todoHas87 = [&core](const QString &id) {
+            if (!core.todo()) return false;
+            for (const QJsonValue &v : core.todo()->listJson()) {
+                if (v.toObject().value(QStringLiteral("id")).toString() == id)
+                    return true;
+            }
+            return false;
+        };
+
+        // ① /完成待办、/删待办：本地提参 name=id + 真链路（extractArgs → handler → 待办变化）
+        {
+            const CapabilityBus::ToolSpec *ct = core.bus()->findTool(QStringLiteral("complete_todo"));
+            const CapabilityBus::ToolSpec *rt = core.bus()->findTool(QStringLiteral("remove_todo"));
+            expect87(ok87, ct && ct->params.size() == 1
+                          && ct->params.at(0).toObject().value(QStringLiteral("name")).toString()
+                                 == QLatin1String("id"),
+                     "complete_todo 本地提参 name=id（不再误写 nl）");
+            expect87(ok87, rt && rt->params.size() == 1
+                          && rt->params.at(0).toObject().value(QStringLiteral("name")).toString()
+                                 == QLatin1String("id"),
+                     "remove_todo 本地提参 name=id");
+            if (ct) {
+                const QJsonObject a = core.bus()->extractArgs(*ct, QStringLiteral("3"))
+                                          .value(QStringLiteral("args")).toObject();
+                expect87(ok87, a.value(QStringLiteral("id")).toString() == QLatin1String("3")
+                              && !a.contains(QStringLiteral("nl")),
+                         "「/完成待办 3」提参得 id=3（无 nl 键）");
+            }
+            ConversationExtension *conv87 = core.conversation();
+            expect87(ok87, conv87 != nullptr && core.todo() != nullptr, "对话与待办扩展存在");
+            if (conv87 && core.todo()) {
+                conv87->clearHistory();
+                const QString idA = core.todo()->add(QStringLiteral("E87_TODO_A"), QDateTime());
+                const QString idB = core.todo()->add(QStringLiteral("E87_TODO_B"), QDateTime());
+                expect87(ok87, !idA.isEmpty() && !idB.isEmpty(), "构造两条探针待办");
+                const bool ranA = conv87->runSlashCommand(QStringLiteral("/完成待办 ") + idA);
+                const bool doneA = waitUntil87([conv87, idA, &assistantHas87]() {
+                    return assistantHas87(conv87, QStringLiteral("待办 %1 已标记完成。").arg(idA));
+                }, 3000);
+                expect87(ok87, ranA && doneA && !todoHas87(idA),
+                         "/完成待办 <id> 走通：直回「已标记完成」且待办已移除");
+                const bool ranB = conv87->runSlashCommand(QStringLiteral("/删待办 ") + idB);
+                const bool doneB = waitUntil87([conv87, idB, &assistantHas87]() {
+                    return assistantHas87(conv87, QStringLiteral("待办 %1 已删除。").arg(idB));
+                }, 3000);
+                expect87(ok87, ranB && doneB && !todoHas87(idB),
+                         "/删待办 <id> 走通：直回「已删除」且待办已移除");
+                if (todoHas87(idA)) core.todo()->remove(idA);
+                if (todoHas87(idB)) core.todo()->remove(idB);
+                conv87->clearHistory();
+            }
+        }
+
+        // ② write_file path 用 kind=file：裸文件名/相对路径可提参（localToolList 提示同步）
+        {
+            const CapabilityBus::ToolSpec *wf = core.bus()->findTool(QStringLiteral("write_file"));
+            expect87(ok87, wf && wf->params.size() == 2
+                          && wf->params.at(0).toObject().value(QStringLiteral("name")).toString()
+                                 == QLatin1String("path")
+                          && wf->params.at(0).toObject().value(QStringLiteral("kind")).toString()
+                                 == QLatin1String("file"),
+                     "write_file 的 path 提参 kind=file");
+            bool hintOk = false;
+            const QVariantList skills87 = core.bus()->localToolList();
+            for (const QVariant &v : skills87) {
+                const QVariantMap m = v.toMap();
+                if (m.value(QStringLiteral("name")).toString() == QLatin1String("write_file"))
+                    hintOk = m.value(QStringLiteral("paramHint")).toString()
+                                 .contains(QStringLiteral("文件名"));
+            }
+            expect87(ok87, hintOk, "本地菜单 write_file 占位提示含「文件名」");
+            if (wf) {
+                auto ex87 = [&core, wf](const QString &str) {
+                    return core.bus()->extractArgs(*wf, str)
+                        .value(QStringLiteral("args")).toObject();
+                };
+                const QJsonObject a = ex87(QStringLiteral("报告.txt 你好"));
+                expect87(ok87, a.value(QStringLiteral("path")).toString() == QStringLiteral("报告.txt")
+                              && a.value(QStringLiteral("content")).toString() == QStringLiteral("你好"),
+                         "「报告.txt 你好」提参 path=报告.txt content=你好");
+                const QJsonObject b = ex87(QStringLiteral("proj/notes.txt 内容"));
+                expect87(ok87, b.value(QStringLiteral("path")).toString() == QStringLiteral("proj/notes.txt")
+                              && b.value(QStringLiteral("content")).toString() == QStringLiteral("内容"),
+                         "带子目录相对路径可提参");
+                const QJsonObject c = ex87(QStringLiteral("把这段总结 报告.txt"));
+                expect87(ok87, c.value(QStringLiteral("path")).toString() == QStringLiteral("报告.txt")
+                              && c.value(QStringLiteral("content")).toString() == QStringLiteral("把这段总结"),
+                         "句中文件名被摘除、其余文本按原序作 content");
+                const QJsonObject d = ex87(QStringLiteral("把这段总结 1.2 倍"));
+                expect87(ok87, d.value(QStringLiteral("path")).toString().isEmpty()
+                              && d.value(QStringLiteral("content")).toString()
+                                     == QStringLiteral("把这段总结 1.2 倍"),
+                         "小数 1.2 不被误当文件名，整句留作文本");
+                const CapabilityBus::ToolSpec *rf = core.bus()->findTool(QStringLiteral("read_file"));
+                if (rf) {
+                    const QJsonObject r = core.bus()->extractArgs(*rf, QStringLiteral("报告.txt"))
+                                              .value(QStringLiteral("args")).toObject();
+                    expect87(ok87, r.value(QStringLiteral("path")).toString().isEmpty(),
+                             "read_file 的 kind=path 仍只认绝对路径/引号（不吃裸文件名）");
+                }
+            }
+            ConversationExtension *conv87 = core.conversation();
+            if (conv87) {
+                conv87->clearHistory();
+                const QString probeName = QStringLiteral("e87_probe.txt");
+                const QString probeTarget = DataPaths::defaultUserFilesDir()
+                    + QStringLiteral("/文档/") + probeName;
+                QFile::remove(probeTarget);
+                const bool ran = conv87->runSlashCommand(QStringLiteral("/写入文件 ") + probeName
+                                                         + QStringLiteral(" 你好"));
+                const bool done = waitUntil87([conv87, &assistantHas87]() {
+                    return assistantHas87(conv87, QStringLiteral("已写入"));
+                }, 3000);
+                QByteArray got;
+                QFile probeFile(probeTarget);
+                if (probeFile.open(QIODevice::ReadOnly)) {
+                    got = probeFile.readAll();
+                    probeFile.close();
+                }
+                expect87(ok87, ran && done && got == QStringLiteral("你好").toUtf8(),
+                         "/写入文件 裸文件名 走通：落 用户文件/文档/e87_probe.txt 且内容正确");
+                QFile::remove(probeTarget);
+                conv87->clearHistory();
+            }
+        }
+
+        // ③ 0 字节空文件：offset=0 返回空内容；offset>0 仍如实报越界
+        {
+            QTemporaryDir tmp87a;
+            expect87(ok87, tmp87a.isValid(), "临时目录可用（空文件）");
+            if (tmp87a.isValid()) {
+                const QString emptyPath = tmp87a.path() + QStringLiteral("/empty_e87.txt");
+                {
+                    QFile f(emptyPath);
+                    if (f.open(QIODevice::WriteOnly)) f.close();
+                }
+                const QJsonObject r0 = toolRun87(QStringLiteral("read_file"),
+                                                 QJsonObject{{QStringLiteral("path"), emptyPath}});
+                expect87(ok87, r0.value(QStringLiteral("ok")).toBool()
+                              && r0.value(QStringLiteral("result")).toString().isEmpty(),
+                         "0 字节空文件 offset=0 返回空内容（旧实现误报越界）");
+                const QJsonObject r1 = toolRun87(QStringLiteral("read_file"),
+                    QJsonObject{{QStringLiteral("path"), emptyPath}, {QStringLiteral("offset"), 1}});
+                expect87(ok87, !r1.value(QStringLiteral("ok")).toBool()
+                              && r1.value(QStringLiteral("error")).toString()
+                                     == Text::Local::kOffsetBeyond.arg(0).arg(1),
+                         "空文件 offset=1 仍如实报越界");
+            }
+        }
+
+        // ④ >256KB 文档：抽取不截断，totalChars 为全文长度，可真正按字符 offset 续读
+        {
+            QTemporaryDir tmp87b;
+            expect87(ok87, tmp87b.isValid(), "临时目录可用（大文档）");
+            if (tmp87b.isValid()) {
+                QString body87(300000, QLatin1Char('a'));
+                body87 += QStringLiteral("E87_TAIL_MARKER");
+                const QByteArray xml87 = (QStringLiteral("<w:document><w:body><w:p><w:r><w:t>")
+                                          + body87
+                                          + QStringLiteral("</w:t></w:r></w:p></w:body></w:document>")).toUtf8();
+                const QString docxPath87 = tmp87b.path() + QStringLiteral("/big_e87.docx");
+                const QByteArray zip87 = makeStoredZip({{QStringLiteral("word/document.xml"), xml87}});
+                bool wrote87 = false;
+                {
+                    QFile f(docxPath87);
+                    if (f.open(QIODevice::WriteOnly)) {
+                        wrote87 = (f.write(zip87) == zip87.size());
+                        f.close();
+                    }
+                }
+                expect87(ok87, wrote87, "写入 >256KB 测试 docx");
+                const QJsonObject r1 = toolRun87(QStringLiteral("read_file"),
+                                                 QJsonObject{{QStringLiteral("path"), docxPath87}});
+                const QString res1 = r1.value(QStringLiteral("result")).toString();
+                const QString more87 =
+                    Text::Local::kDocReadMoreNote.arg(body87.size()).arg(262144).arg(262144);
+                expect87(ok87, r1.value(QStringLiteral("ok")).toBool() && res1.endsWith(more87)
+                              && res1.size() == 262144 + more87.size(),
+                         "大文档默认读 262144 字符，并按全文总字符数提示续读（不截在 256KB）");
+                const QJsonObject r2 = toolRun87(QStringLiteral("read_file"),
+                    QJsonObject{{QStringLiteral("path"), docxPath87}, {QStringLiteral("offset"), 262144}});
+                const QString res2 = r2.value(QStringLiteral("result")).toString();
+                const QString offNote87 = Text::Local::kDocReadOffsetNote.arg(262144);
+                expect87(ok87, r2.value(QStringLiteral("ok")).toBool() && res2.startsWith(offNote87)
+                              && res2.endsWith(QStringLiteral("E87_TAIL_MARKER"))
+                              && res2.size() == offNote87.size() + (body87.size() - 262144)
+                              && !res2.contains(QStringLiteral("offset=")),
+                         "offset=262144 续读到正文末尾（含尾部标记、不再提示继续、不报越界）");
+                const QJsonObject r3 = toolRun87(QStringLiteral("read_file"),
+                    QJsonObject{{QStringLiteral("path"), docxPath87},
+                                {QStringLiteral("offset"), static_cast<double>(body87.size())}});
+                expect87(ok87, !r3.value(QStringLiteral("ok")).toBool()
+                              && r3.value(QStringLiteral("error")).toString()
+                                     == Text::Local::kDocOffsetBeyond.arg(body87.size()).arg(body87.size()),
+                         "offset==正文长度 如实报越界并告知总字符数");
+            }
+        }
+
+        // ⑤ m_suppressTools 每轮按本轮文本重算：带图片/附件消息不继承上一轮询问句的压制
+        {
+            QTemporaryDir tmp87c;
+            expect87(ok87, tmp87c.isValid(), "临时目录可用（suppress 隔离）");
+            if (tmp87c.isValid()) {
+                const QString savedRoot87 = DataPaths::saveRoot();
+                DataPaths::setSaveRoot(tmp87c.path());
+                FakeCreds creds87;
+                FakeLlmClient fake87;
+                CapabilityBus bus87;
+                CapabilityBus::ToolSpec ld87;
+                ld87.name = QStringLiteral("list_dir");
+                ld87.title = QStringLiteral("列目录");
+                ld87.description = QStringLiteral("列出目录");
+                ld87.handler = [](const QJsonObject &) {
+                    QJsonObject r;
+                    r.insert(QStringLiteral("ok"), true);
+                    r.insert(QStringLiteral("result"), QStringLiteral("a.txt"));
+                    return r;
+                };
+                bus87.registerTool(ld87);
+                ConversationExtension ext87(&fake87, &creds87, &bus87);
+                ext87.initialize();
+                ext87.setEnabled(true);
+                ext87.saveApiConfig(QStringLiteral("http://fake.local/v1"), QStringLiteral("Qwen3"),
+                                    QStringLiteral("k"));
+                ext87.clearHistory();
+                fake87.seen.clear();
+                fake87.seenTools.clear();
+                const QString note87 = tmp87c.path() + QStringLiteral("/note87.txt");
+                {
+                    QFile f(note87);
+                    if (f.open(QIODevice::WriteOnly)) {
+                        f.write("E87_ATTACH_BODY");
+                        f.close();
+                    }
+                }
+                // 询问句：tools 被压制为空（预期行为）
+                const bool q1 = ext87.sendMessage(QStringLiteral("这个是什么意思"));
+                const bool q1Done = waitUntil87([&ext87]() { return !ext87.busy(); }, 3000);
+                expect87(ok87, q1 && q1Done && !fake87.seenTools.isEmpty()
+                              && fake87.seenTools.last().isEmpty(),
+                         "询问句：本轮 tools 为空（压制符合预期）");
+                // 紧接着带附件：不继承上一条压制，tools 正常含工具
+                const bool q2 = ext87.sendMessageWithAttachments(QStringLiteral("帮我看看这个文件"),
+                                                                 QStringList(), QStringList{note87});
+                const bool q2Done = waitUntil87([&ext87]() { return !ext87.busy(); }, 3000);
+                expect87(ok87, q2 && q2Done && !fake87.seenTools.isEmpty()
+                              && hasTool87(fake87.seenTools.last(), QStringLiteral("list_dir")),
+                         "带附件消息：tools 含工具（不残留上一条询问句的压制）");
+                // 询问句 → 纯附件（空文本）：tools 仍正常
+                const bool q3 = ext87.sendMessage(QStringLiteral("这个词什么意思"));
+                waitUntil87([&ext87]() { return !ext87.busy(); }, 3000);
+                const bool q4 = ext87.sendMessageWithAttachments(QString(), QStringList(),
+                                                                 QStringList{note87});
+                const bool q4Done = waitUntil87([&ext87]() { return !ext87.busy(); }, 3000);
+                expect87(ok87, q3 && q4 && q4Done && !fake87.seenTools.isEmpty()
+                              && hasTool87(fake87.seenTools.last(), QStringLiteral("list_dir")),
+                         "纯附件（空文本）：tools 含工具");
+                // 普通纯文本仍带工具（不误压）
+                const bool q5 = ext87.sendMessage(QStringLiteral("列一下目录"));
+                const bool q5Done = waitUntil87([&ext87]() { return !ext87.busy(); }, 3000);
+                expect87(ok87, q5 && q5Done && !fake87.seenTools.isEmpty()
+                              && hasTool87(fake87.seenTools.last(), QStringLiteral("list_dir")),
+                         "普通文本：tools 含工具（不误压）");
+                ext87.shutdown();
+                DataPaths::setSaveRoot(savedRoot87);
+            }
+        }
+
+        if (!ok87)
+            qWarning().noquote() << "[DeskMate][selftest] E87 失败原因：" << why87.join(QStringLiteral("；"));
+        check(87, ok87, "本地命令与文件读取缺陷修复：待办提参id/write_file裸文件名/空文件读取/大文档续读/suppress重算");
+    } else skip(87, "本地命令与文件读取缺陷修复");
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")
                              .arg(pass).arg(fail);

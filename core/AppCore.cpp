@@ -475,8 +475,10 @@ completeTodo.category = QStringLiteral("todo");
         completeTodo.synonyms = QStringList{QStringLiteral("标记完成"), QStringLiteral("标完成"),
                                             QStringLiteral("待办完成"), QStringLiteral("做完待办")};
         completeTodo.examples = QStringList{QStringLiteral("/完成待办 3")};
+        // T-1037（D-142）：本地提参的参数名必须与 handler 读取的键一致（handler 读 args["id"]）。
+        // 曾误写成字面量 "nl"，导致本地 /完成待办、/删待办 永远拿不到 id（AI 走 paramsJson 不受影响）。
         QJsonObject ctParam;
-        ctParam.insert(QStringLiteral("name"), QStringLiteral("nl"));
+        ctParam.insert(QStringLiteral("name"), QStringLiteral("id"));
         ctParam.insert(QStringLiteral("kind"), QStringLiteral("nl"));
         completeTodo.params = QJsonArray{ctParam};
         QJsonObject ctParams;
