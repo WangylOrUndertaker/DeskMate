@@ -483,9 +483,16 @@ Item {
 
             Text {
                 id: errText
+                objectName: "errorBarText"
                 anchors.fill: parent
                 anchors.margins: 10
-                text: conversation ? conversation.lastError : ""
+                // T-1039（D-143）：错误条展示「主提示 + 换行 + 一行可操作建议」，
+                // lastError 纯文本契约不变（建议走 lastErrorAdvice）。
+                text: conversation
+                      ? (conversation.lastError
+                         + ((conversation.lastErrorAdvice && conversation.lastErrorAdvice.length > 0)
+                            ? "\n" + conversation.lastErrorAdvice : ""))
+                      : ""
                 font.pixelSize: theme.fontHint
                 color: theme.hintErrorText
                 wrapMode: Text.Wrap

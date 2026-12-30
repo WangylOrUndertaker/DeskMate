@@ -692,6 +692,187 @@ private slots:
         QCOMPARE(llmRetryAfterSeconds(QStringLiteral("FREE_LIMIT Retry after 12s"), 200), 12);
     }
 
+    // ---- T-1039（D-143）：错误分型纯函数——16 类逐类命中（类别/主提示关键词/建议关键词）----
+    void llmErrorClassifySixteen()
+    {
+        // 1 域名解析失败（网络错误枚举 + 原文关键字两种入口）
+        {
+            const LlmErrorInfo i = llmClassifyError(QStringLiteral("Could not resolve host: api.example.com"),
+                                                    0, LlmNetError::HostNotFound);
+            QCOMPARE(i.kind, LlmErrorKind::DnsFail);
+            QVERIFY(i.main.contains(QStringLiteral("域名解析失败")));
+            QVERIFY(i.advice.contains(QStringLiteral("接口地址")));
+            const LlmErrorInfo j = llmClassifyError(QStringLiteral("getaddrinfo failed"), 0);
+            QCOMPARE(j.kind, LlmErrorKind::DnsFail);
+        }
+        // 2 连接被拒
+        {
+            const LlmErrorInfo i = llmClassifyError(QString(), 0, LlmNetError::ConnectionRefused);
+            QCOMPARE(i.kind, LlmErrorKind::ConnRefused);
+            QVERIFY(i.main.contains(QStringLiteral("拒绝连接")));
+            QVERIFY(i.advice.contains(QStringLiteral("服务端已启动")));
+            QCOMPARE(llmClassifyError(QStringLiteral("Connection refused"), 0).kind,
+                     LlmErrorKind::ConnRefused);
+        }
+        // 3 连接中断
+        {
+            const LlmErrorInfo i = llmClassifyError(QString(), 0, LlmNetError::RemoteHostClosed);
+            QCOMPARE(i.kind, LlmErrorKind::ConnClosed);
+            QVERIFY(i.main.contains(QStringLiteral("断开")));
+            QVERIFY(i.advice.contains(QStringLiteral("重试")));
+            QCOMPARE(llmClassifyError(QString(), 0, LlmNetError::TemporaryNetworkFailure).kind,
+                     LlmErrorKind::ConnClosed);
+            QCOMPARE(llmClassifyError(QStringLiteral("connection closed"), 0).kind,
+                     LlmErrorKind::ConnClosed);
+        }
+        // 4 SSL 握手失败
+        {
+            const LlmErrorInfo i = llmClassifyError(QString(), 0, LlmNetError::SslHandshakeFailed);
+            QCOMPARE(i.kind, LlmErrorKind::SslFail);
+            QVERIFY(i.main.contains(QStringLiteral("HTTPS")));
+            QVERIFY(i.advice.contains(QStringLiteral("证书")));
+        }
+        // 5 连接超时（连接计时器）
+        {
+            const LlmErrorInfo i = llmClassifyConnectTimeout();
+            QCOMPARE(i.kind, LlmErrorKind::ConnectTimeout);
+            QVERIFY(i.main.contains(QStringLiteral("连接模型服务超时")));
+            QVERIFY(i.advice.contains(QStringLiteral("接口地址")));
+        }
+        // 6 首字无响应
+        {
+            const LlmErrorInfo i = llmClassifyIdleTimeout(true, 0, 90);
+            QCOMPARE(i.kind, LlmErrorKind::FirstTokenTimeout);
+            QVERIFY(i.main.contains(QStringLiteral("迟迟没有开始回答")));
+            QVERIFY(i.main.contains(QStringLiteral("90")));
+            QVERIFY(i.advice.contains(QStringLiteral("换模型")));
+        }
+        // 7 中途停住
+        {
+            const LlmErrorInfo i = llmClassifyIdleTimeout(false, 12, 30);
+            QCOMPARE(i.kind, LlmErrorKind::MidStreamStall);
+            QVERIFY(i.main.contains(QStringLiteral("中途停住")));
+            QVERIFY(i.main.contains(QStringLiteral("已输出 12 字")));
+            QVERIFY(i.main.contains(QStringLiteral("30 秒")));
+            QVERIFY(i.advice.contains(QStringLiteral("继续")));
+        }
+        // 8 鉴权失败 401/403
+        {
+            const LlmErrorInfo i = llmClassifyError(QString(), 401);
+            QCOMPARE(i.kind, LlmErrorKind::Auth);
+            QVERIFY(i.main.contains(QStringLiteral("API Key")));
+            QVERIFY(i.advice.contains(QStringLiteral("API Key")));
+            QCOMPARE(llmClassifyError(QString(), 403).kind, LlmErrorKind::Auth);
+        }
+        // 9 地址或模型名错误 404
+        {
+            const LlmErrorInfo i = llmClassifyError(QString(), 404);
+            QCOMPARE(i.kind, LlmErrorKind::NotFound);
+            QVERIFY(i.main.contains(QStringLiteral("Base URL")));
+            QVERIFY(i.advice.contains(QStringLiteral("/v1")));
+        }
+        // 10 上下文过长（400/422 + 中英文关键字）
+        {
+            const LlmErrorInfo en = llmClassifyError(
+                QStringLiteral("{\"error\":{\"code\":\"context_length_exceeded\"}}"), 400);
+            QCOMPARE(en.kind, LlmErrorKind::ContextTooLong);
+            QVERIFY(en.main.contains(QStringLiteral("上下文上限")));
+            QVERIFY(en.advice.contains(QStringLiteral("新开会话")));
+            QCOMPARE(llmClassifyError(QStringLiteral("This model's maximum context length is 128000 tokens"), 400).kind,
+                     LlmErrorKind::ContextTooLong);
+            QCOMPARE(llmClassifyError(QStringLiteral("PROMPT IS TOO LONG"), 400).kind,
+                     LlmErrorKind::ContextTooLong);
+            QCOMPARE(llmClassifyError(QStringLiteral("too many tokens"), 422).kind,
+                     LlmErrorKind::ContextTooLong);
+            QCOMPARE(llmClassifyError(QStringLiteral("请求的上下文长度超出最大长度"), 400).kind,
+                     LlmErrorKind::ContextTooLong);
+        }
+        // 11 请求过频 429
+        {
+            const LlmErrorInfo i = llmClassifyError(QString(), 429);
+            QCOMPARE(i.kind, LlmErrorKind::TooFrequent);
+            QVERIFY(i.main.contains(QStringLiteral("频繁")));
+            QVERIFY(!i.advice.isEmpty());
+        }
+        // 12 额度/限流（402 / FREE_LIMIT；AccountQuotaExceeded 子类）
+        {
+            const LlmErrorInfo rl = llmClassifyError(
+                QStringLiteral("{\"error\":{\"code\":\"FREE_LIMIT\",\"message\":\"Retry after 37s\"}}"), 402);
+            QCOMPARE(rl.kind, LlmErrorKind::RateLimited);
+            QVERIFY(rl.main.contains(QStringLiteral("45 秒")));
+            QVERIFY(rl.main.contains(QStringLiteral("37")));
+            QCOMPARE(rl.retryAfterSec, 37);
+            QVERIFY(rl.advice.contains(QStringLiteral("额度")) || rl.advice.contains(QStringLiteral("API Key")));
+            QCOMPARE(llmClassifyError(QStringLiteral("AccountQuotaExceeded"), 400).kind,
+                     LlmErrorKind::Quota);
+            QVERIFY(llmClassifyError(QStringLiteral("AccountQuotaExceeded"), 400).main
+                        .contains(QStringLiteral("额度")));
+        }
+        // 13 服务端 5xx
+        {
+            const LlmErrorInfo i = llmClassifyError(QStringLiteral("oops"), 503);
+            QCOMPARE(i.kind, LlmErrorKind::Server5xx);
+            QVERIFY(i.main.contains(QStringLiteral("503")));
+            QVERIFY(i.advice.contains(QStringLiteral("状态页")));
+        }
+        // 14 其它 4xx（未命中上下文关键字）：主提示含 HTTP 码 + 原文摘要；长原文截断到 200 字符
+        {
+            const QString raw = QStringLiteral(
+                "{\"error\":{\"message\":\"Unsupported parameter: 'frequency_penalty' is not supported with this model.\"}}");
+            const LlmErrorInfo i = llmClassifyError(raw, 400);
+            QCOMPARE(i.kind, LlmErrorKind::Other4xx);
+            QVERIFY(i.main.contains(QStringLiteral("HTTP 400")));
+            QVERIFY(i.main.contains(QStringLiteral("frequency_penalty")));
+            QVERIFY(i.advice.contains(QStringLiteral("核对")));
+            const QString longRaw(600, QLatin1Char('x'));
+            const LlmErrorInfo l = llmClassifyError(longRaw, 422);
+            QCOMPARE(l.kind, LlmErrorKind::Other4xx);
+            QVERIFY(!l.main.contains(QString(201, QLatin1Char('x'))));
+            QVERIFY(l.main.contains(QString(200, QLatin1Char('x'))));
+            QVERIFY(llmClassifyError(QString(), 400).main.contains(QStringLiteral("HTTP 400")));
+        }
+        // 15 输出截断四类 / 16 空回复与工具调用异常：由客户端按 finish_reason 分流，建议非空且不叫换模型
+        {
+            QVERIFY(llmAdviceFor(LlmErrorKind::Truncated).contains(QStringLiteral("继续")));
+            QVERIFY(!llmAdviceFor(LlmErrorKind::Truncated).contains(QStringLiteral("无需换模型"))
+                    || llmAdviceFor(LlmErrorKind::Truncated).contains(QStringLiteral("拆小")));
+            QVERIFY(llmAdviceFor(LlmErrorKind::EmptyOrToolCall).contains(QStringLiteral("函数调用")));
+            QCOMPARE(llmClassifyError(QStringLiteral("request timeout"), 200).kind, LlmErrorKind::Timeout);
+            QVERIFY(llmClassifyError(QStringLiteral("request timeout"), 200).main.contains(QStringLiteral("超时")));
+        }
+        // 每类 advice 非空，类别 key 唯一且非空
+        {
+            QSet<QString> keys;
+            for (int k = 1; k < int(LlmErrorKind::KindCount); ++k) {
+                const QString key = llmErrorKindKey(static_cast<LlmErrorKind>(k));
+                QVERIFY(!key.isEmpty());
+                QVERIFY(!key.isEmpty() && key != QStringLiteral("unknown"));
+                QVERIFY(!llmAdviceFor(static_cast<LlmErrorKind>(k)).isEmpty());
+                keys.insert(key);
+            }
+            QCOMPARE(keys.size(), int(LlmErrorKind::KindCount) - 1);
+        }
+    }
+
+    // ---- T-1039（D-143）：限流纯文本回退分类 + 兼容既有 llmFriendlyError ----
+    void llmErrorClassifyMessageFallback()
+    {
+        const QString injected = QStringLiteral("接口有频率限制（每 45 秒 1 条消息），请等 37 秒再发。");
+        const LlmErrorInfo i = llmClassifyMessage(injected);
+        QCOMPARE(i.kind, LlmErrorKind::RateLimited);
+        QCOMPARE(i.retryAfterSec, 37);
+        QVERIFY(!i.advice.isEmpty());
+        // 与模板同形（kRateLimit.arg(kWaitMinute)）也应识别，无秒数按 60
+        const LlmErrorInfo j = llmClassifyMessage(Text::Llm::kRateLimit.arg(Text::Llm::kWaitMinute));
+        QCOMPARE(j.kind, LlmErrorKind::RateLimited);
+        QCOMPARE(j.retryAfterSec, 60);
+        // 普通文本不是限流
+        QCOMPARE(llmClassifyMessage(QStringLiteral("模型没有返回任何内容")).kind, LlmErrorKind::Unknown);
+        QCOMPARE(llmClassifyMessage(QString()).kind, LlmErrorKind::Unknown);
+        // 兼容：llmFriendlyError = 分类主提示
+        QCOMPARE(llmFriendlyError(QStringLiteral("{}"), 401), llmClassifyError(QStringLiteral("{}"), 401).main);
+    }
+
     // ---- T-1015（D-125）：意图表述模式化（路径/URL/数字掩码）----
     void intentPatternOf()
     {

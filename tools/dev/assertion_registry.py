@@ -170,6 +170,10 @@ TRIGGERS = {
     # 工具循环哨兵：九类模型异常守卫聚合回归（T-1040/D-143）
     89: ["features/conversation/", "integration/OpenAiLlmClient", "integration/ConversationFormat",
          "interfaces/TextCatalog", "app/selftest.cpp"],
+    # 错误分型与可操作建议：16类分类/网络错误枚举/错误条主提示+建议（T-1039/D-143）
+    90: ["integration/LlmErrorText", "integration/OpenAiLlmClient", "integration/ILlmClient",
+         "features/conversation/", "interfaces/TextCatalog", "ui/qml/pages/ChatPage.qml",
+         "core/AppShell", "tools/test/unit_tests.cpp", "app/selftest.cpp"],
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

@@ -360,6 +360,37 @@ const QString kConnectTimeout = QStringLiteral("连接模型服务超时，请�
 const QString kNetworkError = QStringLiteral("网络错误");
 const QString kConnClosed = QStringLiteral("模型中途断开了连接。可能是服务端超时或负载过高，稍后重试。");
 const QString kPartialReply = QStringLiteral("回复中途中断，已收到的部分见上方。可重新发送获取完整回复。");
+// T-1039（D-143）：两条硬编码文案迁入文案表（关键词不变，E83/E89 既有断言保持）。
+const QString kFirstTokenTimeout = QStringLiteral("模型迟迟没有开始回答（等待 %1 秒无响应）。");
+const QString kMidStreamStall = QStringLiteral(
+    "模型回答中途停住了（已输出 %1 字后 %2 秒无新内容）。请重试。");
+const QString kDnsFail = QStringLiteral("找不到模型服务地址（域名解析失败）");
+const QString kConnRefused = QStringLiteral("模型服务拒绝连接");
+const QString kSslFail = QStringLiteral("安全连接（HTTPS）握手失败");
+const QString kContextTooLong = QStringLiteral("这次请求的内容太长，超出了模型的上下文上限");
+const QString kRejected = QStringLiteral("请求被服务端拒绝（HTTP %1）：%2");
+const QString kNoRawBody = QStringLiteral("（服务端未返回错误原文）");
+const QString kAdviceDnsFail = QStringLiteral("检查网络是否连通、核对接口地址拼写；公司网络可能需要代理");
+const QString kAdviceConnRefused = QStringLiteral("确认服务端已启动、端口正确；本地服务检查进程是否在运行");
+const QString kAdviceConnClosed = QStringLiteral("点重试；反复出现检查代理/网关或服务端日志");
+const QString kAdviceSslFail = QStringLiteral("检查系统时间与证书；确认地址为 https 且端口正确");
+const QString kAdviceConnectTimeout = QStringLiteral("稍后重试；确认接口地址可达");
+const QString kAdviceFirstToken = QStringLiteral("稍后重试；反复出现检查接口地址或换模型");
+const QString kAdviceMidStream = QStringLiteral("点重试或发送「继续」；反复出现换模型或减小单轮任务量");
+const QString kAdviceAuth = QStringLiteral("到设置页检查 API Key 是否正确或过期、是否有该模型权限");
+const QString kAdviceNotFound = QStringLiteral("核对接口地址是否带 /v1、模型名是否与服务端一致");
+const QString kAdviceContextTooLong = QStringLiteral(
+    "新开会话或清空历史；缩短消息、少带附件或分段提问（历史压缩只能缓解，超大附件仍可能超限）");
+const QString kAdviceTooFrequent = QStringLiteral("等几十秒再试；频繁出现说明该 Key 速率受限");
+const QString kAdviceRateLimit = QStringLiteral(
+    "稍后重试；检查账户余额或套餐额度，或到设置页填入自己的 API Key");
+const QString kAdviceQuota = QStringLiteral("检查该 API Key 的可用额度或账户余额");
+const QString kAdviceServer5xx = QStringLiteral("稍后重试；持续 5xx 查看服务商状态页");
+const QString kAdviceOther4xx = QStringLiteral("核对模型名与请求参数；括号内原文摘要便于排查");
+const QString kAdviceTruncated = QStringLiteral("把任务拆小一些或发送「继续」；这不是模型不可用，无需换模型");
+const QString kAdviceEmptyOrToolCall = QStringLiteral("重试；反复出现换模型或检查服务端函数调用支持");
+const QString kAdviceTimeout = QStringLiteral("稍后重试；持续出现检查网络或服务端状态");
+const QString kAdviceUnknown = QStringLiteral("检查网络连接后重试；反复出现请查看原文并确认接口地址与密钥");
 }
 
 namespace FeishuErr {

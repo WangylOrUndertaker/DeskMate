@@ -261,6 +261,34 @@ extern const QString kConnectTimeout;   // "连接模型服务超时，请检查
 extern const QString kNetworkError;     // "网络错误"
 extern const QString kConnClosed;       // 中途连接被关闭（模型/服务端断开）
 extern const QString kPartialReply;     // 收到部分回复后中断
+// T-1039（D-143）：错误分型 16 类主提示（新类；既有类的 key 沿用上面不动）与每类一行可操作建议。
+extern const QString kFirstTokenTimeout;  // "模型迟迟没有开始回答（等待 %1 秒无响应）。"
+extern const QString kMidStreamStall;     // "模型回答中途停住了（已输出 %1 字后 %2 秒无新内容）。请重试。"
+extern const QString kDnsFail;            // "找不到模型服务地址（域名解析失败）"
+extern const QString kConnRefused;        // "模型服务拒绝连接"
+extern const QString kSslFail;            // "安全连接（HTTPS）握手失败"
+extern const QString kContextTooLong;     // "这次请求的内容太长，超出了模型的上下文上限"
+extern const QString kRejected;           // "请求被服务端拒绝（HTTP %1）：%2"
+extern const QString kNoRawBody;          // "（服务端未返回错误原文）"
+extern const QString kAdviceDnsFail;
+extern const QString kAdviceConnRefused;
+extern const QString kAdviceConnClosed;
+extern const QString kAdviceSslFail;
+extern const QString kAdviceConnectTimeout;
+extern const QString kAdviceFirstToken;
+extern const QString kAdviceMidStream;
+extern const QString kAdviceAuth;
+extern const QString kAdviceNotFound;
+extern const QString kAdviceContextTooLong;
+extern const QString kAdviceTooFrequent;
+extern const QString kAdviceRateLimit;
+extern const QString kAdviceQuota;
+extern const QString kAdviceServer5xx;
+extern const QString kAdviceOther4xx;
+extern const QString kAdviceTruncated;
+extern const QString kAdviceEmptyOrToolCall;
+extern const QString kAdviceTimeout;
+extern const QString kAdviceUnknown;
 }
 
 // ---- 飞书错误文案（integration/FeishuErrorText）----

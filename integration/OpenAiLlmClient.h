@@ -14,6 +14,7 @@
 #include <functional>
 
 #include "integration/ILlmClient.h"
+#include "integration/LlmErrorText.h"   // T-1039（D-143）：emitClassifiedFailure 用 LlmErrorInfo
 
 namespace DeskMate {
 
@@ -82,6 +83,8 @@ private slots:
     void onFinished();
 
 private:
+    // T-1039（D-143）：按分类结果发结构化信号并发出 failed（先分类信号、后 failed）。
+    void emitClassifiedFailure(int id, const LlmErrorInfo &info);
     // T-1034（D-139）：SSE 增量解析本体。armIdle=false 表示收尾解析（onFinished 里
     // 捡最后一行），**不得**重启空闲计时器——否则请求结束后会残留一个计时器，到点发幽灵失败。
     void parseReadyRead(bool armIdle);
