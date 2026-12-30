@@ -195,6 +195,11 @@ const QString kAttachFolder = QStringLiteral(
     "--- 文件夹：%1\n路径：%2\n（只给了路径，没有自动读取；要看里面第一层有什么，请调用 list_dir）");
 const QString kAttachDoc = QStringLiteral(
     "--- 文件：%1\n路径：%2\n（正文未自动嵌入；需要内容请调用 read_file 读取该文件抽取正文，不要编造内容）");
+const QString kCtxSummaryHead = QStringLiteral("根据更早对话整理的摘要（较早 %1 条已省略）：");
+const QString kCtxSummaryUser = QStringLiteral("用户: %1");
+const QString kCtxSummaryAssistant = QStringLiteral("助手: %1");
+const QString kCtxSingleClipped = QStringLiteral(
+    "\n…（这条较早的消息共 %1 字符，这里只保留前 %2 字符）");
 }
 
 namespace Local {
