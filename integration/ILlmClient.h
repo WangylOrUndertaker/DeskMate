@@ -110,6 +110,9 @@ signals:
     void toolCallsReceived(int requestId, const QList<ToolCall> &calls);
     // 出错（网络/鉴权/额度/解析），message 为用户可读的中文说明
     void failed(int requestId, const QString &message);
+    // T-1039（D-143）：结构化错误分类（在 failed 之前同步发出；kind 为 LlmErrorKind 值）。
+    // 旧实现/测试替身不发此信号时，对话层按 failed 文本回退分类（llmClassifyMessage）。
+    void errorClassified(int requestId, int kind, const QString &advice);
 };
 
 } // namespace DeskMate

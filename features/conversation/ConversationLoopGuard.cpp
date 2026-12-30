@@ -5,11 +5,67 @@
 // 声明仍在 ConversationExtension.h（不新增 .h，保持头文件规模稳定）。
 #include "ConversationExtension.h"
 #include "integration/ConversationFormat.h"
+#include "integration/LlmErrorText.h"   // T-1039（D-143）：错误分型与建议
 #include "interfaces/TextCatalog.h"
 
+#include <QRegularExpression>
 #include <QTimer>
 
 namespace DeskMate {
+
+// T-1039（D-143）：清空错误与建议（正常完成 / 切会话 / 新一轮发送前）。
+void ConversationExtension::clearError()
+{
+    if (m_lastError.isEmpty() && m_lastErrorAdvice.isEmpty())
+        return;
+    m_lastError.clear();
+    m_lastErrorAdvice.clear();
+    emit errorChanged();
+}
+
+// T-1039（D-143）：结构化分类信号（failed 之前同步发出）——先记下，onFailed 时消费一次。
+void ConversationExtension::onErrorClassified(int requestId, int kind, const QString &advice)
+{
+    if (requestId <= 0)
+        return;
+    m_clsRequest = requestId;
+    m_clsKind = kind;
+    m_clsAdvice = advice;
+}
+
+// T-1039（D-143）：失败落地——优先结构化分类（真实客户端）；测试替身只发 failed 文本时按
+// 文本回退分类（llmClassifyMessage，兼容 E75 注入的限流文案）。限流冷却按类别启动，
+// 不再依赖「频率限制」字面量匹配。
+void ConversationExtension::applyFailure(int requestId, const QString &message)
+{
+    LlmErrorInfo info;
+    const bool structured = (m_clsRequest == requestId && m_clsKind != 0);
+    if (structured) {
+        info.kind = static_cast<LlmErrorKind>(m_clsKind);
+        info.advice = m_clsAdvice;
+    } else {
+        info = llmClassifyMessage(message);
+        if (info.kind == LlmErrorKind::Unknown) {
+            const LlmErrorInfo fb = llmClassifyError(message, 0);
+            if (fb.kind != LlmErrorKind::Unknown)
+                info = fb;
+        }
+    }
+    m_clsRequest = 0;
+    m_clsKind = 0;
+    m_clsAdvice.clear();
+    setError(message, info.advice);
+    if (info.kind == LlmErrorKind::RateLimited) {
+        int waitSec = info.retryAfterSec > 0 ? info.retryAfterSec : 60;
+        if (info.retryAfterSec <= 0) {
+            static const QRegularExpression waitRe(QStringLiteral("请等\\s*(\\d+)\\s*秒"));
+            const auto m = waitRe.match(message);
+            if (m.hasMatch())
+                waitSec = m.captured(1).toInt();
+        }
+        m_rateLimitUntil = QDateTime::currentDateTime().addSecs(waitSec);
+    }
+}
 
 // 当前声明的真实工具名（伪工具调用识别只认这些名字，防误报）。
 QStringList ConversationExtension::currentToolNames() const
@@ -144,10 +200,7 @@ void ConversationExtension::onFinished(int requestId, const QString &fullText)
     if (m_streamTimer)
         m_streamTimer->stop();
     resetToolLoop();
-    if (!m_lastError.isEmpty()) {
-        m_lastError.clear();
-        emit errorChanged();
-    }
+    clearError();
     save();
     emit streamingChanged();
 }

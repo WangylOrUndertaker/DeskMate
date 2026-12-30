@@ -145,24 +145,15 @@ OpenAiLlmClient::OpenAiLlmClient(QObject *parent)
         const int produced = m_fullText.size();
         const int waitedSec = qMax(1, (produced > 0 ? m_idleMs : m_firstTokenMs) / 1000);
         cancel();
-        if (produced == 0) {
-            emit failed(id, QStringLiteral(
-                "模型迟迟没有开始回答（等待 %1 秒无响应）。"
-                "如果这个模型本身较慢，可以稍后重试；反复出现请检查接口地址或换模型。")
-                .arg(waitedSec));
-        } else {
-            emit failed(id, QStringLiteral(
-                "模型回答中途停住了（已输出 %1 字后 %2 秒无新内容）。请重试。")
-                .arg(produced)
-                .arg(waitedSec));
-        }
+        // T-1039（D-143）：两条文案迁入 TextCatalog（关键词不变），并按分类发结构化信号。
+        emitClassifiedFailure(id, llmClassifyIdleTimeout(produced == 0, produced, waitedSec));
     });
     connect(m_connectTimer, &QTimer::timeout, this, [this]() {
         const int id = m_activeId;
         if (id <= 0)
             return;
         cancel();
-        emit failed(id, Text::Llm::kConnectTimeout);
+        emitClassifiedFailure(id, llmClassifyConnectTimeout());
     });
     // 收到 401/407 时 Qt 会先发 authenticationRequired 并挂起等待凭据；
     // 我们的凭据只能来自配置，立即 abort 以让 reply 马上以错误结束（否则请求会一直挂着）。
@@ -612,6 +603,7 @@ void OpenAiLlmClient::onFinished()
         // D-94：中途连接关闭（模型/服务端断开）与一般网络错误区分开，
         // 且**已收到部分正文时不丢弃**——把已收内容随错误一起呈现，
         // 用户至少看得到半截回复，而不是"发了消息对面不回"。
+        // T-1039（D-143）：网络错误枚举映射成纯 int 传给分类函数（断网/拒连/中断/SSL 各自命中）。
         const bool closed = (err == QNetworkReply::RemoteHostClosedError
                              || err == QNetworkReply::TemporaryNetworkFailureError
                              || raw.contains(QLatin1String("connection closed"), Qt::CaseInsensitive)
@@ -623,15 +615,46 @@ void OpenAiLlmClient::onFinished()
             emit finished(id, m_fullText + QStringLiteral("\n\n") + Text::Llm::kPartialReply);
             return;
         }
-        if (closed) {
-            emit failed(id, Text::Llm::kConnClosed);
+        if (closed && (httpCode == 0 || httpCode == 200)) {
+            emitClassifiedFailure(id, llmClassifyError(
+                raw, 0, (err == QNetworkReply::RemoteHostClosedError)
+                        ? LlmNetError::RemoteHostClosed
+                        : (err == QNetworkReply::TemporaryNetworkFailureError
+                               ? LlmNetError::TemporaryNetworkFailure : LlmNetError::None)));
             return;
         }
-        emit failed(id, friendlyError(raw.isEmpty() ? Text::Llm::kNetworkError : raw, httpCode));
+        int netErr = LlmNetError::None;
+        if (httpCode == 0) {
+            // HTTP 状态码优先：收到状态码时由分类按状态码/原文判定，传输层关闭不覆盖 HTTP 分类。
+            switch (err) {
+            case QNetworkReply::HostNotFoundError:
+                netErr = LlmNetError::HostNotFound;
+                break;
+            case QNetworkReply::ConnectionRefusedError:
+                netErr = LlmNetError::ConnectionRefused;
+                break;
+            case QNetworkReply::SslHandshakeFailedError:
+                netErr = LlmNetError::SslHandshakeFailed;
+                break;
+            case QNetworkReply::TimeoutError:
+                netErr = LlmNetError::Timeout;
+                break;
+            case QNetworkReply::RemoteHostClosedError:
+                netErr = LlmNetError::RemoteHostClosed;
+                break;
+            case QNetworkReply::TemporaryNetworkFailureError:
+                netErr = LlmNetError::TemporaryNetworkFailure;
+                break;
+            default:
+                break;
+            }
+        }
+        emitClassifiedFailure(id, llmClassifyError(
+            raw.isEmpty() ? Text::Llm::kNetworkError : raw, httpCode, netErr));
         return;
     }
     if (httpCode != 200 && httpCode != 0) {
-        emit failed(id, friendlyError(raw, httpCode));
+        emitClassifiedFailure(id, llmClassifyError(raw, httpCode));
         return;
     }
     m_guardSent = false;
@@ -658,6 +681,7 @@ void OpenAiLlmClient::onFinished()
         // T-1036（D-141）：工具调用被 length 截断时 arguments 是半截 JSON，
         // 直接执行会用错参数（甚至把残缺调用当真调用）。如实失败，让用户拆小任务重试。
         if (truncated) {
+            emit errorClassified(id, int(LlmErrorKind::Truncated), llmAdviceFor(LlmErrorKind::Truncated));
             emit failed(id, Text::Llm::kToolCallTruncated);
             return;
         }
@@ -675,6 +699,8 @@ void OpenAiLlmClient::onFinished()
             return;
         }
         // 有 finish_reason=tool_calls 却没拼出任何合法调用：如实报错，不静默当空回复
+        emit errorClassified(id, int(LlmErrorKind::EmptyOrToolCall),
+                             llmAdviceFor(LlmErrorKind::EmptyOrToolCall));
         emit failed(id, Text::Llm::kBadToolCall);
         return;
     }
@@ -696,6 +722,8 @@ void OpenAiLlmClient::onFinished()
             why = m_sawReasoningOnly ? Text::Llm::kReasoningOnly
                                      : Text::Llm::kNoContent;
         }
+        const LlmErrorKind k = truncated ? LlmErrorKind::Truncated : LlmErrorKind::EmptyOrToolCall;
+        emit errorClassified(id, int(k), llmAdviceFor(k));
         emit failed(id, why);
         return;
     }
@@ -713,6 +741,13 @@ QString OpenAiLlmClient::friendlyError(const QString &raw, int httpCode) const
 {
     // T-950 / D2：逻辑抽入 integration/LlmErrorText 纯函数（可无头单测）。
     return llmFriendlyError(raw, httpCode);
+}
+
+void OpenAiLlmClient::emitClassifiedFailure(int id, const LlmErrorInfo &info)
+{
+    // T-1039（D-143）：先发结构化分类（对话层据此记冷却/给建议），再发 failed 文本（契约不变）。
+    emit errorClassified(id, int(info.kind), info.advice);
+    emit failed(id, info.main);
 }
 
 } // namespace DeskMate

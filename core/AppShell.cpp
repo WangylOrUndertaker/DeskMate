@@ -1318,6 +1318,16 @@ QJsonObject AppShell::chatUxStateJson() const
     QObject *limitText = findByObjectName(quickWin, QStringLiteral("toolLimitText"), true);
     if (limitText)
         out[QStringLiteral("toolLimitText")] = limitText->property("text").toString();
+    // ── T-1039（D-143）：错误条文本（主提示 + 建议）只读快照 ──
+    QObject *errBarText = findByObjectName(quickWin, QStringLiteral("errorBarText"), false);
+    out[QStringLiteral("errorBarTextFound")] = errBarText != nullptr;
+    if (errBarText) {
+        out[QStringLiteral("errorBarText")] = errBarText->property("text").toString();
+        // 错误条容器（Text 的视觉父项）的可见性由 text.length > 0 绑定决定。
+        QQuickItem *errBar = qobject_cast<QQuickItem *>(errBarText->parent());
+        out[QStringLiteral("errorBarVisible")] =
+            errBar ? errBar->isVisible() : errBarText->property("visible").toBool();
+    }
     QObject *chatInput = findByObjectName(quickWin, QStringLiteral("chatInput"), true);
     if (chatInput)
         out[QStringLiteral("inputText")] = chatInput->property("text").toString();

@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E89 断言。
+// 进程内行为自检（--selftest）：E1~E90 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -384,7 +384,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E89 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E90 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -8803,6 +8803,566 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             qWarning().noquote() << "[DeskMate][selftest] E89 失败原因：" << why89.join(QStringLiteral("；"));
         check(89, ok89, "工具循环哨兵：九类模型异常守卫聚合回归（流式复读/伪调用/同签名/轮次上限/参数降级/探针/空闲超时三态/截断四类/压制残留）");
     } else skip(89, "工具循环哨兵");
+
+    // ---- T-1039 / D-143：错误分型与可操作建议（E90，B 档）----
+    // 需求 REQ-1039：请求失败说清原因（16 类分类枚举 + 主提示）并给出下一步（建议）。
+    // 本断言：① 文案表关键 key 非空/关键词保持；② 真实客户端网络错误枚举进分类（拒连/中断/SSL 原文）；
+    // ③ 首字超时/中途停住带建议（真实本地假服务）；④ 上下文过长经真实对话链路如实呈现且无重试/换模型引导；
+    // ⑤ 限流结构化冷却（真实 402 假服务，不再靠「频率限制」字面量）；⑥ 界面错误条「主提示+换行+建议」；
+    // ⑦ lastErrorAdvice 清空/普通错误为空契约。
+    if (want(90)) {
+        bool ok90 = true;
+        QStringList why90;
+        auto expect90 = [&why90](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why90 << QString::fromUtf8(what); }
+        };
+        auto waitMs90 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        auto waitUntil90 = [](const std::function<bool()> &pred, int timeoutMs) {
+            QElapsedTimer t;
+            t.start();
+            while (!pred() && t.elapsed() < timeoutMs) {
+                QEventLoop loop;
+                QTimer::singleShot(5, &loop, &QEventLoop::quit);
+                loop.exec();
+            }
+            return pred();
+        };
+        auto takeBody90 = [](QTcpSocket *c, const std::shared_ptr<QByteArray> &buf,
+                             const std::shared_ptr<bool> &handled) -> QByteArray {
+            *buf += c->readAll();
+            if (*handled) return QByteArray();
+            const int sep = buf->indexOf("\r\n\r\n");
+            if (sep < 0) return QByteArray();
+            int contentLen = -1;
+            for (const QByteArray &line : buf->left(sep).split('\n')) {
+                const QByteArray l = line.trimmed();
+                if (l.toLower().startsWith("content-length:"))
+                    contentLen = l.mid(15).trimmed().toInt();
+            }
+            if (contentLen < 0 || buf->size() - (sep + 4) < contentLen) return QByteArray();
+            *handled = true;
+            return buf->mid(sep + 4, contentLen);
+        };
+        auto mkCtx90 = []() {
+            QList<ChatMessage> ctx;
+            ChatMessage u;
+            u.role = QStringLiteral("user");
+            u.content = QStringLiteral("你好");
+            ctx.append(u);
+            return ctx;
+        };
+
+        // ① 文案表：16 类主提示/建议 key 非空，两条迁移文案关键词不变
+        {
+            expect90(ok90, Text::Llm::kFirstTokenTimeout.contains(QStringLiteral("迟迟没有开始回答"))
+                          && Text::Llm::kFirstTokenTimeout.contains(QStringLiteral("%1")),
+                     "文案表：首字无响应模板迁入且关键词不变（含秒数占位）");
+            expect90(ok90, Text::Llm::kMidStreamStall.contains(QStringLiteral("中途停住"))
+                          && Text::Llm::kMidStreamStall.contains(QStringLiteral("已输出 %1 字"))
+                          && Text::Llm::kMidStreamStall.contains(QStringLiteral("%2 秒")),
+                     "文案表：中途停住模板迁入且关键词不变（含字数与秒数占位）");
+            const QStringList mainKeys = {
+                Text::Llm::kDnsFail, Text::Llm::kConnRefused, Text::Llm::kSslFail,
+                Text::Llm::kContextTooLong, Text::Llm::kRejected,
+            };
+            bool mainOk = true;
+            for (const QString &s : mainKeys) mainOk = mainOk && !s.isEmpty();
+            const QStringList adviceKeys = {
+                Text::Llm::kAdviceDnsFail, Text::Llm::kAdviceConnRefused, Text::Llm::kAdviceConnClosed,
+                Text::Llm::kAdviceSslFail, Text::Llm::kAdviceConnectTimeout, Text::Llm::kAdviceFirstToken,
+                Text::Llm::kAdviceMidStream, Text::Llm::kAdviceAuth, Text::Llm::kAdviceNotFound,
+                Text::Llm::kAdviceContextTooLong, Text::Llm::kAdviceTooFrequent, Text::Llm::kAdviceRateLimit,
+                Text::Llm::kAdviceQuota, Text::Llm::kAdviceServer5xx, Text::Llm::kAdviceOther4xx,
+                Text::Llm::kAdviceTruncated, Text::Llm::kAdviceEmptyOrToolCall, Text::Llm::kAdviceTimeout,
+                Text::Llm::kAdviceUnknown,
+            };
+            bool advOk = true;
+            for (const QString &s : adviceKeys) advOk = advOk && !s.isEmpty();
+            expect90(ok90, mainOk && advOk, "文案表：16 类新主提示与 19 条建议 key 均非空");
+        }
+
+        // ② 真实客户端：连接被拒 / 连接中断(无正文) / SSL 原文 → 网络错误枚举进分类（不再全落兜底）
+        {
+            // 2-a 连接被拒：拿一个刚释放的本地端口（listen 后立即 close，基本必然拒连）
+            int refusedPort = 0;
+            {
+                QTcpServer probe;
+                if (probe.listen(QHostAddress::LocalHost, 0)) {
+                    refusedPort = probe.serverPort();
+                    probe.close();
+                }
+            }
+            if (refusedPort > 0) {
+                OpenAiLlmClient real90a;
+                LlmConfig cfg;
+                cfg.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(refusedPort);
+                cfg.model = QStringLiteral("Qwen3");
+                cfg.apiKey = QStringLiteral("K");
+                real90a.setConfig(cfg);
+                int gotKind = 0;
+                QString gotMsg, gotAdvice;
+                int failCount = 0;
+                QObject::connect(&real90a, &ILlmClient::errorClassified, &real90a,
+                                 [&](int, int kind, const QString &advice) { gotKind = kind; gotAdvice = advice; });
+                QObject::connect(&real90a, &ILlmClient::failed, &real90a,
+                                 [&](int, const QString &msg) { gotMsg = msg; ++failCount; });
+                real90a.chat(mkCtx90());
+                const bool done = waitUntil90([&]() { return failCount > 0; }, 12000);
+                expect90(ok90, done && gotKind == int(LlmErrorKind::ConnRefused),
+                         "真实拒连：分类信号 kind=ConnRefused（不再落兜底 Unknown）");
+                expect90(ok90, gotMsg.contains(QStringLiteral("拒绝连接")) && !gotMsg.contains(QStringLiteral("连接模型服务失败")),
+                         "真实拒连：主提示为「模型服务拒绝连接」类文案（不落兜底原文）");
+                expect90(ok90, !gotAdvice.isEmpty() && gotAdvice == Text::Llm::kAdviceConnRefused,
+                         "真实拒连：结构化信号带建议（确认服务端已启动/端口）");
+            } else {
+                expect90(ok90, false, "本地端口探测失败（拒连场景）");
+            }
+
+            // 2-b 连接中断（无正文）：服务端发 200 头 + 3 字节后直接断开 → 分类 ConnClosed + 建议
+            {
+                QTcpServer srv;
+                if (srv.listen(QHostAddress::LocalHost, 0)) {
+                    QObject::connect(&srv, &QTcpServer::newConnection, &srv, [&]() {
+                        QTcpSocket *c = srv.nextPendingConnection();
+                        if (!c) return;
+                        auto buf = std::make_shared<QByteArray>();
+                        auto handled = std::make_shared<bool>(false);
+                        QObject::connect(c, &QTcpSocket::readyRead, &srv, [&, c, buf, handled]() {
+                            if (takeBody90(c, buf, handled).isNull()) return;
+                            // 真实 SSE 流：chunked 编码（多数服务端如此），发完响应头后连接被异常掐断
+                            // （服务端超时/负载过高，客户端视角即「中途断开了连接」）。
+                            c->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                                     "Transfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n");
+                            c->flush();
+                            QTimer::singleShot(30, c, [c]() { c->abort(); });
+                        });
+                    });
+                    OpenAiLlmClient real90b;
+                    LlmConfig cfg;
+                    cfg.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv.serverPort());
+                    cfg.model = QStringLiteral("Qwen3");
+                    cfg.apiKey = QStringLiteral("K");
+                    real90b.setConfig(cfg);
+                    int gotKind = 0;
+                    QString gotMsg, gotAdvice;
+                    int failCount = 0;
+                    QObject::connect(&real90b, &ILlmClient::errorClassified, &real90b,
+                                     [&](int, int kind, const QString &advice) { gotKind = kind; gotAdvice = advice; });
+                    QObject::connect(&real90b, &ILlmClient::failed, &real90b,
+                                     [&](int, const QString &msg) { gotMsg = msg; ++failCount; });
+                    real90b.chat(mkCtx90());
+                    const bool done = waitUntil90([&]() { return failCount > 0; }, 4000);
+                    expect90(ok90, done && gotKind == int(LlmErrorKind::ConnClosed)
+                                  && gotMsg.contains(QStringLiteral("断开")) && !gotAdvice.isEmpty(),
+                             "真实连接中断：分类 ConnClosed + 主提示含「断开」+ 带建议");
+                } else {
+                    expect90(ok90, false, "本地 mock 服务启动失败（连接中断）");
+                }
+            }
+
+            // 2-c SSL 握手失败原文（纯函数入口，不真起 TLS）：分类 SslFail
+            {
+                const LlmErrorInfo ssl = llmClassifyError(
+                    QStringLiteral("SSL handshake failed"), 0, LlmNetError::SslHandshakeFailed);
+                expect90(ok90, ssl.kind == LlmErrorKind::SslFail && !ssl.advice.isEmpty()
+                              && ssl.main.contains(QStringLiteral("HTTPS")),
+                         "SSL 握手失败：分类 SslFail + 主提示含 HTTPS + 带建议");
+            }
+        }
+
+        // ③ 首字超时与中途停住：真实本地假服务触发，failed 文本带建议（建议由分类信号送达）
+        {
+            // 3-a 首字不来
+            {
+                QTcpServer srv;
+                if (srv.listen(QHostAddress::LocalHost, 0)) {
+                    QObject::connect(&srv, &QTcpServer::newConnection, &srv, [&]() {
+                        srv.nextPendingConnection();   // 接受连接不回字节
+                    });
+                    OpenAiLlmClient real90c;
+                    real90c.setIdleTimeoutsForTest(300, 300);
+                    LlmConfig cfg;
+                    cfg.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv.serverPort());
+                    cfg.model = QStringLiteral("Qwen3");
+                    cfg.apiKey = QStringLiteral("K");
+                    real90c.setConfig(cfg);
+                    int kind = 0;
+                    QString advice, msg;
+                    QObject::connect(&real90c, &ILlmClient::errorClassified, &real90c,
+                                     [&](int, int k, const QString &a) { kind = k; advice = a; });
+                    QObject::connect(&real90c, &ILlmClient::failed, &real90c,
+                                     [&](int, const QString &m) { msg = m; });
+                    real90c.chat(mkCtx90());
+                    const bool done = waitUntil90([&]() { return !msg.isEmpty(); }, 3000);
+                    expect90(ok90, done && kind == int(LlmErrorKind::FirstTokenTimeout)
+                                  && msg.contains(QStringLiteral("迟迟没有开始回答"))
+                                  && !msg.contains(QStringLiteral("中途停住"))
+                                  && advice == Text::Llm::kAdviceFirstToken,
+                             "首字超时：分类 FirstTokenTimeout + 关键词不变 + 带「稍后重试/换模型」建议");
+                } else {
+                    expect90(ok90, false, "本地 mock 服务启动失败（首字超时）");
+                }
+            }
+            // 3-b 中途停住
+            {
+                QTcpServer srv;
+                if (srv.listen(QHostAddress::LocalHost, 0)) {
+                    QObject::connect(&srv, &QTcpServer::newConnection, &srv, [&]() {
+                        QTcpSocket *c = srv.nextPendingConnection();
+                        if (!c) return;
+                        auto buf = std::make_shared<QByteArray>();
+                        auto handled = std::make_shared<bool>(false);
+                        QObject::connect(c, &QTcpSocket::readyRead, &srv, [&, c, buf, handled]() {
+                            if (takeBody90(c, buf, handled).isNull()) return;
+                            c->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                                     "Connection: keep-alive\r\n\r\n"
+                                     "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\n");
+                            c->flush();
+                        });
+                    });
+                    OpenAiLlmClient real90d;
+                    real90d.setIdleTimeoutsForTest(300, 300);
+                    LlmConfig cfg;
+                    cfg.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv.serverPort());
+                    cfg.model = QStringLiteral("Qwen3");
+                    cfg.apiKey = QStringLiteral("K");
+                    real90d.setConfig(cfg);
+                    int kind = 0;
+                    QString advice, msg;
+                    QObject::connect(&real90d, &ILlmClient::errorClassified, &real90d,
+                                     [&](int, int k, const QString &a) { kind = k; advice = a; });
+                    QObject::connect(&real90d, &ILlmClient::failed, &real90d,
+                                     [&](int, const QString &m) { msg = m; });
+                    real90d.chat(mkCtx90());
+                    const bool done = waitUntil90([&]() { return !msg.isEmpty(); }, 3000);
+                    expect90(ok90, done && kind == int(LlmErrorKind::MidStreamStall)
+                                  && msg.contains(QStringLiteral("已输出 2 字"))
+                                  && advice == Text::Llm::kAdviceMidStream,
+                             "中途停住：分类 MidStreamStall + 字数不变 + 带「重试/继续」建议");
+                } else {
+                    expect90(ok90, false, "本地 mock 服务启动失败（中途停住）");
+                }
+            }
+        }
+
+        // ④ 上下文过长经真实对话链路（OpenAiLlmClient + ConversationExtension + 本地假服务 400）：
+        //    如实呈现类别与建议，不触发重试/换模型引导
+        // ⑤ 限流结构化冷却（真实 402 假服务）：冷却窗口内不再发请求，不依赖「频率限制」字面量
+        {
+            QTemporaryDir tmp90;
+            expect90(ok90, tmp90.isValid(), "临时保存根可用");
+            if (tmp90.isValid()) {
+                const QString savedRoot90 = DataPaths::saveRoot();
+                DataPaths::setSaveRoot(tmp90.path());
+
+                // ④ 上下文过长：假服务只回 400 context_length_exceeded（不重试应恰 1 次请求）
+                {
+                    QTcpServer srv;
+                    int reqCount = 0;
+                    if (srv.listen(QHostAddress::LocalHost, 0)) {
+                        QObject::connect(&srv, &QTcpServer::newConnection, &srv, [&]() {
+                            QTcpSocket *c = srv.nextPendingConnection();
+                            if (!c) return;
+                            auto buf = std::make_shared<QByteArray>();
+                            auto handled = std::make_shared<bool>(false);
+                            QObject::connect(c, &QTcpSocket::readyRead, &srv, [&, c, buf, handled]() {
+                                if (takeBody90(c, buf, handled).isNull()) return;
+                                ++reqCount;
+                                const QByteArray err = QByteArrayLiteral(
+                                    "{\"error\":{\"message\":\"This model's maximum context length is 128000 tokens. "
+                                    "Please reduce the length of the messages.\",\"type\":\"invalid_request_error\","
+                                    "\"code\":\"context_length_exceeded\"}}");
+                                c->write("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
+                                         "Connection: close\r\nContent-Length: "
+                                         + QByteArray::number(err.size()) + "\r\n\r\n" + err);
+                                c->flush();
+                                c->disconnectFromHost();
+                            });
+                        });
+                        FakeCreds creds;
+                        OpenAiLlmClient real;
+                        CapabilityBus bus;
+                        ConversationExtension ext(&real, &creds, &bus);
+                        ext.initialize();
+                        ext.setEnabled(true);
+                        ext.saveApiConfig(QStringLiteral("http://127.0.0.1:%1/v1").arg(srv.serverPort()),
+                                          QStringLiteral("Qwen3"), QStringLiteral("K"));
+                        ext.clearHistory();
+                        const bool sent = ext.sendMessage(QStringLiteral("请把这段很长的内容全部总结一下"));
+                        const bool done = waitUntil90([&]() { return !ext.busy() && !ext.lastError().isEmpty(); }, 4000);
+                        waitMs90(250);
+                        expect90(ok90, sent && done, "上下文过长：真实对话链路收到失败（前置）");
+                        expect90(ok90, ext.lastError() == Text::Llm::kContextTooLong,
+                                 "上下文过长：lastError 为主提示「内容太长超出上下文上限」");
+                        expect90(ok90, ext.lastErrorAdvice() == Text::Llm::kAdviceContextTooLong
+                                      && ext.lastErrorAdvice().contains(QStringLiteral("新开会话")),
+                                 "上下文过长：lastErrorAdvice 给出「新开会话/缩短消息」建议");
+                        expect90(ok90, !ext.lastError().contains(QStringLiteral("换个模型"))
+                                      && !ext.lastErrorAdvice().contains(QStringLiteral("换个模型")),
+                                 "上下文过长：不引导换模型（截断/长度问题不误报为模型不可用）");
+                        expect90(ok90, reqCount == 1,
+                                 "上下文过长：不触发自动重试（只发 1 次请求）");
+                        ext.shutdown();
+                    } else {
+                        expect90(ok90, false, "本地 mock 服务启动失败（上下文过长）");
+                    }
+                }
+
+                // ⑤ 限流结构化冷却：真实 402（FREE_LIMIT Retry after 37s）→ 冷却窗口内新消息不发请求
+                {
+                    QTcpServer srv;
+                    int reqCount = 0;
+                    if (srv.listen(QHostAddress::LocalHost, 0)) {
+                        QObject::connect(&srv, &QTcpServer::newConnection, &srv, [&]() {
+                            QTcpSocket *c = srv.nextPendingConnection();
+                            if (!c) return;
+                            auto buf = std::make_shared<QByteArray>();
+                            auto handled = std::make_shared<bool>(false);
+                            QObject::connect(c, &QTcpSocket::readyRead, &srv, [&, c, buf, handled]() {
+                                if (takeBody90(c, buf, handled).isNull()) return;
+                                ++reqCount;
+                                const QByteArray err = QByteArrayLiteral(
+                                    "{\"error\":{\"code\":\"FREE_LIMIT\",\"message\":\"Retry after 37s\"}}");
+                                c->write("HTTP/1.1 402 Payment Required\r\nContent-Type: application/json\r\n"
+                                         "Connection: close\r\nContent-Length: "
+                                         + QByteArray::number(err.size()) + "\r\n\r\n" + err);
+                                c->flush();
+                                c->disconnectFromHost();
+                            });
+                        });
+                        FakeCreds creds;
+                        OpenAiLlmClient real;
+                        CapabilityBus bus;
+                        ConversationExtension ext(&real, &creds, &bus);
+                        ext.initialize();
+                        ext.setEnabled(true);
+                        ext.saveApiConfig(QStringLiteral("http://127.0.0.1:%1/v1").arg(srv.serverPort()),
+                                          QStringLiteral("Qwen3"), QStringLiteral("K"));
+                        ext.clearHistory();
+                        const bool sent = ext.sendMessage(QStringLiteral("今天天气怎么样"));
+                        const bool done = waitUntil90([&]() { return !ext.busy() && !ext.lastError().isEmpty(); }, 4000);
+                        waitMs90(200);
+                        expect90(ok90, sent && done && reqCount == 1, "限流：真实 402 首次请求到达假服务并报错");
+                        expect90(ok90, ext.lastError().contains(QStringLiteral("37")),
+                                 "限流：主提示保留等待秒数（37 秒）");
+                        expect90(ok90, ext.lastErrorAdvice() == Text::Llm::kAdviceRateLimit,
+                                 "限流：建议为 kAdviceRateLimit（结构化，不靠字面量）");
+                        const bool sent2 = ext.sendMessage(QStringLiteral("那明天呢"));
+                        waitMs90(400);
+                        expect90(ok90, sent2 && reqCount == 1,
+                                 "限流：冷却窗口内新消息不发请求（结构化分类启动冷却）");
+                        const QVariantList msgs = ext.messages();
+                        const QString lastMsg = msgs.isEmpty() ? QString()
+                                                               : msgs.last().toMap().value(QStringLiteral("content")).toString();
+                        expect90(ok90, lastMsg.contains(QStringLiteral("限流")),
+                                 "限流：冷却窗口内给降级提示（含「限流」）");
+                        ext.shutdown();
+                    } else {
+                        expect90(ok90, false, "本地 mock 服务启动失败（限流冷却）");
+                    }
+                }
+
+                // ⑥ 界面错误条：真实本地假服务 401（密钥无效）→ 分类与建议自然产生 → 错误条显示
+                {
+                    ConversationExtension *conv90 = core.conversation();
+                    if (conv90) {
+                        ILlmClient *origLlm = conv90->llmClient();
+                        QTcpServer srv;
+                        if (srv.listen(QHostAddress::LocalHost, 0)) {
+                            QObject::connect(&srv, &QTcpServer::newConnection, &srv, [&]() {
+                                QTcpSocket *c = srv.nextPendingConnection();
+                                if (!c) return;
+                                auto buf = std::make_shared<QByteArray>();
+                                auto handled = std::make_shared<bool>(false);
+                                QObject::connect(c, &QTcpSocket::readyRead, &srv,
+                                                 [&, c, buf, handled]() {
+                                    if (takeBody90(c, buf, handled).isNull()) return;
+                                    const QByteArray err = QByteArrayLiteral(
+                                        "{\"error\":{\"message\":\"Incorrect API key provided\","
+                                        "\"type\":\"invalid_request_error\",\"code\":\"invalid_api_key\"}}");
+                                    c->write("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\n"
+                                             "Connection: close\r\nContent-Length: "
+                                             + QByteArray::number(err.size()) + "\r\n\r\n" + err);
+                                    c->flush();
+                                    c->disconnectFromHost();
+                                });
+                            });
+                            OpenAiLlmClient real90ui;
+                            LlmConfig cfg;
+                            cfg.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv.serverPort());
+                            cfg.model = QStringLiteral("Qwen3");
+                            cfg.apiKey = QStringLiteral("bad-key");
+                            real90ui.setConfig(cfg);
+                            core.handleCommandForTest(QStringLiteral("open-chat"), QString());
+                            waitMs90(300);
+                            conv90->clearHistory();
+                            conv90->setLlmForTest(&real90ui);
+                            const bool sent = conv90->sendMessage(QStringLiteral("请简单介绍一下你自己"));
+                            // 主窗带飞书桥，消息经桥异步落到 dispatchChat（真实链路）；等 401 落地
+                            const bool done = waitUntil90(
+                                [conv90]() { return !conv90->lastError().isEmpty(); }, 5000);
+                            expect90(ok90, sent && done && conv90->lastError() == Text::Llm::kBadKey
+                                          && conv90->lastErrorAdvice() == Text::Llm::kAdviceAuth,
+                                     "错误条：真实 401 → 主提示与建议自然落地");
+                            auto ux90 = [&core]() {
+                                return core.handleCommandForTest(QStringLiteral("chat-ux-state"), QString())
+                                           .value(QStringLiteral("ux")).toObject();
+                            };
+                            waitMs90(150);
+                            const QJsonObject ux1 = ux90();
+                            expect90(ok90, ux1.value(QStringLiteral("errorBarTextFound")).toBool()
+                                          && ux1.value(QStringLiteral("errorBarText")).toString()
+                                                 == Text::Llm::kBadKey + QStringLiteral("\n") + Text::Llm::kAdviceAuth,
+                                     "错误条：界面文本 = 主提示 + 换行 + 建议");
+                            expect90(ok90, ux1.value(QStringLiteral("errorBarVisible")).toBool(),
+                                     "错误条：有错误时错误条可见");
+                            // 清空 → 错误条隐藏（文本为空）
+                            conv90->clearErrorForTest();
+                            waitMs90(150);
+                            const QJsonObject ux2 = ux90();
+                            expect90(ok90, !ux2.value(QStringLiteral("errorBarVisible")).toBool()
+                                          && ux2.value(QStringLiteral("errorBarText")).toString().isEmpty(),
+                                     "错误条：清空错误后错误条隐藏（文本为空）");
+                            // 无建议的普通错误 → 只显示单行主提示（真实场景：附带不存在的图片被拒）
+                            const QString missing90 =
+                                tmp90.path() + QStringLiteral("/no-such-image-90.png");
+                            const bool sentBadImg =
+                                conv90->sendMessageWithImages(QStringLiteral("看这张图"), QStringList{missing90});
+                            waitMs90(150);
+                            const QJsonObject ux3 = ux90();
+                            expect90(ok90, !sentBadImg && conv90->lastErrorAdvice().isEmpty()
+                                          && conv90->lastError().contains(QStringLiteral("图片"))
+                                          && ux3.value(QStringLiteral("errorBarText")).toString()
+                                                 == conv90->lastError(),
+                                     "错误条：无建议时只显示单行主提示（真实缺图错误）");
+                            // id<=0 的分类信号被拒绝（不污染建议；防残留计时器幽灵事件）
+                            conv90->clearErrorForTest();
+                            conv90->injectErrorClassifiedForTest(0, int(LlmErrorKind::Auth),
+                                                                 Text::Llm::kAdviceAuth);
+                            conv90->injectErrorForTest(Text::Llm::kBadKey);
+                            waitMs90(120);
+                            expect90(ok90, conv90->lastErrorAdvice().isEmpty(),
+                                     "错误条：id<=0 的分类信号被拒绝（不污染建议）");
+                            conv90->setLlmForTest(origLlm);
+                            conv90->clearHistory();
+                        } else {
+                            expect90(ok90, false, "本地 mock 服务启动失败（错误条 401）");
+                        }
+                    } else {
+                        expect90(ok90, false, "conversation 扩展不存在");
+                    }
+                }
+
+                DataPaths::setSaveRoot(savedRoot90);
+            }
+        }
+
+        // ⑦ 契约：正常完成清空建议 / 普通错误（未配置）建议为空 / 切会话清空 / 分类建议随之清空
+        {
+            FakeCreds creds;
+            FakeLlmClient fake;
+            CapabilityBus bus;
+            ConversationExtension ext(&fake, &creds, &bus);
+            ext.initialize();
+            ext.setEnabled(true);
+            ext.saveApiConfig(QStringLiteral("http://fake.local/v1"), QStringLiteral("Qwen3"),
+                              QStringLiteral("k"));
+            ext.clearHistory();
+            // 7-a 带建议的错误 → 下一轮正常完成清空（lastError 与 lastErrorAdvice 都空）
+            fake.script.clear();
+            FakeLlmClient::Step fail;
+            fail.kind = FakeLlmClient::Fail;
+            fail.text = QStringLiteral("接口有频率限制（每 45 秒 1 条消息），请等 37 秒再发。");
+            fake.script.append(fail);
+            ext.sendMessage(QStringLiteral("你好"));
+            waitUntil90([&ext]() { return !ext.busy() && !ext.lastError().isEmpty(); }, 3000);
+            expect90(ok90, !ext.lastErrorAdvice().isEmpty(),
+                     "契约：文本回退识别限流并给出建议（兼容旧替身注入）");
+            // 清掉冷却（换替身会清冷却窗口），再发一轮正常完成
+            FakeLlmClient fake2;
+            FakeLlmClient::Step fin;
+            fin.kind = FakeLlmClient::Final;
+            fin.text = QStringLiteral("正常回复");
+            fake2.script.append(fin);
+            ext.setLlmForTest(&fake2);
+            expect90(ok90, ext.lastError().isEmpty() && ext.lastErrorAdvice().isEmpty(),
+                     "契约：setLlmForTest 清空错误与建议");
+            ext.sendMessage(QStringLiteral("再来一次"));
+            const bool doneOk = waitUntil90([&ext]() { return !ext.busy() && ext.totalCount() >= 2; }, 4000);
+            expect90(ok90, doneOk && ext.lastError().isEmpty() && ext.lastErrorAdvice().isEmpty(),
+                     "契约：正常完成清空错误与建议");
+            // 7-b 普通错误（未配置）建议为空：真实场景——用户还没配 AI 接口，直接发带图消息
+            // （纯文本未配置会先走本地承接，不会被这条路径拦）
+            ext.clearHistory();
+            FakeLlmClient fakeUncfg;
+            fakeUncfg.configured = false;
+            ext.setLlmForTest(&fakeUncfg);
+            {
+                QTemporaryDir tmpImg90;
+                QImage tiny90(4, 4, QImage::Format_RGB32);
+                tiny90.fill(QColor(200, 30, 30));
+                const QString img90 = tmpImg90.path() + QStringLiteral("/e90-notcfg.png");
+                tiny90.save(img90, "PNG");
+                const bool sentNoCfg =
+                    ext.sendMessageWithImages(QStringLiteral("看这张图"), QStringList{img90});
+                expect90(ok90, !sentNoCfg && ext.lastError() == Text::Conv::kNotConfigured
+                              && ext.lastErrorAdvice().isEmpty(),
+                         "契约：普通错误（未配置）只给主提示，建议为空");
+            }
+            // 7-c 真实 400 上下文过长 → 主提示 + 建议同时落地；切新会话（reloadHistory）清空两者
+            {
+                QTcpServer srv;
+                if (srv.listen(QHostAddress::LocalHost, 0)) {
+                    QObject::connect(&srv, &QTcpServer::newConnection, &srv, [&]() {
+                        QTcpSocket *c = srv.nextPendingConnection();
+                        if (!c) return;
+                        auto buf = std::make_shared<QByteArray>();
+                        auto handled = std::make_shared<bool>(false);
+                        QObject::connect(c, &QTcpSocket::readyRead, &srv, [&, c, buf, handled]() {
+                            if (takeBody90(c, buf, handled).isNull()) return;
+                            const QByteArray err = QByteArrayLiteral(
+                                "{\"error\":{\"message\":\"This model's maximum context length is 128000 tokens. "
+                                "Please reduce the length of the messages.\",\"type\":\"invalid_request_error\","
+                                "\"code\":\"context_length_exceeded\"}}");
+                            c->write("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
+                                     "Connection: close\r\nContent-Length: "
+                                     + QByteArray::number(err.size()) + "\r\n\r\n" + err);
+                            c->flush();
+                            c->disconnectFromHost();
+                        });
+                    });
+                    OpenAiLlmClient real90c;
+                    ext.setLlmForTest(&real90c);
+                    ext.saveApiConfig(QStringLiteral("http://127.0.0.1:%1/v1").arg(srv.serverPort()),
+                                      QStringLiteral("Qwen3"), QStringLiteral("K"));
+                    ext.clearHistory();
+                    const bool sent3 = ext.sendMessage(QStringLiteral("请把这段很长的内容全部总结一下"));
+                    const bool done3 = waitUntil90(
+                        [&ext]() { return !ext.busy() && !ext.lastError().isEmpty(); }, 5000);
+                    expect90(ok90, sent3 && done3 && ext.lastError() == Text::Llm::kContextTooLong
+                                  && ext.lastErrorAdvice() == Text::Llm::kAdviceContextTooLong,
+                             "契约：真实 400 → 主提示 + 建议同时落地");
+                    const QString newId = ext.newSession();
+                    waitMs90(200);
+                    expect90(ok90, !newId.isEmpty()
+                                  && ext.lastError().isEmpty() && ext.lastErrorAdvice().isEmpty(),
+                             "契约：切新会话清空错误与建议");
+                } else {
+                    expect90(ok90, false, "本地 mock 服务启动失败（切会话清空）");
+                }
+            }
+            ext.setLlmForTest(nullptr);
+            ext.shutdown();
+        }
+
+        if (!ok90)
+            qWarning().noquote() << "[DeskMate][selftest] E90 失败原因：" << why90.join(QStringLiteral("；"));
+        check(90, ok90, "错误分型与可操作建议：16类分类/网络错误枚举/首字与中途带建议/上下文过长/限流结构化冷却/错误条主提示+建议/清空契约");
+    } else skip(90, "错误分型与可操作建议");
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")
                              .arg(pass).arg(fail);

@@ -1,6 +1,7 @@
 #include "ConversationExtension.h"
 #include "integration/ConversationFormat.h"
 #include "integration/ContextBudget.h"   // T-1038（D-143）：上下文预算治理纯函数
+#include "integration/LlmErrorText.h"   // T-1039（D-143）：错误分型纯函数
 #include "interfaces/TextCatalog.h"
 #include "interfaces/TextBridge.h"
 #include <algorithm>
@@ -123,9 +124,10 @@ void ConversationExtension::setBusy(bool b)
     emit busyChanged();
 }
 
-void ConversationExtension::setError(const QString &e)
+void ConversationExtension::setError(const QString &e, const QString &advice)
 {
     m_lastError = e;
+    m_lastErrorAdvice = advice;
     emit errorChanged();
 }
 
@@ -164,6 +166,7 @@ void ConversationExtension::connectLlm()
     connect(m_llm, &ILlmClient::deltaReceived, this, &ConversationExtension::onDelta);
     connect(m_llm, &ILlmClient::finished, this, &ConversationExtension::onFinished);
     connect(m_llm, &ILlmClient::failed, this, &ConversationExtension::onFailed);
+    connect(m_llm, &ILlmClient::errorClassified, this, &ConversationExtension::onErrorClassified);
     connect(m_llm, &ILlmClient::toolCallsReceived, this, &ConversationExtension::onToolCalls);
     connect(m_llm, &ILlmClient::reasoningReceived, this, &ConversationExtension::onReasoning);
     connect(m_llm, &ILlmClient::imageReceived, this,
@@ -313,10 +316,7 @@ void ConversationExtension::reloadHistory(const QJsonArray &messages)
     m_lastUserText.clear();
     m_skills->resetIntentMemory();
     m_skills->loadLearned();
-    if (!m_lastError.isEmpty()) {
-        m_lastError.clear();
-        emit errorChanged();
-    }
+    clearError();
     emit streamingChanged();
     emit messagesChanged();
     emit visibleMessagesChanged();
@@ -505,7 +505,7 @@ bool ConversationExtension::sendMessageWithAttachments(const QString &text,
         setError(Text::Conv::kNotConfigured);
         return false;
     }
-    setError(QString());
+    clearError();
     // T-1037（D-142）：m_suppressTools / m_lastUserText / m_pseudoRetry 必须在**所有**
     // 消息形态（纯文本、带图片/附件、纯附件）发出请求前按本轮文本重算。旧实现只在
     // 「纯文本+无图无附件」分支赋值，上一条若是询问句（suppress=true），下一条带图/附件
@@ -747,18 +747,8 @@ void ConversationExtension::onFailed(int requestId, const QString &message)
     clearTurnMeta();
     resetToolLoop();
     setBusy(false);
-    setError(message);
-    // T-1015（D）：限流错误 → 记冷却窗口，窗口内新消息降级提示不发请求。
-    // 判据与 llmFriendlyError 同源：402/FREE_LIMIT 文案含「频率限制」；
-    // 秒数从「请等 N 秒」解析，无秒数按 60（与 llmRetryAfterSeconds 默认一致）。
-    if (message.contains(QStringLiteral("频率限制"))) {
-        int waitSec = 60;
-        static const QRegularExpression waitRe(QStringLiteral("请等\\s*(\\d+)\\s*秒"));
-        const auto m = waitRe.match(message);
-        if (m.hasMatch())
-            waitSec = m.captured(1).toInt();
-        m_rateLimitUntil = QDateTime::currentDateTime().addSecs(waitSec);
-    }
+    // T-1039（D-143）：错误分类落地（建议 + 限流冷却按结构化类别，不再匹配「频率限制」字面量）。
+    applyFailure(requestId, message);
     emit streamingChanged();
 }
 
@@ -916,6 +906,7 @@ void ConversationExtension::setLlmForTest(ILlmClient *llm)
     if (m_llm) {
         connectLlm();
         m_lastError.clear();
+        m_lastErrorAdvice.clear();
         setBusy(false);
         m_activeRequest = 0;
         m_suppressTools = false;

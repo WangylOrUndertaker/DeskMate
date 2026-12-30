@@ -45,6 +45,8 @@ class ConversationExtension : public QObject, public IFeature
     // T-1024（D-134）：流式步骤时间线（已完成步骤：think/tool 有序，各带 {kind,text/name,ms,...}）。
     Q_PROPERTY(QVariantList streamingSteps READ streamingSteps NOTIFY streamingChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY errorChanged)
+    // T-1039（D-143）：错误可操作建议（一行）；lastError 纯文本契约不变，界面错误条合并展示。
+    Q_PROPERTY(QString lastErrorAdvice READ lastErrorAdvice NOTIFY errorChanged)
     Q_PROPERTY(bool configured READ configured NOTIFY configChanged)
     Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged)
     Q_PROPERTY(QVariantList visibleMessages READ visibleMessages NOTIFY visibleMessagesChanged)
@@ -142,6 +144,7 @@ public:
     // T-1024（D-134）：已完成步骤的只读视图（进行中的思考仍是 streamingThinking 面板）。
     QVariantList streamingSteps() const { return m_toolLoop->pendingSteps().toVariantList(); }
     QString lastError() const { return m_lastError; }
+    QString lastErrorAdvice() const { return m_lastErrorAdvice; }
     bool configured() const;
     QJsonArray messagesJson() const;
     QVariantList messages() const;
@@ -181,6 +184,8 @@ public:
     Q_INVOKABLE int injectMessageForTest(const QString &role, const QString &content);
     Q_INVOKABLE void truncateHistoryForTest(int length);
     Q_INVOKABLE void injectErrorForTest(const QString &msg);
+    // T-1039（D-143）：测试用——清空错误（含建议），验证清空契约。
+    Q_INVOKABLE void clearErrorForTest() { clearError(); }
     Q_INVOKABLE void simulateFinishedForTest(const QString &fullText);
     // T-1022（D-132）：模拟「流式进行中」——把 streamingText 置为 text 并置 busy（不落盘）。
     Q_INVOKABLE void simulateStreamingForTest(const QString &text);
@@ -213,6 +218,9 @@ public:
     // （不写 lastError、不污染 conn-state.json、不影响探针状态）。
     void injectFailedEventForTest(int requestId, const QString &message)
     { onFailed(requestId, message); }
+    // T-1039（D-143）：测试用——模拟结构化分类信号（真实客户端在 failed 之前发出）。
+    void injectErrorClassifiedForTest(int requestId, int kind, const QString &advice)
+    { onErrorClassified(requestId, kind, advice); }
 
     // ---- T-1014：滚动时序控制器对外（QML 绑定/调用，行为不变）----
     // T-1022（D-132）：一行转发定义内联在头文件（S10 门面 ≤1000 行）。
@@ -256,6 +264,8 @@ private slots:
     void onDelta(int requestId, const QString &text);
     void onFinished(int requestId, const QString &fullText);
     void onFailed(int requestId, const QString &message);
+    // T-1039（D-143）：结构化错误分类信号（真实客户端在 failed 之前同步发出）。
+    void onErrorClassified(int requestId, int kind, const QString &advice);
     void onToolCalls(int requestId, const QList<ToolCall> &calls);
 
 private:
@@ -288,7 +298,10 @@ private:
     QList<ChatMessage> buildContext() const;
     void wireUnits();
     void setBusy(bool b);
-    void setError(const QString &e);
+    void setError(const QString &e, const QString &advice = QString());
+    void clearError();
+    // T-1039（D-143）：错误分类落地（建议/限流冷却），定义在 ConversationLoopGuard.cpp（S10 门面瘦身）。
+    void applyFailure(int requestId, const QString &message);
     void reloadHistory(const QJsonArray &messages);
 
     ILlmClient *m_llm = nullptr;
@@ -315,6 +328,11 @@ private:
     QString m_streamingText;
     QStringList m_pendingReplyImages;
     QString m_lastError;
+    // T-1039（D-143）：结构化错误分类（由 errorClassified 记录，onFailed 消费一次即清）。
+    QString m_lastErrorAdvice;
+    int m_clsRequest = 0;
+    int m_clsKind = 0;
+    QString m_clsAdvice;
     int m_activeRequest = 0;
     int m_panelRequestCount = 0;
     bool m_busy = false;
