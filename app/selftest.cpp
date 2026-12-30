@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E87 断言。
+// 进程内行为自检（--selftest）：E1~E88 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -384,7 +384,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E87 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E88 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -7867,6 +7867,135 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             qWarning().noquote() << "[DeskMate][selftest] E87 失败原因：" << why87.join(QStringLiteral("；"));
         check(87, ok87, "本地命令与文件读取缺陷修复：待办提参id/write_file裸文件名/空文件读取/大文档续读/suppress重算");
     } else skip(87, "本地命令与文件读取缺陷修复");
+
+    // ---- T-1038 / D-143：上下文治理——长对话历史预算裁剪 + 较早消息摘要压缩（E88，B 档）----
+    // 真实链路（ConversationExtension → 假模型客户端）：40 条长历史 → 上下文条数 ≤22（1 system + ≤20 历史 + 1 末条）、
+    // 恰好一条 system 置顶且含「较早 N 条已省略」摘要说明、最近一轮完整、总字符明显低于全量原文。
+    if (want(88)) {
+        bool ok88 = true;
+        QStringList why88;
+        auto expect88 = [&why88](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why88 << QString::fromUtf8(what); }
+        };
+        auto waitMs88 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        auto waitUntil88 = [&waitMs88](const std::function<bool()> &pred, int timeoutMs) {
+            QElapsedTimer t;
+            t.start();
+            while (!pred() && t.elapsed() < timeoutMs) waitMs88(20);
+            return pred();
+        };
+        QTemporaryDir tmp88;
+        expect88(ok88, tmp88.isValid(), "临时目录可用");
+        if (tmp88.isValid()) {
+            const QString savedRoot88 = DataPaths::saveRoot();
+            DataPaths::setSaveRoot(tmp88.path());
+            FakeCreds creds88;
+            FakeLlmClient fake88;
+            CapabilityBus bus88;
+            ConversationExtension ext88(&fake88, &creds88, &bus88);
+            ext88.initialize();
+            ext88.setEnabled(true);
+            ext88.saveApiConfig(QStringLiteral("http://fake.local/v1"), QStringLiteral("Qwen3"),
+                                QStringLiteral("k"));
+            ext88.clearHistory();
+            fake88.seen.clear();
+            fake88.seenTools.clear();
+
+            // 注入 40 条长历史（每条 ~1500 字符 → 全量约 60000 字符，远超 12000 总预算）
+            const QString filler(1500, QLatin1Char('z'));
+            for (int i = 0; i < 40; ++i) {
+                const QString role = (i % 2 == 0) ? QStringLiteral("user")
+                                                  : QStringLiteral("assistant");
+                ext88.injectMessageForTest(role, QStringLiteral("历史%1 ").arg(i) + filler);
+            }
+            const bool sent = ext88.sendMessage(QStringLiteral("E88_LAST_QUESTION"));
+            const bool done = waitUntil88([&ext88]() { return !ext88.busy(); }, 4000);
+            expect88(ok88, sent && done && !fake88.seen.isEmpty(), "发消息后假模型收到上下文");
+            if (!fake88.seen.isEmpty()) {
+                const QList<ChatMessage> ctx = fake88.seen.last();
+                // ① 条数上限：1 system + ≤20 较早历史 + 1 最后一条
+                expect88(ok88, ctx.size() <= 22,
+                         "上下文消息数 ≤22（条数预算生效）");
+                // ② 恰好一条 system 且置顶
+                int sysCount = 0;
+                for (int i = 0; i < ctx.size(); ++i) {
+                    if (ctx.at(i).role == QLatin1String("system")) {
+                        ++sysCount;
+                        expect88(ok88, i == 0, "system 消息置顶");
+                    }
+                }
+                expect88(ok88, sysCount == 1, "出站恰好一条 system 消息");
+                // ③ 系统消息含摘要说明 + 保留系统提示主体
+                const QString sysC = ctx.isEmpty() ? QString() : ctx.at(0).content;
+                expect88(ok88, sysC.contains(QStringLiteral("根据更早对话整理的摘要")),
+                         "系统消息含摘要说明");
+                expect88(ok88, sysC.contains(QStringLiteral("条已省略")), "摘要说明带省略条数");
+                expect88(ok88, sysC.contains(Text::Conv::kSystemPrompt), "系统提示主体仍在");
+                // ④ 摘要行格式（用户: / 助手:）
+                expect88(ok88, sysC.contains(QStringLiteral("用户: ")) || sysC.contains(QStringLiteral("助手: ")),
+                         "摘要行带 用户:/助手: 前缀");
+                // ⑤ 最近一轮完整（最后一条 = 本轮用户消息，原样）
+                expect88(ok88, ctx.last().role == QLatin1String("user")
+                              && ctx.last().content == QStringLiteral("E88_LAST_QUESTION"),
+                         "最近一条消息原样保留");
+                // ⑥ 总字符明显低于全量原文（40×1500+ 约 60000 → 预算后应远小于其一半）
+                int totalCtxChars = 0;
+                for (const ChatMessage &m : ctx)
+                    totalCtxChars += m.content.size();
+                expect88(ok88, totalCtxChars < 30000,
+                         "上下文总字符明显低于全量原文");
+                // ⑦ 较早历史被裁剪：不再出现 0 号历史（被丢进摘要）
+                bool hasHist0 = false;
+                for (const ChatMessage &m : ctx) {
+                    if (m.content.contains(QStringLiteral("历史0 ")))
+                        hasHist0 = true;
+                }
+                expect88(ok88, !hasHist0, "最早的历史已被预算裁掉（进摘要）");
+            }
+            // ⑧ 最近一条带 64KB 附件的消息不被预算截断（E71 同款硬豁免，真实附件经 buildContext）
+            {
+                const QString bigPath88 = tmp88.path() + QStringLiteral("/big_e88.txt");
+                {
+                    QFile f(bigPath88);
+                    if (f.open(QIODevice::WriteOnly)) {
+                        QByteArray body;
+                        body.reserve(80 * 1024);
+                        while (body.size() < 80 * 1024)
+                            body += "abcdefghijklmnopqrstuvwxyz0123456789\n";
+                        f.write(body);
+                        f.close();
+                    }
+                }
+                fake88.seen.clear();
+                const bool sentBig = ext88.sendMessageWithAttachments(
+                    QStringLiteral("看看这个大文件"), QStringList(), QStringList{bigPath88});
+                const bool doneBig = waitUntil88([&ext88]() { return !ext88.busy(); }, 4000);
+                expect88(ok88, sentBig && doneBig && !fake88.seen.isEmpty(),
+                         "带 64KB 附件消息发送成功");
+                if (!fake88.seen.isEmpty()) {
+                    const QList<ChatMessage> ctx2 = fake88.seen.last();
+                    QString lastUser;
+                    for (const ChatMessage &m : ctx2) {
+                        if (m.role == QLatin1String("user"))
+                            lastUser = m.content;
+                    }
+                    expect88(ok88, lastUser.startsWith(QStringLiteral("看看这个大文件")),
+                             "最后一条用户消息为带附件那条");
+                    expect88(ok88, lastUser.contains(Text::Conv::kAttachTextTruncated.arg(80).arg(64).arg(65536)),
+                             "64KB 附件注入完整（截断提示仍在，未被预算截断）");
+                }
+            }
+            ext88.shutdown();
+            DataPaths::setSaveRoot(savedRoot88);
+        }
+        if (!ok88)
+            qWarning().noquote() << "[DeskMate][selftest] E88 失败原因：" << why88.join(QStringLiteral("；"));
+        check(88, ok88, "上下文治理：长对话历史预算裁剪＋较早消息摘要压缩（≤22 条 / 单条 system / 摘要说明 / 末条豁免）");
+    } else skip(88, "上下文治理");
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")
                              .arg(pass).arg(fail);

@@ -125,6 +125,11 @@ extern const QString kAttachTextBinary; // 文本类附件实际是二进制
 extern const QString kAttachTextMissing; // 发送时文件不存在
 extern const QString kAttachFolder;     // 文件夹只给路径（提示 list_dir 看第一层）
 extern const QString kAttachDoc;        // docx/xlsx/pptx/pdf 只给路径（正文用 read_file 抽取）
+// ---- 上下文治理（T-1038 / D-143）----
+extern const QString kCtxSummaryHead;    // 较早对话摘要说明（%1=省略条数）
+extern const QString kCtxSummaryUser;    // 摘要行：用户（%1=内容）
+extern const QString kCtxSummaryAssistant; // 摘要行：助手（%1=内容）
+extern const QString kCtxSingleClipped;  // 单条超上限截断说明（%1=原字符数 %2=保留字符数）
 }
 
 // ---- 本地文件插件（LocalFilesExtension）----

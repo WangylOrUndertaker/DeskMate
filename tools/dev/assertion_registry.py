@@ -164,6 +164,9 @@ TRIGGERS = {
     # 本地命令与文件读取缺陷修复：待办提参 id/write_file 裸文件名 kind=file/空文件读取/大文档续读/suppress 重算（T-1037/D-142）
     87: ["core/AppCore", "core/CapabilityBus", "features/localfiles/", "features/conversation/",
          "interfaces/TextCatalog", "tools/test/unit_tests.cpp", "app/selftest.cpp"],
+    # 上下文治理：长对话历史预算裁剪 + 较早消息摘要压缩（T-1038/D-143）
+    88: ["integration/ContextBudget", "features/conversation/", "interfaces/TextCatalog",
+         "tools/test/unit_tests.cpp", "app/selftest.cpp"],
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----

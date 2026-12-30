@@ -135,6 +135,7 @@ set(DESKMATE_INTEGRATION_SOURCES
     integration/MarkdownRender.cpp
     integration/SiteSearchFormat.cpp
     integration/ConversationFormat.cpp
+    integration/ContextBudget.cpp
     integration/TodoIntent.cpp
     integration/TodoIntentParser.cpp
 )
@@ -160,6 +161,7 @@ set(DESKMATE_INTEGRATION_HEADERS
     integration/MarkdownRender.h
     integration/SiteSearchFormat.h
     integration/ConversationFormat.h
+    integration/ContextBudget.h
     integration/TodoIntent.h
     integration/TodoIntentParser.h
     integration/FeishuConnector.h
@@ -467,6 +469,8 @@ add_executable(unit-tests
     integration/SiteSearchFormat.h
     integration/ConversationFormat.cpp
     integration/ConversationFormat.h
+    integration/ContextBudget.cpp
+    integration/ContextBudget.h
     features/conversation/ToolLoopController.cpp
     features/conversation/ToolLoopController.h
     platform/DataPaths.cpp

@@ -1,5 +1,6 @@
 #include "ConversationExtension.h"
 #include "integration/ConversationFormat.h"
+#include "integration/ContextBudget.h"   // T-1038（D-143）：上下文预算治理纯函数
 #include "interfaces/TextCatalog.h"
 #include "interfaces/TextBridge.h"
 #include <algorithm>
@@ -639,9 +640,9 @@ QList<ChatMessage> ConversationExtension::buildContext() const
             sys.content += QLatin1Char('\n') + Text::Conv::kCapabilityCtx.arg(cap);
     }
     context.append(sys);
-    const int maxContext = 20;
-    const int start = qMax(0, m_history.size() - maxContext);
-    for (int i = start; i < m_history.size(); ++i) {
+    // T-1038（D-143）：不再在这里静默截取最近 20 条——全量历史交给 ContextBudget 统一预算
+    // （条数/总字符预算 + 较早消息摘要并入首条 system；最后一条硬豁免，保 E71 附件注入）。
+    for (int i = 0; i < m_history.size(); ++i) {
         const QJsonObject o = m_history.at(i).toObject();
         ChatMessage m;
         m.role = o.value(QStringLiteral("role")).toString();
@@ -662,7 +663,7 @@ QList<ChatMessage> ConversationExtension::buildContext() const
             && (!m.content.isEmpty() || m.hasImages()))
             context.append(m);
     }
-    return context;
+    return applyContextBudget(context).messages;
 }
 
 void ConversationExtension::cancel()

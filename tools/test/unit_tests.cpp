@@ -22,6 +22,7 @@
 #include "integration/MarkdownRender.h"
 #include "integration/SiteSearchFormat.h"
 #include "integration/ConversationFormat.h"
+#include "integration/ContextBudget.h"
 #include "integration/DocumentText.h"
 #include "integration/FeishuDocSearch.h"
 #include "interfaces/TextCatalog.h"
@@ -1974,6 +1975,316 @@ private slots:
         loop.injectToolLimitForTest(true);
         QVERIFY(loop.toolLimitReached());
         QCOMPARE(loop.toolLimitReason(), QStringLiteral("rounds"));
+    }
+
+    // ---- T-1038（D-143）：上下文治理——历史预算裁剪 + 较早消息摘要压缩 ----
+    // ① 无治理：条数 ≤ 上限 且 总字符 ≤ 预算 → 原样返回（不截断、不摘要、计数为 0）
+    void contextBudgetNoop()
+    {
+        auto sys = [](const QString &t) { ChatMessage m; m.role = QStringLiteral("system"); m.content = t; return m; };
+        auto usr = [](const QString &t) { ChatMessage m; m.role = QStringLiteral("user"); m.content = t; return m; };
+        auto asst = [](const QString &t) { ChatMessage m; m.role = QStringLiteral("assistant"); m.content = t; return m; };
+        QList<ChatMessage> in;
+        in << sys(QStringLiteral("系统提示")) << usr(QStringLiteral("你好")) << asst(QStringLiteral("在的"));
+        const ContextBudgetResult r = applyContextBudget(in);
+        QCOMPARE(r.messages.size(), 3);
+        QCOMPARE(r.messages.at(0).role, QStringLiteral("system"));
+        QCOMPARE(r.messages.at(0).content, QStringLiteral("系统提示"));
+        QCOMPARE(r.messages.at(1).content, QStringLiteral("你好"));
+        QCOMPARE(r.messages.at(2).content, QStringLiteral("在的"));
+        QCOMPARE(r.keptCount, 2);
+        QCOMPARE(r.droppedCount, 0);
+        QCOMPARE(r.clippedCount, 0);
+        QVERIFY(!r.messages.at(0).content.contains(QStringLiteral("摘要")));
+        // 正好等于上限（20 条、12000 字符）也走 noop
+        QList<ChatMessage> edge;
+        edge << sys(QStringLiteral("S"));
+        for (int i = 0; i < 20; ++i)
+            edge << usr(QString(600, QLatin1Char('x')));   // 20 × 600 = 12000
+        const ContextBudgetResult re = applyContextBudget(edge);
+        QCOMPARE(re.keptCount, 20);
+        QCOMPARE(re.droppedCount, 0);
+        QCOMPARE(re.clippedCount, 0);
+        QCOMPARE(re.messages.size(), 21);
+    }
+
+    // ② 超条数上限：只留最近 N 条（默认 20），更早的整条丢弃并计入摘要条数
+    void contextBudgetCountCap()
+    {
+        auto sys = [](const QString &t) { ChatMessage m; m.role = QStringLiteral("system"); m.content = t; return m; };
+        QList<ChatMessage> in;
+        in << sys(QStringLiteral("S"));
+        for (int i = 0; i < 40; ++i) {
+            ChatMessage m;
+            m.role = (i % 2 == 0) ? QStringLiteral("user") : QStringLiteral("assistant");
+            m.content = QStringLiteral("消息%1").arg(i);
+            in << m;
+        }
+        const ContextBudgetResult r = applyContextBudget(in);
+        QCOMPARE(r.keptCount, 20);
+        QCOMPARE(r.droppedCount, 20);
+        QCOMPARE(r.messages.size(), 21);                      // 1 system + 20 历史
+        QCOMPARE(r.messages.at(0).role, QStringLiteral("system"));
+        QVERIFY(r.messages.at(0).content.contains(QStringLiteral("较早 20 条已省略")));
+        QCOMPARE(r.messages.at(1).content, QStringLiteral("消息20"));   // 更早的 0..19 被丢
+        QCOMPARE(r.messages.last().content, QStringLiteral("消息39"));
+        // 自定义上限 N=5：保留最近 5 条、丢 35 条
+        ContextBudget b;
+        b.maxMessages = 5;
+        const ContextBudgetResult r5 = applyContextBudget(in, b);
+        QCOMPARE(r5.keptCount, 5);
+        QCOMPARE(r5.droppedCount, 35);
+        QCOMPARE(r5.messages.size(), 6);
+        QCOMPARE(r5.messages.at(1).content, QStringLiteral("消息35"));
+    }
+
+    // ③ 超字符预算：从倒数第二条由近到远累计；单条超 3000 截头并附说明；放不下的整条丢弃
+    void contextBudgetCharCap()
+    {
+        auto sys = [](const QString &t) { ChatMessage m; m.role = QStringLiteral("system"); m.content = t; return m; };
+        // (a) 单条超单条上限 → 截头 + 说明（在总预算已被触发的路径上生效）
+        {
+            ContextBudget b;
+            b.maxTotalChars = 5000;   // 5000 + 4 字符 > 预算 → 不再 noop
+            QList<ChatMessage> in;
+            in << sys(QStringLiteral("S"));
+            ChatMessage usr;
+            usr.role = QStringLiteral("user");
+            usr.content = QString(5000, QLatin1Char('a'));
+            ChatMessage asst;
+            asst.role = QStringLiteral("assistant");
+            asst.content = QStringLiteral("短答");
+            in << usr << asst;
+            const ContextBudgetResult r = applyContextBudget(in, b);
+            QCOMPARE(r.clippedCount, 1);
+            QCOMPARE(r.droppedCount, 0);
+            QCOMPARE(r.keptCount, 2);
+            const QString kept = r.messages.at(1).content;
+            QVERIFY(kept.startsWith(QString(3000, QLatin1Char('a'))));
+            QVERIFY(kept.contains(QStringLiteral("5000")));
+            QVERIFY(kept.contains(QStringLiteral("3000")));
+            QVERIFY(kept.size() > 3000);
+            QCOMPARE(r.messages.last().content, QStringLiteral("短答"));
+        }
+        // (b) 总字符预算：4000 预算下，两条 3000 字符的较早消息只能留更近那条，更早整条丢弃
+        {
+            ContextBudget b;
+            b.maxTotalChars = 4000;
+            QList<ChatMessage> in;
+            in << sys(QStringLiteral("S"));
+            ChatMessage m0; m0.role = QStringLiteral("user"); m0.content = QString(3000, QLatin1Char('a'));
+            ChatMessage m1; m1.role = QStringLiteral("assistant"); m1.content = QString(3000, QLatin1Char('b'));
+            ChatMessage m2; m2.role = QStringLiteral("user"); m2.content = QStringLiteral("最后一条");
+            in << m0 << m1 << m2;
+            const ContextBudgetResult r = applyContextBudget(in, b);
+            QCOMPARE(r.clippedCount, 0);
+            QCOMPARE(r.keptCount, 2);
+            QCOMPARE(r.droppedCount, 1);
+            QCOMPARE(r.messages.at(1).content, QString(3000, QLatin1Char('b')));
+            QCOMPARE(r.messages.last().content, QStringLiteral("最后一条"));
+            QVERIFY(r.messages.at(0).content.contains(QStringLiteral("较早 1 条已省略")));
+        }
+        // (c) 预算耗尽：无任何较早消息放得下时全部丢弃，仅剩 system + 最后一条
+        {
+            ContextBudget b;
+            b.maxTotalChars = 50;
+            QList<ChatMessage> in;
+            in << sys(QStringLiteral("S"));
+            ChatMessage m0; m0.role = QStringLiteral("user"); m0.content = QString(100, QLatin1Char('a'));
+            ChatMessage m1; m1.role = QStringLiteral("assistant"); m1.content = QString(100, QLatin1Char('b'));
+            ChatMessage m2; m2.role = QStringLiteral("user");
+            m2.content = QStringLiteral("最后一条很长很长") + QString(80, QLatin1Char('c'));
+            in << m0 << m1 << m2;
+            const ContextBudgetResult r = applyContextBudget(in, b);
+            QCOMPARE(r.keptCount, 1);
+            QCOMPARE(r.droppedCount, 2);
+            QCOMPARE(r.messages.size(), 2);
+            QCOMPARE(r.messages.last().content, m2.content);   // 最后一条原样
+        }
+    }
+
+    // ④ 最近一条硬豁免：64KB 附件注入不受总预算与单条上限影响
+    void contextBudgetKeepsLast()
+    {
+        auto sys = [](const QString &t) { ChatMessage m; m.role = QStringLiteral("system"); m.content = t; return m; };
+        QList<ChatMessage> in;
+        in << sys(QStringLiteral("S"));
+        for (int i = 0; i < 30; ++i) {
+            ChatMessage m;
+            m.role = (i % 2 == 0) ? QStringLiteral("user") : QStringLiteral("assistant");
+            m.content = QString(2000, QLatin1Char('x'));
+            in << m;
+        }
+        ChatMessage last;
+        last.role = QStringLiteral("user");
+        last.content = QStringLiteral("看看这个文件\n") + QString(65536, QLatin1Char('L'));
+        in << last;
+        ContextBudget b;
+        b.maxTotalChars = 100;   // 极端小预算：最后一条仍必须原样
+        const ContextBudgetResult r = applyContextBudget(in, b);
+        QCOMPARE(r.messages.last().role, QStringLiteral("user"));
+        QCOMPARE(r.messages.last().content, last.content);
+        QVERIFY(r.messages.last().content.endsWith(QString(65536, QLatin1Char('L'))));
+        QCOMPARE(r.messages.last().content.size(), last.content.size());
+        QVERIFY(r.droppedCount >= 30);   // 较早消息全部因预算不足被丢
+        // 最后一条带图片路径也必须原样保留（含 imagePaths）
+        ChatMessage lastImg;
+        lastImg.role = QStringLiteral("user");
+        lastImg.content = QStringLiteral("看图");
+        lastImg.imagePaths << QStringLiteral("C:/tmp/a.png");
+        QList<ChatMessage> in2;
+        in2 << sys(QStringLiteral("S")) << lastImg;
+        const ContextBudgetResult r2 = applyContextBudget(in2, b);
+        QCOMPARE(r2.messages.last().imagePaths, lastImg.imagePaths);
+        QCOMPARE(r2.messages.last().content, lastImg.content);
+    }
+
+    // ⑤ 摘要生成：单行前缀 `用户: …` / `助手: …`、每条 ≤120 字符、总 ≤1200 字符、空内容跳过
+    void contextBudgetSummary()
+    {
+        auto sys = [](const QString &t) { ChatMessage m; m.role = QStringLiteral("system"); m.content = t; return m; };
+        QList<ChatMessage> in;
+        in << sys(QStringLiteral("S"));
+        // 25 条较长历史（trigger 条数上限 20 → 丢 5 条）+ 空内容消息
+        for (int i = 0; i < 30; ++i) {
+            ChatMessage m;
+            m.role = (i % 2 == 0) ? QStringLiteral("user") : QStringLiteral("assistant");
+            m.content = QStringLiteral("第%1条\n").arg(i) + QString(300, QLatin1Char('w'));
+            in << m;
+        }
+        const ContextBudgetResult r = applyContextBudget(in);
+        QCOMPARE(r.droppedCount, 10);
+        const QString sysC = r.messages.at(0).content;
+        const int headPos = sysC.indexOf(QStringLiteral("根据更早对话整理的摘要"));
+        QVERIFY(headPos >= 0);
+        QVERIFY(sysC.contains(QStringLiteral("较早 10 条已省略")));
+        const QString block = sysC.mid(headPos);
+        const QStringList lines = block.split(QLatin1Char('\n'));
+        QVERIFY(lines.size() >= 2);
+        QVERIFY(lines.at(0).contains(QStringLiteral("较早 10 条已省略")));
+        for (int i = 1; i < lines.size(); ++i) {
+            QVERIFY2(lines.at(i).startsWith(QStringLiteral("用户: "))
+                         || lines.at(i).startsWith(QStringLiteral("助手: ")),
+                     qPrintable(lines.at(i)));
+            QVERIFY2(lines.at(i).size() <= 120, qPrintable(QString::number(lines.at(i).size())));
+        }
+        // 摘要整段 ≤ 1200 字符
+        QVERIFY(block.size() <= 1200);
+        // 从最近被丢弃者往回取：最早被丢的 0 号不应出现，最后被丢的 9 号应出现
+        QVERIFY(lines.join(QLatin1Char('\n')).contains(QStringLiteral("第9条")));
+        QVERIFY(!lines.join(QLatin1Char('\n')).contains(QStringLiteral("第0条")));
+        // 空内容跳过：最靠近丢弃边界的空 assistant 消息不进摘要
+        {
+            ContextBudget b;
+            b.maxMessages = 1;   // 只留最新一条 → 前两条整条丢弃，空内容的 assistant 不进摘要
+            QList<ChatMessage> e;
+            e << sys(QStringLiteral("S"));
+            ChatMessage u0; u0.role = QStringLiteral("user"); u0.content = QStringLiteral("要保留的历史");
+            ChatMessage a1; a1.role = QStringLiteral("assistant"); a1.content = QString();
+            ChatMessage u2; u2.role = QStringLiteral("user"); u2.content = QStringLiteral("最新一条");
+            e << u0 << a1 << u2;
+            const ContextBudgetResult rr = applyContextBudget(e, b);
+            QCOMPARE(rr.droppedCount, 2);
+            const QString sc = rr.messages.at(0).content;
+            QVERIFY(sc.contains(QStringLiteral("用户: 要保留的历史")));
+            QVERIFY(!sc.contains(QStringLiteral("助手: ")));
+        }
+    }
+
+    // ⑥ 摘要并入首条系统消息末尾：出站恰好一条 system 且置顶；多条 system 合为一条
+    void contextBudgetMergedSystem()
+    {
+        QList<ChatMessage> in;
+        ChatMessage s1; s1.role = QStringLiteral("system"); s1.content = QStringLiteral("主系统提示");
+        ChatMessage s2; s2.role = QStringLiteral("system"); s2.content = QStringLiteral("补充上下文");
+        in << s1 << s2;
+        for (int i = 0; i < 25; ++i) {
+            ChatMessage m;
+            m.role = (i % 2 == 0) ? QStringLiteral("user") : QStringLiteral("assistant");
+            m.content = QStringLiteral("历史%1").arg(i);
+            in << m;
+        }
+        const ContextBudgetResult r = applyContextBudget(in);
+        QCOMPARE(r.droppedCount, 5);
+        int sysCount = 0;
+        for (int i = 0; i < r.messages.size(); ++i) {
+            if (r.messages.at(i).role == QLatin1String("system")) {
+                ++sysCount;
+                QCOMPARE(i, 0);   // 恰好一条且置顶
+            }
+        }
+        QCOMPARE(sysCount, 1);
+        const QString c = r.messages.at(0).content;
+        QVERIFY(c.startsWith(QStringLiteral("主系统提示\n补充上下文")));
+        QVERIFY(c.contains(QStringLiteral("根据更早对话整理的摘要（较早 5 条已省略）")));
+        QCOMPARE(r.messages.at(1).role, QStringLiteral("assistant"));
+        QCOMPARE(r.messages.at(1).content, QStringLiteral("历史5"));
+        // 无 system 输入 + 无丢弃 → 不凭空造 system
+        {
+            QList<ChatMessage> only;
+            ChatMessage u; u.role = QStringLiteral("user"); u.content = QStringLiteral("你好");
+            only << u;
+            const ContextBudgetResult r0 = applyContextBudget(only);
+            QCOMPARE(r0.messages.size(), 1);
+            QCOMPARE(r0.messages.at(0).role, QStringLiteral("user"));
+        }
+    }
+
+    // ⑦ 摘要整段 1200 字符上限：行数很多时从最近被丢弃者往回取，超出预算的较旧行舍弃
+    void contextBudgetSummaryBudget()
+    {
+        ChatMessage sys; sys.role = QStringLiteral("system"); sys.content = QStringLiteral("S");
+        QList<ChatMessage> in;
+        in << sys;
+        for (int i = 0; i < 60; ++i) {
+            ChatMessage m;
+            m.role = QStringLiteral("user");
+            m.content = QStringLiteral("第%1条消息 ").arg(i) + QString(300, QLatin1Char('q'));
+            in << m;
+        }
+        const ContextBudgetResult r = applyContextBudget(in);
+        QCOMPARE(r.droppedCount, 40);
+        const QString sysC = r.messages.at(0).content;
+        const int headPos = sysC.indexOf(QStringLiteral("根据更早对话整理的摘要"));
+        QVERIFY(headPos >= 0);
+        const QString block = sysC.mid(headPos);
+        QVERIFY2(block.size() <= 1200, qPrintable(QString::number(block.size())));
+        const QStringList lines = block.split(QLatin1Char('\n'));
+        QVERIFY(lines.size() < 40);
+        // 最近被丢的 39 号一定有；最早的 0 号因预算不足被舍弃
+        QVERIFY(block.contains(QStringLiteral("第39条消息")));
+        QVERIFY(!block.contains(QStringLiteral("第0条消息")));
+    }
+
+    // ⑧ 边界：空输入 / 只有 system / 单条历史 / 默认预算常量
+    void contextBudgetEdges()
+    {
+        {
+            const ContextBudgetResult r = applyContextBudget(QList<ChatMessage>());
+            QVERIFY(r.messages.isEmpty());
+            QCOMPARE(r.keptCount, 0);
+            QCOMPARE(r.droppedCount, 0);
+        }
+        {
+            ChatMessage sys; sys.role = QStringLiteral("system"); sys.content = QStringLiteral("只有系统");
+            const ContextBudgetResult r = applyContextBudget(QList<ChatMessage>{sys});
+            QCOMPARE(r.messages.size(), 1);
+            QCOMPARE(r.messages.at(0).content, QStringLiteral("只有系统"));
+            QCOMPARE(r.keptCount, 0);
+        }
+        {
+            ChatMessage u; u.role = QStringLiteral("user"); u.content = QStringLiteral("单条");
+            const ContextBudgetResult r = applyContextBudget(QList<ChatMessage>{u});
+            QCOMPARE(r.messages.size(), 1);
+            QCOMPARE(r.messages.at(0).content, QStringLiteral("单条"));
+            QCOMPARE(r.keptCount, 1);
+        }
+        const ContextBudget d;
+        QCOMPARE(d.maxMessages, 20);
+        QCOMPARE(d.maxTotalChars, 12000);
+        QCOMPARE(d.maxSingleChars, 3000);
+        QCOMPARE(d.maxSummaryChars, 1200);
+        QCOMPARE(d.maxSummaryLineChars, 120);
     }
 };
 
