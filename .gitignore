@@ -1,3 +1,4 @@
+# ── 构建产物（本机生成，随时可删，可重建） ────────────────────────────
 # 构建目录
 build-ninja/
 build-vs/
@@ -23,7 +24,23 @@ build*/**/ui_*.h
 build*/**/qmldir
 *.qm
 
-# IDE
+# 安装包输出（默认是空目录）
+dist/
+
+# ── 工具本机输出 / 缓存（不入库，可随时删） ──────────────────────────
+# 图标核对脚本的输出（tools/test/dump_app_icon.py）
+.icon-dump/
+
+# Python 缓存
+__pycache__/
+
+# 宠物素材的预览拼图（由 generate_pet_assets.py 生成，可随时重跑；未被打包进 qrc）
+ui/assets/pet/contact_*.png
+
+# 预览面板伴生缓存（非项目产物）
+*.miora
+
+# ── IDE / 编辑器 ──────────────────────────────────────────────────────
 .vs/
 .vscode/
 *.user
@@ -33,31 +50,14 @@ CMakeFiles/
 cmake_install.cmake
 Makefile
 
-# 临时文件
+# ── 临时文件与系统文件 ────────────────────────────────────────────────
 *.log
 *.tmp
 nul
 e2e-report.json
-
-# 系统文件
 Thumbs.db
 .DS_Store
 
-# 敏息文件（禁止入库）
+# ── 敏感文件（禁止入库） ──────────────────────────────────────────────
 *_token*
 *secret*
-
-# Python 缓存
-__pycache__/
-
-# 安装包输出
-dist/
-
-# 宠物素材的预览拼图（由 generate_pet_assets.py 生成，可随时重跑；未被打包进 qrc）
-ui/assets/pet/contact_*.png
-
-# 图标核对脚本的输出（tools/test/dump_app_icon.py）
-.icon-dump/
-
-# 预览面板伴生缓存（非项目产物）
-*.miora

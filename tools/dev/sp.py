@@ -747,6 +747,221 @@ def _ledger_task(tid):
     return EXIT_OK
 
 
+# ─────────────────────────────────────────────────────────────
+# 清单四：按需查文档 / 按需看任务（省掉整读大文档）
+# ─────────────────────────────────────────────────────────────
+
+DOC_TOP_DIRS = ("docs/dev", "docs/test", "docs/todo", "docs/design", "docs/handoff")
+
+
+def _doc_index():
+    """返回 [相对路径]，覆盖根一层 .md + docs/ 下 .md（跳过归档区与缓存）。
+
+    不递归 archive：归档区按编号一文件、体量大，追轨迹走 `sp.py ledger`。
+    """
+    out = []
+    for f in sorted(os.listdir(ROOT)):
+        if f.endswith(".md") and os.path.isfile(os.path.join(ROOT, f)):
+            out.append(f)
+    docs_top = os.path.join(ROOT, "docs")
+    if os.path.isdir(docs_top):
+        for f in sorted(os.listdir(docs_top)):
+            if f.endswith(".md") and os.path.isfile(os.path.join(docs_top, f)):
+                out.append("docs/" + f)
+    for top in DOC_TOP_DIRS:
+        base = os.path.join(ROOT, top.replace("/", os.sep))
+        if not os.path.isdir(base):
+            continue
+        for dirpath, dirnames, files in os.walk(base):
+            dirnames[:] = [d for d in dirnames if d not in ("__pycache__", "tasks", "archive", "node_modules")]
+            for f in sorted(files):
+                if f.endswith(".md"):
+                    rel = os.path.relpath(os.path.join(dirpath, f), ROOT).replace("\\", "/")
+                    out.append(rel)
+    return out
+
+
+def _match_doc(name):
+    """按名字找文档，返回 (命中列表, 相近列表)。命中 = 文件名或去扩展名完全相等。"""
+    key = (name or "").strip().replace("\\", "/")
+    if not key:
+        return [], []
+    if key.endswith(".md"):
+        key_base = key
+    else:
+        key_base = key + ".md"
+    hits, near = [], []
+    for rel in _doc_index():
+        base = rel.split("/")[-1]
+        if base == key_base or base == key:
+            hits.append(rel)
+        elif key.lower() in base.lower() or key.lower() in rel.lower():
+            near.append(rel)
+    return hits, near
+
+
+def _read_section(path, section):
+    """取包含 `section` 字样的那个小节正文（从该标题到下一个同级或更高级标题）。"""
+    with io.open(path, "r", encoding="utf-8-sig") as f:
+        lines = f.read().split("\n")
+    start, level = None, 0
+    for i, l in enumerate(lines):
+        m = re.match(r"^(#{1,6})\s*(.+)$", l)
+        if not m:
+            continue
+        if start is None:
+            if section.lower() in m.group(2).lower():
+                start, level = i, len(m.group(1))
+        elif len(m.group(1)) <= level:
+            return start, lines[start:i]
+    if start is None:
+        return None, []
+    return start, lines[start:]
+
+
+def cmd_doc(args):
+    """按名字看一份文档：路径 / 标题 / 大小 / 开头摘要 / 小节目录；带 #小节 只看那一节。"""
+    raw = (args.name or "").strip()
+    if not raw:
+        print("用法：python tools/dev/sp.py doc <文档名> [小节关键词]")
+        print("  例：python tools/dev/sp.py doc WORKFLOW          # 看目录 + 开头摘要")
+        print("      python tools/dev/sp.py doc WORKFLOW 自测     # 只看含「自测」的那一节")
+        print("      python tools/dev/sp.py doc \"README#目录结构\"")
+        print("  别名可省 .md；也可用 `#` 或空格给小节关键词（都不给就只看目录）。")
+        return EXIT_USAGE
+    section = ""
+    if "#" in raw:
+        raw, section = raw.split("#", 1)
+    elif " " in raw:
+        raw, section = raw.split(" ", 1)
+    if getattr(args, "extra", None):
+        extra = " ".join(args.extra).strip()
+        section = (section + " " + extra).strip() if section else extra
+    hits, near = _match_doc(raw)
+    if not hits:
+        print("❌ 找不到文档：%s" % raw)
+        if near:
+            print("   相近的有：%s" % "、".join(near[:6]))
+        else:
+            print("   可用：python tools/dev/sp.py doc README 看有哪些（根一层 + docs/ 下 md）")
+        return EXIT_ERROR
+    if len(hits) > 1:
+        print("❌ 名字不唯一：%s → %s" % (raw, "、".join(hits)))
+        print("   加上目录再查，如：doc docs/dev/%s" % hits[0].split("/")[-1])
+        return EXIT_USAGE
+    rel = hits[0]
+    path = os.path.join(ROOT, rel.replace("/", os.sep))
+    with io.open(path, "r", encoding="utf-8-sig") as f:
+        text = f.read()
+    lines = text.split("\n")
+    title = next((l[2:].strip() for l in lines if l.startswith("# ")), "")
+    print("[文档] %s" % rel)
+    print("  标题：%s" % (title or "（无一级标题）"))
+    print("  规模：%d 行 / %d 字符" % (len(lines), len(text)))
+    if section:
+        start, seg = _read_section(path, section)
+        if start is None:
+            heads = [l.strip() for l in lines if re.match(r"^#{1,3}\s", l)]
+            print("  ❌ 没找到含「%s」的小节。可看的小节：" % section)
+            for h in heads[:20]:
+                print("     %s" % h[:80])
+            return EXIT_ERROR
+        print("  [小节] 含「%s」→ 第 %d 行起（%d 行）" % (section, start + 1, len(seg)))
+        print()
+        for l in seg:
+            print("  " + l if l.strip() else "")
+        return EXIT_OK
+
+    # 无小节：给开头摘要 + 小节目录，让人（和 AI）决定要不要深读、读哪一节
+    heads = [(i + 1, l.strip()) for i, l in enumerate(lines) if re.match(r"^#{1,3}\s", l)]
+    print("  小节（%d 个）：" % len(heads))
+    for ln, h in heads[:24]:
+        print("    L%-5d %s" % (ln, h[:76]))
+    if len(heads) > 24:
+        print("    … 另有 %d 个（略）" % (len(heads) - 24))
+    print()
+    print("  —— 开头摘要 ——")
+    shown = 0
+    for l in lines:
+        s = l.strip()
+        if not s:
+            continue
+        print("  " + (s[:130] + "…" if len(s) > 130 else s))
+        shown += 1
+        if shown >= 6:
+            break
+    print()
+    print("  看某一节：python tools/dev/sp.py doc %s <小节关键词>" % rel)
+    return EXIT_OK
+
+
+def cmd_tasks(args):
+    """看任务：默认给状态分布；`--todo [状态]` 只列未交付明细（一行一条）。"""
+    rows = _task_rows_full()
+    if not rows:
+        print("❌ 读不到任务（docs/dev/TASKS.md 不存在或格式变了）")
+        return EXIT_ERROR
+    only = getattr(args, "todo", None)
+    if only is None:
+        counts = {}
+        for r in rows:
+            st = r["status"].split("·")[0].strip()
+            if st:
+                counts[st] = counts.get(st, 0) + 1
+        order = ("开发中", "待验证", "排期", "提出", "已评审", "待确认", "已交付",
+                 "方案待评估", "搁置", "已撤销")
+        parts = ["%s %d" % (s, counts[s]) for s in order if counts.get(s)]
+        parts += ["%s %d" % (s, counts[s]) for s in counts if s not in order]
+        print("[tasks] 共 %d 条：%s" % (len(rows), " / ".join(parts)))
+        print("  未交付明细：python tools/dev/sp.py tasks --todo")
+        print("  按状态筛：  python tools/dev/sp.py tasks --todo 提出")
+        return EXIT_OK
+
+    done = ("已交付", "已撤销")
+    want = None if only in ("*", "") else only
+    picked = [r for r in rows
+              if r["status"].split("·")[0].strip() not in done
+              and (want is None or want in r["status"])]
+    tag = "全部未交付" if want is None else ("状态含「%s」" % want)
+    print("[tasks --todo] %s，共 %d 条" % (tag, len(picked)))
+    if not picked:
+        print("  （无）")
+        return EXIT_OK
+    order = ("开发中", "待验证", "排期", "已评审", "提出", "待确认", "方案待评估", "搁置")
+    groups = {}
+    for r in picked:
+        groups.setdefault(r["status"].split("·")[0].strip(), []).append(r)
+    for st in list(order) + [s for s in groups if s not in order]:
+        if st not in groups:
+            continue
+        print()
+        print("─ %s（%d）" % (st, len(groups[st])))
+        for r in groups[st]:
+            title = re.sub(r"[*`]", "", r["title"])
+            if len(title) > 58:
+                title = title[:58] + "…"
+            print("  %s [%s·%s] %s" % (r["tid"], r["priority"], r["layer"], title))
+    return EXIT_OK
+
+
+def _task_rows_full():
+    """读 TASKS.md 任务行，返回 [{tid,title,type,priority,layer,status,deps,source}]。"""
+    path = os.path.join(ROOT, "docs", "dev", "TASKS.md")
+    if not os.path.isfile(path):
+        return []
+    out = []
+    for l in io.open(path, "r", encoding="utf-8"):
+        if not l.startswith("| T-"):
+            continue
+        cells = [c.strip() for c in l.strip().strip("|").split("|")]
+        if len(cells) < 9:
+            continue
+        out.append({"tid": cells[0], "title": cells[1], "type": cells[2],
+                    "priority": cells[3], "layer": cells[4], "status": cells[5],
+                    "deps": cells[7], "source": cells[8]})
+    return out
+
+
 def cmd_doctor(_args):
     """sp.py 自己的自检：扫描到的脚本是否都能解析、入口是否可用。
 
@@ -778,6 +993,8 @@ COMMANDS = {
     "status": (cmd_status, "现在该做什么：分支/任务分布/自测/待办"),
     "pending": (cmd_pending, "等您拍板的事：清单+任务+需求方案一次看全"),
     "ledger": (cmd_ledger, "按需聚合一条指令/任务完整内容：ledger <D-xx|T-###>（D-120 分片追溯）"),
+    "doc": (cmd_doc, "按名字看一份文档：doc <名> [小节关键词]（只看目录/摘要/某节，不整读）"),
+    "tasks": (cmd_tasks, "任务状态分布；tasks --todo [状态] 只列未交付明细（一行一条）"),
     "doctor": (cmd_doctor, "sp.py 自检（扫描是否为真）"),
 }
 
@@ -790,7 +1007,13 @@ def main(argv):
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", nargs="?", default="list",
                     help="子命令：%s（默认 list）" % "、".join(COMMANDS))
-    ap.add_argument("name", nargs="?", default="", help="help 子命令的脚本名")
+    ap.add_argument("name", nargs="?", default="", help="help/doc 子命令的脚本名或文档名")
+    ap.add_argument("extra", nargs="*", default=[],
+                    help="doc 子命令：小节关键词（可多个词，合并成一个关键词）")
+    ap.add_argument("--todo", nargs="?", const="*", default=None,
+                    help="tasks 子命令：只列未交付任务，可带状态词（--todo 或 --todo 提出）")
+    # extras：旧子命令（help/ledger）仍可用 `name` 位置参数；doc/tasks 的关键词/状态放这里。
+    # 兼容旧调用 `sp.py help check-doc-sync.py`，多出的词不会让 argparse 报错（旧实现会报错）。
     args = ap.parse_args(argv)
 
     if args.cmd not in COMMANDS:

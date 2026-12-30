@@ -18,6 +18,16 @@ python tools/dev/sp.py list        # 有哪些脚本（现算，含一行摘要�
 
 `sp.py help <脚本名>` 看某个脚本的完整说明。
 
+**按需查文档 / 看任务**（不整读大文档，省 token）：
+
+```
+python tools/dev/sp.py doc WORKFLOW             # 路径/标题/规模 + 小节目录 + 开头摘要
+python tools/dev/sp.py doc WORKFLOW 自测分级     # 只看含该关键词的那一节（省掉整篇）
+python tools/dev/sp.py doc README                # 同上；名字可省 .md，重名时给出完整路径
+python tools/dev/sp.py tasks --todo              # 未交付任务一行一条（按状态分组）
+python tools/dev/sp.py tasks --todo 提出         # 只看某个状态的未交付任务
+```
+
 ---
 
 ## 一、决策表：我要做什么 → 跑什么
@@ -27,6 +37,8 @@ python tools/dev/sp.py list        # 有哪些脚本（现算，含一行摘要�
 | 我要…… | 跑 | 耗时 |
 |---|---|---|
 | 看现在项目的状态 | `sp.py status` | <2s |
+| 想读某份文档但不想整篇读 | `sp.py doc <名> [小节]` | <1s |
+| 看还有哪些任务没交付 | `sp.py tasks --todo [状态]` | <1s |
 | 判断能不能提交 | `sp.py preflight` | ~4s |
 | 编译 | `.\tools\dev\build.ps1` | 增量 ~10s |
 | 改完代码验证逻辑 | `.\tools\dev\selftest.ps1 -Quick` | ~5s |

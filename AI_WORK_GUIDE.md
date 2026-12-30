@@ -538,3 +538,15 @@ python tools\dev\check-single-instance.py      # 单实例（改 Mutex/IPC 后�
 | `docs/todo/` | 待用户处理 | 只有用户能做的事（同步 GitHub / 沙箱外测试 / 提供凭证 / 拍板）；非技术待办，不与 TASKS.md 混用 |
 
 **扩展目录膨胀的处置**：当某个 `features/<模块>/` 超过约 10 个文件时，在其内部按"数据源/逻辑/模型"再分子目录，而不是把文件堆到 features/ 根下。
+
+### 8.1 根目录导航（给人看的完整说明表在 README）
+
+根目录的东西只分三类，AI 按类对待，不要越界操作：
+
+| 类别 | 条目 | AI 怎么对待 |
+|---|---|---|
+| 入口文档 | `README.md`、`AI_WORK_GUIDE.md`、`CMakeLists.txt` | `README.md` 给人读；本文按 §〇 顺序往下展开；`CMakeLists.txt` 是构建清单与版本号事实源 |
+| 脚本生成的产物 | `功能介绍.html`、`需求路线图.html`、`流程图/` | **不要手改**——改数据源后重跑生成脚本（`gen-html-docs.py` / `gen-flowchart.py`）；`check-doc-rules` 会校验产物与数据源一致 |
+| 本机构建 / 缓存产物 | `build-ninja/`、`dist/`、`.workbuddy/`、各处 `__pycache__/` | 都不入库，由构建 / 测试脚本自己管理；**AI 不清理、不纳入改动** |
+
+> 哪些能删、哪些不能删是给**用户**看的，完整说明表在 [README.md](README.md) 的「根目录说明表」，不要在这里重复维护第二份。
