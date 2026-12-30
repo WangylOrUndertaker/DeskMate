@@ -1,4 +1,4 @@
-// 进程内行为自检（--selftest）：E1~E88 断言。
+// 进程内行为自检（--selftest）：E1~E89 断言。
 // T-937 从 app/main.cpp 拆出（架构 P1-1）：main.cpp 收敛为纯装配，
 // 自检断言独立编译单元——改断言不再震动装配代码，多 AI 并行不撞车。
 //
@@ -384,7 +384,7 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
     };
 
     if (full) {
-        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E88 全量）：";
+        qInfo().noquote() << "[DeskMate][selftest] 主窗行为断言（E1~E89 全量）：";
     } else {
         QList<int> sel = only.values();
         std::sort(sel.begin(), sel.end());
@@ -7996,6 +7996,813 @@ void runSelfTest(QGuiApplication &app, AppShell *shell, AppCore &core,
             qWarning().noquote() << "[DeskMate][selftest] E88 失败原因：" << why88.join(QStringLiteral("；"));
         check(88, ok88, "上下文治理：长对话历史预算裁剪＋较早消息摘要压缩（≤22 条 / 单条 system / 摘要说明 / 末条豁免）");
     } else skip(88, "上下文治理");
+
+    // ---- T-1040 / D-143：工具循环哨兵——九类模型异常守卫聚合回归（E89，B 档）----
+    // 需求 REQ-1040（D-143）：T-1033~T-1037 五轮修过的模型异常固化成「回归矩阵 + 一条聚合断言」。
+    // 本断言在隔离环境（临时保存根 + 假客户端/本地假服务）一次跑完九类最小复现，逐项打印
+    // PASS/FAIL（[哨兵 i/9]），任一守卫失效即 E89 FAIL；只补矩阵缺口，不复制重写既有
+    // E81/E82/E83/E86/E87/E69，不改任何产品行为。矩阵文档见 docs/test/TESTING.md
+    // 「工具循环哨兵回归矩阵（T-1040 / D-143）」一节。
+    if (want(89)) {
+        bool ok89 = true;
+        QStringList why89;
+        auto expect89 = [&why89](bool &flag, bool cond, const char *what) {
+            if (!cond) { flag = false; why89 << QString::fromUtf8(what); }
+        };
+        auto waitMs89 = [](int ms) {
+            QEventLoop loop;
+            QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+            loop.exec();
+        };
+        auto waitUntil89 = [](const std::function<bool()> &pred, int timeoutMs) {
+            QElapsedTimer t;
+            t.start();
+            while (!pred() && t.elapsed() < timeoutMs) {
+                QEventLoop loop;
+                QTimer::singleShot(5, &loop, &QEventLoop::quit);
+                loop.exec();
+            }
+            return pred();
+        };
+        auto mkFinal89 = [](const QString &text) {
+            FakeLlmClient::Step st;
+            st.kind = FakeLlmClient::Final;
+            st.text = text;
+            return st;
+        };
+        auto mkTool89 = [](const QString &name, const QString &args) {
+            FakeLlmClient::Step st;
+            st.kind = FakeLlmClient::Tool;
+            st.toolName = name;
+            st.toolArgs = args;
+            return st;
+        };
+        auto hasTool89 = [](const QJsonArray &tools, const QString &name) {
+            for (const QJsonValue &v : tools) {
+                if (v.toObject().value(QStringLiteral("function")).toObject()
+                        .value(QStringLiteral("name")).toString() == name)
+                    return true;
+            }
+            return false;
+        };
+        // 逐项 PASS/FAIL 输出（REQ-1040 §5 验收 2）：九类各一行，任一 FAIL → E89 FAIL。
+        int subPass89 = 0;
+        QStringList subFail89;
+        auto item89 = [&](int no, const char *name, bool cond) {
+            if (cond) {
+                ++subPass89;
+                qInfo().noquote() << QStringLiteral("    [哨兵 %1/9] PASS").arg(no)
+                                         << QString::fromUtf8(name);
+            } else {
+                subFail89 << QStringLiteral("%1(%2)").arg(no).arg(QString::fromUtf8(name));
+                qWarning().noquote() << QStringLiteral("    [哨兵 %1/9] FAIL").arg(no)
+                                            << QString::fromUtf8(name);
+            }
+            expect89(ok89, cond, name);
+        };
+        // 隔离总线注册两枚假工具（异步执行走 worker 线程，回调回 GUI 线程；directResult 默认 false）。
+        auto regTools89 = [](CapabilityBus &bus) {
+            CapabilityBus::ToolSpec ld;
+            ld.name = QStringLiteral("list_dir");
+            ld.title = QStringLiteral("列目录");
+            ld.description = QStringLiteral("列出目录");
+            ld.handler = [](const QJsonObject &) {
+                QJsonObject r;
+                r.insert(QStringLiteral("ok"), true);
+                r.insert(QStringLiteral("result"), QStringLiteral("a.txt\nb.txt"));
+                return r;
+            };
+            bus.registerTool(ld);
+            CapabilityBus::ToolSpec lt;
+            lt.name = QStringLiteral("list_tasks");
+            lt.title = QStringLiteral("列任务");
+            lt.description = QStringLiteral("列出任务");
+            lt.handler = [](const QJsonObject &) {
+                QJsonObject r;
+                r.insert(QStringLiteral("ok"), true);
+                r.insert(QStringLiteral("result"), QStringLiteral("T-1 示例任务"));
+                return r;
+            };
+            bus.registerTool(lt);
+        };
+        // 解析一条 HTTP 请求体（Content-Length 完整到达才算）；未完整/已处理返回空 QByteArray。
+        auto takeBody89 = [](QTcpSocket *c, const std::shared_ptr<QByteArray> &buf,
+                             const std::shared_ptr<bool> &handled) -> QByteArray {
+            *buf += c->readAll();
+            if (*handled) return QByteArray();
+            const int sep = buf->indexOf("\r\n\r\n");
+            if (sep < 0) return QByteArray();
+            int contentLen = -1;
+            for (const QByteArray &line : buf->left(sep).split('\n')) {
+                const QByteArray l = line.trimmed();
+                if (l.toLower().startsWith("content-length:"))
+                    contentLen = l.mid(15).trimmed().toInt();
+            }
+            if (contentLen < 0 || buf->size() - (sep + 4) < contentLen) return QByteArray();
+            *handled = true;
+            return buf->mid(sep + 4, contentLen);
+        };
+        QTemporaryDir tmp89;
+        expect89(ok89, tmp89.isValid(), "临时保存根可用");
+        if (tmp89.isValid()) {
+            const QString savedRoot89 = DataPaths::saveRoot();
+            DataPaths::setSaveRoot(tmp89.path());
+            const QString fakeUrl89 = QStringLiteral("http://fake.local/v1");
+
+            // ① 流式复读：阈值边界（差 1 次不触发，纯函数）＋ 熔断不落盘（隔离实例）
+            {
+                bool ok1 = true;
+                const QString rep89 = QStringLiteral("我正在读取目录并查看其中的文件列表并等待结果返回");
+                const QString repLine89 =
+                    QStringLiteral("（执行）list_dir (path: \"F:/DeskMateCache/Data\"）等待结果\n");
+                expect89(ok1, rep89.size() == 24, "复读边界：测试块长 24 字（与阈值推导一致）");
+                expect89(ok1, !detectRepeatTail(rep89.repeated(4)).repeated,
+                         "复读边界：24 字块 ×4（96 字）差 1 次不触发");
+                expect89(ok1, detectRepeatTail(rep89.repeated(5)).repeated,
+                         "复读边界：24 字块 ×5（120 字）命中");
+                FakeCreds creds89a;
+                FakeLlmClient fake89a;
+                CapabilityBus bus89a;
+                regTools89(bus89a);
+                ConversationExtension ext89a(&fake89a, &creds89a, &bus89a);
+                ext89a.initialize();
+                ext89a.setEnabled(true);
+                ext89a.saveApiConfig(fakeUrl89, QStringLiteral("Qwen3"), QStringLiteral("k"));
+                ext89a.clearHistory();
+                fake89a.script.clear();
+                fake89a.stream = true;
+                const bool sent89a = ext89a.sendMessage(QStringLiteral("请简单介绍一下你自己"));
+                int emitted89a = 0;
+                for (int i = 0; i < 20 && ext89a.busy(); ++i) {
+                    fake89a.emitDelta(repLine89);
+                    ++emitted89a;
+                    waitMs89(5);
+                }
+                expect89(ok1, sent89a && !ext89a.busy() && emitted89a < 20,
+                         "流式复读：未满 20 段即提前熔断中止（不死循环读完）");
+                expect89(ok1, ext89a.lastError().contains(QStringLiteral("重复输出")),
+                         "流式复读：报错含「重复输出」");
+                expect89(ok1, ext89a.streamingText().isEmpty(), "流式复读：半截复读被清空（不残留流式区）");
+                expect89(ok1, ext89a.totalCount() == 1, "流式复读：熔断后不落盘（仅用户 1 条）");
+                expect89(ok1, fake89a.busyId == 0, "流式复读：底层请求已取消（不占连接）");
+                ext89a.shutdown();
+                item89(1, "流式复读（阈值边界差1次不触发 + 熔断不落盘）", ok1);
+            }
+
+            // ② 伪工具调用：首次纠偏一次 → 再犯终止提示关键词 → 新一轮计数复位
+            {
+                bool ok2 = true;
+                FakeCreds creds89b;
+                FakeLlmClient fake89b;
+                CapabilityBus bus89b;
+                regTools89(bus89b);
+                ConversationExtension ext89b(&fake89b, &creds89b, &bus89b);
+                ext89b.initialize();
+                ext89b.setEnabled(true);
+                ext89b.saveApiConfig(fakeUrl89, QStringLiteral("Qwen3"), QStringLiteral("k"));
+                ext89b.clearHistory();
+                fake89b.script.clear();
+                fake89b.seen.clear();
+                fake89b.seenTools.clear();
+                const QString pseudo89 =
+                    QStringLiteral("（执行）list_dir (path: \"F:/DeskMateCache/Data\")\n（等待）");
+
+                // 2-a 首次伪调用 → 纠偏重试一次（带纠偏提示 + 伪调用原文 + tools）→ 正常答复落盘
+                fake89b.script.append(mkFinal89(pseudo89));
+                fake89b.script.append(mkFinal89(QStringLiteral("目录里有 a.txt 和 b.txt 两个文件。")));
+                ext89b.sendMessage(QStringLiteral("请简单介绍一下你自己"));
+                const bool done2a = waitUntil89(
+                    [&ext89b]() { return !ext89b.busy() && ext89b.totalCount() == 2; }, 5000);
+                expect89(ok2, done2a && fake89b.seen.size() == 2,
+                         "伪调用：只重试一次后正常答复落盘（totalCount=2）");
+                if (fake89b.seen.size() == 2) {
+                    const QList<ChatMessage> ctx2 = fake89b.seen.at(1);
+                    expect89(ok2, !ctx2.isEmpty() && ctx2.first().role == QLatin1String("system")
+                                  && ctx2.first().content.contains(Text::Conv::kPseudoRetryHint),
+                             "伪调用：重试请求 system 并入 kPseudoRetryHint 纠偏提示");
+                    bool hasAsst89 = false;
+                    for (const ChatMessage &m : ctx2)
+                        if (m.role == QLatin1String("assistant")
+                            && m.content.contains(QStringLiteral("（执行）list_dir")))
+                            hasAsst89 = true;
+                    expect89(ok2, hasAsst89, "伪调用：重试请求带上伪调用原文");
+                    expect89(ok2, fake89b.seenTools.size() == 2
+                                  && hasTool89(fake89b.seenTools.at(1), QStringLiteral("list_dir")),
+                             "伪调用：重试请求仍带 tools 声明");
+                }
+                expect89(ok2, ext89b.lastError().isEmpty(), "伪调用：纠偏成功后无残留错误");
+
+                // 2-b 连续两次伪调用 → 再犯终止：报错含 --enable-auto-tool-choice、不落盘
+                ext89b.clearHistory();
+                fake89b.script.clear();
+                fake89b.seen.clear();
+                fake89b.seenTools.clear();
+                fake89b.script.append(mkFinal89(pseudo89));
+                fake89b.script.append(mkFinal89(pseudo89));
+                ext89b.sendMessage(QStringLiteral("请简单介绍一下你自己"));
+                const bool done2b = waitUntil89([&ext89b]() { return !ext89b.busy(); }, 5000);
+                expect89(ok2, done2b && fake89b.seen.size() == 2 && ext89b.totalCount() == 1,
+                         "伪调用再犯：只重试一次就终止、不落盘（totalCount=1）");
+                expect89(ok2, ext89b.lastError() == Text::Conv::kPseudoToolCallUnsupported
+                              && ext89b.lastError().contains(QStringLiteral("--enable-auto-tool-choice")),
+                         "伪调用再犯：提示为 kPseudoToolCallUnsupported 且含服务端参数关键词");
+
+                // 2-c 每轮复位：新一轮消息仍按「首次」只纠偏一次并落盘（不是直接终止）
+                ext89b.clearHistory();
+                fake89b.script.clear();
+                fake89b.seen.clear();
+                fake89b.seenTools.clear();
+                fake89b.script.append(mkFinal89(pseudo89));
+                fake89b.script.append(mkFinal89(QStringLiteral("复位后的正常答复")));
+                ext89b.sendMessage(QStringLiteral("请简单介绍一下你自己"));
+                const bool done2c = waitUntil89(
+                    [&ext89b]() { return !ext89b.busy() && ext89b.totalCount() == 2; }, 5000);
+                expect89(ok2, done2c && fake89b.seen.size() == 2 && ext89b.lastError().isEmpty(),
+                         "伪调用复位：新一轮只纠偏一次并落盘（重试计数按轮复位）");
+                if (ext89b.totalCount() == 2)
+                    expect89(ok2, ext89b.messages().last().toMap().value(QStringLiteral("content")).toString()
+                                  == QStringLiteral("复位后的正常答复"),
+                             "伪调用复位：落盘正常答复");
+                ext89b.shutdown();
+                item89(2, "伪工具调用（纠偏一次 + 再犯提示关键词 + 每轮计数复位）", ok2);
+            }
+
+            // ③ 同签名重复调用：第 3 次同工具同参数熔断(repeat) + 继续后清零 + 不同参数不计数
+            {
+                bool ok3 = true;
+                FakeCreds creds89c;
+                FakeLlmClient fake89c;
+                CapabilityBus bus89c;
+                regTools89(bus89c);
+                ConversationExtension ext89c(&fake89c, &creds89c, &bus89c);
+                ext89c.initialize();
+                ext89c.setEnabled(true);
+                ext89c.saveApiConfig(fakeUrl89, QStringLiteral("Qwen3"), QStringLiteral("k"));
+                ext89c.clearHistory();
+                fake89c.script.clear();
+                fake89c.seen.clear();
+                fake89c.seenTools.clear();
+
+                // 3-a 三次同签名（list_dir {} ×3）→ 第 3 次停(repeat)、不执行、不落盘
+                for (int i = 0; i < 3; ++i)
+                    fake89c.script.append(mkTool89(QStringLiteral("list_dir"), QStringLiteral("{}")));
+                ext89c.sendMessage(QStringLiteral("列一下目录"));
+                const bool lim3a = waitUntil89([&ext89c]() { return ext89c.toolLimitReached(); }, 5000);
+                expect89(ok3, lim3a && ext89c.toolLimitReason() == QStringLiteral("repeat"),
+                         "同签名：第 3 次同工具同参数 → 暂停且原因为 repeat");
+                expect89(ok3, !ext89c.busy() && ext89c.lastError().isEmpty(),
+                         "同签名：暂停后 busy=false 且不是错误");
+                expect89(ok3, fake89c.seen.size() == 3 && ext89c.totalCount() == 1,
+                         "同签名：模型共被调用 3 次（第 3 次触发不执行）、不落盘（用户 1 条）");
+
+                // 3-b 继续后签名计数清零：继续后第 1 次同签名仍可执行并最终落盘
+                fake89c.script.append(mkTool89(QStringLiteral("list_dir"), QStringLiteral("{}")));
+                fake89c.script.append(mkFinal89(QStringLiteral("继续后的最终答复")));
+                const bool cont3 = ext89c.continueToolLoop();
+                const bool done3b = waitUntil89([&ext89c]() { return !ext89c.busy(); }, 5000);
+                expect89(ok3, cont3 && done3b && !ext89c.toolLimitReached()
+                              && ext89c.toolLimitReason().isEmpty(),
+                         "同签名：继续后暂停态清空、同签名可再执行且不立刻再熔断");
+                expect89(ok3, fake89c.seen.size() == 5 && ext89c.totalCount() == 2,
+                         "同签名：继续后计数从 0 起（seen=5，终答落盘 totalCount=2）");
+                if (ext89c.totalCount() == 2)
+                    expect89(ok3, ext89c.messages().last().toMap().value(QStringLiteral("content")).toString()
+                                  == QStringLiteral("继续后的最终答复"),
+                             "同签名：继续后终答落盘");
+
+                // 3-c 不同参数不计数：两轮不同参数 + 终答不熔断
+                ext89c.clearHistory();
+                fake89c.script.clear();
+                fake89c.seen.clear();
+                fake89c.seenTools.clear();
+                fake89c.script.append(mkTool89(QStringLiteral("list_dir"), QStringLiteral("{\"path\":\"a\"}")));
+                fake89c.script.append(mkTool89(QStringLiteral("list_dir"), QStringLiteral("{\"path\":\"b\"}")));
+                fake89c.script.append(mkFinal89(QStringLiteral("不同参数后的答复")));
+                ext89c.sendMessage(QStringLiteral("列一下目录"));
+                const bool done3c = waitUntil89(
+                    [&ext89c]() { return !ext89c.busy() && ext89c.totalCount() == 2; }, 5000);
+                expect89(ok3, done3c && !ext89c.toolLimitReached() && fake89c.seen.size() == 3,
+                         "同签名：不同参数 2 轮 + 终答不熔断（参数不同不计同签名）");
+                ext89c.shutdown();
+                item89(3, "同签名重复调用（repeat 熔断 + 继续后清零 + 不同参数不计数）", ok3);
+            }
+
+            // ④ 工具轮次上限 20：第 20 轮后停(rounds) + 继续后上下文条数完整（2 + 20×2 = 42）
+            {
+                bool ok4 = true;
+                FakeCreds creds89d;
+                FakeLlmClient fake89d;
+                CapabilityBus bus89d;
+                regTools89(bus89d);
+                ConversationExtension ext89d(&fake89d, &creds89d, &bus89d);
+                ext89d.initialize();
+                ext89d.setEnabled(true);
+                ext89d.saveApiConfig(fakeUrl89, QStringLiteral("Qwen3"), QStringLiteral("k"));
+                ext89d.clearHistory();
+                fake89d.script.clear();
+                fake89d.seen.clear();
+                fake89d.seenTools.clear();
+                for (int i = 0; i < 21; ++i)
+                    fake89d.script.append(mkTool89(QStringLiteral("list_tasks"),
+                                                   QStringLiteral("{\"page\":%1}").arg(i)));
+                ext89d.sendMessage(QStringLiteral("列一下任务"));
+                const bool lim4 = waitUntil89([&ext89d]() { return ext89d.toolLimitReached(); }, 8000);
+                expect89(ok4, lim4 && ext89d.toolLimitReason() == QStringLiteral("rounds"),
+                         "轮次上限：连续 20 轮后停（rounds）");
+                expect89(ok4, fake89d.seen.size() == 21 && ext89d.totalCount() == 1 && !ext89d.busy(),
+                         "轮次上限：模型被调用 21 次（第 21 次到达不执行）、不落盘");
+                fake89d.script.append(mkFinal89(QStringLiteral("轮次上限后继续的终答")));
+                const bool cont4 = ext89d.continueToolLoop();
+                const bool done4 = waitUntil89(
+                    [&ext89d]() { return !ext89d.busy() && ext89d.totalCount() == 2; }, 5000);
+                expect89(ok4, cont4 && done4 && !ext89d.toolLimitReached(), "轮次上限：继续后终答落盘");
+                expect89(ok4, fake89d.seen.size() == 22, "轮次上限：继续后的请求经同一假客户端发出（seen=22）");
+                if (fake89d.seen.size() >= 22) {
+                    const QList<ChatMessage> ctx4 = fake89d.seen.last();
+                    int toolMsgs = 0;
+                    int asstCalls = 0;
+                    for (const ChatMessage &m : ctx4) {
+                        if (m.role == QLatin1String("tool"))
+                            ++toolMsgs;
+                        if (m.role == QLatin1String("assistant") && !m.toolCalls.isEmpty())
+                            ++asstCalls;
+                    }
+                    expect89(ok4, ctx4.size() == 42 && toolMsgs == 20 && asstCalls == 20,
+                             "轮次上限：继续后上下文条数完整（2 + 20×2 = 42 条、20 条 tool、20 条 assistant 调用）");
+                    expect89(ok4, !ctx4.isEmpty() && ctx4.first().role == QLatin1String("system"),
+                             "轮次上限：继续后 system 仍置顶");
+                }
+                ext89d.shutdown();
+                item89(4, "工具轮次上限 20（rounds + 继续后上下文条数完整）", ok4);
+            }
+
+            // ⑤ 请求体参数降级：二次 400 不再重发死循环（同 id 只重发 1 次、failed 恰一次）
+            {
+                bool ok5 = true;
+                QTcpServer srv89e;
+                int reqCount89e = 0;
+                QList<QJsonObject> bodies89e;
+                if (srv89e.listen(QHostAddress::LocalHost, 0)) {
+                    QObject::connect(&srv89e, &QTcpServer::newConnection, &srv89e, [&]() {
+                        QTcpSocket *c = srv89e.nextPendingConnection();
+                        if (!c) return;
+                        auto buf = std::make_shared<QByteArray>();
+                        auto handled = std::make_shared<bool>(false);
+                        QObject::connect(c, &QTcpSocket::readyRead, &srv89e, [&, c, buf, handled]() {
+                            const QByteArray body = takeBody89(c, buf, handled);
+                            if (body.isNull()) return;
+                            ++reqCount89e;
+                            bodies89e.append(QJsonDocument::fromJson(body).object());
+                            // 两次都回「不支持惩罚参数」的 400：降级重发后若状态没复位就会死循环重发。
+                            const QByteArray err = QByteArrayLiteral(
+                                "{\"error\":{\"message\":\"Unsupported parameter: 'frequency_penalty' is not supported with this model.\",\"type\":\"invalid_request_error\"}}");
+                            c->write("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
+                                     "Connection: close\r\nContent-Length: " + QByteArray::number(err.size())
+                                     + "\r\n\r\n" + err);
+                            c->flush();
+                            c->disconnectFromHost();
+                        });
+                    });
+                    OpenAiLlmClient real89e;
+                    LlmConfig cfg89e;
+                    cfg89e.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv89e.serverPort());
+                    cfg89e.model = QStringLiteral("o1-like");
+                    cfg89e.apiKey = QStringLiteral("K");
+                    real89e.setConfig(cfg89e);
+                    int gotId89e = 0;
+                    int failCount89e = 0;
+                    QString failMsg89e;
+                    QObject::connect(&real89e, &ILlmClient::failed, &real89e,
+                                     [&](int id, const QString &msg) {
+                                         if (id == gotId89e && id > 0) {
+                                             failMsg89e = msg;
+                                             ++failCount89e;
+                                         }
+                                     });
+                    QList<ChatMessage> ctx89e;
+                    ChatMessage u89e;
+                    u89e.role = QStringLiteral("user");
+                    u89e.content = QStringLiteral("你好");
+                    ctx89e.append(u89e);
+                    gotId89e = real89e.chat(ctx89e);
+                    waitUntil89([&]() { return failCount89e > 0; }, 3000);
+                    waitMs89(400);
+                    expect89(ok5, gotId89e > 0 && failCount89e == 1 && !failMsg89e.isEmpty() && !real89e.isBusy(),
+                             "参数降级：二次 400 → 只报一次失败（failed 恰一次、不占忙）");
+                    expect89(ok5, reqCount89e == 2,
+                             "参数降级：二次 400 不再重发（共 2 次请求：带惩罚参数 400 → 去参重发 400）");
+                    if (bodies89e.size() == 2) {
+                        expect89(ok5, bodies89e.at(0).contains(QStringLiteral("frequency_penalty"))
+                                      && !bodies89e.at(1).contains(QStringLiteral("frequency_penalty"))
+                                      && !bodies89e.at(1).contains(QStringLiteral("presence_penalty")),
+                                 "参数降级：重发请求已去掉两惩罚参数");
+                    }
+                } else {
+                    expect89(ok5, false, "本地 mock 服务启动失败（参数降级）");
+                }
+                item89(5, "请求体参数降级（二次 400 不再重发死循环）", ok5);
+            }
+
+            // ⑥ 原生函数调用探针：两步探针（文本 + 探针工具）+ 支持/不支持判定
+            {
+                bool ok6 = true;
+                FakeCreds creds89f;
+                FakeLlmClient fake89f;
+                CapabilityBus bus89f;
+                regTools89(bus89f);
+                ConversationExtension ext89f(&fake89f, &creds89f, &bus89f);
+                ext89f.initialize();
+                ext89f.setEnabled(true);
+                ext89f.saveApiConfig(fakeUrl89, QStringLiteral("Qwen3"), QStringLiteral("k"));
+                ext89f.clearHistory();
+                fake89f.probeToolCalls = false;
+                fake89f.probeFail.clear();
+                fake89f.seen.clear();
+                fake89f.seenTools.clear();
+                ext89f.checkModelConnection();
+                const bool checked6a = waitUntil89([&ext89f]() { return !ext89f.connChecking(); }, 4000);
+                expect89(ok6, checked6a && fake89f.seen.size() == 2 && fake89f.seenTools.size() == 2,
+                         "探针：两步请求完成（先文本、后函数调用）");
+                if (fake89f.seenTools.size() == 2) {
+                    expect89(ok6, fake89f.seenTools.at(0).isEmpty(), "探针：第一步文本探针不带 tools");
+                    expect89(ok6, hasTool89(fake89f.seenTools.at(1), Text::Conv::kProbeToolName),
+                             "探针：第二步带 __desk_probe__ 工具声明");
+                }
+                expect89(ok6, ext89f.toolCallsSupported() == 0
+                              && ext89f.connCheckText().contains(QStringLiteral("没有返回原生函数调用")),
+                         "探针：服务端不支持 → toolCallsSupported=0");
+                fake89f.probeToolCalls = true;
+                fake89f.seen.clear();
+                fake89f.seenTools.clear();
+                ext89f.checkModelConnection();
+                const bool checked6b = waitUntil89([&ext89f]() { return !ext89f.connChecking(); }, 4000);
+                expect89(ok6, checked6b && fake89f.seen.size() == 2 && ext89f.toolCallsSupported() == 1
+                              && ext89f.connCheckText().contains(QStringLiteral("已支持原生函数调用")),
+                         "探针：服务端支持 → toolCallsSupported=1");
+                ext89f.shutdown();
+                item89(6, "原生函数调用探针（两步探针 + 支持/不支持判定）", ok6);
+            }
+
+            // ⑦ 空闲超时误报三态（本地假服务 + 真实客户端）＋ id<=0 守卫（对话层拒绝、不污染 conn-state）
+            {
+                bool ok7 = true;
+                // 7-a 完成即停表：正常回复完成后静置 >2× 空闲窗口 → 无幽灵失败
+                {
+                    QTcpServer srv;
+                    if (srv.listen(QHostAddress::LocalHost, 0)) {
+                        QObject::connect(&srv, &QTcpServer::newConnection, &srv, [&]() {
+                            QTcpSocket *c = srv.nextPendingConnection();
+                            if (!c) return;
+                            auto buf = std::make_shared<QByteArray>();
+                            auto handled = std::make_shared<bool>(false);
+                            QObject::connect(c, &QTcpSocket::readyRead, &srv, [&, c, buf, handled]() {
+                                if (takeBody89(c, buf, handled).isNull()) return;
+                                const QByteArray sse =
+                                    "data: {\"choices\":[{\"delta\":{\"content\":\"正常答复\"}}]}\n\n"
+                                    "data: [DONE]\n\n";
+                                c->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                                         "Connection: close\r\nContent-Length: " + QByteArray::number(sse.size())
+                                         + "\r\n\r\n" + sse);
+                                c->flush();
+                                c->disconnectFromHost();
+                            });
+                        });
+                        OpenAiLlmClient real89g;
+                        real89g.setIdleTimeoutsForTest(300, 300);
+                        LlmConfig cfg89g;
+                        cfg89g.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv.serverPort());
+                        cfg89g.model = QStringLiteral("Qwen3");
+                        cfg89g.apiKey = QStringLiteral("K");
+                        real89g.setConfig(cfg89g);
+                        QList<ChatMessage> ctx89g;
+                        ChatMessage u89g;
+                        u89g.role = QStringLiteral("user");
+                        u89g.content = QStringLiteral("你好");
+                        ctx89g.append(u89g);
+                        QString text89g;
+                        int fail89g = 0;
+                        QObject::connect(&real89g, &ILlmClient::finished, &real89g,
+                                         [&](int, const QString &text) { text89g = text; });
+                        QObject::connect(&real89g, &ILlmClient::failed, &real89g,
+                                         [&](int, const QString &) { ++fail89g; });
+                        real89g.chat(ctx89g);
+                        const bool done7a = waitUntil89([&]() { return !text89g.isEmpty(); }, 2000);
+                        expect89(ok7, done7a && text89g == QStringLiteral("正常答复") && fail89g == 0,
+                                 "空闲超时：① 正常回复完成（前置）");
+                        waitMs89(750);
+                        expect89(ok7, fail89g == 0 && !real89g.isBusy(),
+                                 "空闲超时：① 完成静置超时窗口无幽灵失败");
+                    } else {
+                        expect89(ok7, false, "本地 mock 服务启动失败（完成静置）");
+                    }
+                }
+                // 7-b 中途停住：发一段增量后不发 [DONE] → 报「中途停住（已输出 2 字）」、只报一次
+                {
+                    QTcpServer srv;
+                    if (srv.listen(QHostAddress::LocalHost, 0)) {
+                        QObject::connect(&srv, &QTcpServer::newConnection, &srv, [&]() {
+                            QTcpSocket *c = srv.nextPendingConnection();
+                            if (!c) return;
+                            auto buf = std::make_shared<QByteArray>();
+                            auto handled = std::make_shared<bool>(false);
+                            QObject::connect(c, &QTcpSocket::readyRead, &srv, [&, c, buf, handled]() {
+                                if (takeBody89(c, buf, handled).isNull()) return;
+                                const QByteArray chunk =
+                                    "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\n";
+                                c->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                                         "Connection: keep-alive\r\n\r\n" + chunk);
+                                c->flush();
+                            });
+                        });
+                        OpenAiLlmClient real89h;
+                        real89h.setIdleTimeoutsForTest(300, 300);
+                        LlmConfig cfg89h;
+                        cfg89h.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv.serverPort());
+                        cfg89h.model = QStringLiteral("Qwen3");
+                        cfg89h.apiKey = QStringLiteral("K");
+                        real89h.setConfig(cfg89h);
+                        QList<ChatMessage> ctx89h;
+                        ChatMessage u89h;
+                        u89h.role = QStringLiteral("user");
+                        u89h.content = QStringLiteral("你好");
+                        ctx89h.append(u89h);
+                        QString text89h, fail89h;
+                        int failCount89h = 0;
+                        QObject::connect(&real89h, &ILlmClient::finished, &real89h,
+                                         [&](int, const QString &text) { text89h = text; });
+                        QObject::connect(&real89h, &ILlmClient::failed, &real89h,
+                                         [&](int, const QString &msg) { fail89h = msg; ++failCount89h; });
+                        real89h.chat(ctx89h);
+                        const bool stalled7b = waitUntil89([&]() { return !fail89h.isEmpty(); }, 2500);
+                        waitMs89(200);
+                        expect89(ok7, stalled7b && text89h.isEmpty()
+                                      && fail89h.contains(QStringLiteral("中途停住"))
+                                      && fail89h.contains(QStringLiteral("已输出 2 字"))
+                                      && !fail89h.contains(QStringLiteral("迟迟没有开始回答")),
+                                 "空闲超时：② 中途停住报「中途停住（已输出 2 字）」");
+                        expect89(ok7, failCount89h == 1, "空闲超时：② 中途超时只报一次");
+                    } else {
+                        expect89(ok7, false, "本地 mock 服务启动失败（中途停住）");
+                    }
+                }
+                // 7-c 首字不来：接受连接不回字节 → 报「迟迟没有开始回答」
+                {
+                    QTcpServer srv;
+                    if (srv.listen(QHostAddress::LocalHost, 0)) {
+                        QObject::connect(&srv, &QTcpServer::newConnection, &srv, [&]() {
+                            srv.nextPendingConnection();   // 保持连接、不回任何数据
+                        });
+                        OpenAiLlmClient real89i;
+                        real89i.setIdleTimeoutsForTest(250, 250);
+                        LlmConfig cfg89i;
+                        cfg89i.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv.serverPort());
+                        cfg89i.model = QStringLiteral("Qwen3");
+                        cfg89i.apiKey = QStringLiteral("K");
+                        real89i.setConfig(cfg89i);
+                        QList<ChatMessage> ctx89i;
+                        ChatMessage u89i;
+                        u89i.role = QStringLiteral("user");
+                        u89i.content = QStringLiteral("你好");
+                        ctx89i.append(u89i);
+                        QString fail89i;
+                        int failCount89i = 0;
+                        QObject::connect(&real89i, &ILlmClient::failed, &real89i,
+                                         [&](int, const QString &msg) { fail89i = msg; ++failCount89i; });
+                        real89i.chat(ctx89i);
+                        const bool timedOut7c = waitUntil89([&]() { return !fail89i.isEmpty(); }, 2500);
+                        waitMs89(200);
+                        expect89(ok7, timedOut7c
+                                      && fail89i.contains(QStringLiteral("迟迟没有开始回答"))
+                                      && !fail89i.contains(QStringLiteral("中途停住"))
+                                      && failCount89i == 1,
+                                 "空闲超时：③ 首字不来报「迟迟没有开始回答」且只报一次");
+                    } else {
+                        expect89(ok7, false, "本地 mock 服务启动失败（首字超时）");
+                    }
+                }
+                // 7-d id<=0 守卫：对话层拒绝假失败事件（不写 lastError、不污染 conn-state.json）
+                {
+                    FakeCreds creds89g;
+                    FakeLlmClient fake89g;
+                    CapabilityBus bus89g;
+                    regTools89(bus89g);
+                    ConversationExtension ext89g(&fake89g, &creds89g, &bus89g);
+                    ext89g.initialize();
+                    ext89g.setEnabled(true);
+                    ext89g.saveApiConfig(fakeUrl89, QStringLiteral("Qwen3"), QStringLiteral("k"));
+                    ext89g.clearHistory();
+                    // 注入前先取 conn-state.json 快照（探针成功时也会写空值键，故按「字节不变」判污染）
+                    auto readConnBytes89 = []() {
+                        QByteArray b;
+                        QFile f(DataPaths::connStateFile());
+                        if (f.open(QIODevice::ReadOnly))
+                            b = f.readAll();
+                        return b;
+                    };
+                    const QByteArray connBefore89 = readConnBytes89();
+                    ext89g.injectFailedEventForTest(
+                        0, QStringLiteral("模型回答中途停住了（已输出 462 字后 30 秒无新内容）。请重试。"));
+                    expect89(ok7, ext89g.lastError().isEmpty(),
+                             "空闲超时：id<=0 失败事件被对话层拒绝（不写 lastError）");
+                    const QByteArray connAfter89 = readConnBytes89();
+                    expect89(ok7, connBefore89 == connAfter89,
+                             "空闲超时：id<=0 失败事件不污染 conn-state.json（文件字节不变）");
+                    ext89g.shutdown();
+                }
+                item89(7, "空闲超时误报三态（完成静置/中途停住/首字不来 + id<=0 守卫）", ok7);
+            }
+
+            // ⑧ 推理截断四类：finish_reason=length 分流（思考截断/空正文/半截正文/残缺工具调用）
+            {
+                bool ok8 = true;
+                struct Run89 {
+                    QString finishedText;
+                    QString failedMsg;
+                    int finishCount = 0;
+                    int failCount = 0;
+                    bool gotToolCalls = false;
+                    bool done = false;
+                };
+                auto run89 = [&](const QByteArray &sse, bool withTools) -> Run89 {
+                    Run89 r;
+                    QTcpServer srv;
+                    if (!srv.listen(QHostAddress::LocalHost, 0))
+                        return r;
+                    QObject::connect(&srv, &QTcpServer::newConnection, &srv, [&]() {
+                        QTcpSocket *c = srv.nextPendingConnection();
+                        if (!c) return;
+                        auto buf = std::make_shared<QByteArray>();
+                        auto handled = std::make_shared<bool>(false);
+                        QObject::connect(c, &QTcpSocket::readyRead, &srv, [&, c, buf, handled]() {
+                            if (takeBody89(c, buf, handled).isNull()) return;
+                            c->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                                     "Connection: close\r\nContent-Length: "
+                                     + QByteArray::number(sse.size()) + "\r\n\r\n" + sse);
+                            c->flush();
+                            c->disconnectFromHost();
+                        });
+                    });
+                    OpenAiLlmClient real;
+                    LlmConfig cfg;
+                    cfg.baseUrl = QStringLiteral("http://127.0.0.1:%1/v1").arg(srv.serverPort());
+                    cfg.model = QStringLiteral("deepseek-v4.1-flash");
+                    cfg.apiKey = QStringLiteral("K");
+                    real.setConfig(cfg);
+                    QObject::connect(&real, &ILlmClient::finished, &real,
+                                     [&](int, const QString &text) {
+                                         r.finishedText = text;
+                                         ++r.finishCount;
+                                         r.done = true;
+                                     });
+                    QObject::connect(&real, &ILlmClient::failed, &real,
+                                     [&](int, const QString &msg) {
+                                         r.failedMsg = msg;
+                                         ++r.failCount;
+                                         r.done = true;
+                                     });
+                    QObject::connect(&real, &ILlmClient::toolCallsReceived, &real,
+                                     [&](int, const QList<ToolCall> &) {
+                                         r.gotToolCalls = true;
+                                         r.done = true;
+                                     });
+                    QList<ChatMessage> ctx;
+                    ChatMessage u;
+                    u.role = QStringLiteral("user");
+                    u.content = QStringLiteral("了解这个仓库内容并检查有没有 bug");
+                    ctx.append(u);
+                    QJsonArray tools;
+                    if (withTools) {
+                        QJsonObject fn, params;
+                        fn.insert(QStringLiteral("name"), QStringLiteral("list_dir"));
+                        fn.insert(QStringLiteral("description"), QStringLiteral("d"));
+                        params.insert(QStringLiteral("type"), QStringLiteral("object"));
+                        params.insert(QStringLiteral("properties"), QJsonObject());
+                        fn.insert(QStringLiteral("parameters"), params);
+                        QJsonObject t;
+                        t.insert(QStringLiteral("type"), QStringLiteral("function"));
+                        t.insert(QStringLiteral("function"), fn);
+                        tools.append(t);
+                    }
+                    real.chat(ctx, tools);
+                    waitUntil89([&]() { return r.done; }, 3000);
+                    return r;
+                };
+                // 8-a 思考写到一半被 length 截断、正文为空 → kReasoningTruncated（不改叫换模型）
+                {
+                    const QByteArray sse =
+                        "data: {\"choices\":[{\"delta\":{\"reasoning\":\"我正在分析这个仓库的目录结构和代码风格\"}}]}\n\n"
+                        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n"
+                        "data: [DONE]\n\n";
+                    const Run89 r = run89(sse, false);
+                    expect89(ok8, r.finishedText.isEmpty() && r.failCount == 1 && r.finishCount == 0
+                                  && r.failedMsg == Text::Llm::kReasoningTruncated
+                                  && !r.failedMsg.contains(QStringLiteral("换个模型")),
+                             "截断 ① 思考被截断（无正文）→ failed=kReasoningTruncated，不叫换模型");
+                }
+                // 8-b 空内容 + length → kTruncatedEmpty
+                {
+                    const QByteArray sse =
+                        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n"
+                        "data: [DONE]\n\n";
+                    const Run89 r = run89(sse, false);
+                    expect89(ok8, r.finishedText.isEmpty() && r.failCount == 1
+                                  && r.failedMsg == Text::Llm::kTruncatedEmpty
+                                  && !r.failedMsg.contains(QStringLiteral("换个模型")),
+                             "截断 ② 空正文 + length → failed=kTruncatedEmpty");
+                }
+                // 8-c 部分正文 + length → 保留已收正文 + 末尾附 kTruncatedPartial
+                {
+                    const QByteArray sse =
+                        "data: {\"choices\":[{\"delta\":{\"content\":\"第一部分内容\"}}]}\n\n"
+                        "data: {\"choices\":[{\"delta\":{\"content\":\"、第二部分\"},\"finish_reason\":\"length\"}]}\n\n"
+                        "data: [DONE]\n\n";
+                    const Run89 r = run89(sse, false);
+                    expect89(ok8, r.failedMsg.isEmpty() && r.finishCount == 1
+                                  && r.finishedText.startsWith(QStringLiteral("第一部分内容、第二部分"))
+                                  && r.finishedText.contains(Text::Llm::kTruncatedPartial),
+                             "截断 ③ 部分正文 + length → finished 保留正文并附 kTruncatedPartial");
+                }
+                // 8-d 残缺工具调用 + length → failed=kToolCallTruncated 且绝不 emit toolCallsReceived
+                {
+                    const QByteArray sse =
+                        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_89\",\"type\":\"function\",\"function\":{\"name\":\"list_dir\",\"arguments\":\"{\\\"path\\\":\\\"F:/Desk\"}}]}}]}\n\n"
+                        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n"
+                        "data: [DONE]\n\n";
+                    const Run89 r = run89(sse, true);
+                    expect89(ok8, !r.gotToolCalls && r.finishedText.isEmpty()
+                                  && r.failedMsg == Text::Llm::kToolCallTruncated,
+                             "截断 ④ 工具调用被截断 → failed=kToolCallTruncated、不执行残缺调用");
+                }
+                item89(8, "推理截断四类（思考截断/空正文/半截正文/残缺工具调用）", ok8);
+            }
+
+            // ⑨ 工具压制残留：询问句 → 带附件 → 询问句 → 纯附件 → 普通文本 连续序列，每轮按本轮文本重算
+            {
+                bool ok9 = true;
+                FakeCreds creds89j;
+                FakeLlmClient fake89j;
+                CapabilityBus bus89j;
+                regTools89(bus89j);
+                ConversationExtension ext89j(&fake89j, &creds89j, &bus89j);
+                ext89j.initialize();
+                ext89j.setEnabled(true);
+                ext89j.saveApiConfig(fakeUrl89, QStringLiteral("Qwen3"), QStringLiteral("k"));
+                ext89j.clearHistory();
+                fake89j.seen.clear();
+                fake89j.seenTools.clear();
+                const QString note89j = tmp89.path() + QStringLiteral("/note_e89.txt");
+                {
+                    QFile f(note89j);
+                    if (f.open(QIODevice::WriteOnly)) {
+                        f.write("E89_ATTACH_BODY");
+                        f.close();
+                    }
+                }
+                // 9-a 询问句：tools 被压制为空
+                const bool q1 = ext89j.sendMessage(QStringLiteral("这个是什么意思"));
+                const bool d1 = waitUntil89([&ext89j]() { return !ext89j.busy(); }, 3000);
+                expect89(ok9, q1 && d1 && !fake89j.seenTools.isEmpty() && fake89j.seenTools.last().isEmpty(),
+                         "压制 ① 询问句：本轮 tools 为空（压制生效）");
+                // 9-b 带附件：不继承压制，tools 含工具
+                const bool q2 = ext89j.sendMessageWithAttachments(
+                    QStringLiteral("帮我看看这个文件"), QStringList(), QStringList{note89j});
+                const bool d2 = waitUntil89([&ext89j]() { return !ext89j.busy(); }, 3000);
+                expect89(ok9, q2 && d2 && !fake89j.seenTools.isEmpty()
+                              && hasTool89(fake89j.seenTools.last(), QStringLiteral("list_dir")),
+                         "压制 ② 带附件消息：tools 含工具（不残留上一条压制）");
+                // 9-c 再询问句：tools 再次为空
+                const bool q3 = ext89j.sendMessage(QStringLiteral("这个词什么意思"));
+                const bool d3 = waitUntil89([&ext89j]() { return !ext89j.busy(); }, 3000);
+                expect89(ok9, q3 && d3 && !fake89j.seenTools.isEmpty() && fake89j.seenTools.last().isEmpty(),
+                         "压制 ③ 连续询问句：tools 再次为空");
+                // 9-d 纯附件（空文本）：tools 含工具
+                const bool q4 = ext89j.sendMessageWithAttachments(
+                    QString(), QStringList(), QStringList{note89j});
+                const bool d4 = waitUntil89([&ext89j]() { return !ext89j.busy(); }, 3000);
+                expect89(ok9, q4 && d4 && !fake89j.seenTools.isEmpty()
+                              && hasTool89(fake89j.seenTools.last(), QStringLiteral("list_dir")),
+                         "压制 ④ 纯附件（空文本）：tools 含工具");
+                // 9-e 普通文本：tools 含工具（不误压）
+                const bool q5 = ext89j.sendMessage(QStringLiteral("列一下目录"));
+                const bool d5 = waitUntil89([&ext89j]() { return !ext89j.busy(); }, 3000);
+                expect89(ok9, q5 && d5 && !fake89j.seenTools.isEmpty()
+                              && hasTool89(fake89j.seenTools.last(), QStringLiteral("list_dir")),
+                         "压制 ⑤ 普通文本：tools 含工具（不误压）");
+                ext89j.shutdown();
+                item89(9, "工具压制残留（询问句→带附件→询问句→纯附件→普通文本）", ok9);
+            }
+
+            DataPaths::setSaveRoot(savedRoot89);
+        }
+        qInfo().noquote() << QStringLiteral("[DeskMate][selftest] E89 工具循环哨兵：%1/9 项通过%2")
+                                 .arg(subPass89)
+                                 .arg(subFail89.isEmpty()
+                                          ? QString()
+                                          : QStringLiteral("，失败项：") + subFail89.join(QStringLiteral("、")));
+        if (!ok89)
+            qWarning().noquote() << "[DeskMate][selftest] E89 失败原因：" << why89.join(QStringLiteral("；"));
+        check(89, ok89, "工具循环哨兵：九类模型异常守卫聚合回归（流式复读/伪调用/同签名/轮次上限/参数降级/探针/空闲超时三态/截断四类/压制残留）");
+    } else skip(89, "工具循环哨兵");
 
     qInfo().noquote() << QStringLiteral("[DeskMate][selftest] 结果：%1 PASS / %2 FAIL")
                              .arg(pass).arg(fail);

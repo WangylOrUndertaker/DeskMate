@@ -167,6 +167,9 @@ TRIGGERS = {
     # 上下文治理：长对话历史预算裁剪 + 较早消息摘要压缩（T-1038/D-143）
     88: ["integration/ContextBudget", "features/conversation/", "interfaces/TextCatalog",
          "tools/test/unit_tests.cpp", "app/selftest.cpp"],
+    # 工具循环哨兵：九类模型异常守卫聚合回归（T-1040/D-143）
+    89: ["features/conversation/", "integration/OpenAiLlmClient", "integration/ConversationFormat",
+         "interfaces/TextCatalog", "app/selftest.cpp"],
 }
 
 # ---- 退役登记（编号 → 理由）。本轮为空；删断言必须在此登记，否则 check-doc-sync [1] 红。----
