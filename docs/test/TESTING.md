@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "tools\dev\selftest.ps1"
 
 | 环节 | 耗时 | 性质 |
 |------|------|------|
-| `--selftest` 本体（E1~E88） | ~4s | **行为断言** |
+| `--selftest` 本体（E1~E89） | ~4s | **行为断言** |
 | `check-no-console` 无控制台 | 6.2s | 环境检查 |
 | `check-single-instance` 单实例 | 5.7s | 环境检查 |
 | 构建（无改动） | ~3s | 必需 |
@@ -73,7 +73,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 > 手动直接跑时，若出现 `module "QtQuick.Layouts" is not installed` 或找不到平台插件，
 > 先把 `build-ninja\bin` 加进 `PATH` / `QT_PLUGIN_PATH` / `QML2_IMPORT_PATH`（`selftest.ps1` 已自动注入这三项），
 > 或直接用 `.\tools\dev\selftest.ps1 -Full`（推荐）。
-> 独立 exe 链接同套静态库 + 共享 Bootstrap/selftest 实现，E1~E88 断言对象是真实组合根，
+> 独立 exe 链接同套静态库 + 共享 Bootstrap/selftest 实现，E1~E89 断言对象是真实组合根，
 > 能力与 CLI 契约（`--log`/`--only`，日志行 `E<n>+PASS`，退出码 0/非0/2）与产品内自测完全一致。
 > 构建：`.\tools\dev\build.ps1 -Target deskmate-selftest`；`selftest.ps1` 已自动调它。
 
@@ -108,9 +108,9 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 |---|---|---|
 | （本轮无退役） | C 档候选 E3/E16/E24 仅登记于注册表 CANDIDATES，未退役 | T-972 待确认 |
 
-**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E88：
+**通过标准**：日志里**本次必跑集**全部出现 `✅`，**且进程退出码为 0**（`$LASTEXITCODE`）。全量模式（`-Full`）必跑集 = E1~E89：
 ```
-[DeskMate][selftest] 主窗行为断言（E1~E88）：
+[DeskMate][selftest] 主窗行为断言（E1~E89）：
   ✅ E1 主窗默认可见
   ...
   ✅ E20 完成后收起气泡且待办已完成
@@ -126,13 +126,13 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 ```
 > T-288 步骤 3：原来的 STEP1~STEP5 是**宠物路径**的执行轨迹（建设置窗 → 改皮肤 →
 > 改尺寸 → 关窗 → requestQuit）。皮肤与尺寸随 `PetModel` 删除，那五个 STEP 已不存在。
-> 现在判断"自测跑完了"靠的是 E1~E88 全部出现——少一条就是中途断了，
+> 现在判断"自测跑完了"靠的是 E1~E89 全部出现——少一条就是中途断了，
 > 与"某条 FAIL"是不同的故障，但都不通过。
 
-**进程内断言（`--selftest` 输出，E1~E88 必须全部 PASS）**：
+**进程内断言（`--selftest` 输出，E1~E89 必须全部 PASS）**：
 
 > T-288 步骤 3：原 E1~E28 建立在「根窗口是宠物窗、`petEngine` 附着其上」这个前提上，
-> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64、T-997 补 E65、T-998 补 E66、T-999 补 E67、T-916 补 E68~E69、T-914 补 E70、T-1000 补 E71、T-1009 补 E72、T-1011 补 E73、T-1013 补 E74、T-1037 补 E87、T-1038 补 E88，现 E1~E88）：
+> 宠物删除后**一条都不成立**。按用户拍板的方案 A 重写为 E1~E20（T-917 补 E21~E24、T-934 补 E25、T-948 补 E26、T-946 补 E27、T-967 补 E28~E31、T-996 补 E64、T-997 补 E65、T-998 补 E66、T-999 补 E67、T-916 补 E68~E69、T-914 补 E70、T-1000 补 E71、T-1009 补 E72、T-1011 补 E73、T-1013 补 E74、T-1037 补 E87、T-1038 补 E88、T-1040 补 E89，现 E1~E89）：
 > 「外壳断言扩到覆盖原有业务能力（窗口置顶/隐藏、托盘往返、提醒往返、待办往返、页面切换、截图核验）」。
 > 原 28 条里消失的 11 条只对宠物有意义（情绪叠加态、帧动画、拖拽跟手、点击穿透、皮肤、尺寸、气泡/菜单窗几何），
 > 覆盖它们的是「宠物没了」这个事实本身；用户每天会用到的动作一条没少。
@@ -227,6 +227,7 @@ Get-Content $log -Encoding UTF8 | Select-String "selftest|e2e"
 | E86 推理模型截断修复：请求体去 max_tokens/思考被截断如实报/半截正文附说明/残缺工具调用不执行 | T-1036 / D-141 | ① 请求体不再带 `max_tokens`、保留 `frequency_penalty`/`presence_penalty`；正常正文 + `finish_reason=stop` → 原样 `finished` 不附说明；② 思考增量 + `finish_reason=length` 无正文 → `failed` 且文案含「单轮输出上限」、不含「换个模型」（不再把截断误报成只返回思考）；③ 只有思考 + `stop` → 仍报原 `kReasoningOnly`（原有判据不误伤）；④ 空内容 + `length` → 报单轮上限截断（非无内容/换模型）；⑤ 收到部分正文 + `length` → 保留已收正文并在末尾附截断说明；⑥ `tool_calls` 参数半截 + `length` → `failed` 且**不** emit `toolCallsReceived`（不执行残缺调用）；⑦ 正常 `tool_calls` + `finish_reason=tool_calls` → 照常走工具调用。守「推理型模型长任务不再因 max_tokens 截断反复报「请换个模型」；截断如实提示；不把半截思考/正文/工具调用当完整结果」 |
 | E87 本地命令与文件读取缺陷修复：待办提参 id/write_file 裸文件名/空文件读取/大文档续读/suppress 重算 | T-1037 / D-142 | ① 待办命令：`complete_todo`/`remove_todo` 的本地提参声明 `name=="id"`（不再误写 `nl`）、`extractArgs(spec,"3")` 得 `id="3"` 且无 `nl` 键；`runSlashCommand("/完成待办 <id>")` → 消息「待办 <id> 已标记完成。」且待办已移除；`/删待办 <id>` → 消息「待办 <id> 已删除。」且待办已移除；② `write_file`：`params[0]` 的 `name=="path"` 且 `kind=="file"`、`localToolList()` 的 `paramHint` 含「文件名」；`extractArgs` 得 `报告.txt 你好`→path=`报告.txt`/content=`你好`、`proj/notes.txt 内容`→path=`proj/notes.txt`、`把这段总结 报告.txt`→path=`报告.txt`/content=`把这段总结`、`把这段总结 1.2 倍`→path 空（小数不误当文件名）；`read_file`（`kind=path`）对 `"报告.txt"` 仍 path 空（不吞裸名）；`runSlashCommand("/写入文件 e87_probe.txt 你好")` → 消息「已写入」且 `用户文件/文档/e87_probe.txt` 内容为 `你好`；③ 空文件：0 字节 `read_file` `offset=0` → `ok=true` 且 `result==""`，`offset=1` → `!ok` 且 `error==kOffsetBeyond.arg(0).arg(1)`；④ 大文档续读：300014 字符 docx 默认读 → 262144 字符 + `kDocReadMoreNote`（共 300014、下一 offset=262144）；`offset=262144` → `kDocReadOffsetNote` + 尾段含 `E87_TAIL_MARKER`、不再带「继续读」提示；`offset==总长` → `error==kDocOffsetBeyond`；⑤ `m_suppressTools` 不跨消息残留（隔离实例）：询问句「这个是什么意思」→ 发给模型的 tools 为空；随后带附件「帮我看看这个文件」/纯附件（空文本）/普通文本「列一下目录」→ tools 均含 `list_dir`。守「本地 /完成待办、/删待办、/写入文件（裸文件名/相对路径）命令可用；空文件读取不报错；超过 256KB 的文档真能按字符分段续读；工具压制不跨消息残留」 |
 | E88 上下文治理：长对话历史预算裁剪＋较早消息摘要压缩 | T-1038 / D-143 | ① 单测 8 槽：`contextBudgetNoop`（≤条数且≤字符预算→原样、计数 0）、`contextBudgetCountCap`（40 条→留 20 丢 20，摘要说明「较早 20 条已省略」）、`contextBudgetCharCap`（单条 5000→截前 3000+说明；4000 预算下只留更近一条；预算耗尽仅剩 system+末条）、`contextBudgetKeepsLast`（64KB 末条原样、图片路径保留）、`contextBudgetSummary`（`用户: `/`助手: ` 单行前缀、每条 ≤120 含前缀、空内容跳过）、`contextBudgetMergedSystem`（多条 system 合一条置顶+摘要并入末尾，无 system 不凭空造）、`contextBudgetSummaryBudget`（整段 ≤1200，从最近被丢弃者往回取）、`contextBudgetEdges`（空输入/仅 system/单条/默认常量 20·12000·3000·1200·120）；② 真实链路（隔离实例注入 40 条长历史→假模型）：上下文消息数 ≤22、恰好一条 system 置顶且含「根据更早对话整理的摘要」+「条已省略」+ 系统提示主体、摘要行带 `用户:`/`助手:`、最近一条用户消息原样、总字符显著低于全量原文、最早历史已被裁掉；③ 末条 64KB 附件硬豁免：`kAttachTextTruncated(80/64/65536)` 仍完整出现。守「长对话不再越聊越长被拒收，较早内容以摘要形式保留，最新消息与附件永远完整」 |
+| E89 工具循环哨兵：九类模型异常守卫聚合回归 | T-1040 / D-143 | 隔离环境一次跑完九类最小复现，逐项打印 `[哨兵 n/9] PASS/FAIL` 汇总行 `E89 工具循环哨兵：9/9 项通过`，任一失效即 E89 FAIL：① 流式复读：纯函数边界（24 字块 ×4=96 字不触发、×5=120 字命中）＋真实扩展慢流式（重复段提前熔断、报错含「重复输出」、流式区清空、不落盘 totalCount=1、底层取消 busyId=0）；② 伪工具调用：首次只纠偏一次（重试请求 system 含 `kPseudoRetryHint`、带伪调用原文与 tools、终答落盘 totalCount=2）；再犯终止（`kPseudoToolCallUnsupported` 且含 `--enable-auto-tool-choice`、不落盘）；新一轮计数复位（仍纠偏一次落盘）；③ 同签名重复：`list_dir {}` ×3 → 第 3 次停（reason=repeat）、模型被调 3 次、不落盘；继续后状态清空且计数从 0 起（seen=5、终答落盘）；不同参数 2 轮不熔断；④ 轮次上限 20：21 个不同参数 `list_tasks` → 第 20 轮后停（reason=rounds，seen=21）；继续后上下文条数完整（42 条=2+20×2、20 条 tool、20 条 assistant 调用、system 置顶）；⑤ 参数降级二次 400：本地假服务两次回 400 unsupported（首请求带惩罚参数→去参重发仍 400）→ 仅 2 次请求、failed 恰一次、不占忙、重发请求无惩罚参数（不死循环重发）；⑥ 原生函数调用探针：两步探针（`seenTools[0]` 空、`seenTools[1]` 含 `__desk_probe__`）、不支持→`toolCallsSupported()==0` 且文案含「没有返回原生函数调用」、支持→1 且含「已支持原生函数调用」；⑦ 空闲超时三态＋id≤0 守卫（本地假服务 + `setIdleTimeoutsForTest`）：完成静置无幽灵失败；中途停住报「中途停住」「已输出 2 字」且只报一次；首字不来报「迟迟没有开始回答」且只报一次；`injectFailedEventForTest(0,…)` 被拒（不写 lastError、不污染 conn-state.json）；⑧ 推理截断四类（本地假服务）：思考截断→`kReasoningTruncated`（不叫换模型）、空正文→`kTruncatedEmpty`、半截正文→finished 保留正文并附 `kTruncatedPartial`、残缺工具调用→`kToolCallTruncated` 且不发 `toolCallsReceived`；⑨ 工具压制残留：询问句→带附件→询问句→纯附件（空文本）→普通文本连续序列，每轮 tools 按本轮文本重算（询问句为空、其余含 `list_dir`）。守「模型异常九类守卫（T-1033~T-1037 修过的问题）一次跑完不回归，缺口袋点全部落地」 |
 
 > **为什么不用鼠标自动化验证拖动**：本机自动化会话**投递不了鼠标拖拽**（用完全相同的
 > SendInput 逻辑拖记事本，位移同样为 0——已实测确认），据此判定会产生假 FAIL。
@@ -327,6 +328,32 @@ intent-coverage / scripts / HTML 一致性）。**无需 Qt、无需构建**，�
 **为什么 B8 必须存在**：用户两次纠正同一类问题——① 读文件回复带 `{"ok":true,"result":…}` 内部信封；
 ② 查考勤把整张原始打卡表贴出来。用户原话「读取文件或者获取飞书消息，不需要原样吐出来，
 只是需要传给 AI，然后执行我们的任务就好了」。分界固定成门禁，下次加工具不会又漂回去。
+
+### 2a-5. 工具循环哨兵回归矩阵（T-1040 / D-143）
+
+> 为什么有这一节：T-1033~T-1037 连续五轮修的都是「模型异常」类问题；守卫散落在 E81/E82/E83/E86/E87 第五组/E69
+> 与零散单测里，没有一张「哪类异常由谁拦、现有用例在哪、还缺什么」的总表，也没有能一次全复跑的聚合自检。
+> 本节把九类异常的守卫点、既有用例与已落地缺口固化成矩阵；聚合断言 **E89**（`app/selftest.cpp`，隔离环境
+> 一次跑完九类最小复现，逐项打印 PASS/FAIL，任一失效即 E89 FAIL）守整张表不退化。
+
+| # | 异常类别 | 触发条件 | 守卫（代码位置） | 既有用例 | 缺口（T-1040 哨兵内补齐，E89） |
+|---|---|---|---|---|---|
+| 1 | 流式复读 | 模型反复输出同一段尾部 | `ConversationLoopGuard.cpp` `onDelta` 节流 256 字调 `detectRepeatTail`（纯函数在 `integration/ConversationFormat.cpp`），命中即中止不落盘 | E81 ① | 熔断后不落盘（E89 ① 断 `totalCount()==1`/流式区被清空/底层 `busyId==0`）；阈值边界差 1 次不触发（E89 ① 24 字块 ×4=96 字不命中、×5=120 字命中） |
+| 2 | 伪工具调用 | 正文里假造工具调用文本 | `ConversationLoopGuard.cpp` `onFinished` 调 `looksLikePseudoToolCall`：首次纠偏一次（`m_pseudoRetry` 标记，`sendMessageWithAttachments` 每轮复位），再犯报 `kPseudoToolCallUnsupported` | E81 ③④⑤ | 再犯提示关键词（E89 ② 断等于 `kPseudoToolCallUnsupported` 且含 `--enable-auto-tool-choice`）；每轮计数复位（E89 ② 再发一条仍只纠偏一次并落盘） |
+| 3 | 同签名重复调用 | 同一工具同参数第 3 次 | `features/conversation/ToolLoopController.cpp` `onToolCalls` 按 `toolCallSignature` 计数，`kMaxSameCallRepeats=3` → `reachToolLimit("repeat")`；`clearToolLimit` 清计数 | E81 ⑥ | 不同参数不计数（E89 ③ 两轮不同参数 + 终答不熔断）；「继续」后清零（E89 ③ 继续后同签名可再执行、`seen` 5 次、终答落盘） |
+| 4 | 工具轮次上限 | 连续 20 轮工具调用 | 同上 `kMaxToolRounds=20`：第 21 个 `tool_calls` 到达即 `reachToolLimit("rounds")`；`continueToolLoop` 重置 `m_toolRound=0` 并沿用 `m_toolContext` | E69 | 继续后上下文条数完整（E89 ④ 断 42 条=2+20×2、20 条 `tool`、20 条 assistant 调用消息、`system` 置顶） |
+| 5 | 请求体参数降级 | 服务端 400 不认惩罚参数 | `integration/OpenAiLlmClient.cpp` `onFinished`：`m_guardSent` 且 400 命中 `looksLikeUnsupportedGuardParam` → 去两参数用同一 id 重发一次，`m_guardSent=false`/`m_guardParamsAllowed=false` | E81 ⑦ | 二次 400 不再重发死循环（E89 ⑤ 假服务两次回 400 → 仅 2 次请求、`failed` 恰一次、重发请求无惩罚参数） |
+| 6 | 原生函数调用探针 | 服务端支持/不支持 `tool_calls` | `features/conversation/ConnProbe.cpp` 两步探针（文本 + `__desk_probe__` 工具），`conn-state.json` 持久化 `toolCallsSupported` | E82 | 无（聚合哨兵只断两步探针 + 支持/不支持判定，E89 ⑥） |
+| 7 | 空闲超时误报 | 回复完成后静置 30 秒 / 流中途卡住 / 首字不来 | `OpenAiLlmClient.cpp` 空闲/连接计时器 lambda 先快照 `id` 与已输出字数；`onFinished` 收尾 `parseReadyRead(false)` 不重启表；`ConversationLoopGuard.cpp` `onDelta/onFinished/onFailed` 拒 `requestId<=0` | E83 | 三态一次覆盖（E89 ⑦ 完成静置无幽灵失败 / 中途停住报「已输出 2 字」 / 首字不来报「迟迟没有开始回答」）；id≤0 守卫（E89 ⑦ `injectFailedEventForTest(0,…)` 不写 `lastError`、不污染 `conn-state.json`） |
+| 8 | 推理截断 | `finish_reason=length` | `OpenAiLlmClient.cpp` `onFinished` 按 `truncated` 四类分流：思考截断→`kReasoningTruncated`、空正文→`kTruncatedEmpty`、半截正文→finished + `kTruncatedPartial`、残缺工具调用→`kToolCallTruncated` 且不发 `toolCallsReceived` | E86 | 无（聚合哨兵四类全断，E89 ⑧） |
+| 9 | 工具压制残留 | 询问句后接带附件消息 | `features/conversation/ConversationExtension.cpp` `sendMessageWithAttachments` 每轮按本轮文本重算 `m_suppressTools`（空文本=false，否则 `isNegationOrQuery`） | E87 ⑤ | 连续询问句→普通/带附件/纯附件序列（E89 ⑨ 询问句→带附件→询问句→纯附件→普通文本，每轮 tools 按本轮文本重算） |
+
+**怎么跑**：`tools\dev\selftest.ps1 -Full`（E89 随全量跑），
+或 `deskmate-selftest.exe --selftest --only E89 --log <文件>` 只跑哨兵（core 恒跑；exe 在 `build-ninja/bin/tools/`）。
+日志里九行 `[哨兵 n/9] PASS/FAIL` + 汇总行 `E89 工具循环哨兵：9/9 项通过`。
+
+**新增模型异常守卫时**：先在本表加一行（触发条件/守卫点/用例/缺口），再在 E89 内加最小复现（或登记到
+`tools/dev/assertion_registry.py` 的新编号）；只收「已修复过的异常」，不做泛化测试（REQ-1040 §7 范围外）。
 
 ### 2b. 退出崩溃定位方法（仅在自检退出码非 0 时使用）
 
@@ -728,7 +755,7 @@ python tools\test\verify_t970_ipc.py
 ```
 测试人/AL：
 测试日期：
-自动化测试：编译[ ] 自检(E1~E88)[ ] 截图核对[ ] 数据链路[ ]
+自动化测试：编译[ ] 自检(E1~E89)[ ] 截图核对[ ] 数据链路[ ]
 人工测试：M1[ ] M2[ ] M3[ ] M4[ ] T5[ ] T6[ ] T6b[ ] T8[ ]
 发现问题：（描述+复现步骤）
 结论：通过 / 有条件通过（列条件）/ 不通过（列阻塞项）

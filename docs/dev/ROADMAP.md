@@ -117,7 +117,7 @@
 | REQ-1037 | [本地命令与文件读取五处缺陷修复（待办提参 id / 写入文件裸文件名 / 空文件读取 / 大文档续读 / 工具压制不残留）](../archive/requirements/REQ-1037-local-tool-defects.md) | P1 | 已交付（T-1037，D-142） |
 | REQ-1038 | [上下文治理：长对话历史预算裁剪＋较早消息摘要压缩](../archive/requirements/REQ-1038-context-governance.md) | P1 | 已交付（T-1038，D-143） |
 | REQ-1039 | [错误分型与可操作建议：请求失败说清原因并给出下一步](requirements/REQ-1039-error-classification.md) | P1 | 提出（T-1039，D-143；分类清单待用户确认） |
-| REQ-1040 | [工具循环哨兵：模型异常五类守卫固化成回归矩阵与聚合自检](requirements/REQ-1040-toolloop-sentinel.md) | P1 | 提出（T-1040，D-143；待评审） |
+| REQ-1040 | [工具循环哨兵：模型异常五类守卫固化成回归矩阵与聚合自检](../archive/requirements/REQ-1040-toolloop-sentinel.md) | P1 | 已交付（T-1040，D-143） |
 | REQ-1041 | [每日工作简报：每天固定时间汇总昨日完成 / 今日待办 / 今日日程 / 未读飞书摘要](requirements/REQ-1041-daily-briefing.md) | P1 | 提出（T-1041，D-143；待评审） |
 | **REQ-POOL** | **[办公效率需求池（100+ 条候选，待您标注优先级）](requirements/REQ-POOL-办公效率需求池.md)** | **待定** | **待用户评估——见下方第五节** |
 
